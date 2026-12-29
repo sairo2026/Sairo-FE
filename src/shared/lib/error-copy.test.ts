@@ -179,6 +179,12 @@ describe("필드 오류 문구", () => {
     expect(fieldErrorSummary(error)).not.toContain(SERVER_MESSAGE);
   });
 
+  it.each(["phone", "secondaryPhone"])("%s 형식 오류는 앞의 0까지 안내한다", (field) => {
+    expect(describeFieldError({ field, code: "INVALID_FORMAT" })).toBe(
+      "연락처 형식이 올바르지 않습니다. 휴대전화는 010처럼 앞의 0까지 입력해 주세요.",
+    );
+  });
+
   it("비밀번호 항목은 기준을 알려 주는 문구를 쓴다", () => {
     expect(describeFieldError({ field: "password", code: "TOO_SHORT" })).toBe(
       "비밀번호는 8자 이상이어야 합니다.",

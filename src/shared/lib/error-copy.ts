@@ -343,6 +343,10 @@ export const FIELD_ERROR_OVERRIDES: Record<string, string> = {
     "사업자등록번호 형식이 올바르지 않습니다. 숫자 10자리를 입력해 주세요. 하이픈(-)은 넣어도 됩니다.",
   "businessNumber.INVALID_VALUE":
     "존재하지 않는 사업자등록번호로 보입니다. 번호를 다시 확인해 주세요.",
+  "phone.INVALID_FORMAT":
+    "연락처 형식이 올바르지 않습니다. 휴대전화는 010처럼 앞의 0까지 입력해 주세요.",
+  "secondaryPhone.INVALID_FORMAT":
+    "연락처 형식이 올바르지 않습니다. 휴대전화는 010처럼 앞의 0까지 입력해 주세요.",
   "receiverEmail.INVALID_FORMAT": "이메일 주소 형식이 올바르지 않습니다. 다시 확인해 주세요.",
   "representativePhone.INVALID_FORMAT":
     "연락처 형식이 올바르지 않습니다. 010-0000-0000 형식으로 입력해 주세요.",
