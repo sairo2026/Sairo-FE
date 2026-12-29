@@ -1303,21 +1303,20 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
         PRE_PAYMENT_STATES.includes(state) ? (
           <ContractSummary contract={contract} />
         ) : null}
-        {state === "CARD_REQUIRED" ? (
+        {state === "CARD_REQUIRED" && subscription.readiness.cardRegistrationAvailable === false ? (
+          <CardRegistrationClosedNote readiness={subscription.readiness} />
+        ) : null}
+        {state === "CARD_REQUIRED" && subscription.readiness.cardRegistrationAvailable !== false ? (
           <div className="flex flex-col gap-3">
             <p role="status" className="text-caption text-ink-2">
               첫 결제에 쓸 카드를 등록해 주세요. 카드를 등록해도 결제되지 않습니다. 등록을 마치면 이
               화면으로 돌아와 결제 조건 동의를 이어서 진행합니다.
             </p>
-            {subscription.readiness.cardRegistrationAvailable === false ? (
-              <CardRegistrationClosedNote readiness={subscription.readiness} />
-            ) : (
-              <div>
-                <SecondaryLink href="/billing/card" size="sm">
-                  카드 등록
-                </SecondaryLink>
-              </div>
-            )}
+            <div>
+              <SecondaryLink href="/billing/card" size="sm">
+                카드 등록
+              </SecondaryLink>
+            </div>
           </div>
         ) : null}
         {state === "READY_FOR_CONSENT" ? (
