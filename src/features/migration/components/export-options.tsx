@@ -26,7 +26,15 @@ import {
 import type { ExportPeriod } from "../model/export-options";
 import { describeMigrationError } from "../model/messages";
 
-export function ExportOverview({ summary, isOwner }: { summary: ExportSummary; isOwner: boolean }) {
+export function ExportOverview({
+  summary,
+  isOwner,
+  hasSchedule,
+}: {
+  summary: ExportSummary;
+  isOwner: boolean;
+  hasSchedule: boolean;
+}) {
   return (
     <section aria-labelledby="export-overview" className="flex flex-col gap-4">
       <h2 id="export-overview" className="text-h3 font-semibold text-ink">
@@ -45,7 +53,14 @@ export function ExportOverview({ summary, isOwner }: { summary: ExportSummary; i
             label: COPY.receivers,
             value: isOwner ? COPY.receiversOwner : COPY.receiversStaff,
           },
-          ...(isOwner ? [{ label: COPY.identity, value: COPY.identityOwner }] : []),
+          ...(isOwner
+            ? [
+                {
+                  label: COPY.identity,
+                  value: hasSchedule ? COPY.identityOwnerWithSchedule : COPY.identityOwner,
+                },
+              ]
+            : []),
           { label: COPY.retention, value: COPY.retentionValue },
         ]}
       />

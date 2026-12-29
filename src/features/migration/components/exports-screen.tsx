@@ -18,7 +18,7 @@ import { formatSeoulDateTime } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { fieldErrorMap } from "@/shared/lib/api-messages";
 import { isWriteOutcomeUnknown, withWriteReference } from "@/shared/lib/write-outcome";
-import { createExport, updateExportPolicy } from "../api/export.api";
+import { createExport, fetchExport, updateExportPolicy } from "../api/export.api";
 import type { ExportListWire } from "../api/export-options.api";
 import type { ExportAllowedTablesResponse } from "@/lib/api/contracts/migration.schema";
 import {
@@ -27,7 +27,7 @@ import {
   useExportStatus,
   useExports,
 } from "../hooks/support-queries";
-import { useExportOptions, useExportRestricted } from "../hooks/export-options";
+import { useExportOptions, useExportRestricted, useExportSchedule } from "../hooks/export-options";
 import {
   ALL_PERIOD,
   EXPORT_OPTION_COPY as OPTION_COPY,
@@ -35,11 +35,13 @@ import {
   exportTablesText,
   isPeriodReversed,
 } from "../model/export-options";
+import { EXPORT_SCHEDULE_COPY as SCHEDULE_COPY } from "../model/export-schedule";
 import { EXPORT_STATUS, EXPORT_TABLES } from "../model/labels";
 import { describeMigrationError } from "../model/messages";
 import { EXPORT_COPY as COPY } from "../model/support-copy";
 import { ApiError } from "@/shared/api/client";
 import { ExportActions, ExportEvents, ExportOverview, ExportPeriodFields } from "./export-options";
+import { ExportSchedulePanel } from "./export-schedule";
 
 type Row = ExportListWire["items"][number];
 
@@ -65,6 +67,19 @@ function ExportStatusPanel({
   const queryClient = useQueryClient();
   const query = useExportStatus(exportId, hasOptions ? OPTIONS_POLL_INTERVAL_MS : undefined);
   const status = query.data?.status;
+  const needsIdentity = query.error instanceof ApiError && query.error.isStepUpRequired;
+  const receive = useMutation({
+    mutationFn: () => fetchExport(exportId, { withStepUp: true }),
+    onSuccess: (result) => {
+      queryClient.setQueryData(exportKeys.detail(exportId), result);
+      void queryClient.invalidateQueries({ queryKey: exportKeys.events(exportId) });
+    },
+    onError: (caught) => {
+      if (caught instanceof ApiError && caught.code === "EXPORT_EXPIRED") {
+        void queryClient.invalidateQueries({ queryKey: exportKeys.detail(exportId) });
+      }
+    },
+  });
   const previousStatus = useRef<string | undefined>(undefined);
   useEffect(() => {
     const wasRunning = RUNNING_EXPORT_STATUSES.includes(previousStatus.current ?? "");
@@ -72,12 +87,36 @@ function ExportStatusPanel({
       void queryClient.invalidateQueries({ queryKey: exportKeys.lists });
       if (hasOptions) {
         void queryClient.invalidateQueries({ queryKey: exportKeys.summary });
+        void queryClient.invalidateQueries({ queryKey: exportKeys.schedule });
         void queryClient.invalidateQueries({ queryKey: exportKeys.events(exportId) });
       }
     }
     previousStatus.current = status;
   }, [status, queryClient, hasOptions, exportId]);
+  useEffect(() => {
+    // 정기 파일은 다 만들어지면 상태 대신 본인 확인 요구가 오므로, 이때 이력과 예약을 새로 읽는다.
+    if (!needsIdentity) return;
+    void queryClient.invalidateQueries({ queryKey: exportKeys.lists });
+    void queryClient.invalidateQueries({ queryKey: exportKeys.schedule });
+  }, [needsIdentity, queryClient]);
   if (query.isPending) return <p role="status">내보내기 상태를 확인하는 중입니다.</p>;
+  if (needsIdentity) {
+    return (
+      <div className="flex flex-col items-start gap-3">
+        <FormNotice>{SCHEDULE_COPY.fileIdentity}</FormNotice>
+        {receive.isError ? (
+          <FormAlert>
+            {receive.error instanceof ApiError && receive.error.isStepUpRequired
+              ? SCHEDULE_COPY.fileIdentityNotDone
+              : describeMigrationError(receive.error, "파일을 받지 못했습니다.")}
+          </FormAlert>
+        ) : null}
+        <Button guardDoubleClick isLoading={receive.isPending} onClick={() => receive.mutate()}>
+          {SCHEDULE_COPY.fileIdentityAction}
+        </Button>
+      </div>
+    );
+  }
   if (query.isError) {
     const isExpired = query.error instanceof ApiError && query.error.code === "EXPORT_EXPIRED";
     const alert = (
@@ -413,6 +452,9 @@ function History({
               return (
                 <span className="flex flex-col gap-1">
                   <span>{(row.scope === "FULL" ? null : exportTablesText(row)) ?? label}</span>
+                  {row.scheduled ? (
+                    <span className="text-caption text-ink-2">{SCHEDULE_COPY.scheduledMark}</span>
+                  ) : null}
                   {periodText ? (
                     <span className="text-caption text-ink-2">{periodText}</span>
                   ) : null}
@@ -464,17 +506,24 @@ export function ExportsScreen() {
   const { role } = useOfficeAccess();
   const tables = useAllowedExportTables();
   const options = useExportOptions();
+  const schedule = useExportSchedule();
   const progressTitleRef = useRef<HTMLHeadingElement>(null);
   const queryClient = useQueryClient();
   const [exportId, setExportId] = useState<number | null>(null);
   if (role !== "OWNER" && role !== "AGENT") return <ErrorScreen kind="forbidden" />;
   const isOwner = role === "OWNER";
   const hasOptions = options.summary !== null;
+  const hasSchedule = hasOptions && schedule.isOn;
 
   function selectExport(selectedId: number) {
     void queryClient.invalidateQueries({ queryKey: exportKeys.detail(selectedId) });
     setExportId(selectedId);
     if (hasOptions) focusProgress();
+  }
+
+  function openCreated(createdId: number) {
+    setExportId(createdId);
+    focusProgress();
   }
 
   /** 이력 아래에서 눌러도 위에 열린 결과로 바로 이어지게 한다. */
@@ -490,7 +539,9 @@ export function ExportsScreen() {
         actions={<SecondaryLink href="/billing/return-guide">자료 반환 안내</SecondaryLink>}
       />
       <DataExportNotice />
-      {options.summary ? <ExportOverview summary={options.summary} isOwner={isOwner} /> : null}
+      {options.summary ? (
+        <ExportOverview summary={options.summary} isOwner={isOwner} hasSchedule={hasSchedule} />
+      ) : null}
       {options.hasFailed ? (
         <div className="flex flex-col items-start gap-2">
           <FormNotice>{OPTION_COPY.checkFailed}</FormNotice>
@@ -524,12 +575,16 @@ export function ExportsScreen() {
             exportId={exportId}
             hasOptions={hasOptions}
             isOwner={isOwner}
-            onRetried={(createdId) => {
-              setExportId(createdId);
-              focusProgress();
-            }}
+            onRetried={openCreated}
           />
         </section>
+      ) : null}
+      {hasSchedule && tables.data ? (
+        <ExportSchedulePanel
+          tables={tables.data.tables}
+          onSelect={selectExport}
+          onCreated={openCreated}
+        />
       ) : null}
       {isOwner && tables.data ? <PolicyPanel tables={tables.data.tables} /> : null}
       <History hasOptions={hasOptions} onSelect={selectExport} />

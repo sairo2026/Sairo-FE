@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { ApiError } from "@/shared/api/client";
 import { fetchAllowedExportTables, fetchExport, listExports } from "../api/export.api";
 
 export const exportKeys = {
@@ -10,6 +11,7 @@ export const exportKeys = {
   detail: (exportId: number) => ["migration", "exports", "detail", exportId] as const,
   allowedTables: ["migration", "exports", "allowed-tables"] as const,
   summary: ["migration", "exports", "summary"] as const,
+  schedule: ["migration", "exports", "schedule"] as const,
   events: (exportId: number) => ["migration", "exports", "events", exportId] as const,
 };
 
@@ -29,7 +31,9 @@ export function useExportStatus(exportId: number | null, pollIntervalMs = POLL_I
     queryFn: () => fetchExport(exportId ?? 0),
     enabled: exportId !== null,
     refetchInterval: (query) =>
-      query.state.data?.status === "PENDING" || query.state.data?.status === "PROCESSING"
+      // 본인 확인이 필요하다는 답은 다시 물어도 바뀌지 않는다.
+      !(query.state.error instanceof ApiError && query.state.error.isStepUpRequired) &&
+      (query.state.data?.status === "PENDING" || query.state.data?.status === "PROCESSING")
         ? pollIntervalMs
         : false,
   });

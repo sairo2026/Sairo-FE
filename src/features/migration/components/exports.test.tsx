@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import { migrationState, resetMigrationState } from "@/mocks/handlers/migration";
 import { resetSupportState, supportState } from "@/mocks/handlers/migration-support";
+import { resetMockWorkFeatures, setMockWorkFeatures } from "@/mocks/handlers/work-features";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
 import { ExportsScreen } from "./exports-screen";
@@ -18,7 +19,7 @@ beforeAll(() => {
 
 // 이 파일은 기간·취소·다시 만들기가 없는 서버에서 화면이 전과 같은지 본다. 새 기능은 export-options.test.tsx가 본다.
 beforeEach(() => {
-  supportState.exportOptions = false;
+  setMockWorkFeatures(null);
 });
 
 afterEach(() => {
@@ -26,6 +27,7 @@ afterEach(() => {
   server.resetHandlers();
   resetMigrationState();
   resetSupportState();
+  resetMockWorkFeatures();
 });
 
 afterAll(() => stopServer());

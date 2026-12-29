@@ -6,6 +6,8 @@ const DEPLOYED: Record<string, boolean> = {
   quickRecords: true,
   unclassifiedProperty: true,
   calendarRange: true,
+  exportSummary: true,
+  exportSchedule: true,
 };
 
 let features: Record<string, boolean> | null = DEPLOYED;

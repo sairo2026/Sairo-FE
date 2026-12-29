@@ -11,7 +11,10 @@ export const EXPORT_OPTION_COPY = {
   receiversOwner: "대표와 그 내보내기를 만든 직원. 전체 자료는 대표만 받을 수 있습니다.",
   receiversStaff: "본인과 대표",
   identity: "본인 확인",
-  identityOwner: "전체 자료를 만들거나 다시 만들 때 필요합니다.",
+  identityOwner:
+    "전체 자료를 만들거나 다시 만들 때 필요합니다. 직접 만든 파일을 받을 때는 필요하지 않습니다.",
+  identityOwnerWithSchedule:
+    "전체 자료를 만들거나 다시 만들 때, 정기 내보내기를 예약하거나 바꿀 때, 정기 파일을 받을 때 필요합니다. 직접 만든 파일을 받을 때는 필요하지 않습니다.",
   retention: "파일 보관",
   retentionValue: "만든 뒤 24시간. 지나면 삭제되어 새로 만들어야 합니다.",
   checkFailed:
@@ -48,6 +51,8 @@ export const EXPORT_OPTION_COPY = {
 
 const EVENT_LABEL: Record<string, string> = {
   REQUESTED: "내보내기 요청",
+  SCHEDULED: "정기 실행 시작",
+  RETRIED: "다시 만들기 요청",
   COMPLETED: "파일 만들기 완료",
   FAILED: "파일 만들기 실패",
   PERMISSION_REVOKED: "권한이 바뀌어 멈춤",

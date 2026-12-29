@@ -22,8 +22,15 @@ export function createExport(request: ExportCreateWire) {
   });
 }
 
-export function fetchExport(exportId: number) {
-  return apiFetch(`/api/exports/${exportId}`, { schema: ExportDetailWireSchema });
+/**
+ * 정기 내보내기로 만든 파일만 받을 때 본인 확인을 요구한다. 상태를 되풀이해 읽는 조회가 갑자기
+ * 본인 확인 창을 띄우지 않도록, 사용자가 받기를 눌렀을 때(withStepUp)만 본인 확인으로 잇는다.
+ */
+export function fetchExport(exportId: number, { withStepUp = false } = {}) {
+  return apiFetch(`/api/exports/${exportId}`, {
+    schema: ExportDetailWireSchema,
+    skipStepUp: !withStepUp,
+  });
 }
 
 export function updateExportPolicy(allowedTables: string[]) {

@@ -14,6 +14,7 @@ const optionFields = {
   to: z.string().nullable().optional(),
   cancellable: z.boolean().optional(),
   retryable: z.boolean().optional(),
+  scheduled: z.boolean().optional(),
 };
 
 export const ExportListWireSchema = ExportListResponseSchema.extend({
@@ -48,8 +49,8 @@ const ExportEventsSchema = z.object({
 });
 
 /**
- * 내보내기 요약이자 기간·취소·다시 만들기 제공 여부. 이전 서버는 summary를 내보내기 번호로 읽어
- * 404가 아니라 400으로 답하므로 둘 다 '기능 없음'(null)으로 본다.
+ * 내보내기 요약. 제공 여부는 업무 기능 exportSummary로 먼저 가리고, 여기서는 예비로 한 번 더 본다.
+ * 이전 서버는 summary를 내보내기 번호로 읽어 404가 아니라 400으로 답하므로 둘 다 '기능 없음'(null)이다.
  */
 export async function fetchExportSummary(signal?: AbortSignal): Promise<ExportSummary | null> {
   try {
@@ -83,4 +84,51 @@ export function retryExport(exportId: number) {
 
 export function fetchExportEvents(exportId: number) {
   return apiFetch(`/api/exports/${exportId}/events`, { schema: ExportEventsSchema });
+}
+
+const ExportScheduleSchema = z.object({
+  saved: z.boolean(),
+  enabled: z.boolean(),
+  frequency: z.string().nullable(),
+  tables: z.array(z.string()),
+  nextRunAt: z.iso.datetime({ offset: true }).nullable(),
+  scheduledByMembershipId: z.number().nullable(),
+  stoppedReason: z.string().nullable(),
+  version: z.number(),
+  lastRun: z
+    .object({
+      exportId: z.number(),
+      status: z.string(),
+      tables: z.array(z.string()),
+      scheduledFor: z.iso.datetime({ offset: true }),
+      completedAt: z.iso.datetime({ offset: true }).nullable(),
+      fileExpiresAt: z.iso.datetime({ offset: true }),
+      failureReason: z.string().nullable(),
+      downloadable: z.boolean(),
+      retryable: z.boolean(),
+    })
+    .nullable(),
+});
+export type ExportSchedule = z.infer<typeof ExportScheduleSchema>;
+export type ExportScheduleRun = NonNullable<ExportSchedule["lastRun"]>;
+export type ExportScheduleInput = { enabled: boolean; frequency: string; tables: string[] };
+
+/** 기능이 꺼진 서버는 404로 답하므로 null로 본다. */
+export async function fetchExportSchedule(signal?: AbortSignal): Promise<ExportSchedule | null> {
+  try {
+    return await apiFetch("/api/exports/schedule", { schema: ExportScheduleSchema, signal });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
+}
+
+/** 처음 저장할 때(version이 null)만 If-Match 없이 보낸다. */
+export function saveExportSchedule(input: ExportScheduleInput, version: number | null) {
+  return apiFetch("/api/exports/schedule", {
+    method: "PUT",
+    body: input,
+    headers: version === null ? undefined : { "If-Match": String(version) },
+    schema: ExportScheduleSchema,
+  });
 }

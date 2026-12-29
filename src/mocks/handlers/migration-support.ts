@@ -3,10 +3,16 @@ import type {
   ExportAllowedTablesResponse,
   ExportResultResponse,
 } from "@/lib/api/contracts/migration.schema";
-import type { ExportDetailWire, ExportListWire } from "@/features/migration/api/export-options.api";
+import type {
+  ExportDetailWire,
+  ExportListWire,
+  ExportSchedule,
+  ExportScheduleInput,
+} from "@/features/migration/api/export-options.api";
 import type { ImportSupportDetail } from "@/features/migration/api/wire";
 import { errorResponse, mockErrors } from "../error-responses";
 import { migrationState } from "./migration";
+import { isMockWorkFeatureOn } from "./work-features";
 
 const NOW = "2026-11-10T09:00:00+09:00";
 
@@ -28,6 +34,7 @@ type MockExport = ExportResultResponse & {
   from?: string | null;
   to?: string | null;
   retriedAs?: number;
+  scheduled?: boolean;
   events?: Array<{ action: string; actorMembershipId: number | null; occurredAt: string }>;
 };
 
@@ -35,8 +42,7 @@ export type MockSupportState = {
   requests: ImportSupportDetail[];
   nextRequestId: number;
   exports: MockExport[];
-  /** false면 기간·취소·다시 만들기가 없는 이전 서버처럼 답한다. */
-  exportOptions: boolean;
+  schedule: ExportSchedule;
   nextExportId: number;
   exportPolicy: string[];
   stepUpValid: boolean;
@@ -108,7 +114,17 @@ function initialState(): MockSupportState {
     ],
     nextExportId: 910,
     exportPolicy: ["CUSTOMER"],
-    exportOptions: true,
+    schedule: {
+      saved: false,
+      enabled: false,
+      frequency: null,
+      tables: [],
+      nextRunAt: null,
+      scheduledByMembershipId: null,
+      stoppedReason: null,
+      version: 0,
+      lastRun: null,
+    },
     stepUpValid: true,
   };
 }
@@ -116,13 +132,14 @@ function initialState(): MockSupportState {
 export const supportState: MockSupportState = initialState();
 
 function exportOptionFields(item: MockExport) {
-  if (!supportState.exportOptions) return {};
+  if (!isMockWorkFeatureOn("exportSummary")) return {};
   return {
     tables: item.tables ?? null,
     from: item.from ?? null,
     to: item.to ?? null,
     cancellable: item.status === "PENDING",
     retryable: item.status === "FAILED" || item.status === "CANCELLED",
+    scheduled: item.scheduled === true,
   };
 }
 
@@ -170,7 +187,7 @@ function startExport(request: Pick<MockExport, "scope" | "tables" | "from" | "to
 }
 
 function findOptionExport(exportId: unknown): MockExport | undefined {
-  if (!supportState.exportOptions) return undefined;
+  if (!isMockWorkFeatureOn("exportSummary")) return undefined;
   return supportState.exports.find((entry) => String(entry.exportId) === String(exportId));
 }
 
@@ -444,7 +461,7 @@ export const migrationSupportHandlers = [
         createdAt: item.createdAt,
         fileExpiresAt: item.fileExpiresAt,
         ...exportOptionFields(item),
-        ...(supportState.exportOptions ? { failureReason: item.failureReason } : {}),
+        ...(isMockWorkFeatureOn("exportSummary") ? { failureReason: item.failureReason } : {}),
       })),
       page,
       size,
@@ -469,7 +486,7 @@ export const migrationSupportHandlers = [
 
   // 이전 서버는 summary를 내보내기 번호로 읽어 400으로 답한다.
   http.get("/api/exports/summary", () => {
-    if (!supportState.exportOptions) {
+    if (!isMockWorkFeatureOn("exportSummary")) {
       return mockErrors.validation([{ field: "exportId", message: "숫자를 입력해 주세요." }]);
     }
     const completed = supportState.exports.filter((item) => item.status === "COMPLETED");
@@ -477,6 +494,43 @@ export const migrationSupportHandlers = [
       lastCompletedAt: completed[0]?.createdAt ?? null,
       inProgress: supportState.exports.filter((item) => item.status === "PENDING").length,
     });
+  }),
+
+  http.get("/api/exports/schedule", () => {
+    if (!isMockWorkFeatureOn("exportSchedule")) return mockErrors.notFound();
+    return ownerOnly() ?? HttpResponse.json(supportState.schedule);
+  }),
+
+  http.put("/api/exports/schedule", async ({ request }) => {
+    if (!isMockWorkFeatureOn("exportSchedule")) return mockErrors.notFound();
+    const blocked = ownerOnly();
+    if (blocked) return blocked;
+    const body = (await request.json()) as ExportScheduleInput;
+    const current = supportState.schedule;
+    const ifMatch = request.headers.get("If-Match");
+    if (body.enabled && !supportState.stepUpValid) return mockErrors.stepUpRequired();
+    if (current.saved && ifMatch === null) {
+      return mockErrors.validation([
+        { field: "If-Match", code: "REQUIRED", message: "버전을 보내야 합니다." },
+      ]);
+    }
+    if (current.saved && ifMatch !== String(current.version)) {
+      return errorResponse(409, "VERSION_CONFLICT", "다른 곳에서 먼저 바뀌었습니다.");
+    }
+    supportState.schedule = {
+      ...current,
+      ...body,
+      saved: true,
+      nextRunAt: !body.enabled
+        ? null
+        : body.frequency === "MONTHLY"
+          ? "2026-12-01T03:17:00+09:00"
+          : "2027-01-01T03:17:00+09:00",
+      scheduledByMembershipId: 1,
+      stoppedReason: body.enabled ? null : "OWNER_STOPPED",
+      version: current.version + 1,
+    };
+    return HttpResponse.json(supportState.schedule);
   }),
 
   http.post("/api/exports/:exportId/cancel", ({ params }) => {
@@ -544,6 +598,9 @@ export const migrationSupportHandlers = [
     );
     if (!item) return mockErrors.notFound();
     if (item.status === "EXPIRED") return errorResponse(410, "EXPORT_EXPIRED", "만료되었습니다.");
+    if (item.scheduled && item.status === "COMPLETED" && !supportState.stepUpValid) {
+      return mockErrors.stepUpRequired();
+    }
     const snapshot = exportDetail(item);
     item.polls += 1;
     if (item.status === "PENDING" && item.polls >= 2) {
