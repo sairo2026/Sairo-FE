@@ -56,6 +56,23 @@ for (const width of [1440, 390]) {
   });
 }
 
+for (const width of [1440, 390]) {
+  test(`앞자리 0이 빠진 번호는 확인한 줄만 고친다 (${width}px)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await useMockOfficeRole(page, "OWNER");
+    await useMockImportContracts(page);
+    await page.goto("/import/301");
+    await settle(page);
+    const apply = page.getByRole("button", { name: /연락처 이 값으로 고치기$/ });
+    await expect(apply).toHaveCount(2);
+    await expect(page.getByText("010-1534-5678")).toBeVisible();
+    await expectNoOverflow(page, `${width}px 제안`);
+    await apply.first().click();
+    await expect(page.getByText("고침 저장됨")).toHaveCount(1);
+    await expect(apply).toHaveCount(1);
+  });
+}
+
 test("계약을 받지 않는 서버에서는 고객과 매물만 고를 수 있다", async ({ page }) => {
   await useMockOfficeRole(page, "OWNER");
   await page.goto("/import");

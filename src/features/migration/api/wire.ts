@@ -11,6 +11,8 @@ import type { ImportMappingConfirmRequest } from "@/lib/api/contracts/migration.
 export const ImportBatchListWireSchema = ImportBatchListResponseSchema.extend({
   /** 이 사용자가 가져올 수 있는 자료 종류. 구버전 서버는 보내지 않으며 그때는 고객과 매물뿐이다. */
   targetTypes: z.array(z.string()).nullish().catch(null),
+  /** 여러 파일을 한 묶음으로 가져올 수 있는 서버만 true를 보낸다. 원본 대조도 이 서버에만 있다. */
+  sessions: z.boolean().nullish(),
 });
 export type ImportBatchList = z.infer<typeof ImportBatchListWireSchema>;
 
@@ -154,6 +156,8 @@ const PreviewRowSchema = z.object({
         field: z.string().nullable(),
         message: z.string(),
         severity: z.string(),
+        /** 서버가 제안하는 고친 값. 스스로 저장하지 않으며, 제안할 수 없으면 null이다. */
+        suggestedValue: z.string().nullish(),
       }),
     )
     .nullish(),
@@ -247,6 +251,8 @@ const RowFieldSchema = z.object({
   label: z.string(),
   value: z.string().nullish(),
   corrected: z.boolean(),
+  /** 서버가 제안하는 고친 값. 사용자가 확인해 저장해야 반영된다. */
+  suggestedValue: z.string().nullish(),
 });
 
 export const ImportRowSchema = z.object({

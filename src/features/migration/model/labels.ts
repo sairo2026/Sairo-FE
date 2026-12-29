@@ -52,6 +52,20 @@ export const NOT_CANCELLED_REASONS: Record<string, string> = {
   LEGAL_RETENTION: "법정 보존 서류가 생긴 항목",
 };
 
+const CONTRACT_NOT_CANCELLED_REASONS: Record<string, string> = {
+  FOLLOW_UP_EDIT: "가져온 뒤 고쳤거나 보수, 잔금, 업무 등이 더해진 계약",
+  LEGAL_RETENTION: "서류가 등록된 계약",
+};
+
+/** 취소되지 않은 이유. 같은 값이라도 계약은 뜻이 달라 따로 적는다. */
+export function notCancelledReason(entityType: string, reason: string): string {
+  return (
+    (entityType === "CONTRACT" ? CONTRACT_NOT_CANCELLED_REASONS[reason] : undefined) ??
+    NOT_CANCELLED_REASONS[reason] ??
+    "가져온 뒤 바뀌어 취소할 수 없는 항목"
+  );
+}
+
 export const ENTITY_TYPE_LABEL: Record<string, string> = {
   CUSTOMER: "고객",
   PROPERTY: "매물",

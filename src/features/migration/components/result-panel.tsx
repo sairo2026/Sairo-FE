@@ -17,7 +17,7 @@ import { PreservationSummary } from "./preservation-summary";
 import { ReconciliationPanel } from "./reconciliation-panel";
 import { RowResults } from "./row-results";
 import { useImportExecutionOptions } from "./import-execution-options";
-import { ENTITY_TYPE_LABEL, NOT_CANCELLED_REASONS, SKIP_REASON_LABEL } from "../model/labels";
+import { ENTITY_TYPE_LABEL, SKIP_REASON_LABEL, notCancelledReason } from "../model/labels";
 import { CONTRACT_IMPORT_COPY } from "../model/contract-import";
 import {
   IMPORT_COPY,
@@ -136,8 +136,8 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
   const queryClient = useQueryClient();
   const batches = useImportBatches();
   const hasMonthlyLimit = typeof remainingRuns(batches) === "number";
-  // 자료 종류를 알려 주는 서버에만 원본 대조 조회가 있다.
-  const canReconcile = Array.isArray(batches.data?.targetTypes);
+  // 묶음을 받는 서버는 모든 자료 종류의 원본 대조를 받는다.
+  const canReconcile = batches.data?.sessions === true;
   const isContract = batch.targetType === "CONTRACT";
   // 확인 창을 연 시점의 배치 버전. 열어 둔 사이 결과가 바뀌면 서버가 취소를 거절한다.
   const [cancelVersion, setCancelVersion] = useState<number | null>(null);
@@ -284,6 +284,7 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
             preservation={preservationData}
             completeness={preservationData?.completeness}
             counts={counts}
+            isContract={isContract}
             mode="result"
           />
         ) : null}
@@ -322,7 +323,7 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
                   {batch.cancelSummary.notCancelled.map((item) => (
                     <li key={`${item.entityType}-${item.entityId}`}>
                       {ENTITY_TYPE_LABEL[item.entityType] ?? item.entityType} {item.entityId}:{" "}
-                      {NOT_CANCELLED_REASONS[item.reason] ?? "가져온 뒤 바뀌어 취소할 수 없는 항목"}
+                      {notCancelledReason(item.entityType, item.reason)}
                     </li>
                   ))}
                 </ul>

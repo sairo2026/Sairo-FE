@@ -149,6 +149,33 @@ export function useImportPreservationOutcome(batchId: number, enabled: boolean) 
   return useQuery(preservationOutcomeQuery(batchId, enabled));
 }
 
+/**
+ * 실행하기 전에 알려야 할, 값이 있는데 옮기지 않는 열. 실행 뒤의 보존 판정과 섞이지 않게 조회를 따로 둔다.
+ * 볼 권한이 없거나 이 조회가 없는 서버이면 빈 목록이다.
+ */
+export function useExcludedColumns(batchId: number, version: number, enabled: boolean) {
+  return useQuery({
+    queryKey: ["migration", "excluded-columns", batchId, version] as const,
+    queryFn: async ({ signal }) => {
+      try {
+        const { columns } = await fetchImportPreservation(batchId, signal);
+        return (columns ?? []).filter(
+          (column) => column.disposition === "EXCLUDED" && (column.nonEmptyRows ?? 0) > 0,
+        );
+      } catch (caught) {
+        if (caught instanceof ApiError && (caught.status === 403 || caught.status === 404)) {
+          return [];
+        }
+        throw caught;
+      }
+    },
+    enabled,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+}
+
 export type ReconciliationOutcome =
   | { kind: "ready"; data: ImportReconciliation }
   | { kind: "file-deleted" }

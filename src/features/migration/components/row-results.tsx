@@ -61,6 +61,47 @@ function TargetLink({ targetType, id }: { targetType: string; id: number | null 
   return <TextLink href={`${link.base}${id}`}>{link.label}</TextLink>;
 }
 
+/** 서버가 제안한 값. 고치기 전과 후를 보여 주고, 사용자가 누른 이 줄만 저장한다. */
+function SuggestedFix({
+  field,
+  rowNumber,
+  isPending,
+  onApply,
+}: {
+  field: ImportRow["fields"][number] & { suggestedValue: string };
+  rowNumber: number;
+  isPending: boolean;
+  onApply: () => void;
+}) {
+  return (
+    <div className="flex flex-col gap-3 rounded-control border border-line bg-surface p-4">
+      <p className="text-caption text-ink">{IMPORT_COPY.suggestedNow}</p>
+      <dl className="grid gap-2 text-caption sm:grid-cols-2">
+        <div>
+          <dt className="text-ink-2">지금 {field.label}</dt>
+          <dd className="break-all text-ink">{field.value ?? "(비어 있음)"}</dd>
+        </div>
+        <div>
+          <dt className="text-ink-2">고친 {field.label}</dt>
+          <dd className="break-all font-semibold text-ink">{field.suggestedValue}</dd>
+        </div>
+      </dl>
+      <div>
+        <Button
+          size="sm"
+          variant="outlined"
+          guardDoubleClick
+          isLoading={isPending}
+          aria-label={`파일 ${rowNumber}행 ${field.label} 이 값으로 고치기`}
+          onClick={onApply}
+        >
+          이 값으로 고치기
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function FailedRow({
   batchId,
   row,
@@ -82,9 +123,12 @@ function FailedRow({
   const isHidden = (value: string | null | undefined) => value === HIDDEN_VALUE_TEXT;
   const mutation = useMutation({
     mutationFn: correctImportRow,
-    onSuccess: async () => {
+    onSuccess: async (_, { values }) => {
       setError(undefined);
-      setDrafts({});
+      // 저장한 칸만 비워, 다른 칸에 입력하던 값을 지우지 않는다.
+      setDrafts((current) =>
+        Object.fromEntries(Object.entries(current).filter(([field]) => !(field in values))),
+      );
       await queryClient.invalidateQueries({ queryKey: migrationKeys.rowsAll(batchId) });
     },
     onError: (caught) => {
@@ -139,6 +183,25 @@ function FailedRow({
           ))}
         </ul>
       )}
+      {isLocked || row.readyToRetry
+        ? null
+        : fields.map(({ suggestedValue, ...field }) =>
+            suggestedValue && !field.corrected && suggestedValue !== field.value ? (
+              <SuggestedFix
+                key={field.field}
+                field={{ ...field, suggestedValue }}
+                rowNumber={row.rowNumber}
+                isPending={mutation.isPending}
+                onApply={() =>
+                  mutation.mutate({
+                    batchId,
+                    rowNumber: row.rowNumber,
+                    values: { [field.field]: suggestedValue },
+                  })
+                }
+              />
+            ) : null,
+          )}
       {fields.length > 0 && !isLocked ? (
         <form
           className="flex flex-col gap-3"

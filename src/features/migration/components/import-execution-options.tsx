@@ -48,7 +48,12 @@ export function useImportExecutionOptions(
     query.error.code === "INVALID_TRANSITION";
   const [picked, setPicked] = useState<{ batchId: number; id: number }>();
   const owner = query.data?.defaultManagingMembershipId;
-  const selected = picked?.batchId === batchId ? picked.id : owner;
+  // 묶음을 받는 서버는 담당자를 보내지 않은 다시 처리에서 처음 실행의 담당자를 그대로 쓴다.
+  const keepsManager = retry && batches.data?.sessions === true;
+  const pickedId = picked?.batchId === batchId ? picked.id : undefined;
+  const selected = pickedId ?? (keepsManager ? undefined : owner);
+  const pick = (id: number | undefined) =>
+    setPicked(id === undefined ? undefined : { batchId, id });
   const historyOk = batches.isSuccess && !batches.isFetching;
   const executing = batches.data?.items.some((item) => item.status === "EXECUTING");
   const remaining = remainingRuns(batches);
@@ -63,9 +68,8 @@ export function useImportExecutionOptions(
       (!query.isFetching &&
         (finishedOnly ||
           (query.isSuccess && (query.data !== null || picked?.batchId !== batchId)))));
-  const pickedForContract = picked?.batchId === batchId ? picked.id : undefined;
   const managingMembershipId = canPickContractManager
-    ? pickedForContract
+    ? pickedId
     : canAssign && (finishedOnly || (query.isSuccess && query.data)) && selected
       ? selected
       : undefined;
@@ -94,9 +98,10 @@ export function useImportExecutionOptions(
         <ManagerPicker
           contract
           serverDefault
-          value={pickedForContract}
+          keepsManager={keepsManager}
+          value={pickedId}
           disabled={!canRun}
-          onChange={(id) => setPicked({ batchId, id })}
+          onChange={pick}
         />
       ) : null}
       {canAssign ? (
@@ -113,9 +118,10 @@ export function useImportExecutionOptions(
           <ManagerPicker
             owner={owner}
             serverDefault={finishedOnly}
+            keepsManager={keepsManager}
             value={selected}
             disabled={!canRun}
-            onChange={(id) => setPicked({ batchId, id })}
+            onChange={pick}
           />
         ) : (
           <FormNotice>
@@ -136,21 +142,26 @@ function ManagerPicker({
   disabled,
   onChange,
   contract = false,
+  keepsManager = false,
 }: {
   contract?: boolean;
+  /** 고르지 않으면 처음 실행할 때의 담당자를 그대로 쓰는 다시 처리인지. */
+  keepsManager?: boolean;
   owner?: number | null;
   serverDefault: boolean;
   value?: number | null;
   disabled: boolean;
-  onChange: (id: number) => void;
+  onChange: (id: number | undefined) => void;
 }) {
   const members = useAllApprovedMemberships();
   const choices = (members.data?.items ?? []).filter(
     (item) => item.role === "OWNER" || item.role === "AGENT",
   );
-  const defaultId = serverDefault
-    ? choices.find((item) => item.role === "OWNER")?.membershipId
-    : owner;
+  const defaultId = keepsManager
+    ? undefined
+    : serverDefault
+      ? choices.find((item) => item.role === "OWNER")?.membershipId
+      : owner;
   const displayValue = value ?? defaultId;
   return (
     <div className="grid gap-2">
@@ -159,8 +170,11 @@ function ManagerPicker({
         value={displayValue === null || displayValue === undefined ? "" : String(displayValue)}
         disabled={disabled || !members.isSuccess}
         options={[
+          ...(keepsManager ? [{ value: "", label: "처음 실행할 때의 담당자" }] : []),
           ...(displayValue === null || displayValue === undefined
-            ? [{ value: "", label: serverDefault ? "대표 (서버 기본)" : "담당자 선택" }]
+            ? keepsManager
+              ? []
+              : [{ value: "", label: serverDefault ? "대표 (서버 기본)" : "담당자 선택" }]
             : !choices.some((m) => m.membershipId === displayValue)
               ? [
                   {
@@ -176,6 +190,7 @@ function ManagerPicker({
         ]}
         onValueChange={(id) => {
           if (id) onChange(Number(id));
+          else if (keepsManager) onChange(undefined);
         }}
       />
       {members.isError ? (
@@ -186,9 +201,15 @@ function ManagerPicker({
           </Button>
         </FormNotice>
       ) : null}
+      {keepsManager ? (
+        <p className="text-caption text-ink-2">
+          고르지 않으면 처음 실행할 때의 담당자를 그대로 씁니다. 그 사람이 더는 담당할 수 없으면
+          다시 처리한 사람이 담당합니다.
+        </p>
+      ) : null}
       <p className="text-caption text-ink-2">
         {contract
-          ? `가져온 계약을 이 담당자로 저장합니다. ${CONTRACT_IMPORT_COPY.noOfferChange}`
+          ? `${keepsManager ? "" : "가져온 계약을 이 담당자로 저장합니다. "}${CONTRACT_IMPORT_COPY.noOfferChange}`
           : "주소와 유효한 담당자가 있는 매물은 사무소 안에서 활성 등록됩니다. 나머지는 임시저장되어 가져오기 결과에서 보완할 수 있습니다. 외부에 공개되지 않습니다."}
       </p>
     </div>

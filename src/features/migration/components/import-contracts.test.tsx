@@ -122,7 +122,7 @@ describe("원본과 저장 결과 대조", () => {
     );
   }
 
-  it("자료 종류를 보내지 않는 서버에는 대조를 요청하지 않는다", async () => {
+  it("묶음을 받지 않는 서버에는 대조를 요청하지 않는다", async () => {
     completed("CUSTOMER");
     const requested = vi.fn();
     server.use(http.get("/api/import-batches/:batchId/reconciliation", requested));
@@ -134,7 +134,7 @@ describe("원본과 저장 결과 대조", () => {
   });
 
   it("계약의 건수와 금액을 원본과 나란히 보인다", async () => {
-    migrationState.targetTypes = ALL_TYPES;
+    migrationState.sessions = true;
     completed("CONTRACT");
     openBatch(331);
     expect(await screen.findByText(/원본 파일과 저장 결과가 같습니다/)).not.toBeNull();
@@ -147,7 +147,7 @@ describe("원본과 저장 결과 대조", () => {
   });
 
   it("다르면 다르다고 알리고 실패한 줄로 이어 준다", async () => {
-    migrationState.targetTypes = ALL_TYPES;
+    migrationState.sessions = true;
     completed("CUSTOMER");
     server.use(
       http.get("/api/import-batches/:batchId/reconciliation", () =>
@@ -162,7 +162,7 @@ describe("원본과 저장 결과 대조", () => {
   });
 
   it("파일이 지워졌거나 조회가 실패하면 같다고 말하지 않는다", async () => {
-    migrationState.targetTypes = ALL_TYPES;
+    migrationState.sessions = true;
     completed("CUSTOMER");
     let isDeleted = false;
     server.use(
@@ -179,6 +179,226 @@ describe("원본과 저장 결과 대조", () => {
     isDeleted = true;
     await user.click(again);
     expect(await screen.findByText(/저장 결과와 비교할 수 없습니다/)).not.toBeNull();
+  });
+});
+
+describe("전화번호의 앞자리 0과 내선", () => {
+  it("실행 전에는 고칠 값을 보이기만 하고, 내선 경고는 실행을 막지 않는다", async () => {
+    migrationState.phoneSuggestion = true;
+    migrationState.batches.unshift(buildMockBatch({ batchId: 340, fileName: "고객.csv" }));
+    const correct = vi.fn();
+    server.use(
+      http.put("/api/import-batches/:batchId/rows/:rowNumber/correction", () => void correct()),
+    );
+    const user = userEvent.setup();
+    openBatch(340);
+    await fillSourceSystem(user);
+    await user.click(screen.getByRole("button", { name: "매핑 확정하고 미리보기" }));
+    const table = await screen.findByRole("table", { name: "미리보기 행" });
+    expect(
+      within(table).getByText(/실행한 뒤 실패한 줄에서 010-1234-5678로 고칠지 확인/),
+    ).not.toBeNull();
+    expect(within(table).getByText("02-1234-5678 내선 123")).not.toBeNull();
+    expect(within(table).getByText(/내선을 뺀 번호로 저장하고, 원본 값은 메모에/)).not.toBeNull();
+    expect(within(table).queryByRole("button", { name: /고치기/ })).toBeNull();
+    const run = screen.getByRole("button", { name: "가져오기 실행" });
+    await waitFor(() => expect(run.hasAttribute("disabled")).toBe(false));
+    expect(correct).not.toHaveBeenCalled();
+  });
+
+  it("실패한 줄마다 전후 값을 보여 주고, 확인한 한 줄만 저장한다", async () => {
+    migrationState.phoneSuggestion = true;
+    const sent: Array<{ row: string; body: unknown }> = [];
+    server.use(
+      http.put(
+        "/api/import-batches/:batchId/rows/:rowNumber/correction",
+        async ({ params, request }) => {
+          sent.push({ row: String(params.rowNumber), body: await request.clone().json() });
+          return undefined;
+        },
+      ),
+    );
+    const user = userEvent.setup();
+    openBatch(301);
+    const name = "파일 15행 연락처 이 값으로 고치기";
+    const apply = await screen.findByRole("button", { name });
+    const row = apply.closest("li") as HTMLElement;
+    expect(within(row).getByText("1015345678")).not.toBeNull();
+    expect(within(row).getByText("010-1534-5678")).not.toBeNull();
+    // 줄마다 따로 확인한다. 한꺼번에 고치는 버튼은 없다.
+    expect(screen.getAllByRole("button", { name: /이 값으로 고치기$/ })).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: /모두|한꺼번에|전체/ })).toBeNull();
+    expect(sent).toHaveLength(0);
+    await user.click(apply);
+    expect(await screen.findByText("고침 저장됨")).not.toBeNull();
+    expect(sent).toEqual([{ row: "15", body: { values: { customerPhone: "010-1534-5678" } } }]);
+    expect(screen.queryByRole("button", { name })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "파일 36행 연락처 이 값으로 고치기" }),
+    ).not.toBeNull();
+  });
+
+  it("제안을 저장해도 같은 줄의 다른 칸에 입력하던 값은 지우지 않는다", async () => {
+    server.use(
+      http.get("/api/import-batches/:batchId/rows", () =>
+        HttpResponse.json({
+          rows: [
+            {
+              rowNumber: 15,
+              outcome: "FAILED",
+              label: "고객15",
+              sourceId: null,
+              issues: ["customerPhone", "customerEmail"].map((field) => ({
+                code: "MOCK",
+                field,
+                fieldLabel: null,
+                message: "값을 확인해 주세요.",
+                fix: "고쳐 주세요.",
+                correctable: true,
+              })),
+              skipReason: null,
+              targetId: null,
+              fields: [
+                {
+                  field: "customerPhone",
+                  label: "연락처",
+                  value: "1012345678",
+                  corrected: false,
+                  suggestedValue: "010-1234-5678",
+                },
+                {
+                  field: "customerEmail",
+                  label: "이메일",
+                  value: "틀린값",
+                  corrected: false,
+                  suggestedValue: null,
+                },
+              ],
+              readyToRetry: false,
+            },
+          ],
+          summary: { succeeded: 55, failed: 5, skipped: 0 },
+          page: 0,
+          size: 50,
+          totalElements: 1,
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    openBatch(301);
+    const email = (await screen.findByLabelText("이메일")) as HTMLInputElement;
+    await user.clear(email);
+    await user.type(email, "a@example.com");
+    const apply = screen.getAllByRole("button", { name: /이 값으로 고치기$/ });
+    expect(apply).toHaveLength(1);
+    await user.click(apply[0] as HTMLElement);
+    await waitFor(() => expect(apply[0]?.getAttribute("aria-busy")).not.toBe("true"));
+    expect(email.value).toBe("a@example.com");
+  });
+
+  it("고칠 값을 보내지 않는 서버에서는 지금 화면 그대로다", async () => {
+    openBatch(301);
+    expect(await screen.findByRole("list", { name: "실패한 줄" })).not.toBeNull();
+    expect(screen.queryByRole("button", { name: /이 값으로 고치기$/ })).toBeNull();
+    expect(screen.queryByText(/맨 앞 0이 빠진 번호로 보입니다/)).toBeNull();
+  });
+});
+
+describe("다시 처리할 때의 담당자", () => {
+  const failedContract = () =>
+    buildMockBatch({
+      batchId: 341,
+      targetType: "CONTRACT",
+      status: "COMPLETED",
+      counts: { total: 10, succeeded: 9, failed: 1, skippedDuplicate: 0, unprocessed: 0 },
+      executedAt: "2026-11-09T10:30:00+09:00",
+    });
+
+  it("고르지 않으면 처음 실행할 때의 담당자를 쓰도록 담당자를 보내지 않는다", async () => {
+    migrationState.sessions = true;
+    migrationState.batches.unshift(failedContract());
+    const sent: string[] = [];
+    server.use(
+      http.post("/api/import-batches/:batchId/retry-failed", ({ request }) => {
+        sent.push(new URL(request.url).search);
+      }),
+    );
+    const user = userEvent.setup();
+    openBatch(341);
+    const manager = (await screen.findByLabelText("가져올 계약의 담당자")) as HTMLSelectElement;
+    expect(manager.value).toBe("");
+    expect(within(manager).getByRole("option", { name: "처음 실행할 때의 담당자" })).not.toBeNull();
+    expect(within(manager).queryByRole("option", { name: /대표 \(기본\)/ })).toBeNull();
+    const retry = screen.getByRole("button", { name: "실패한 줄만 다시 처리" });
+    await waitFor(() => expect(retry.hasAttribute("disabled")).toBe(false));
+    await user.click(retry);
+    await waitFor(() => expect(sent).toEqual([""]));
+  });
+});
+
+describe("옮기지 않는 열과 취소되지 않은 계약", () => {
+  function excludedColumn(nonEmptyRows: number) {
+    server.use(
+      http.get("/api/import-batches/:batchId/preservation", () =>
+        HttpResponse.json({
+          completeness: "INCOMPLETE_UNPROCESSED",
+          columns: [
+            {
+              sourceColumn: "계좌번호",
+              disposition: "EXCLUDED",
+              nonEmptyRows,
+              excludedReason: "SENSITIVE",
+            },
+            { sourceColumn: "특이사항", disposition: "EXTRA_INFO", nonEmptyRows: 60 },
+          ],
+        }),
+      ),
+    );
+  }
+
+  async function openPreview(user: ReturnType<typeof userEvent.setup>) {
+    migrationState.batches.unshift(buildMockBatch({ batchId: 342, fileName: "고객.csv" }));
+    openBatch(342);
+    await fillSourceSystem(user);
+    await user.click(screen.getByRole("button", { name: "매핑 확정하고 미리보기" }));
+    const run = await screen.findByRole("button", { name: "가져오기 실행" });
+    await waitFor(() => expect(run.hasAttribute("disabled")).toBe(false));
+    return run;
+  }
+
+  it("값이 있는데 남지 않는 열을 실행 전에 알린다", async () => {
+    migrationState.sessions = true;
+    excludedColumn(12);
+    const user = userEvent.setup();
+    const run = await openPreview(user);
+    expect(screen.getByText(/값이 있지만 사이로에 남지 않는 열이 있습니다/)).not.toBeNull();
+    expect(screen.getByText(/계좌번호 · 값이 있는 12행 · 민감한 개인정보 열/)).not.toBeNull();
+    await user.click(run);
+    expect(
+      within(screen.getByRole("dialog")).getByText(/값이 있는 열 1개는 옮기지 않습니다/),
+    ).not.toBeNull();
+  });
+
+  it("제외한 열이 비어 있으면 알리지 않는다", async () => {
+    migrationState.sessions = true;
+    excludedColumn(0);
+    await openPreview(userEvent.setup());
+    expect(screen.queryByText(/사이로에 남지 않는 열이 있습니다/)).toBeNull();
+  });
+
+  it("취소되지 않은 계약은 계약에 맞는 이유를 보인다", async () => {
+    const batch = buildMockBatch({ batchId: 343, targetType: "CONTRACT", status: "CANCELLED" });
+    batch.detail.cancelSummary = {
+      cancelledCount: 8,
+      notCancelled: [
+        { entityType: "CONTRACT", entityId: 21, reason: "LEGAL_RETENTION" },
+        { entityType: "CONTRACT", entityId: 22, reason: "FOLLOW_UP_EDIT" },
+      ],
+    };
+    migrationState.batches.unshift(batch);
+    openBatch(343);
+    expect(await screen.findByText(/계약 21: 서류가 등록된 계약/)).not.toBeNull();
+    expect(screen.getByText(/계약 22: 가져온 뒤 고쳤거나 보수, 잔금, 업무/)).not.toBeNull();
   });
 });
 

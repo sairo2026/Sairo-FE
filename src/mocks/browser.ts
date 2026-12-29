@@ -114,12 +114,14 @@ function applyStoredPhoneVerification(): void {
   }
 }
 
-/** 계약과 매물 거래 조건 가져오기 점검용. 값이 `enabled`이면 서버가 두 기능을 지원하는 것처럼 응답한다. 기본은 꺼짐이다. */
+/** 계약·매물 거래 조건 가져오기와 전화번호 제안 점검용. 값이 `enabled`이면 서버가 이 기능을 지원하는 것처럼 응답한다. 기본은 꺼짐이다. */
 function applyStoredImportContracts(): void {
   try {
     if (window.localStorage.getItem(IMPORT_CONTRACTS_STORAGE_KEY) !== "enabled") return;
     migrationState.targetTypes = ["CUSTOMER", "PROPERTY", "CONTRACT"];
     migrationState.dealFieldsSupported = true;
+    migrationState.sessions = true;
+    migrationState.phoneSuggestion = true;
   } catch {
     return;
   }

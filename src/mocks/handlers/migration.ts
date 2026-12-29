@@ -38,7 +38,11 @@ export type MockMigrationState = {
   remainingThisMonth: number;
   /** 월 제한이 없는 서버의 응답을 흉내 낸다. 없으면 이 필드를 주지 않는 서버다. */
   monthlyLimitUnlimited?: boolean;
-  /** 서버가 알려 주는 가져올 수 있는 자료 종류. null이면 이 값과 원본 대조 조회가 없는 서버다. */
+  /** 여러 파일 묶음을 받는 서버인지. 원본 대조도 이 서버에만 있다. */
+  sessions: boolean;
+  /** 전화번호의 앞자리 0과 내선을 알아보고 고칠 값을 제안하는 서버인지. */
+  phoneSuggestion: boolean;
+  /** 서버가 알려 주는 가져올 수 있는 자료 종류. null이면 이 값을 보내지 않는 서버다. */
   targetTypes: string[] | null;
   /** 매물의 거래 조건과 담당자를 연결할 수 있는 서버인지. */
   dealFieldsSupported: boolean;
@@ -114,6 +118,8 @@ function initialState(): MockMigrationState {
     callerRole: "OWNER",
     remainingThisMonth: 3,
     monthlyLimitUnlimited: false,
+    sessions: false,
+    phoneSuggestion: false,
     targetTypes: null,
     dealFieldsSupported: false,
     batches: [
@@ -487,7 +493,48 @@ function mockReconciliation(batch: MockBatch): ImportReconciliation {
   };
 }
 
+/** 앞자리 0이 빠진 오류 줄과 내선을 나눈 경고 줄. */
+function phonePreviewRow(number: 1 | 2): PreviewRow {
+  const missingZero = number === 1;
+  return {
+    sourceRowNumber: number + 1,
+    sourceValues: {
+      성명: `고객${number}`,
+      연락처: missingZero ? "1012345678" : "02-1234-5678 내선 123",
+    },
+    normalizedValues: {
+      customerName: `고객${number}`,
+      customerPhone: missingZero ? null : "02-1234-5678",
+      ...(missingZero ? {} : { customerMemo: "연락처(원본값): 02-1234-5678 내선 123" }),
+    },
+    unitConversions: [],
+    relationMatches: [],
+    warnings: [
+      missingZero
+        ? {
+            code: "PHONE_LEADING_ZERO_MISSING",
+            field: "customerPhone",
+            message: "전화번호 맨 앞 0이 빠졌습니다.",
+            severity: "ERROR",
+            suggestedValue: "010-1234-5678",
+          }
+        : {
+            code: "PHONE_EXTENSION_SEPARATED",
+            field: "customerPhone",
+            message: "전화번호에서 내선을 나눴습니다.",
+            severity: "WARNING",
+            suggestedValue: null,
+          },
+    ],
+    duplicateJudgement: "NEW",
+    matchedTargetId: null,
+  };
+}
+
 function previewRow(index: number): PreviewRow {
+  if (migrationState.phoneSuggestion && (index === 0 || index === 1)) {
+    return phonePreviewRow(index === 0 ? 1 : 2);
+  }
   const number = index + 1;
   const hasError = number % 7 === 0;
   const hasWarning = !hasError && number % 5 === 0;
@@ -657,11 +704,12 @@ export const migrationHandlers = [
   http.get("/api/import-batches", () => {
     const blocked = denied();
     if (blocked) return blocked;
-    const body: ImportBatchListResponse & { targetTypes?: string[] } = {
+    const body: ImportBatchListResponse & { targetTypes?: string[]; sessions?: boolean } = {
       items: migrationState.batches.map(toListItem),
       remainingThisMonth: migrationState.remainingThisMonth,
       ...(migrationState.monthlyLimitUnlimited ? { monthlyLimitUnlimited: true } : {}),
       ...(migrationState.targetTypes ? { targetTypes: migrationState.targetTypes } : {}),
+      ...(migrationState.sessions ? { sessions: true } : {}),
     };
     return HttpResponse.json(body);
   }),
@@ -727,7 +775,7 @@ export const migrationHandlers = [
     const blocked = denied();
     if (blocked) return blocked;
     const batch = findBatch(params.batchId);
-    if (!batch || !migrationState.targetTypes) return mockErrors.notFound();
+    if (!batch || !migrationState.sessions) return mockErrors.notFound();
     return HttpResponse.json(mockReconciliation(batch));
   }),
 
@@ -1161,6 +1209,8 @@ function failedRow(batch: MockBatch, row: number) {
   const target = fieldFor(kind);
   const draft = batch.fixes[row]?.[target.field];
   const fixed = isFixed(batch, row);
+  const missingZero = migrationState.phoneSuggestion && kind === "phone";
+  const digits = `${String(row).padStart(2, "0")}345678`;
   const message =
     kind === "email"
       ? "이메일 형식이 올바르지 않습니다."
@@ -1182,7 +1232,7 @@ function failedRow(batch: MockBatch, row: number) {
       ? []
       : [
           {
-            code: "MOCK",
+            code: missingZero ? "PHONE_LEADING_ZERO_MISSING" : "MOCK",
             field: target.field,
             fieldLabel: target.label,
             message,
@@ -1196,8 +1246,11 @@ function failedRow(batch: MockBatch, row: number) {
       {
         field: target.field,
         label: target.label,
-        value: draft ?? target.bad,
+        value: draft ?? (missingZero ? `10${digits}` : target.bad),
         corrected: draft !== undefined,
+        ...(missingZero
+          ? { suggestedValue: `010-${digits.slice(0, 4)}-${digits.slice(4)}` }
+          : {}),
       },
     ],
     readyToRetry: fixed,
