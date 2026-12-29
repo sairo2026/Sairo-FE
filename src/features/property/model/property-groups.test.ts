@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ALL_DONGS, UNKNOWN_DONG, buildingCountText, toDongParam, unitLabel } from "./building";
 import { coverPhotoIdOf, planCoverPhoto } from "./cover-photo";
-import { summarizeAreas } from "./format";
+import { hasAreaFields, summarizeAreas } from "./format";
 
 describe("목록 면적", () => {
   it("입력한 면적만 보여 주고 전용면적이 비면 미입력이라고 알린다", () => {
@@ -17,6 +17,17 @@ describe("목록 면적", () => {
 
   it("모두 비어 있으면 0이나 빈칸 대신 미입력 하나만 둔다", () => {
     expect(summarizeAreas({ exclusiveAreaSqm: null, grossFloorAreaSqm: null })).toEqual(["미입력"]);
+  });
+});
+
+describe("면적 항목이 있는 서버인지", () => {
+  it("다섯 항목 가운데 하나라도 있으면 전용면적이 없어도 면적을 보여 준다", () => {
+    expect(hasAreaFields({})).toBe(false);
+    expect(hasAreaFields({ exclusiveAreaSqm: undefined })).toBe(false);
+    expect(hasAreaFields({ landAreaSqm: null })).toBe(true);
+    expect(hasAreaFields({ supplyAreaSqm: 112.4 })).toBe(true);
+    // 전용면적을 보내지 않은 것과 비어 있는 것은 다르다.
+    expect(summarizeAreas({ supplyAreaSqm: 112.4 })).toEqual(["공급 112.40㎡"]);
   });
 });
 
@@ -75,6 +86,31 @@ describe("대표 사진 순서", () => {
         expect(next.every((item) => item.sortOrder >= 1)).toBe(true);
       }
     }
+  });
+
+  it("몇 번째에서 멈춰도 대표는 지금 대표이거나 고른 사진이다", () => {
+    const cases = [
+      [photo(1, 1), photo(2, 1), photo(3, 5)],
+      [photo(1, 1), photo(2, 1), photo(3, 1), photo(4, 1)],
+      [photo(4, 1), photo(2, 1), photo(3, 1), photo(1, 2)],
+      [photo(1, 0), photo(2, 0), photo(3, 0)],
+    ];
+    for (const photos of cases) {
+      const before = coverPhotoIdOf(photos);
+      for (const { photoId } of photos) {
+        let current = photos;
+        for (const change of planCoverPhoto(photos, photoId)) {
+          current = current.map((item) => (item.photoId === change.photoId ? change : item));
+          expect([before, photoId]).toContain(coverPhotoIdOf(current));
+        }
+        expect(coverPhotoIdOf(current)).toBe(photoId);
+      }
+    }
+    expect(planCoverPhoto([photo(1, 1), photo(2, 1), photo(3, 5)], 3)).toEqual([
+      photo(3, 1),
+      photo(2, 5),
+      photo(1, 5),
+    ]);
   });
 
   it("이미 대표이거나 없는 사진이면 바꾸지 않는다", () => {

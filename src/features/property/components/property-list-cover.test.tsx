@@ -98,7 +98,9 @@ describe("매물 목록의 면적과 대표 사진", () => {
       await screen.findByRole("button", { name: "합성아파트 1201호 대표 사진 확대" }),
     );
     const dialog = within(await screen.findByRole("dialog", { name: "대표 사진" }));
-    fireEvent.error(await dialog.findByAltText("합성아파트 1201호 대표 사진"));
+    const enlarged = await dialog.findByAltText<HTMLImageElement>("합성아파트 1201호 대표 사진");
+    expect(enlarged.src).toBe(absolute("/api/properties/8101/photos/8201/original"));
+    fireEvent.error(enlarged);
     expect(dialog.getByRole("alert").textContent).toContain("사진을 불러오지 못했습니다");
     await user.click(dialog.getByRole("button", { name: "사진 다시 불러오기" }));
     expect(await dialog.findByAltText("합성아파트 1201호 대표 사진")).toBeTruthy();

@@ -56,7 +56,13 @@ import {
   usePropertyCount,
   usePropertySlice,
 } from "../hooks/property-queries";
-import { daysUntil, formatOfferPrice, joinNames, summarizeAreas } from "../model/format";
+import {
+  daysUntil,
+  formatOfferPrice,
+  hasAreaFields,
+  joinNames,
+  summarizeAreas,
+} from "../model/format";
 import {
   AREA_TYPES,
   AREA_TYPE_LABEL,
@@ -649,7 +655,7 @@ function PropertyListBody({
   const rows = query.data?.items ?? [];
   // 응답에 새 항목이 있을 때만 열과 건물별 보기를 보인다. 따로 묻지 않으며, 없는 서버에서는 지금 목록 그대로다.
   const hasCovers = rows.some((row) => row.coverPhoto !== undefined);
-  const hasAreas = rows.some((row) => row.exclusiveAreaSqm !== undefined);
+  const hasAreas = rows.some(hasAreaFields);
   const hasBuildingNames = rows.some((row) => row.buildingName !== undefined);
   const canSelect = !applied.archived;
   // 보관한 매물과 활성 매물만 보는 조건에는 등록할 임시저장 매물이 없다.

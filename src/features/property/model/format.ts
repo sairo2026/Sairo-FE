@@ -88,5 +88,10 @@ export function summarizeAreas(item: AreaValues): string[] {
     return typeof value === "number" ? [`${label} ${formatArea(value)}`] : [];
   });
   if (known.length === 0) return ["미입력"];
-  return typeof item.exclusiveAreaSqm === "number" ? known : ["전용 미입력", ...known];
+  return item.exclusiveAreaSqm === null ? ["전용 미입력", ...known] : known;
+}
+
+/** 응답에 면적 항목이 하나라도 있는지. 항목을 보내지 않는 서버에서는 "미입력"이라고 하지 않는다. */
+export function hasAreaFields(item: AreaValues): boolean {
+  return AREA_FIELDS.some(([, key]) => item[key] !== undefined);
 }

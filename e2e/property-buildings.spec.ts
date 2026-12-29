@@ -33,7 +33,9 @@ test.describe("매물 대표 사진과 건물별 보기", () => {
       await expectNoOverflow(page);
       await enlarge.click();
       const dialog = page.getByRole("dialog", { name: "대표 사진" });
-      await expect(dialog.getByRole("img")).toHaveJSProperty("naturalWidth", 320);
+      // 작은 그림(320px)이 아니라 원본(1600px)을 새로 받아 보여 준다.
+      await expect(dialog.getByRole("img")).toHaveJSProperty("naturalWidth", 1600);
+      await expect(dialog.getByRole("img")).toHaveAttribute("src", /\/photos\/8201\/original$/);
       await dialog.getByRole("button", { name: "닫기" }).click();
 
       await page.getByRole("link", { name: "건물별 보기" }).click();

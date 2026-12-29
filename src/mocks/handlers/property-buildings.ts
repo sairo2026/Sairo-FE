@@ -42,7 +42,7 @@ export function mockBuildingProperties(): PropertyDetailResponse[] {
     objectKey: `properties/${propertyId}/photo-${photoId}.jpg`,
     description,
     sortOrder,
-    url: `/api/properties/${propertyId}/photos/${photoId}/thumbnail`,
+    url: `/api/properties/${propertyId}/photos/${photoId}/original`,
     urlExpiresAt: "2026-11-10T09:10:00+09:00",
   });
   return [
@@ -92,6 +92,13 @@ export function mockBuildingProperties(): PropertyDetailResponse[] {
   ];
 }
 
+function mockImage(width: number, height: number) {
+  return new HttpResponse(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="${width}" height="${height}" fill="#c7d2fe"/></svg>`,
+    { headers: { "Content-Type": "image/svg+xml", "Cache-Control": "private, no-cache" } },
+  );
+}
+
 export const propertyBuildingHandlers = [
   http.get("/api/properties/:propertyId/photos/:photoId/thumbnail", ({ params }) => {
     const exists = getMockPropertyState().properties.some(
@@ -102,11 +109,11 @@ export const propertyBuildingHandlers = [
     if (!isMockPropertyGroupsEnabled() || !exists || params.photoId === "8203") {
       return mockErrors.notFound();
     }
-    return new HttpResponse(
-      '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240"><rect width="320" height="240" fill="#c7d2fe"/></svg>',
-      { headers: { "Content-Type": "image/svg+xml", "Cache-Control": "private, no-cache" } },
-    );
+    return mockImage(320, 240);
   }),
+
+  // 실제 서버의 원본 주소는 저장소의 서명된 주소다. 작은 그림과 구분되도록 크기를 다르게 준다.
+  http.get("/api/properties/:propertyId/photos/:photoId/original", () => mockImage(1600, 1200)),
 
   http.post("/api/property-buildings/slice", async ({ request }) => {
     if (!isMockPropertyGroupsEnabled()) return mockErrors.notFound();
