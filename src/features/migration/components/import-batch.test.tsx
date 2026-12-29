@@ -107,7 +107,7 @@ describe("매핑 검토", () => {
     expect(screen.queryByText("시트를 읽는 중입니다.")).toBeNull();
   });
 
-  it("행 수를 알면 이전 대상 행 수를 보여준다", async () => {
+  it("행 수를 알면 가져올 행 수를 보여준다", async () => {
     openBatch(302);
     await screen.findByText("60행을 가져올 대상으로 읽었습니다.");
   });
@@ -149,7 +149,7 @@ describe("매핑 검토", () => {
     ).not.toBeNull();
   });
 
-  it("고객 이전이면 고객 항목을 고르게 한다", async () => {
+  it("고객 가져오기면 고객 항목을 고르게 한다", async () => {
     openBatch(302);
     expect(await screen.findByLabelText("번호 열에 연결할 사이로 항목")).not.toBeNull();
     cleanup();
@@ -1587,7 +1587,7 @@ describe("실행 결과", () => {
     const cancel = screen.getByRole("button", { name: "가져오기 취소" });
     expect(cancel.hasAttribute("disabled")).toBe(false);
   });
-  it("완료된 이전의 건수와 실패 사유를 보여준다", async () => {
+  it("완료된 가져오기의 건수와 실패 사유를 보여준다", async () => {
     openBatch(301);
     expect(await screen.findByText("실행 결과")).not.toBeNull();
     expect(screen.getByText("55건")).not.toBeNull();

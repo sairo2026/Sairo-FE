@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PaymentEmailNotice } from "./payment-email-notice";
 import { useOfficePayment } from "./use-office-payment";
 import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
@@ -348,13 +348,17 @@ function useRefreshPromotion() {
 /** 확인창에서 본 카드와 결제 직전의 카드가 같은지 비교하는 값. */
 function cardIdentity(subscription: SubscriptionCurrent): string {
   const method = subscription.paymentMethod;
-  return method ? JSON.stringify([method.registeredAt, method.cardIssuer, method.cardLast4]) : "";
+  return method && subscription.readiness.hasBillingKey
+    ? JSON.stringify([method.registeredAt, method.cardIssuer, method.cardLast4])
+    : "";
 }
 
 /** 요금제를 고르고 서버가 정한 계약 문구를 확인한 뒤 신청을 확정한다. 확정은 결제가 아니다. */
 const REFUND_CHECK = "CHECK_REFUND_TERMS_V2";
 const FIRST_PAYMENT_CHECK = "CHECK_FIRST_PAYMENT_V2";
 const CONVERSION_CHECK = "CHECK_CONVERSION_V2";
+const CARD_MISSING =
+  "등록된 카드가 없어 결제를 진행할 수 없습니다. 결제된 금액은 없습니다. 카드를 등록한 뒤 다시 진행해 주세요.";
 const CARD_CHECK_FAILED =
   "결제에 쓸 카드를 확인하지 못해 결제를 보내지 않았습니다. 결제된 금액은 없습니다. 잠시 뒤 다시 눌러 주세요.";
 
@@ -742,16 +746,32 @@ function FirstPaymentStep({
   // 확인창을 열 때와 결제를 보내기 직전에 구독 정보를 새로 읽고, 확인하지 못하면 결제를 보내지 않는다.
   const [reviewedCard, setReviewedCard] = useState("");
   const [cardProblem, setCardProblem] = useState<string>();
-  const readCurrent = () =>
-    client.fetchQuery({
-      queryKey: billingKeys.subscription,
-      queryFn: fetchSubscription,
-      staleTime: 0,
-    });
+  // 이미 진행 중인 조회에 합류하면 카드가 바뀌기 전의 응답을 받을 수 있어, 캐시를 거치지 않고 따로 읽은 뒤 캐시에 반영한다.
+  const readCurrent = async () => {
+    const fresh = await fetchSubscription();
+    await client.cancelQueries({ queryKey: billingKeys.subscription, exact: true });
+    client.setQueryData(billingKeys.subscription, fresh);
+    return fresh;
+  };
+  // 카드를 확인하는 사이 화면을 떠났으면 결제를 새로 보내지 않는다. 이미 보낸 결제의 결과는 공유 잠금이 계속 추적한다.
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const review = useMutation({
     mutationFn: async (next: FirstPaymentRequest) => ({ next, fresh: await readCurrent() }),
     onMutate: () => setCardProblem(undefined),
     onSuccess: ({ next, fresh }) => {
+      // 결제할 카드를 보여 줄 수 없으면 확인창을 열지 않는다. 그사이 등록된 카드로 결제될 수 있다.
+      if (cardIdentity(fresh) === "") {
+        setCardProblem(CARD_MISSING);
+        return;
+      }
+      // 이미 처리 중인 청구가 있으면 구독 화면이 그 상태를 안내한다.
+      if (isPaymentInFlight(fresh)) return;
       setReviewedCard(cardIdentity(fresh));
       setPayment(next);
     },
@@ -760,6 +780,7 @@ function FirstPaymentStep({
   const recheckCard = useMutation({
     mutationFn: async (next: FirstPaymentRequest) => ({ next, fresh: await readCurrent() }),
     onSuccess: ({ next, fresh }) => {
+      if (!mounted.current) return;
       setPayment(null);
       if (cardIdentity(fresh) !== reviewedCard) {
         setCardProblem(

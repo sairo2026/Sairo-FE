@@ -4,10 +4,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import { IMPORT_COPY } from "../model/messages";
 import { ImportGuide } from "./import-guide";
 
-describe("자료 이전 가이드의 연결하지 않은 열 안내", () => {
+describe("자료 가져오기 가이드의 연결하지 않은 열 안내", () => {
   afterEach(cleanup);
 
-  it("열 연결 단계에서 보존 방식을 안내한다고만 하고 이전되지 않는다고 단정하지 않는다", () => {
+  it("열 연결 단계에서 보존 방식을 안내한다고만 하고 가져오지 않는다고 단정하지 않는다", () => {
     render(<ImportGuide targetType="CUSTOMER" />);
 
     expect(screen.getByText(IMPORT_COPY.guideColumnNote)).not.toBeNull();

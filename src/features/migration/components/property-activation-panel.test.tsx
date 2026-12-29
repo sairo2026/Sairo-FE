@@ -149,7 +149,7 @@ it("현재 페이지의 초안만 미리 보고 기존 담당자·주소를 보�
 
 it("404인 기존 서버에는 일괄 작업이나 자동 활성화 안내를 보이지 않는다", async () => {
   open();
-  await screen.findByText(/매물 목록에서 이전된 매물/);
+  await screen.findByText(/매물 목록에서 가져온 매물/);
   expect(screen.queryByText(/활성 등록됩니다/)).toBeNull();
   expect(screen.queryByRole("button", { name: "선택한 매물 미리보기" })).toBeNull();
 });

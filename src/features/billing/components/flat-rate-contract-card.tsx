@@ -20,7 +20,7 @@ import { serverSplitOf } from "../model/amount-breakdown";
 import { describeBillingError } from "../model/messages";
 import { PLAN_LABEL } from "../model/labels";
 import { flatRatePaidConversionKey } from "../api/flat-rate-paid-conversion.api";
-import { launchPaidPromotionKeys } from "../api/launch-paid-promotion.api";
+import { launchPaidPromotionKeys, readLaunchPaidPromotion } from "../api/launch-paid-promotion.api";
 import { quoteTermsPath } from "./flat-rate-quote-card";
 import type { FlatRateAcknowledgement } from "../api/flat-rate-check-items";
 import { FlatRateConsentChecks } from "./flat-rate-consent-checks";
@@ -88,6 +88,9 @@ function terms(
   ];
 }
 
+/** 정상 요금 계약을 확정하기 전에 출시 프로모션 자격 때문에 멈춘 이유. 문구를 그대로 보인다. */
+class PromotionCheckError extends Error {}
+
 /**
  * 유료 정액 계약을 대표가 견적 수락과 별도로 다시 확인하는 카드. 서버가 기능을 열지 않았고 확정 기록도 없으면 아무것도 보이지 않는다.
  * 확정은 금액·정원·약관·첫 청구 가능일·확정 문구를 기록할 뿐 청구서, 결제, 결제수단 사용을 시작하지 않는다.
@@ -105,14 +108,26 @@ export function FlatRateContractCard({ quoteId }: { quoteId?: string }) {
   // 거절 뒤 다시 읽었더니 확정할 내용이 없어져 카드가 사라져도 이유는 남긴다.
   const [stale, setStale] = useState(false);
   const confirm = useMutation({
-    mutationFn: ({
+    mutationFn: async ({
       offer,
       acknowledgement,
     }: {
       offer: FlatRateContractOffer;
       acknowledgement: FlatRateAcknowledgement;
-    }) =>
-      confirmFlatRateContract(
+    }) => {
+      // 화면을 열어 둔 사이 출시 프로모션이 열렸을 수 있다. 정상 요금 계약을 확정하면 할인 자격을 잃으므로 직전에 다시 확인한다.
+      const promotion = await readLaunchPaidPromotion(null).catch(() => {
+        throw new PromotionCheckError(
+          "출시 프로모션 신청 가능 여부를 확인하지 못해 계약을 확정하지 않았습니다. 잠시 뒤 다시 시도해 주세요.",
+        );
+      });
+      if (promotion?.enabled && promotion.state === "ELIGIBLE") {
+        client.setQueryData(launchPaidPromotionKeys.status(null), promotion);
+        throw new PromotionCheckError(
+          "할인된 첫 결제 금액으로 시작할 수 있는 출시 프로모션이 열려 있어 정상 요금 계약을 확정하지 않았습니다. 구독·결제 화면에서 출시 프로모션을 신청해 주세요.",
+        );
+      }
+      return confirmFlatRateContract(
         offer,
         acknowledgement,
         keys.keyFor({
@@ -121,7 +136,8 @@ export function FlatRateContractCard({ quoteId }: { quoteId?: string }) {
           termsContentHash: offer.termsContentHash,
           acknowledgement,
         }),
-      ),
+      );
+    },
     onSuccess: (contract) => {
       keys.discard();
       setStale(false);
@@ -207,12 +223,14 @@ export function FlatRateContractCard({ quoteId }: { quoteId?: string }) {
   if (!offer) return null;
   const termsUrl = quoteTermsPath(offer.termsUrl);
   const failure = confirm.error
-    ? confirm.error instanceof ApiError && STALE_OFFER_CODES.includes(confirm.error.code ?? "")
-      ? "화면에 보인 내용이 최신 내용과 달라 확정하지 못했습니다. 내용을 새로 불러왔으니 다시 확인해 주세요."
-      : describeBillingError(
-          confirm.error,
-          "계약 내용을 확정하지 못했습니다. 잠시 뒤에 다시 시도해 주세요.",
-        )
+    ? confirm.error instanceof PromotionCheckError
+      ? confirm.error.message
+      : confirm.error instanceof ApiError && STALE_OFFER_CODES.includes(confirm.error.code ?? "")
+        ? "화면에 보인 내용이 최신 내용과 달라 확정하지 못했습니다. 내용을 새로 불러왔으니 다시 확인해 주세요."
+        : describeBillingError(
+            confirm.error,
+            "계약 내용을 확정하지 못했습니다. 잠시 뒤에 다시 시도해 주세요.",
+          )
     : null;
 
   return (

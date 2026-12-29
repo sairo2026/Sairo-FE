@@ -283,7 +283,7 @@ describe("미연결 열 보존(서버가 지원할 때)", () => {
 });
 
 describe("구버전 서버(보존 미지원)", () => {
-  it("보존한다고 표시하지 않고 보내지도 않으며 이전되지 않는다고 알린다", async () => {
+  it("보존한다고 표시하지 않고 보내지도 않으며 가져오지 않는다고 알린다", async () => {
     migrationState.extraInfoSupported = false;
     const seen = captureMapping();
     const user = userEvent.setup();
@@ -366,7 +366,7 @@ describe("가져오기 결과의 보존 현황", () => {
     expect(screen.getByRole("button", { name: "실패한 줄만 다시 처리" })).not.toBeNull();
   });
 
-  it("모두 이전됐고 서버가 COMPLETE라고 할 때만 완료라고 알린다", async () => {
+  it("모두 가져왔고 서버가 COMPLETE라고 할 때만 완료라고 알린다", async () => {
     completedBatch({ failed: 0, unprocessed: 0 }, false);
     openBatch(310);
     await screen.findByText("원본의 업무정보를 모두 가져왔습니다.");

@@ -54,7 +54,7 @@ async function firstFailedRow(): Promise<HTMLElement> {
   return within(list).getAllByRole("listitem")[0] as HTMLElement;
 }
 
-describe("이전 결과 줄별 구분", () => {
+describe("가져오기 결과 줄별 구분", () => {
   it("성공과 실패 건수를 한 문장으로 먼저 알려 준다", async () => {
     openBatch();
     expect(

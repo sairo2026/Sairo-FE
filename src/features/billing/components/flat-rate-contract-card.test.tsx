@@ -96,6 +96,40 @@ describe("유료 정액 계약 확정 카드", () => {
     },
   );
 
+  it("확정 직전에 출시 프로모션이 열려 있거나 확인하지 못하면 정상 요금 계약을 보내지 않는다", async () => {
+    const user = userEvent.setup();
+    let unavailable = true;
+    let posted = 0;
+    status({ enabled: true, contract: null, offer, chargeEnabled: false });
+    server.use(
+      http.get("/api/subscriptions/launch-paid-promotion", () =>
+        unavailable
+          ? HttpResponse.json({ code: "INTERNAL_ERROR", message: "x" }, { status: 500 })
+          : HttpResponse.json({
+              enabled: true,
+              state: "ELIGIBLE",
+              cardReady: false,
+              reconsentRequired: false,
+              firstPaymentRequiresExplicitAction: true,
+            }),
+      ),
+      http.post(PATH, () => {
+        posted += 1;
+        return HttpResponse.json(contract);
+      }),
+    );
+    renderOffice(<FlatRateContractCard />, { role: "OWNER" });
+    await checkBoth(user);
+    await user.click(screen.getByRole("button", { name: "계약 내용 확정 기록" }));
+    expect(
+      await screen.findByText(/신청 가능 여부를 확인하지 못해 계약을 확정하지/),
+    ).not.toBeNull();
+    unavailable = false;
+    await user.click(screen.getByRole("button", { name: "계약 내용 확정 기록" }));
+    expect(await screen.findByText(/출시 프로모션이 열려 있어 정상 요금 계약을/)).not.toBeNull();
+    expect(posted).toBe(0);
+  });
+
   it("V2에 필수 확인 항목이 없으면 구버전 확인으로 진행하지 않는다", async () => {
     status({
       enabled: true,

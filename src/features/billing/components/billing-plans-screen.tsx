@@ -126,24 +126,28 @@ function PlanContract({
   quoteId: string | undefined;
   onAccepted: (quoteId: string) => void;
 }) {
-  const promotion = useLaunchPaidPromotion();
+  const promotion = useLaunchPaidPromotion(null, true, true);
   if (promotion.isPending) return null;
   if (promotion.isError) {
+    // 새 계약은 막되 이미 확정한 계약 기록은 계속 볼 수 있게 한다.
     return (
-      <Card title="출시 프로모션 확인">
-        <p role="alert" className="mb-3 text-caption text-ink-2">
-          출시 프로모션 신청 가능 여부를 확인하지 못했습니다. 할인 자격을 잃지 않도록 확인한 뒤에
-          요금제 계약을 보여 드립니다.
-        </p>
-        <Button
-          variant="outlined"
-          size="sm"
-          isLoading={promotion.isFetching}
-          onClick={() => void promotion.refetch()}
-        >
-          다시 확인
-        </Button>
-      </Card>
+      <>
+        <Card title="출시 프로모션 확인">
+          <p role="alert" className="mb-3 text-caption text-ink-2">
+            출시 프로모션 신청 가능 여부를 확인하지 못했습니다. 할인 자격을 잃지 않도록 확인한 뒤에
+            요금제 계약을 보여 드립니다.
+          </p>
+          <Button
+            variant="outlined"
+            size="sm"
+            isLoading={promotion.isFetching}
+            onClick={() => void promotion.refetch()}
+          >
+            다시 확인
+          </Button>
+        </Card>
+        <FlatRateContractCard />
+      </>
     );
   }
   if (promotion.data?.enabled && promotion.data.state === "ELIGIBLE") {

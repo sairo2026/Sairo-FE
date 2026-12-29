@@ -975,7 +975,7 @@ test("구글 시트 CSV: 자동 매핑 → 실행 → 건수 대사 → 실패�
   }
 });
 
-test("원본 100열의 실패한 줄을 내려받아 고친 뒤 새 파일로 한 번만 이전한다", async ({
+test("원본 100열의 실패한 줄을 내려받아 고친 뒤 새 파일로 한 번만 가져온다", async ({
   browser,
 }) => {
   test.skip(process.env.NEXT_PUBLIC_IMPORT_RETRY_CSV !== "enabled", "재업로드용 CSV 미개방");
@@ -1187,7 +1187,7 @@ test("구글 시트·엑셀 xlsx: 시트 고르기 → 직접 매핑 → 앞자�
     expect.soft(line?.[7]).toBe(failedRow.issues.map((issue) => issue.fix).join(" / "));
     evidence("xlsx 실패한 줄", { cause: line?.[6] });
 
-    // 앞자리 0을 되살려 고치고 재처리하면 3건 모두 이전된다.
+    // 앞자리 0을 되살려 고치고 재처리하면 3건 모두 가져온다.
     const item = failedItems(page).filter({ hasText: `파일 ${c.fileRow}행` });
     const fixedPhone = "010-3200-2003";
     await item.getByLabel("연락처").fill(fixedPhone);
