@@ -10,6 +10,7 @@ import {
   buildSubscription,
   openMockPaidPromotion,
   resetBillingState,
+  setMockPaidPromotion,
 } from "@/mocks/handlers/billing";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
@@ -177,6 +178,12 @@ describe("정상 요금 첫 결제 안내", () => {
     // 서버가 주는 마감 시각은 초 단위다.
     const endsAt = Math.ceil(Date.now() / 1000) * 1000 + 1_000;
     openMockPaidPromotion(Date.now(), { applicationEndsAtMs: endsAt });
+    server.use(
+      http.get("/api/subscriptions/launch-paid-promotion", () => {
+        if (Date.now() >= endsAt) setMockPaidPromotion({ policyStatus: "CLOSED" });
+        return undefined;
+      }),
+    );
     renderOffice(<SubscriptionScreen />, { role: "OWNER" });
     expect(await screen.findByRole("heading", { name: "출시 프로모션" })).not.toBeNull();
     expect(screen.queryByText("요금제를 골라 주세요")).toBeNull();
