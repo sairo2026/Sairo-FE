@@ -58,7 +58,13 @@ import {
 } from "../model/launch-paid-promotion-copy";
 import { promotionBoundaryDelay } from "../model/promotion-boundary";
 import { amountWithSplitText, resolveAmountSplit, serverSplitOf } from "../model/amount-breakdown";
-import { promotionDate, promotionLastDay } from "./paid-promotion-summary";
+import {
+  promotionDate,
+  promotionEnd,
+  promotionLastDay,
+  promotionPeriod,
+} from "./paid-promotion-summary";
+import { CardRegistrationClosedNote } from "./card-registration-closed-note";
 import { PurchasePolicyLinks } from "./purchase-policy-links";
 
 const VERIFYING_POLL_MS = 10_000;
@@ -253,19 +259,19 @@ function ScheduleView({ schedule, monthly }: { schedule: PromotionSchedule; mont
       </div>
       <p className="text-caption leading-6 text-ink-2">
         {schedule.confirmed
-          ? "첫 결제가 승인된 시각을 기준으로 확정된 날짜입니다. 날짜는 서울 시간 기준입니다."
-          : "지금 첫 결제를 승인한다고 가정한 날짜입니다. 실제 날짜는 첫 결제가 승인된 시각을 기준으로 확정됩니다. 날짜는 서울 시간 기준입니다."}
+          ? "첫 결제가 승인된 시각을 기준으로 확정된 일정입니다. 날짜와 시각은 서울 시간 기준입니다."
+          : "지금 첫 결제를 승인한다고 가정한 일정입니다. 실제 날짜와 시각은 첫 결제가 승인된 시각을 기준으로 확정됩니다. 서울 시간 기준입니다."}
       </p>
       <DetailList
         layout="stacked"
         items={[
           {
             label: "할인 결제 기간",
-            value: `${promotionDate(schedule.paidPeriodStartsAt)} ~ ${promotionDate(schedule.paidPeriodEndsAt)}`,
+            value: promotionPeriod(schedule.paidPeriodStartsAt, schedule.paidPeriodEndsAt),
           },
           {
             label: "무료 기간",
-            value: `${promotionDate(schedule.paidPeriodEndsAt)} ~ ${promotionDate(schedule.freePeriodEndsAt)}`,
+            value: promotionPeriod(schedule.paidPeriodEndsAt, schedule.freePeriodEndsAt),
             emphasis: true,
           },
           {
@@ -524,7 +530,7 @@ function EligibleStep({ data, current }: { data: LaunchPaidPromotion; current: b
               value: `${promotionDate(policy.applicationStartsAt)} ~ ${promotionLastDay(policy.applicationEndsAt)}`,
             },
             ...(policy.firstPaymentDeadlineAt
-              ? [{ label: "첫 결제 기한", value: promotionDate(policy.firstPaymentDeadlineAt) }]
+              ? [{ label: "첫 결제 기한", value: promotionEnd(policy.firstPaymentDeadlineAt) }]
               : []),
             ...(typeof policy.remainingCapacity === "number"
               ? [{ label: "남은 정원", value: `${policy.remainingCapacity}곳` }]
@@ -631,6 +637,12 @@ function EligibleStep({ data, current }: { data: LaunchPaidPromotion; current: b
           {confirm.error ? (
             <FormAlert variant="notice">{promotionErrorCopy(confirm.error, "contract")}</FormAlert>
           ) : null}
+          {/* 서버 체크 문구에 "첫 결제를 승인"이 들어 있어, 체크하면 바로 결제된다고 읽지 않도록 먼저 알린다. */}
+          <p className="text-body font-semibold text-ink">
+            아래 항목에 동의하고 신청을 확정해도 지금은 결제되지 않습니다. 카드 등록과 결제 조건
+            동의를 마친 뒤, 마지막 단계에서 대표가 첫 결제 금액을 확인하고 결제 버튼을 눌러야
+            결제됩니다.
+          </p>
           <PromotionChecks
             key={JSON.stringify([offer, preview, checkRevision])}
             checkItems={offer.checkItems}
@@ -643,9 +655,6 @@ function EligibleStep({ data, current }: { data: LaunchPaidPromotion; current: b
               if (!confirm.isPending) confirm.mutate(contractBody(offer, acknowledgements));
             }}
           />
-          <MutedNote>
-            신청을 확정해도 결제되지 않습니다. 첫 결제는 마지막 단계에서 직접 승인합니다.
-          </MutedNote>
         </div>
       ) : null}
     </div>
@@ -1077,7 +1086,7 @@ function ContractSummary({ contract }: { contract: PromotionContract }) {
         ...amountItems(contract),
         { label: "신청 확정 시각", value: formatSeoulDateTime(contract.confirmedAt) },
         ...(contract.firstPaymentDeadlineAt
-          ? [{ label: "첫 결제 기한", value: promotionDate(contract.firstPaymentDeadlineAt) }]
+          ? [{ label: "첫 결제 기한", value: promotionEnd(contract.firstPaymentDeadlineAt) }]
           : []),
       ]}
     />
@@ -1105,7 +1114,7 @@ function BenefitPeriod({ data }: { data: LaunchPaidPromotion }) {
           items={[
             {
               label: "무료 종료일",
-              value: promotionDate(schedule.freePeriodEndsAt),
+              value: promotionEnd(schedule.freePeriodEndsAt),
               emphasis: true,
             },
             {
@@ -1294,7 +1303,10 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
         PRE_PAYMENT_STATES.includes(state) ? (
           <ContractSummary contract={contract} />
         ) : null}
-        {state === "CARD_REQUIRED" ? (
+        {state === "CARD_REQUIRED" && subscription.readiness.cardRegistrationAvailable === false ? (
+          <CardRegistrationClosedNote readiness={subscription.readiness} />
+        ) : null}
+        {state === "CARD_REQUIRED" && subscription.readiness.cardRegistrationAvailable !== false ? (
           <div className="flex flex-col gap-3">
             <p role="status" className="text-caption text-ink-2">
               첫 결제에 쓸 카드를 등록해 주세요. 카드를 등록해도 결제되지 않습니다. 등록을 마치면 이

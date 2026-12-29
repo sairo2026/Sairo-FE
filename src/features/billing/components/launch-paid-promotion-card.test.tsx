@@ -620,6 +620,29 @@ describe("출시 유료 프로모션 카드", () => {
     ).not.toBeNull();
   });
 
+  it("서버가 카드 등록을 막으면 등록을 요청하지 않고 이유와 문의 경로만 보인다", async () => {
+    const user = userEvent.setup();
+    prePayment(false);
+    billingState.subscription = {
+      ...billingState.subscription,
+      readiness: {
+        ...billingState.subscription.readiness,
+        cardRegistrationAvailable: false,
+        cardRegistrationBlockedReason: "FEATURE_NOT_OPEN",
+      },
+    };
+    openMockPaidPromotion();
+    show();
+    await confirmPlan(user, "프로");
+    const card = await promotionCard();
+    expect(await within(card).findByText(/카드 등록이 열려 있지 않습니다/)).not.toBeNull();
+    expect(
+      within(card).getByRole("link", { name: "이용 가능 시점 문의하기" }).getAttribute("href"),
+    ).toBe("/support");
+    expect(within(card).queryByText(/카드를 등록해 주세요/)).toBeNull();
+    expect(within(card).queryByRole("link", { name: "카드 등록" })).toBeNull();
+  });
+
   it("결제 확인창을 연 뒤 카드가 바뀌거나 확인하지 못하면 결제를 보내지 않는다", async () => {
     const user = userEvent.setup();
     prePayment(true);
@@ -1032,6 +1055,9 @@ describe("출시 유료 프로모션 카드", () => {
     // 좌석 약정이 없어도(LEGACY) 프로모션 정원을 서비스 이용 인원 카드에 보인다.
     expect(screen.queryByText("정액제 사용자 정원 계약은 아직 적용되지 않았습니다.")).toBeNull();
     expect(within(again).getByText("정상 요금 결제 재개 예정일")).not.toBeNull();
+    // 할인 결제 기간의 끝과 무료 기간의 시작은 같은 시각이므로 날짜만 겹쳐 보이지 않게 시각과 "전까지"를 쓴다.
+    const paid = within(again).getByText("할인 결제 기간").nextElementSibling?.textContent ?? "";
+    expect(paid).toMatch(/(오전|오후) \d{1,2}:\d{2}부터 .+(오전|오후) \d{1,2}:\d{2} 전까지$/);
     expect(within(again).getAllByText("무료 기간").length).toBeGreaterThan(0);
     expect(within(again).getByLabelText("확정 일정")).not.toBeNull();
     expect(within(again).queryByRole("button", { name: "신청 철회" })).toBeNull();

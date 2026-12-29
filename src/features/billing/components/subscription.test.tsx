@@ -411,6 +411,28 @@ describe("구독 현황", () => {
     expect(screen.getByRole("link", { name: "카드 등록" })).not.toBeNull();
   });
 
+  it.each([
+    ["FEATURE_NOT_OPEN", /카드 등록이 열려 있지 않습니다/],
+    ["PAYMENT_SYSTEM_UNAVAILABLE", /결제 시스템을 이용할 수 없습니다/],
+  ])("서버가 카드 등록을 막으면(%s) 등록 버튼 대신 이유를 보인다", async (reason, copy) => {
+    billingState.subscription = buildSubscription({
+      status: "PRE_PAYMENT",
+      paymentMethod: null,
+      readiness: {
+        hasBillingKey: false,
+        hasValidConsent: false,
+        cardRegistrationAvailable: false,
+        cardRegistrationBlockedReason: reason,
+      },
+    });
+    show();
+    expect((await screen.findAllByText(copy)).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("link", { name: /^카드 등록/ })).toBeNull();
+    expect(
+      screen.getAllByRole("link", { name: "이용 가능 시점 문의하기" })[0]?.getAttribute("href"),
+    ).toBe("/support");
+  });
+
   it("준비가 끝나면 필요 표시와 경고를 숨긴다", async () => {
     billingState.subscription = buildSubscription({
       readiness: { hasBillingKey: true, hasValidConsent: true },
@@ -436,7 +458,7 @@ describe("구독 현황", () => {
     const user = userEvent.setup();
     show();
     expect(await screen.findByText(/실제 청구가 시작된 것이 아닙니다/)).not.toBeNull();
-    expect(screen.getByText(/결제 전 상태 시작 2027-01-09 00:00/)).not.toBeNull();
+    expect(screen.getByText(/2027-01-09 00:00부터 결제를 기다리고 있습니다/)).not.toBeNull();
     expect(screen.queryByText("결제 기한")).toBeNull();
     const pay = screen.getByRole("button", { name: "지금 결제" });
     await waitFor(() => expect(pay).toHaveProperty("disabled", false));
@@ -1723,7 +1745,7 @@ describe("구독 흐름 보완", () => {
     billingState.subscription = buildSubscription({ status: "PRE_PAYMENT" });
     const user = userEvent.setup();
     show();
-    await user.click(await screen.findByRole("button", { name: "구독 해지" }));
+    await user.click(await screen.findByRole("button", { name: "결제하지 않고 해지" }));
     expect((await screen.findByRole("dialog")).textContent).toContain("지금 바로 종료됩니다");
   });
 
@@ -1815,6 +1837,12 @@ describe("유료 이어가기와 구독 화면", () => {
       expect(screen.queryByText(/39,900원/)).toBeNull();
       expect(screen.getByRole("button", { name: "지금 결제" })).toHaveProperty("disabled", true);
       expect(screen.queryByRole("link", { name: "구독 구매 동의하기" })).toBeNull();
+      // 서버가 이용 인원으로 계산한 구간을 고른 요금제처럼 보이지 않는다.
+      expect(screen.getByText(/요금제 선택 전 · 현재 이용 인원 \d+명/)).not.toBeNull();
+      expect(screen.getByText(/아직 확정한 요금제가 없어/)).not.toBeNull();
+      expect(screen.getByRole("link", { name: "요금제 안내" }).getAttribute("href")).toBe(
+        "/billing/plans",
+      );
     },
   );
 
@@ -1837,6 +1865,8 @@ describe("유료 이어가기와 구독 화면", () => {
     await waitFor(() =>
       expect(queryClient.getQueryState(flatRatePaidConversionKey)?.status).toBe("error"),
     );
+    expect(await screen.findByText(/결제 조건을 불러오지 못해/)).not.toBeNull();
+    expect(screen.queryByText(/아직 확정한 요금제가 없어/)).toBeNull();
     allowRead = true;
     await user.click(screen.getByRole("button", { name: "결제 조건 다시 확인" }));
     await waitFor(() => expect(button).toHaveProperty("disabled", false));

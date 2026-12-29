@@ -86,8 +86,6 @@ describe("이용 상태별 탭", () => {
     ["PAYMENT_OVERDUE", "AGENT", ["settlements", "members"]],
     ["PAYMENT_OVERDUE", "DEPUTY", ["members"]],
     ["VERIFIED_UNPAID", "OWNER", ["members", "verification", "billing"]],
-    ["VERIFIED_UNPAID", "AGENT", []],
-    ["VERIFIED_UNPAID", "DEPUTY", []],
     ["AUTH_REVOKED", "OWNER", ["verification", "billing"]],
   ];
   it.each(cases)("%s 상태의 %s에게 사무소 관리 탭은 %j", (condition, role, expected) => {
@@ -100,11 +98,55 @@ describe("이용 상태별 탭", () => {
     expect(office?.href).toBe("/members");
   });
 
-  it("열 수 있는 탭이 없어도 역할에 맞는 부모 메뉴는 남긴다", () => {
-    const keys = menuFor("AGENT", "VERIFIED_UNPAID").map((item) => item.key);
-    expect(keys).toContain("office");
-    expect(keys).toContain("data");
-    expect(menuFor("DEPUTY", "VERIFIED_UNPAID").map((item) => item.key)).not.toContain("data");
+  const FULL = [
+    "home",
+    "properties",
+    "customers",
+    "coordinations",
+    "contracts",
+    "data",
+    "office",
+    "help",
+  ];
+  const DEPUTY_MENU = ["home", "coordinations", "office", "help"];
+  const menus: Array<[AccessCondition, OfficeRole, string[]]> = [
+    ["ACTIVE", "OWNER", FULL],
+    ["ACTIVE", "AGENT", FULL],
+    ["ACTIVE", "DEPUTY", DEPUTY_MENU],
+    ["PAYMENT_OVERDUE", "OWNER", FULL],
+    ["PAYMENT_OVERDUE", "AGENT", FULL],
+    ["PAYMENT_OVERDUE", "DEPUTY", DEPUTY_MENU],
+    ["VERIFIED_UNPAID", "OWNER", ["office", "help"]],
+    ["VERIFIED_UNPAID", "AGENT", ["help"]],
+    ["VERIFIED_UNPAID", "DEPUTY", ["help"]],
+    ["AUTH_REVOKED", "OWNER", ["office", "help"]],
+    ["AUTH_REVOKED", "AGENT", ["help"]],
+    ["AUTH_REVOKED", "DEPUTY", ["help"]],
+  ];
+  it.each(menus)(
+    "%s 상태의 %s에게 보이는 메뉴는 %j이고 모두 접근 정책이 연다",
+    (condition, role, expected) => {
+      const menu = menuFor(role, condition);
+      expect(menu.map((item) => item.key)).toEqual(expected);
+      const hrefs = menu.flatMap((item) => [
+        item.href,
+        ...(item.tabs ?? []).map((tab) => tab.href),
+      ]);
+      const blocked = hrefs.filter(
+        (href) => decideAccess(context(condition, role), href).kind !== "allow",
+      );
+      expect(blocked).toEqual([]);
+    },
+  );
+
+  it("결제 전 대표는 해지·환불·자료 반환 화면을 열 수 있고 업무 화면은 계속 막힌다", () => {
+    const owner = context("VERIFIED_UNPAID", "OWNER");
+    for (const path of ["/billing", "/billing/refunds", "/billing/return-guide", "/support"]) {
+      expect([path, decideAccess(owner, path).kind]).toEqual([path, "allow"]);
+    }
+    for (const path of ["/home", "/properties", "/customers", "/coordinations", "/contracts"]) {
+      expect([path, decideAccess(owner, path).kind]).not.toEqual([path, "allow"]);
+    }
   });
 });
 
