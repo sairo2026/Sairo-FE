@@ -36,7 +36,7 @@ import {
   excludeReasonOptions,
   initialState,
   isSensitiveColumn,
-  lacksDealFields,
+  missingDealFields,
   rowHint,
   rowStatus,
   selectableFields,
@@ -260,6 +260,7 @@ function MappingForm({
   }
 
   const preserves = supportsExtraInfo(data);
+  const dealFields = missingDealFields(data);
   const fields = selectableFields(data);
   const reasonOptions = excludeReasonOptions(data);
 
@@ -306,11 +307,9 @@ function MappingForm({
       <p className="text-caption text-ink-2">
         {preserves ? IMPORT_COPY.preserveDefaultHint : IMPORT_COPY.legacyUnmappedHint}
       </p>
-      {lacksDealFields(data) ? (
+      {dealFields.length > 0 ? (
         <FormNotice announce={false}>
-          {preserves
-            ? IMPORT_COPY.propertyFieldsMissing.preserved
-            : IMPORT_COPY.propertyFieldsMissing.dropped}
+          {IMPORT_COPY.propertyFieldsMissing(dealFields, preserves)}
         </FormNotice>
       ) : null}
       <div className="overflow-x-auto rounded-control border border-line">
