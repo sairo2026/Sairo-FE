@@ -81,6 +81,29 @@ describe("목록 검색창 자동 검색", () => {
     expect(onAutoSearch).not.toHaveBeenCalled();
   });
 
+  it("찾던 말을 한 글자만 남기면 이전 검색을 풀고, 한 글자로 찾는 방법을 안내한다", () => {
+    const hint = /한 글자로 찾으려면 검색을 눌러 주세요/;
+    type("국민");
+    wait(300);
+    expect(onAutoSearch.mock.calls).toEqual([["국민"]]);
+    expect(screen.queryByText(hint)).toBeNull();
+    type("국");
+    expect(screen.getByText(hint)).toBeTruthy();
+    wait(299);
+    expect(onAutoSearch).toHaveBeenCalledTimes(1);
+    wait(1);
+    expect(onAutoSearch.mock.calls).toEqual([["국민"], [""]]);
+    type("군");
+    wait(1_000);
+    expect(onAutoSearch).toHaveBeenCalledTimes(2);
+    fireEvent.submit(screen.getByRole("search"));
+    expect(onSearch.mock.calls).toEqual([["군"]]);
+    expect(screen.queryByText(hint)).toBeNull();
+    type("굴");
+    wait(300);
+    expect(onAutoSearch.mock.calls).toEqual([["국민"], [""], [""]]);
+  });
+
   it("모두 지우면 바로 빈 검색어로 되돌리고, 밖에서 초기화하면 예약한 검색을 버린다", () => {
     type("국민");
     type("");
