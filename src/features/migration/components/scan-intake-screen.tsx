@@ -259,7 +259,7 @@ function ScanReview({
               issues: [
                 ...item.issues,
                 typeof crypto === "undefined" || !crypto.subtle
-                  ? "SHA-256 계산을 지원하지 않는 환경입니다. HTTPS 또는 localhost에서 열어 주세요."
+                  ? "이 브라우저에서는 파일을 확인할 수 없습니다. 최신 브라우저에서 사이로 주소로 다시 열어 주세요."
                   : "파일을 읽지 못했습니다. 다시 선택해 주세요.",
               ],
             });

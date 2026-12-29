@@ -3,6 +3,7 @@ import type { SubprocessingStatus } from "../api/subprocessing-consent.api";
 import type { NotOpenState } from "../model/consent-model";
 import { SUBPROCESSING_COPY as COPY } from "../model/copy";
 import { ALLOWED_TASKS_TITLE, allowedTaskLabels } from "../model/restriction";
+import { AllowedTaskList } from "./allowed-task-list";
 
 /**
  * 재위탁 동의를 아직 받을 수 없는데 서버가 제한 중이라고 알린 사무소에 보이는 안내.
@@ -30,11 +31,7 @@ export function NotOpenNotice({
       {labels.length > 0 ? (
         <>
           <p className="font-semibold">{ALLOWED_TASKS_TITLE}</p>
-          <ul className="flex list-disc flex-col gap-0.5 pl-5">
-            {labels.map((task) => (
-              <li key={task}>{task}</li>
-            ))}
-          </ul>
+          <AllowedTaskList labels={labels} />
         </>
       ) : null}
     </section>

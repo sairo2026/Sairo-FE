@@ -98,6 +98,13 @@ describe("서비스 이용 화면", () => {
     expect(screen.getByRole("button", { name: "다시 시도" })).not.toBeNull();
   });
 
+  it("위탁 업체 목록의 버전과 시행 날짜 자리를 채우고 중괄호를 보이지 않는다", async () => {
+    supportInquiryState.policyBody = "시행 버전 {버전} / 시행일 {시행일}\n\n목록 본문";
+    renderOffice(<SupportHubScreen />, { role: "OWNER" });
+    expect(await screen.findByText(/^시행 버전 .+ \/ 시행일 \d{4}-\d{2}-\d{2}$/)).not.toBeNull();
+    expect(document.body.textContent).not.toMatch(/[{}]/);
+  });
+
   it("게시된 위탁 업체 문서가 없으면 안내한다", async () => {
     supportInquiryState.policyBody = null;
     renderOffice(<SupportHubScreen />, { role: "OWNER" });

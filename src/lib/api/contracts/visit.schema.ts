@@ -103,7 +103,7 @@ export const AssistantNoticeConfirmResponseSchema = z.object({
   missingExceptionReason: z.string().nullable().optional(),
   followupAction: z.string().nullable().optional(),
   recordedAt: z.iso.datetime({ offset: true }),
-  recordedByMembershipId: z.number(),
+  recordedByMembershipId: z.number().nullish(),
   confirmedByMembershipId: z.number().nullable().optional(),
   confirmedAt: z.string().nullable().optional(),
   supervisorAdditionalNotice: z.string().nullable().optional(),
@@ -563,7 +563,7 @@ export const AssistantNoticeResponseSchema = z.object({
   missingExceptionReason: z.string().nullable().optional(),
   followupAction: z.string().nullable().optional(),
   recordedAt: z.iso.datetime({ offset: true }),
-  recordedByMembershipId: z.number(),
+  recordedByMembershipId: z.number().nullish(),
   confirmedByMembershipId: z.number().nullable().optional(),
   confirmedAt: z.iso.datetime({ offset: true }).nullable().optional(),
 });
@@ -1253,7 +1253,7 @@ export const ApproverProfileCloseResponseSchema = z.object({
 export type ApproverProfileCloseResponse = z.infer<typeof ApproverProfileCloseResponseSchema>;
 
 export const ApproverProfileResponseSchema = z.object({
-  profileId: z.number(),
+  profileId: z.number().nullish(),
   maskedPhone: z.string(),
   createdAt: z.iso.datetime({ offset: true }),
   lastLoginAt: z.iso.datetime({ offset: true }),
@@ -1263,7 +1263,7 @@ export const ApproverProfileResponseSchema = z.object({
 export type ApproverProfileResponse = z.infer<typeof ApproverProfileResponseSchema>;
 
 export const ApproverSessionResponseSchema = z.object({
-  profileId: z.number(),
+  profileId: z.number().nullish(),
   maskedPhone: z.string(),
   sessionIdleTimeoutMinutes: z.number(),
   sessionExpiresAt: z.iso.datetime({ offset: true }),
@@ -1312,14 +1312,15 @@ export type GuestConsentPurposeCode = (typeof GUEST_CONSENT_PURPOSES)[number];
 
 export const GuestConsentPurposeStateSchema = z.object({
   purposeCode: z.string(),
-  requirement: z.string(),
+  // 화면이 표시하지 않는 구분값·문구 상태·해시는 서버가 없애도 되도록 선택값으로 받는다.
+  requirement: z.string().optional(),
   state: z.enum(["NOT_CONSENTED", "CONSENTED", "WITHDRAWN", "RECONSENT_REQUIRED"]),
   effective: z.boolean(),
   copy: z.object({
     version: z.string(),
-    status: z.string(),
+    status: z.string().optional(),
     text: z.string(),
-    sha256: z.string(),
+    sha256: z.string().nullish(),
   }),
   providerListVersion: z.string().nullable().optional(),
   providerScope: z.string().optional(),
@@ -1413,8 +1414,8 @@ export const ApproverConditionUpsertRequestSchema = z.object({
 export type ApproverConditionUpsertRequest = z.infer<typeof ApproverConditionUpsertRequestSchema>;
 
 export const ApproverConditionResponseSchema = z.object({
-  conditionId: z.number(),
-  approvalId: z.number(),
+  conditionId: z.number().nullish(),
+  approvalId: z.number().nullish(),
   versionNo: z.number(),
   status: z.enum(["ACTIVE", "SUPERSEDED"]),
   appliesFrom: z.iso.datetime({ offset: true }),
@@ -1521,7 +1522,7 @@ export const ApproverVisitRequestCompareResponseSchema = z.object({
         .optional(),
     }),
   ),
-  trustPolicyVersion: z.string(),
+  trustPolicyVersion: z.string().nullish(),
   trustAsOf: z.iso.datetime({ offset: true }),
   unconfirmedIndicators: z.array(z.unknown()),
   privacyNotice: z.object({
@@ -1542,7 +1543,7 @@ export const ApproverSelectionRequestSchema = z.object({
 export type ApproverSelectionRequest = z.infer<typeof ApproverSelectionRequestSchema>;
 
 export const ApproverSelectionResponseSchema = z.object({
-  selectionId: z.number(),
+  selectionId: z.number().nullish(),
   requestId: z.number(),
   requestStatus: z.enum(["CONFIRMED", "REVALIDATION_FAILED"]),
   revalidation: z.object({
@@ -1595,7 +1596,7 @@ export const VisitAccessRevocationResponseSchema = z.object({
   officeId: z.number(),
   revokedAt: z.iso.datetime({ offset: true }),
   revocationRecordedAt: z.iso.datetime({ offset: true }),
-  revokedByUserId: z.number(),
+  revokedByUserId: z.number().nullish(),
   status: z.string(),
   version: z.number(),
 });

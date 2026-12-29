@@ -506,7 +506,7 @@ describe("OfficeAccessShell", () => {
       within(tabs)
         .getAllByRole("link")
         .map((link) => link.textContent),
-    ).toEqual(["월말결산", "구성원", "사무소 정보", "인증 상태", "구독·결제"]);
+    ).toEqual(["월말결산", "구성원", "업무 현황", "사무소 정보", "인증 상태", "구독·결제"]);
     expect(within(tabs).getByRole("link", { name: "구독·결제" }).getAttribute("aria-current")).toBe(
       "page",
     );

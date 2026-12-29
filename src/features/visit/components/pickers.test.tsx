@@ -205,6 +205,28 @@ describe("방문 조율 고객 선택", () => {
     expect(onChange.mock.calls[0]?.[0]).toMatchObject({ name: "김수요" });
   });
 
+  it("이름과 끝자리가 한 후보로 묶여 보이도록 후보 사이를 선으로 나눈다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<CustomerHarness />, { role: "OWNER" });
+    await user.type(customerInput(), "김수요");
+    const option = (await screen.findAllByRole("option", { name: /김수요/ }))[0] as HTMLElement;
+    expect(option.textContent).toMatch(/김수요끝자리 \d{4}/);
+    expect(option.closest("ul")?.className).toContain("divide-y");
+  });
+
+  it("결과가 없으면 다시 찾는 방법과 기존 목록을 먼저 알려 중복 등록을 부르지 않는다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<CustomerHarness />, { role: "OWNER" });
+    await user.type(customerInput(), "없는이름");
+    const guide = await screen.findByText(/일치하는 고객 후보가 없습니다/);
+    expect(guide.textContent).toMatch(
+      /이름 일부나 연락처 뒤 네 자리로 다시 찾아 보세요.*보관한 고객은 검색되지 않습니다.*등록한 적이 없는 고객만 새로 등록/,
+    );
+    expect(screen.getByRole("link", { name: "고객 목록에서 확인" }).getAttribute("href")).toBe(
+      "/customers",
+    );
+  });
+
   it("고객 등록 링크는 검색 결과와 관계없이 항상 보인다", () => {
     renderOffice(<CustomerHarness />, { role: "OWNER" });
     expect(screen.getByRole("link", { name: "고객 등록하기" }).getAttribute("href")).toBe(

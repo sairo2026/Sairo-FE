@@ -23,6 +23,7 @@ import { visitApproverHandlers } from "./visit-approver";
 import { visitReviewHandlers } from "./visit-review";
 import { visitStaffHandlers } from "./visit-staff";
 import { workHandlers } from "./work";
+import { workSharingHandlers } from "./work-sharing";
 import { contractHandlers } from "./contract";
 import { contractExtraHandlers } from "./contract-extra";
 import { contractNoticeHandlers } from "./contract-notices";
@@ -77,6 +78,7 @@ export const handlers = [
   ...visitCobrokerageHandlers,
   ...visitReviewHandlers,
   ...workHandlers,
+  ...workSharingHandlers,
   ...contractHandlers,
   ...contractExtraHandlers,
   ...contractNoticeHandlers,
