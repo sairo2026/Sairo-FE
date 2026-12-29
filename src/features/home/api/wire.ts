@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { HomeSummaryResponseSchema } from "@/lib/api/contracts/work.schema";
+import { HomeSummaryResponseSchema, TaskListResponseSchema } from "@/lib/api/contracts/work.schema";
 
 /** 후속업무의 contractId는 서버 배포 순서에 따라 빠진 응답이 올 수 있어 선택으로 받는다. */
 const FollowupTaskWireSchema = HomeSummaryResponseSchema.shape.openFollowupTasks.element.extend({
@@ -15,7 +15,7 @@ export type HomeSummary = z.infer<typeof HomeSummaryWireSchema>;
 
 /**
  * 홈 한눈에 보기의 한 줄. 서버가 항목을 더할 수 있으므로 모르는 kind·reason도 받아 두고 화면에서 고른다.
- * kind가 VISIT·VISIT_REQUEST이면 parentId가 방문 조율 번호다.
+ * kind가 VISIT·VISIT_REQUEST이면 parentId가, COORDINATION이면 id가 방문 조율 번호다.
  */
 const OverviewItemSchema = z.object({
   kind: z.string(),
@@ -27,6 +27,9 @@ const OverviewItemSchema = z.object({
   subtitle: z.string().nullish(),
   status: z.string().nullish(),
   reason: z.string().nullish(),
+  /** 자동으로 생긴 업무의 출처. 원본을 볼 수 없으면 sourceId가 null이고, 이전 응답에는 없다. */
+  sourceType: z.string().nullish(),
+  sourceId: z.number().nullish(),
   assigneeMembershipId: z.number().nullish(),
   assigneeName: z.string().nullish(),
 });
@@ -49,6 +52,9 @@ export const HomeOverviewWireSchema = z.object({
   recent: OverviewSectionSchema,
 });
 export type HomeOverview = z.infer<typeof HomeOverviewWireSchema>;
+
+/** 업무 한 건. 목록의 한 줄과 같은 필드다. */
+export const TaskDetailWireSchema = TaskListResponseSchema.shape.items.element;
 
 export const HomeCalendarWireSchema = z.object({
   date: z.iso.date(),

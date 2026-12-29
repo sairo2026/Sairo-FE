@@ -528,6 +528,13 @@ export const workHandlers = [
     return HttpResponse.json({ ...created, sourceId: null }, { status: 201 });
   }),
 
+  http.get("/api/tasks/:taskId", ({ params }) => {
+    // 번호가 아닌 하위 주소는 다른 처리기에 맡긴다.
+    if (!/^\d+$/.test(String(params.taskId))) return undefined;
+    const task = visibleTasks().find((item) => String(item.taskId) === params.taskId);
+    return task ? HttpResponse.json(task) : mockErrors.notFound();
+  }),
+
   http.patch("/api/tasks/:taskId", async ({ request, params }) => {
     // 백엔드 컨트롤러는 업무를 찾기 전에 If-Match 헤더부터 파싱한다.
     const expectedVersion = parseIfMatch(request.headers.get("If-Match"));

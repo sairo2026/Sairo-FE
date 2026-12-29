@@ -160,7 +160,7 @@ describe("홈 한눈에 보기", () => {
           item({ kind: "CUSTOMER", id: 11 }),
           item({ kind: "PROPERTY", id: 12 }),
           item({ kind: "CONTRACT", id: 13 }),
-          item({ kind: "VISIT", id: 805 }),
+          item({ kind: "COORDINATION", id: 805, parentId: null, title: "시험 고객" }),
         ],
         hasMore: false,
       },
@@ -262,7 +262,7 @@ describe("홈 한눈에 보기", () => {
       recent: {
         items: [
           item({ kind: "CONTRACT", id: 13, title: "계약 항목" }),
-          item({ kind: "VISIT", id: 805, title: "방문 항목" }),
+          item({ kind: "COORDINATION", id: 805, title: "방문 항목" }),
         ],
         hasMore: false,
       },
@@ -277,6 +277,70 @@ describe("홈 한눈에 보기", () => {
     expect(await screen.findByRole("region", { name: "방문 조율 현황" })).not.toBeNull();
     expect(screen.queryByText(/계약 만기/)).toBeNull();
     expect(screen.queryByText(/후속업무/)).toBeNull();
+  });
+
+  it("계약에서 생긴 업무는 그 계약으로 보내고, 원본을 볼 수 없거나 방문에서 생긴 업무는 창으로 연다", async () => {
+    setMockWorkFeatures({ homeOverview: true });
+    setMockHomeOverview({
+      today: {
+        items: [
+          item({
+            kind: "TASK",
+            id: 1,
+            title: "잔금",
+            sourceType: "CONTRACT_BALANCE",
+            sourceId: 61,
+          }),
+          item({
+            kind: "TASK",
+            id: 2,
+            title: "만기",
+            sourceType: "CONTRACT_MATURITY",
+            sourceId: null,
+          }),
+          item({ kind: "TASK", id: 3, title: "안내", sourceType: "VISIT", sourceId: 5001 }),
+          item({ kind: "TASK", id: 4, title: "이전 응답" }),
+        ],
+        hasMore: false,
+      },
+    });
+    renderOffice(<HomeScreen />, { role: "OWNER" });
+    const card = await region("오늘 일정과 업무");
+    expect(
+      within(card)
+        .getAllByRole("link")
+        .map((link) => link.getAttribute("href")),
+    ).toEqual(["/contracts/61"]);
+    expect(within(card).getAllByRole("button")).toHaveLength(3);
+  });
+
+  it.each([
+    ["한 건 조회가 있는 서버에서는 그 업무만 받아", true, "GET /api/tasks/6001", "GET /api/tasks"],
+    ["한 건 조회가 없는 서버에서는 목록에서 찾아", false, "GET /api/tasks", "GET /api/tasks/6001"],
+  ])("%s 창을 연다", async (_name, taskDetail, used, unused) => {
+    setMockWorkFeatures({ homeOverview: true, taskDetail });
+    renderOffice(<HomeScreen />, { role: "OWNER" });
+    const card = await region("오늘 일정과 업무");
+    await userEvent
+      .setup()
+      .click(within(card).getByRole("button", { name: /방문 안내 문자 확인/ }));
+    expect(await screen.findByRole("dialog")).not.toBeNull();
+    expect(count(used)).toBe(1);
+    expect(count(unused)).toBe(0);
+  });
+
+  it("한 건 조회에서 볼 수 없는 업무이면 창 대신 이유를 알린다", async () => {
+    setMockWorkFeatures({ homeOverview: true, taskDetail: true });
+    setMockHomeOverview({
+      today: { items: [item({ kind: "TASK", id: 999, title: "사라진 업무" })], hasMore: false },
+    });
+    renderOffice(<HomeScreen />, { role: "OWNER" });
+    const card = await region("오늘 일정과 업무");
+    await userEvent.setup().click(within(card).getByRole("button", { name: /사라진 업무/ }));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "업무 정보를 불러오지 못했습니다",
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("업무를 누르면 저장된 값을 채운 창이 열린다", async () => {

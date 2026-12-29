@@ -7,7 +7,7 @@ import { getMockPropertyState } from "./property";
 import { getMockWorkState, visibleMockTasks } from "./work";
 import type { MockTask } from "./work";
 
-type Recent = { targetType: string; targetId: number };
+type Recent = { targetType: string; targetId: number; at?: string };
 
 let recent: Recent[] = [];
 let override: Partial<HomeOverview> = {};
@@ -18,7 +18,7 @@ export function setMockHomeOverview(next: Partial<HomeOverview>): void {
 }
 
 export function getMockRecentViews(): readonly Recent[] {
-  return recent;
+  return recent.map(({ targetType, targetId }) => ({ targetType, targetId }));
 }
 
 export function resetMockHomeOverview(): void {
@@ -42,12 +42,20 @@ function toTaskItem(task: MockTask, today: string): OverviewItem {
     subtitle: task.relatedCustomerName ?? task.relatedPropertyName ?? null,
     status: task.status,
     reason: task.dueDate < today ? "OVERDUE" : "DUE_TODAY",
+    sourceType: task.sourceType,
+    sourceId: task.sourceId ?? null,
     assigneeMembershipId: task.assigneeMembershipId,
     assigneeName: task.assigneeName,
   };
 }
 
-function toRecentItem({ targetType, targetId }: Recent): OverviewItem {
+function toRecentItem({ targetType, targetId, at }: Recent): OverviewItem {
+  // 방문은 VISIT으로 기록하지만 방문 조율로 돌려준다.
+  if (targetType === "VISIT") {
+    const visit = getMockWorkState().todayVisits.find((item) => item.coordinationId === targetId);
+    const title = visit?.customerName ?? null;
+    return { kind: "COORDINATION", id: targetId, parentId: null, at, title };
+  }
   const customer = getMockCustomerState().customers.find((item) => item.customerId === targetId);
   const property = getMockPropertyState().properties.find((item) => item.propertyId === targetId);
   const title =
@@ -55,8 +63,8 @@ function toRecentItem({ targetType, targetId }: Recent): OverviewItem {
       ? customer?.name
       : targetType === "PROPERTY"
         ? property?.name
-        : `${targetType === "CONTRACT" ? "계약" : "방문 조율"} ${targetId}`;
-  return { kind: targetType, id: targetId, title: title ?? null };
+        : `계약 ${targetId}`;
+  return { kind: targetType, id: targetId, at, title: title ?? null };
 }
 
 const section = (items: OverviewItem[], limit: number) => ({
@@ -109,7 +117,8 @@ export const homeOverviewHandlers = [
     const { targetType, targetId } = (await request.json()) as Recent;
     if (isDeputyCaller() && targetType !== "VISIT") return mockErrors.forbidden();
     const isSame = (item: Recent) => item.targetType === targetType && item.targetId === targetId;
-    recent = [{ targetType, targetId }, ...recent.filter((item) => !isSame(item))].slice(0, 50);
+    const at = new Date().toISOString();
+    recent = [{ targetType, targetId, at }, ...recent.filter((item) => !isSame(item))].slice(0, 50);
     return new HttpResponse(null, { status: 204 });
   }),
 ];

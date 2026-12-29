@@ -18,6 +18,7 @@ export const WORK_FEATURES = [
   "openTasks",
   "inquiryStatus",
   "recordScope",
+  "taskDetail",
 ] as const;
 
 export type WorkFeature = (typeof WORK_FEATURES)[number];

@@ -39,9 +39,16 @@ export function overviewBadge(item: OverviewItem): { label: string; tone: BadgeT
   );
 }
 
-/** 이 항목을 여는 주소. 업무는 창으로 열고, 모르는 종류는 열 수 없으므로 null이다. */
-export function overviewHref(item: OverviewItem, isRecent = false): string | null {
+/**
+ * 이 항목을 여는 주소. null이면 업무는 창으로 열고, 모르는 종류는 열 수 없다.
+ * 계약에서 생긴 업무는 그 계약으로 보낸다. 방문에서 생긴 업무의 원본 번호는 방문 일정 항목이라 열 화면이 없다.
+ */
+export function overviewHref(item: OverviewItem): string | null {
   switch (item.kind) {
+    case "TASK":
+      return item.sourceType?.startsWith("CONTRACT_") && item.sourceId
+        ? `/contracts/${item.sourceId}`
+        : null;
     case "CUSTOMER":
       return `/customers/${item.id}`;
     case "PROPERTY":
@@ -51,9 +58,8 @@ export function overviewHref(item: OverviewItem, isRecent = false): string | nul
     case "COORDINATION":
       return `/coordinations/${item.id}`;
     case "VISIT":
-      if (item.parentId) return `/coordinations/${item.parentId}`;
-      // 최근 연 방문은 방문 조율 번호로 기록한다. 그 밖의 방문 번호는 조율 번호가 아니다.
-      return isRecent ? `/coordinations/${item.id}` : "/coordinations";
+      // 방문 일정 항목 번호로는 열 수 없어 조율 번호가 없으면 목록으로 보낸다.
+      return item.parentId ? `/coordinations/${item.parentId}` : "/coordinations";
     case "VISIT_REQUEST":
       return item.parentId ? coordinationRequestsPath(item.parentId) : "/coordinations";
     default:
@@ -82,7 +88,9 @@ export function overviewResult(item: OverviewItem): string | null {
 export function overviewForRole(overview: HomeOverview, isDeputy: boolean): HomeOverview {
   if (!isDeputy) return overview;
   const keep = (items: OverviewItem[]) =>
-    items.filter((item) => !CLOSED_TO_DEPUTY.includes(item.kind));
+    items.filter(
+      (item) => !CLOSED_TO_DEPUTY.includes(item.kind) && !item.sourceType?.startsWith("CONTRACT_"),
+    );
   const section = (value: HomeOverview["today"]) => ({ ...value, items: keep(value.items) });
   return {
     ...overview,

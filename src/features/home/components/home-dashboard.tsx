@@ -15,8 +15,9 @@ import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { useWorkFeature } from "@/shared/session/work-features";
 import type { HomeSummary } from "../api/wire";
-import { useHomeSummary, useIsEmptyOffice, useTasks } from "../hooks/home-queries";
+import { useHomeSummary, useIsEmptyOffice, useTaskDetail, useTasks } from "../hooks/home-queries";
 import { settleFocus } from "@/shared/lib/settle-focus";
 import { judgeTaskReload } from "../model/task-reload";
 import type { TaskReload } from "../model/task-reload";
@@ -99,7 +100,15 @@ function StatCard({
 }
 
 export function TaskOpener({ taskId, onClose }: { taskId: number; onClose: () => void }) {
-  const query = useTasks({ status: "TODO", page: 0, size: 100 });
+  // 한 건 조회가 없는 서버에서는 미완료 업무의 앞 100건에서 찾는다.
+  const detailStatus = useWorkFeature("taskDetail").status;
+  const hasDetail = detailStatus === "on";
+  const listQuery = useTasks(
+    { status: "TODO", page: 0, size: 100 },
+    detailStatus === "off" || detailStatus === "failed",
+  );
+  const detailQuery = useTaskDetail(taskId, hasDetail);
+  const query = hasDetail ? detailQuery : listQuery;
   // 처음 연 뒤에는 창이 업무를 직접 쥔다. 목록이 다시 받아져도 사용자 동작 없이 입력이 바뀌지 않는다.
   const [opened, setOpened] = useState<TaskItem | null>(null);
   const [gone, setGone] = useState(false);
@@ -125,7 +134,9 @@ export function TaskOpener({ taskId, onClose }: { taskId: number; onClose: () =>
   return (
     <TaskOpenerAlert>
       {gone
-        ? "이 업무가 삭제되었거나 더 이상 미완료 목록에 없어 창을 닫았습니다."
+        ? hasDetail
+          ? "이 업무가 삭제되었거나 더 이상 볼 수 없어 창을 닫았습니다."
+          : "이 업무가 삭제되었거나 더 이상 미완료 목록에 없어 창을 닫았습니다."
         : "업무 정보를 불러오지 못했습니다."}{" "}
       <button type="button" className="underline clickable-link" onClick={onClose}>
         닫기

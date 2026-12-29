@@ -321,7 +321,7 @@ function OverviewRow({
   onOpenTask: (taskId: number) => void;
 }) {
   const badge = overviewBadge(item);
-  const href = overviewHref(item, isRecent);
+  const href = overviewHref(item);
   const details = [
     isRecent ? null : overviewWhen(item, today),
     item.subtitle,
@@ -345,7 +345,7 @@ function OverviewRow({
       ) : null}
     </>
   );
-  if (item.kind === "TASK") {
+  if (item.kind === "TASK" && href === null) {
     return (
       <button
         type="button"

@@ -7,7 +7,12 @@ import {
 import type { TaskCreateRequest, TaskUpdateRequest } from "@/lib/api/contracts/work.schema";
 import type { PageSize } from "@/lib/api/contracts/pagination";
 import { apiFetch, withQuery } from "@/shared/api/client";
-import { HomeCalendarWireSchema, HomeOverviewWireSchema, HomeSummaryWireSchema } from "./wire";
+import {
+  HomeCalendarWireSchema,
+  HomeOverviewWireSchema,
+  HomeSummaryWireSchema,
+  TaskDetailWireSchema,
+} from "./wire";
 
 export type TaskListParams = {
   status?: string;
@@ -76,6 +81,11 @@ export function listTasks(params: TaskListParams, signal?: AbortSignal) {
     schema: TaskListResponseSchema,
     signal,
   });
+}
+
+/** 업무 한 건. 서버에 기능(taskDetail)이 있을 때만 부른다. 볼 수 없거나 없는 업무는 모두 404다. */
+export function getTask(taskId: number, signal?: AbortSignal) {
+  return apiFetch(`/api/tasks/${taskId}`, { schema: TaskDetailWireSchema, signal });
 }
 
 export function createTask(request: TaskCreateRequest) {

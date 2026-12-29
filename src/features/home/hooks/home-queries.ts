@@ -7,11 +7,13 @@ import { listCustomerSlice } from "@/features/customer/api/customer.api";
 import { customerKeys } from "@/features/customer/hooks/customer-queries";
 import { usePropertySlice } from "@/features/property/hooks/property-queries";
 import { apiFetch } from "@/shared/api/client";
+import { isApiStatus } from "@/shared/lib/api-messages";
 import {
   HOME_CALENDAR_VISIT_PAGE,
   getHomeCalendar,
   getHomeOverview,
   getHomeSummary,
+  getTask,
   listNotifications,
   listTasks,
 } from "../api/home.api";
@@ -26,6 +28,7 @@ export const homeKeys = {
   myMembership: ["home", "my-membership"] as const,
   /** 모든 업무 목록 조회의 공통 접두어. 어떤 조건의 목록이든 한 번에 다시 받는다. */
   taskLists: ["home", "tasks"] as const,
+  task: (taskId: number) => ["home", "tasks", "detail", taskId] as const,
   tasks: (params: TaskListParams) => ["home", "tasks", params] as const,
   notifications: (params: NotificationListParams) => ["home", "notifications", params] as const,
   unreadNotificationCount: ["home", "notifications", "unread-count"] as const,
@@ -138,6 +141,22 @@ export function useTasks(params: TaskListParams, enabled = true) {
   return useQuery({
     queryKey: homeKeys.tasks(params),
     queryFn: ({ signal }) => listTasks(params, signal),
+    enabled,
+  });
+}
+
+/** 업무 한 건을 목록과 같은 모양으로 받는다. 없거나 볼 수 없는 업무(404)는 빈 목록이다. */
+export function useTaskDetail(taskId: number, enabled: boolean) {
+  return useQuery({
+    queryKey: homeKeys.task(taskId),
+    queryFn: async ({ signal }) => {
+      try {
+        return { items: [await getTask(taskId, signal)] };
+      } catch (error) {
+        if (isApiStatus(error, 404)) return { items: [] };
+        throw error;
+      }
+    },
     enabled,
   });
 }
