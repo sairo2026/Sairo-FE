@@ -52,11 +52,12 @@ export const MOCK_WORK_SHARING_STORAGE_KEY = "sairo-mock-work-sharing";
 
 /** 모의 서버가 공유 업무 기능을 제공하게 하고, 대표가 만든 공유 업무 하나를 둔다. 첫 화면이 열리기 전에 적용한다. */
 export async function useMockWorkSharing(page: Page, role: "OWNER" | "AGENT"): Promise<void> {
-  await useMockOfficeRole(page, role);
-  await page.addInitScript(([key, value]) => window.localStorage.setItem(key, value), [
-    MOCK_WORK_SHARING_STORAGE_KEY,
-    role,
-  ] as const);
+  await page.addInitScript(
+    ({ keys, value }) => {
+      for (const key of keys) window.localStorage.setItem(key, value);
+    },
+    { keys: [MOCK_ROLE_STORAGE_KEY, MOCK_WORK_SHARING_STORAGE_KEY], value: role },
+  );
 }
 
 export const MOCK_ROLE_STORAGE_KEY = "sairo-mock-office-role";

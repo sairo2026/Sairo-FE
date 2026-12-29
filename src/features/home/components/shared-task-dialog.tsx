@@ -73,10 +73,8 @@ export function SharedTaskDialog({ onClose, onCreated }: SharedTaskDialogProps) 
   const ready = isFreshQuery(members) && isFreshQuery(me);
   const failed = (members.isError && !members.isFetching) || (me.isError && !me.isFetching);
   // 만든 사람은 서버가 참여자에 더하므로 고를 사람에서 뺀다.
-  const candidates =
-    ready && me.data
-      ? (members.data ?? []).filter((item) => item.membershipId !== me.data.membershipId)
-      : [];
+  const myId = me.data?.membershipId;
+  const candidates = ready ? (members.data ?? []).filter((item) => item.membershipId !== myId) : [];
 
   /** 이름이 같은 구성원이 있으면 번호를 붙여 구분한다. */
   function candidateLabel(member: { membershipId: number; displayName: string }): string {
