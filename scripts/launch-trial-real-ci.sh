@@ -427,7 +427,7 @@ if ((status == 0 && public_entry_status != 0)); then
 fi
 if ((baseline_status == 0)) && [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
   [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
-  run_browser_specs e2e-real/bulk-activate.spec.ts || status=$?
+  run_browser_specs e2e-real/staff-import.spec.ts || status=$?
   # 나머지 업무 여정은 실행 52429156850에서 같은 코드로 통과했다. 이 시험 브랜치에서는 다시 돌리지 않는다.
   exit "$status"
   run_browser_specs e2e-real/journeys-work.spec.ts e2e-real/journeys-roles.spec.ts \
