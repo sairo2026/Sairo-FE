@@ -620,6 +620,29 @@ describe("출시 유료 프로모션 카드", () => {
     ).not.toBeNull();
   });
 
+  it("서버가 카드 등록을 막으면 등록을 요청하지 않고 이유와 문의 경로만 보인다", async () => {
+    const user = userEvent.setup();
+    prePayment(false);
+    billingState.subscription = {
+      ...billingState.subscription,
+      readiness: {
+        ...billingState.subscription.readiness,
+        cardRegistrationAvailable: false,
+        cardRegistrationBlockedReason: "FEATURE_NOT_OPEN",
+      },
+    };
+    openMockPaidPromotion();
+    show();
+    await confirmPlan(user, "프로");
+    const card = await promotionCard();
+    expect(await within(card).findByText(/카드 등록이 열려 있지 않습니다/)).not.toBeNull();
+    expect(
+      within(card).getByRole("link", { name: "이용 가능 시점 문의하기" }).getAttribute("href"),
+    ).toBe("/support");
+    expect(within(card).queryByText(/카드를 등록해 주세요/)).toBeNull();
+    expect(within(card).queryByRole("link", { name: "카드 등록" })).toBeNull();
+  });
+
   it("결제 확인창을 연 뒤 카드가 바뀌거나 확인하지 못하면 결제를 보내지 않는다", async () => {
     const user = userEvent.setup();
     prePayment(true);

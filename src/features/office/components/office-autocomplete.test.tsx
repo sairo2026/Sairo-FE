@@ -1117,8 +1117,8 @@ describe("이전 서버 응답의 정규화와 수동 검색 결과 보호", () 
 describe("대표 사무소 등록의 등록관청 선택과 같은 이름 안내", () => {
   async function toDetailsStep(user: ReturnType<typeof userEvent.setup>) {
     renderOffice(<OfficeRegistrationForm />);
-    await user.type(screen.getByLabelText("중개사무소 사업자등록번호"), "1234567890");
-    await user.type(screen.getByLabelText("중개사무소 개설등록번호"), "11110-2026-00002");
+    await user.type(screen.getByLabelText(/^중개사무소 사업자등록번호/), "1234567890");
+    await user.type(screen.getByLabelText(/^중개사무소 개설등록번호/), "11110-2026-00002");
   }
 
   it("등록관청은 지역에서 골라 구청·시청 이름을 채우고 직접 고칠 수 있다", async () => {
@@ -1135,25 +1135,25 @@ describe("대표 사무소 등록의 등록관청 선택과 같은 이름 안내
   it("등록 중 입력한 이름의 사무소가 이미 있으면 알려 주되 등록을 막지는 않는다", async () => {
     const user = userEvent.setup();
     await toDetailsStep(user);
-    await user.type(screen.getByLabelText("중개사무소 등록관청"), "서울특별시 종로구");
+    await user.type(screen.getByLabelText(/^중개사무소 등록관청/), "서울특별시 종로구");
     await user.click(screen.getByRole("button", { name: "다음" }));
-    await user.type(await screen.findByLabelText("사무소명"), "땡땡");
+    await user.type(await screen.findByLabelText(/^사무소명/), "땡땡");
     const notice = await screen.findByText(/이미 등록된 사무소일 수 있습니다/);
     expect(notice).not.toBeNull();
     expect(screen.getByRole("link", { name: "기존 사무소 참여하기" }).getAttribute("href")).toBe(
       "/office/join",
     );
     // 안내가 있어도 입력 칸과 제출은 그대로 쓸 수 있다.
-    expect(screen.getByLabelText("사무소 대표자명")).not.toBeNull();
+    expect(screen.getByLabelText(/^사무소 대표자명/)).not.toBeNull();
   });
 
   it("같은 이름 조회가 실패해도 등록 입력을 방해하지 않는다", async () => {
     setMockOfficeState({ searchFailure: "server-error" });
     const user = userEvent.setup();
     await toDetailsStep(user);
-    await user.type(screen.getByLabelText("중개사무소 등록관청"), "서울특별시 종로구");
+    await user.type(screen.getByLabelText(/^중개사무소 등록관청/), "서울특별시 종로구");
     await user.click(screen.getByRole("button", { name: "다음" }));
-    await user.type(await screen.findByLabelText("사무소명"), "땡땡");
+    await user.type(await screen.findByLabelText(/^사무소명/), "땡땡");
     await new Promise((resolve) => setTimeout(resolve, 600));
     expect(screen.queryByText(/이미 등록된 사무소일 수 있습니다/)).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();

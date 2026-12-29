@@ -1,6 +1,9 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { OfficeRegistrationStatusResponse } from "@/lib/api/contracts/office.schema";
+import { ApiError } from "@/shared/api/api-error";
+import { isRetryEligible } from "@/shared/api/error-kind";
 import { authContextQueryKey } from "@/shared/session/auth-context-key";
 import {
   fetchCurrentOffice,
@@ -39,15 +42,31 @@ export const officeKeys = {
   transferStatus: (id: number) => ["office", "transfer", id] as const,
 };
 
+/**
+ * 심사 상태를 다시 읽을 간격(ms). 마지막으로 확인한 상태가 심사 중이면 일시적인 실패 뒤에도 이어서 읽되,
+ * 서버가 기다리라고 한 시간보다 먼저 보내지 않는다. 권한 회수처럼 다시 읽어도 풀리지 않는 오류에서는 멈춘다.
+ */
+function reviewPollInterval(
+  state: {
+    data: OfficeRegistrationStatusResponse | null | undefined;
+    error: unknown;
+    errorUpdatedAt: number;
+  },
+  now: number,
+): number | false {
+  if (state.data?.status !== "PENDING_REVIEW") return false;
+  if (state.error && !isRetryEligible(state.error)) return false;
+  const waitSeconds = state.error instanceof ApiError ? (state.error.retryAfterSeconds ?? 0) : 0;
+  const remaining = state.errorUpdatedAt + waitSeconds * 1000 - now;
+  return remaining > 0 ? Math.max(remaining, 1_000) : REVIEW_POLL_MS;
+}
+
 export function useLatestRegistration() {
   return useQuery({
     queryKey: officeKeys.registration,
     queryFn: fetchLatestRegistration,
     // 심사는 운영자가 다른 곳에서 끝낸다. 심사 중에 열어 둔 화면이 보완 요청·반려를 스스로 보여 주도록 다시 읽는다.
-    refetchInterval: ({ state }) =>
-      state.status === "success" && state.data?.status === "PENDING_REVIEW"
-        ? REVIEW_POLL_MS
-        : false,
+    refetchInterval: ({ state }) => reviewPollInterval(state, new Date().getTime()),
   });
 }
 
