@@ -2,9 +2,10 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { PaymentEmailNotice } from "./payment-email-notice";
 import { useOfficePayment } from "./use-office-payment";
+import { trackMemberSession, useRequestScope } from "../hooks/use-request-scope";
 import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { DetailList, MutedNote } from "@/shared/components/feedback/page-parts";
@@ -55,16 +56,26 @@ import { promotionDate, promotionLastDay } from "./paid-promotion-summary";
 import { PurchasePolicyLinks } from "./purchase-policy-links";
 
 const VERIFYING_POLL_MS = 10_000;
+const OPENING_POLL_MS = 30_000;
 
-export function useLaunchPaidPromotion(plan: PromotionPlanCode | null = null, enabled = true) {
+export function useLaunchPaidPromotion(
+  plan: PromotionPlanCode | null = null,
+  enabled = true,
+  awaitOpening = false,
+) {
   return useQuery({
     queryKey: launchPaidPromotionKeys.status(plan),
     queryFn: () => readLaunchPaidPromotion(plan),
     enabled,
     retry: false,
-    // 결제사 확인 중에는 결과가 바뀔 때까지 주기적으로 다시 읽는다.
-    refetchInterval: (query) =>
-      query.state.data?.state === "PAYMENT_VERIFYING" ? VERIFYING_POLL_MS : false,
+    // 결제사 확인 중에는 결과가 바뀔 때까지 주기적으로 다시 읽는다. 결제 전 화면을 열어 둔 사이 사무소 결제가 개방되면
+    // 새로고침 없이 신청 카드가 나오도록 아직 신청할 수 없는 동안에도 다시 읽는다.
+    refetchInterval: ({ state: { data } }) => {
+      if (data?.state === "PAYMENT_VERIFYING") return VERIFYING_POLL_MS;
+      // 한 번 읽은 뒤의 일시적인 실패로 멈추지 않는다. 처음부터 읽지 못했으면 data가 없어 되풀이하지 않는다.
+      const closed = data === null || (data?.state === "NOT_AVAILABLE" && !data.contract);
+      return awaitOpening && closed ? OPENING_POLL_MS : false;
+    },
   });
 }
 
@@ -214,8 +225,11 @@ function ScheduleView({ schedule, monthly }: { schedule: PromotionSchedule; mont
         <p className="text-caption font-semibold text-ink">
           {schedule.confirmed ? "확정 일정" : "일정 미리보기"}
         </p>
-        <Badge tone={schedule.confirmed ? "blue" : "amber"} statusGroup={null}>
-          {schedule.confirmed ? "확정" : "미리보기"}
+        <Badge
+          tone={schedule.confirmed ? "blue" : "amber"}
+          statusGroup={schedule.confirmed ? "progress" : "warning"}
+        >
+          {schedule.confirmed ? "확정" : "예상"}
         </Badge>
       </div>
       <p className="text-caption leading-6 text-ink-2">
@@ -333,10 +347,24 @@ function useRefreshPromotion() {
     ]);
 }
 
+/** 확인창에서 본 카드와 결제 직전의 카드가 같은지 비교하는 값. */
+function cardIdentity(subscription: SubscriptionCurrent): string {
+  const method = subscription.paymentMethod;
+  return method && subscription.readiness.hasBillingKey
+    ? JSON.stringify([method.registeredAt, method.cardIssuer, method.cardLast4])
+    : "";
+}
+
 /** 요금제를 고르고 서버가 정한 계약 문구를 확인한 뒤 신청을 확정한다. 확정은 결제가 아니다. */
 const REFUND_CHECK = "CHECK_REFUND_TERMS_V2";
 const FIRST_PAYMENT_CHECK = "CHECK_FIRST_PAYMENT_V2";
 const CONVERSION_CHECK = "CHECK_CONVERSION_V2";
+const CARD_MISSING =
+  "등록된 카드가 없어 결제를 진행할 수 없습니다. 결제된 금액은 없습니다. 카드를 등록한 뒤 다시 진행해 주세요.";
+const PAYMENT_NOT_SENT =
+  "결제 상태가 바뀌어 이번 요청은 보내지 않았습니다. 구독 상태와 결제 내역을 확인한 뒤 다시 진행해 주세요.";
+const CARD_CHECK_FAILED =
+  "결제에 쓸 카드를 확인하지 못해 결제를 보내지 않았습니다. 결제된 금액은 없습니다. 잠시 뒤 다시 눌러 주세요.";
 
 function PromotionChecks({
   checkItems,
@@ -418,8 +446,10 @@ function EligibleStep({ data, current }: { data: LaunchPaidPromotion; current: b
   const confirm = useMutation({
     mutationFn: (body: ReturnType<typeof contractBody>) =>
       confirmLaunchPaidPromotionContract(body, keys.keyFor(body)),
-    onSuccess: async (next) => {
+    onMutate: trackMemberSession,
+    onSuccess: async (next, _, isSameSession) => {
       keys.discard();
+      if (!isSameSession()) return;
       client.setQueryData(launchPaidPromotionKeys.status(null), next);
       await refresh();
     },
@@ -430,6 +460,18 @@ function EligibleStep({ data, current }: { data: LaunchPaidPromotion; current: b
       }
     },
   });
+
+  // 다른 탭이나 기기에서 이미 신청했으면 요금제별 응답이 먼저 다음 단계를 알려 준다. 기본 상태를 다시 읽어 그 단계로 넘어간다.
+  const movedOn = selected.isSuccess && !!selected.data && selected.data.state !== "ELIGIBLE";
+  const answeredAt = selected.dataUpdatedAt;
+  useEffect(() => {
+    if (!movedOn) return;
+    // 그사이 카드도 바뀌었을 수 있으므로 결제수단을 담은 구독 정보도 함께 읽는다. 요금제별 응답까지 무효화하면 되풀이된다.
+    void client.invalidateQueries({ queryKey: launchPaidPromotionKeys.status(null), exact: true });
+    void client.invalidateQueries({ queryKey: billingKeys.subscription });
+    void client.invalidateQueries({ queryKey: billingKeys.seatCapacity });
+    void client.invalidateQueries({ queryKey: flatRatePaidConversionKey });
+  }, [movedOn, answeredAt, client]);
 
   const policy = data.policy;
   const offer =
@@ -532,6 +574,21 @@ function EligibleStep({ data, current }: { data: LaunchPaidPromotion; current: b
             : promotionUnavailableCopy(selected.data.unavailableReason)}
         </FormAlert>
       ) : null}
+      {plan !== null && !selected.isPending && !offer ? (
+        <div>
+          <Button
+            variant="outlined"
+            size="sm"
+            isLoading={selected.fetchStatus === "fetching"}
+            onClick={() => {
+              setCheckRevision((value) => value + 1);
+              void refresh();
+            }}
+          >
+            신청 조건 다시 확인
+          </Button>
+        </div>
+      ) : null}
       {offer ? (
         <div className="flex flex-col gap-4">
           <DetailList layout="stacked" items={amountItems(offer)} />
@@ -591,8 +648,10 @@ function ConsentStep({
   const consent = useMutation({
     mutationFn: (body: ReturnType<typeof consentBody>) =>
       consentLaunchPaidPromotion(body, keys.keyFor(body)),
-    onSuccess: async (next) => {
+    onMutate: trackMemberSession,
+    onSuccess: async (next, _, isSameSession) => {
       keys.discard();
+      if (!isSameSession()) return;
       setCheckRevision((value) => value + 1);
       client.setQueryData(launchPaidPromotionKeys.status(null), next);
       await refresh();
@@ -691,6 +750,86 @@ function FirstPaymentStep({
       }
     },
   });
+  // 서버는 요청 시점에 등록된 카드로 결제한다. 다른 탭이나 기기에서 카드를 바꿨으면 확인창의 카드와 달라지므로
+  // 확인창을 열 때와 결제를 보내기 직전에 구독 정보를 새로 읽고, 확인하지 못하면 결제를 보내지 않는다.
+  const [reviewedCard, setReviewedCard] = useState("");
+  const [cardProblem, setCardProblem] = useState<string>();
+  // 이미 진행 중인 조회에 합류하면 카드가 바뀌기 전의 응답을 받을 수 있어, 캐시를 거치지 않고 따로 읽은 뒤 캐시에 반영한다.
+  // 확인하는 사이 화면을 떠났거나 로그인이 바뀌었으면 결제도 캐시 반영도 하지 않는다. 이미 보낸 결제의 결과는 공유 잠금이 계속 추적한다.
+  const beginRequest = useRequestScope();
+  const readCurrent = async () => {
+    const queryKey = billingKeys.subscription;
+    const isCurrent = beginRequest();
+    const cached = () => client.getQueryState<SubscriptionCurrent>(queryKey);
+    const differs = (a: SubscriptionCurrent, b: SubscriptionCurrent) =>
+      cardIdentity(a) !== cardIdentity(b) || isPaymentInFlight(a) !== isPaymentInFlight(b);
+    const updates = cached()?.dataUpdateCount;
+    const fresh = await fetchSubscription();
+    if (!isCurrent()) throw new Error("payment screen left");
+    const latest = cached();
+    // 기다리는 사이 이 화면이 받은 다른 응답과 카드나 청구 상태가 다르면 어느 쪽이 최신인지 알 수 없으므로 다시 읽게 한다.
+    if (latest?.data && latest.dataUpdateCount !== updates && differs(latest.data, fresh)) {
+      void client.invalidateQueries({ queryKey, exact: true });
+      throw new Error("subscription changed while checking");
+    }
+    if (latest?.fetchStatus !== "fetching") {
+      client.setQueryData(queryKey, fresh);
+      return { fresh, isCurrent };
+    }
+    // 화면의 다른 조회가 아직 진행 중이면 어느 쪽이 최신인지 알 수 없다. 끝까지 다시 읽어 같은 카드인지 확인한 뒤에만 진행한다.
+    await client.refetchQueries({ queryKey, exact: true });
+    const settled = cached();
+    if (
+      !isCurrent() ||
+      settled?.status !== "success" ||
+      settled.isInvalidated ||
+      !settled.data ||
+      differs(settled.data, fresh)
+    ) {
+      throw new Error("subscription changed while checking");
+    }
+    return { fresh: settled.data, isCurrent };
+  };
+  const review = useMutation({
+    mutationFn: async (next: FirstPaymentRequest) => ({ next, ...(await readCurrent()) }),
+    onMutate: () => setCardProblem(undefined),
+    onSuccess: ({ next, fresh }) => {
+      // 결제할 카드를 보여 줄 수 없으면 확인창을 열지 않는다. 그사이 등록된 카드로 결제될 수 있다.
+      if (cardIdentity(fresh) === "") {
+        setCardProblem(CARD_MISSING);
+        return;
+      }
+      // 이미 처리 중인 청구가 있으면 구독 화면이 그 상태를 안내한다.
+      if (isPaymentInFlight(fresh)) return;
+      setReviewedCard(cardIdentity(fresh));
+      setPayment(next);
+    },
+    onError: () => setCardProblem(CARD_CHECK_FAILED),
+  });
+  const recheckCard = useMutation({
+    mutationFn: async (next: FirstPaymentRequest) => ({ next, ...(await readCurrent()) }),
+    onSuccess: ({ next, fresh, isCurrent }) => {
+      if (!isCurrent()) return;
+      setPayment(null);
+      if (cardIdentity(fresh) !== reviewedCard) {
+        setCardProblem(
+          "등록된 카드가 바뀌어 결제를 보내지 않았습니다. 아래 결제 카드를 확인한 뒤 다시 진행해 주세요.",
+        );
+        return;
+      }
+      // 결제 직전에 상태가 바뀌어 보내지 못했으면 창만 닫지 않고 이유를 알린다.
+      if (
+        isPaymentInFlight(fresh) ||
+        !charge.submit(fresh, null, () => requestFirstPayment(next), refresh)
+      ) {
+        setCardProblem(PAYMENT_NOT_SENT);
+      }
+    },
+    onError: () => {
+      setPayment(null);
+      setCardProblem(CARD_CHECK_FAILED);
+    },
+  });
   const contract = data.contract;
   if (!contract) return null;
   const priceRevision = contract.priceRevision;
@@ -708,6 +847,7 @@ function FirstPaymentStep({
     : null;
   const submit = () => {
     if (
+      recheckCard.isPending ||
       charge.locked ||
       !canReview ||
       !paymentCurrent ||
@@ -716,8 +856,7 @@ function FirstPaymentStep({
       isPaymentInFlight(subscription)
     )
       return;
-    if (charge.submit(subscription, null, () => requestFirstPayment(payment), refresh))
-      setPayment(null);
+    recheckCard.mutate(payment);
   };
   return (
     <div className="flex flex-col gap-4">
@@ -731,6 +870,7 @@ function FirstPaymentStep({
       {check.isError && paymentUncertain ? (
         <FormAlert>청구서 상태를 불러오지 못했습니다. 잠시 뒤에 다시 확인해 주세요.</FormAlert>
       ) : null}
+      {cardProblem ? <FormAlert variant="notice">{cardProblem}</FormAlert> : null}
       <p className="text-caption text-ink-2">
         결제 조건 동의가 기록됐습니다. 첫 결제가 승인되기 전에는 이용이 시작되지 않습니다.
       </p>
@@ -738,10 +878,10 @@ function FirstPaymentStep({
         <Button
           size="form"
           disabled={charge.locked || !canReview || isPaymentInFlight(subscription)}
-          isLoading={charge.sending}
+          isLoading={charge.sending || review.isPending}
           onClick={() => {
-            if (!canReview) return;
-            setPayment({
+            if (!canReview || review.isPending) return;
+            review.mutate({
               contractId: contract.contractId,
               expectedPriceRevision: priceRevision,
               expectedAmountWon: contract.firstPaymentAmountWon,
@@ -779,13 +919,22 @@ function FirstPaymentStep({
         size="form"
         compactTitleGap
         compactFooter
-        onClose={() => (charge.sending ? undefined : setPayment(null))}
+        onClose={() => (charge.sending || recheckCard.isPending ? undefined : setPayment(null))}
         footer={
           <>
-            <Button variant="cancel" disabled={charge.sending} onClick={() => setPayment(null)}>
+            <Button
+              variant="cancel"
+              disabled={charge.sending || recheckCard.isPending}
+              onClick={() => setPayment(null)}
+            >
               취소
             </Button>
-            <Button variant="submit" guardDoubleClick isLoading={charge.sending} onClick={submit}>
+            <Button
+              variant="submit"
+              guardDoubleClick
+              isLoading={charge.sending || recheckCard.isPending}
+              onClick={submit}
+            >
               결제하기
             </Button>
           </>
@@ -832,8 +981,10 @@ function WithdrawAction({ contract }: { contract: PromotionContract }) {
   const withdraw = useMutation({
     mutationFn: () =>
       withdrawLaunchPaidPromotion(contract.contractId, keys.keyFor(contract.contractId)),
-    onSuccess: async (next) => {
+    onMutate: trackMemberSession,
+    onSuccess: async (next, _, isSameSession) => {
       keys.discard();
+      if (!isSameSession()) return;
       setOpen(false);
       client.setQueryData(launchPaidPromotionKeys.status(null), next);
       await refresh();
