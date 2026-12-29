@@ -20,6 +20,11 @@ describe("프로모션 경계에서 다시 읽는 시각", () => {
     expect(promotionBoundaryDelay([start, end], at("2026-12-22T23:59:00+09:00"))).toBe(60_000);
   });
 
+  it("시작 직후라도 마감이 30초보다 가까우면 마감 시각에 읽는다", () => {
+    const soon = "2026-12-23T00:00:20+09:00";
+    expect(promotionBoundaryDelay([start, soon], at("2026-12-23T00:00:05+09:00"))).toBe(15_000);
+  });
+
   it("타이머 한도를 넘는 먼 경계도 곧바로 되풀이하지 않는다", () => {
     expect(promotionBoundaryDelay([end], at("2026-11-01T00:00:00+09:00"))).toBe(2 ** 31 - 1);
   });

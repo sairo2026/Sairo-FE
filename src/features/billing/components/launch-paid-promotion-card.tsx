@@ -743,9 +743,12 @@ function ConsentStep({
 function FirstPaymentStep({
   data,
   subscription,
+  checkingDeadline,
 }: {
   data: LaunchPaidPromotion;
   subscription: SubscriptionCurrent;
+  /** 첫 결제 기한이 지난 뒤 서버에서 다시 확인하지 못했다. 새 결제는 막고 이미 보낸 결제의 확인은 계속한다. */
+  checkingDeadline: boolean;
 }) {
   const client = useQueryClient();
   const refresh = useRefreshPromotion();
@@ -862,6 +865,7 @@ function FirstPaymentStep({
   if (!contract) return null;
   const priceRevision = contract.priceRevision;
   const canReview =
+    !checkingDeadline &&
     hasPromotionPaymentStep(subscription, data) &&
     typeof priceRevision === "number" &&
     contract.firstPaymentAmountWon > 0;
@@ -937,7 +941,16 @@ function FirstPaymentStep({
           </Link>
         ) : null}
         {card ? <MutedNote>결제 카드 {card}</MutedNote> : null}
-        {!canReview ? (
+        {checkingDeadline ? (
+          <>
+            <p role="status" className="text-body text-ink">
+              첫 결제 기한이 지나 결제할 수 있는지 다시 확인하고 있습니다.
+            </p>
+            <Button variant="outlined" size="sm" onClick={() => void refresh()}>
+              결제 기한 다시 확인
+            </Button>
+          </>
+        ) : !canReview ? (
           <MutedNote>결제 조건을 확인할 수 없어 첫 결제를 진행할 수 없습니다.</MutedNote>
         ) : null}
       </div>
@@ -1203,6 +1216,10 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
   const refresh = useRefreshPromotion();
   const data = visibleLaunchPaidPromotion(query.data);
   const isUnverified = useUnverifiedDeadline(data?.policy?.applicationEndsAt, query.dataUpdatedAt);
+  const isPaymentUnverified = useUnverifiedDeadline(
+    data?.contract?.firstPaymentDeadlineAt,
+    query.dataUpdatedAt,
+  );
   if (!data) return null;
   const { contract, schedule } = data;
   const state = data.unavailableReason === "CLOSED_BY_REFUND" ? "NOT_AVAILABLE" : data.state;
@@ -1307,7 +1324,11 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
           <ConsentStep key={data.consent?.statementHash} data={data} kind="first-payment" />
         ) : null}
         {hasPromotionPaymentStep(subscription, query.isSuccess ? data : null) ? (
-          <FirstPaymentStep data={data} subscription={subscription} />
+          <FirstPaymentStep
+            data={data}
+            subscription={subscription}
+            checkingDeadline={isPaymentUnverified}
+          />
         ) : null}
         {state === "PAYMENT_VERIFYING" ? (
           <div className="flex flex-col items-start gap-3">
