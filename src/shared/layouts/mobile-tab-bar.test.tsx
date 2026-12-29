@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MobileTabBar, type MobileTabBarProps } from "./mobile-tab-bar";
@@ -74,10 +75,10 @@ describe("하단 탭", () => {
     render(
       <>
         <nav id="wide-menu">
-          <a href="/home">홈 (오늘 할 일)</a>
-          <a href="/properties" aria-current="page">
+          <Link href="/home">홈 (오늘 할 일)</Link>
+          <Link href="/properties" aria-current="page">
             매물 관리
-          </a>
+          </Link>
         </nav>
         <MobileTabBar {...PROPS} wideMenuId="wide-menu" />
       </>,
