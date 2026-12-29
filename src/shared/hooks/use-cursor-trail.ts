@@ -8,7 +8,11 @@ import { useState } from "react";
  * restored는 뒤로 가기로 돌아왔을 때 처음 열 위치(saved로 남긴 값)이며 화면을 처음 그릴 때만 쓴다.
  */
 export function useCursorTrail(key: string, restored = "") {
-  const [state, setState] = useState<{ key: string; cursors: readonly string[] }>(() => ({
+  const [state, setState] = useState<{
+    key: string;
+    cursors: readonly string[];
+    wasRejected?: boolean;
+  }>(() => ({
     key,
     cursors: restored ? (JSON.parse(restored) as string[]) : [],
   }));
@@ -27,6 +31,9 @@ export function useCursorTrail(key: string, restored = "") {
     saved: cursors.length > 0 ? JSON.stringify(cursors) : "",
     first,
     next,
+    /** 서버가 이어 보던 위치를 거절했을 때 처음 쪽으로 돌아간다. 다시 옮기거나 first를 부르면 표시가 사라진다. */
+    restart: () => setState({ key, cursors: [], wasRejected: true }),
+    wasRejected: state.key === key && state.wasRejected === true,
     /** DataTable의 앞뒤 단추. 전체 건수를 몰라 번호로는 이동하지 않는다. */
     changePage: (target: number, nextCursor: string | null | undefined) => {
       if (target > page) next(nextCursor);

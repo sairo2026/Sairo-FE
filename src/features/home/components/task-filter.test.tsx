@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { http } from "msw";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { mockErrors } from "@/mocks/error-responses";
 import { buildMockTask, resetMockWorkState, setMockWorkState } from "@/mocks/handlers/work";
 import { resetMockWorkFeatures, setMockWorkFeatures } from "@/mocks/handlers/work-features";
 import { server, startMockServer } from "@/mocks/server";
@@ -112,6 +114,25 @@ describe("업무 목록 상세 조건", () => {
     // 상태를 바꾸면 처음 쪽으로 돌아간다.
     await user.click(screen.getByRole("button", { name: "전체" }));
     expect(await screen.findByRole("button", open(30))).not.toBeNull();
+    expect(slices.at(-1)?.cursor).toBeNull();
+  });
+
+  it("이어 보던 위치를 서버가 거절하면 알리고 첫 쪽부터 다시 읽는다", async () => {
+    visitTestUrl("/tasks?sort=dueDate%2Cdesc");
+    const user = userEvent.setup();
+    renderOffice(<TaskListRoute />, { role: "OWNER" });
+    await screen.findByRole("button", open(30));
+    server.use(
+      http.post(
+        "/api/tasks/slice",
+        () => mockErrors.validation([{ field: "cursor", message: "이동 위치를 확인해 주세요." }]),
+        { once: true },
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: "다음" }));
+    expect(await screen.findByText("목록이 바뀌어 처음 쪽으로 돌아갑니다.")).not.toBeNull();
+    expect(await screen.findByRole("button", open(30))).not.toBeNull();
+    await waitFor(() => expect(slices).toHaveLength(3));
     expect(slices.at(-1)?.cursor).toBeNull();
   });
 

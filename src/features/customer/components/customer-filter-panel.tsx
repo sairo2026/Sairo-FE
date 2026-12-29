@@ -16,6 +16,13 @@ import {
 import type { CustomerFilterValues } from "../model/customer-filter";
 import { DEAL_TYPES, DEAL_TYPE_LABEL } from "../model/labels";
 
+/** 서버가 예산을 비교하는 기준 */
+const BUDGET_HINT: Record<string, string> = {
+  SALE: "매매가 기준입니다.",
+  JEONSE: "보증금 기준입니다.",
+  MONTHLY: "보증금 기준이며 월세액은 비교하지 않습니다.",
+};
+
 /** 담당자와 희망 조건으로 고객을 거른다. */
 export function CustomerFilterPanel({
   applied,
@@ -119,7 +126,7 @@ function CustomerFilterFields({
         unit="만원"
         value={values.budgetMin}
         disabled={values.dealType === ""}
-        hint={values.dealType === "" ? "거래유형을 고르면 입력할 수 있습니다." : undefined}
+        hint={BUDGET_HINT[values.dealType] ?? "거래유형을 고르면 입력할 수 있습니다."}
         onValueChange={set("budgetMin")}
       />
       <TextField

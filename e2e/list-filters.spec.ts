@@ -40,6 +40,8 @@ for (const width of [390, 1440]) {
     await useMockWorkFeatures(page, ["listFilters"]);
     await page.goto("/customers");
     await settle(page);
+    // 상세 조건으로 목록에서 사라질 고객도 병합 선택에 남는다.
+    await page.getByRole("checkbox", { name: "박법인 선택" }).click();
     await page.getByRole("button", { name: "상세 조건 열기" }).click();
     const panel = page.getByRole("form", { name: "상세 조건" });
     await panel.getByLabel("희망 거래유형").selectOption("MONTHLY");
@@ -49,6 +51,11 @@ for (const width of [390, 1440]) {
     const rows = page.getByRole("table", { name: "고객 목록" }).locator("tbody tr");
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText("김수요");
+    const hidden = page.getByRole("list", { name: "지금 목록에 없는 병합 선택" });
+    await expect(hidden).toContainText("박법인");
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+    await hidden.getByRole("button", { name: /병합 선택에서 빼기$/ }).click();
+    await expect(hidden).toHaveCount(0);
     expect(decodeURIComponent(page.url())).not.toContain("성북");
 
     await rows.first().getByRole("link", { name: "김수요" }).click();

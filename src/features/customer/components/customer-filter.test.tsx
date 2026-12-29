@@ -91,7 +91,7 @@ describe("고객 목록 상세 조건", () => {
     setMockWorkFeatures(features);
     visitTestUrl("/customers?dealType=MONTHLY");
     const { queryClient } = renderOffice(<CustomerListRoute />, { role: "OWNER" });
-    expect(await screen.findByRole("link", { name: "김수요" })).not.toBeNull();
+    expect(await screen.findByRole("link", { name: "박법인" })).not.toBeNull();
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
     expect(screen.queryByRole("button", { name: /상세 조건/ })).toBeNull();
     expect(paths).toContain("/api/customers/slice");
@@ -102,20 +102,20 @@ describe("고객 목록 상세 조건", () => {
     const user = userEvent.setup();
     const { queryClient } = renderOffice(<CustomerListRoute />, { role: "OWNER" });
     await screen.findByRole("button", { name: "상세 조건 열기" });
-    await user.selectOptions(screen.getByLabelText("역할"), "DEMAND");
-    await user.type(screen.getByRole("searchbox"), "김수{Enter}");
-    expect(await screen.findByRole("link", { name: "김수요" })).not.toBeNull();
+    await user.selectOptions(screen.getByLabelText("역할"), "OWNER");
+    await user.type(screen.getByRole("searchbox"), "박법{Enter}");
+    expect(await screen.findByRole("link", { name: "박법인" })).not.toBeNull();
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
     expect(paths).not.toContain("/api/customers/filter");
   });
 
-  it("예산을 원 단위로 보내고, 전체 건수 없이 담당자를 보이며, 선택을 비운다", async () => {
+  it("예산을 원 단위로 보내고, 전체 건수 없이 담당자를 보인다", async () => {
     const user = userEvent.setup();
     renderOffice(<CustomerListRoute />, { role: "OWNER" });
-    await user.click(await screen.findByRole("checkbox", { name: "김수요 선택" }));
     const panel = await openPanel(user);
     expect(within(panel).getByLabelText(/최소 보증금/)).toHaveProperty("disabled", true);
     await user.selectOptions(within(panel).getByLabelText("희망 거래유형"), "MONTHLY");
+    expect(within(panel).getByText("보증금 기준이며 월세액은 비교하지 않습니다.")).not.toBeNull();
     await user.type(within(panel).getByLabelText("희망 지역"), "성북");
     await user.type(within(panel).getByLabelText(/최소 보증금/), "2000");
     await user.type(within(panel).getByLabelText(/최대 보증금/), "1000");
@@ -139,10 +139,7 @@ describe("고객 목록 상세 조건", () => {
       }),
     );
     expect(await screen.findByRole("columnheader", { name: "담당자" })).not.toBeNull();
-    expect(await screen.findByRole("checkbox", { name: "김수요 선택" })).toHaveProperty(
-      "checked",
-      false,
-    );
+    expect(await screen.findByRole("link", { name: "김수요" })).not.toBeNull();
     expect(screen.queryByText(/^총 /)).toBeNull();
     expect(screen.getByLabelText("정렬")).toHaveProperty("disabled", true);
     expect(decodeURIComponent(window.location.href)).not.toContain("성북");
@@ -150,6 +147,45 @@ describe("고객 목록 상세 조건", () => {
     await user.click(screen.getByRole("button", { name: "상세 조건 지우기" }));
     expect(await screen.findByRole("button", { name: "상세 조건 닫기" })).not.toBeNull();
     expect(screen.queryByRole("columnheader", { name: "담당자" })).toBeNull();
+  });
+
+  it("따로 찾은 두 고객을 병합할 수 있게 검색어와 조건을 바꿔도 선택을 유지하고 하나씩 뺄 수 있다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<CustomerListRoute />, { role: "OWNER" });
+    await user.click(await screen.findByRole("checkbox", { name: "박법인 선택" }));
+    expect(screen.queryByText("지금 목록에 없는 병합 선택")).toBeNull();
+
+    // 상세 조건으로 목록을 바꾸면 고른 고객은 이름과 연락처로 남는다.
+    await applyMonthly(user);
+    await user.click(await screen.findByRole("checkbox", { name: "김수요 선택" }));
+    const hidden = await screen.findByRole("list", { name: "지금 목록에 없는 병합 선택" });
+    expect(within(hidden).getAllByRole("listitem")).toHaveLength(1);
+    expect(hidden.textContent).toContain("박법인 02-123-4567");
+    expect(screen.getByRole("link", { name: "선택한 두 고객 병합" }).getAttribute("href")).toBe(
+      "/customers/merge?primary=303&merged=301",
+    );
+
+    // 검색어와 보관 여부를 바꿔도 둘 다 남는다.
+    await user.type(screen.getByRole("searchbox"), "없는이름{Enter}");
+    await user.click(screen.getByRole("switch", { name: "보관 고객 보기" }));
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("list", { name: "지금 목록에 없는 병합 선택" })).getAllByRole(
+          "listitem",
+        ),
+      ).toHaveLength(2),
+    );
+
+    await user.click(screen.getByRole("button", { name: "박법인 02-123-4567 병합 선택에서 빼기" }));
+    expect(
+      within(screen.getByRole("list", { name: "지금 목록에 없는 병합 선택" })).getAllByRole(
+        "listitem",
+      ),
+    ).toHaveLength(1);
+    expect(screen.queryByRole("link", { name: "선택한 두 고객 병합" })).toBeNull();
+    expect(document.activeElement?.textContent).toContain("두 명을 선택해 병합할 수 있습니다");
+    await user.click(screen.getByRole("button", { name: /^김수요 .*병합 선택에서 빼기$/ }));
+    expect(screen.queryByText("지금 목록에 없는 병합 선택")).toBeNull();
   });
 
   it("일부만 찾은 응답은 없다고 단정하지 않고 더 찾기로 이어서 찾는다", async () => {
@@ -205,7 +241,7 @@ describe("고객 목록 상세 조건", () => {
     expect(await screen.findByRole("link", { name: "첫쪽고객" })).not.toBeNull();
   });
 
-  it("이어 보던 위치를 서버가 거절하면 처음부터 볼 수 있다", async () => {
+  it("이어 보던 위치를 서버가 거절하면 알리고 첫 쪽부터 다시 읽는다", async () => {
     server.use(
       http.post("/api/customers/filter", async ({ request }) => {
         const { cursor } = (await request.json()) as CustomerFilterParams;
@@ -219,7 +255,11 @@ describe("고객 목록 상세 조건", () => {
     await applyMonthly(user);
     await screen.findByRole("link", { name: "첫쪽고객" });
     await user.click(screen.getByRole("button", { name: "다음" }));
-    await user.click(await screen.findByRole("button", { name: "처음부터 보기" }));
+    expect(await screen.findByText("목록이 바뀌어 처음 쪽으로 돌아갑니다.")).not.toBeNull();
     expect(await screen.findByRole("link", { name: "첫쪽고객" })).not.toBeNull();
+    await waitFor(() => expect(filters.map((item) => item.cursor)).toEqual([null, "x", null]));
+    await user.click(screen.getByRole("button", { name: "닫기" }));
+    expect(screen.queryByText("목록이 바뀌어 처음 쪽으로 돌아갑니다.")).toBeNull();
+    expect(filters).toHaveLength(3);
   });
 });

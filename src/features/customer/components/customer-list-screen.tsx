@@ -28,6 +28,7 @@ import { useWorkFeature } from "@/shared/session/work-features";
 import { useCursorTrail } from "@/shared/hooks/use-cursor-trail";
 import { useExactCountJob } from "@/shared/hooks/use-exact-count-job";
 import { useSliceNavigation } from "@/shared/hooks/use-slice-navigation";
+import { SLICE_RESET_NOTICE } from "@/shared/lib/slice-navigation";
 import {
   hasCursorContract,
   isCursorRejected,
@@ -64,6 +65,9 @@ type Row = Omit<CustomerListResponse["items"][number], "officeId"> & {
 };
 
 const MAX_MERGE_SELECTION = 2;
+
+/** 병합하려고 고른 고객. 목록에서 사라져도 누구를 골랐는지 보이도록 이름과 연락처를 함께 둔다. */
+type MergeTarget = Pick<Row, "customerId" | "name" | "phone">;
 
 /** 뒤로 가기로 되살리는 목록 상태 */
 export type CustomerListState = {
@@ -110,7 +114,8 @@ export function CustomerListScreen({
   const [archived, setArchived] = useState(restored.archived);
   const [sort, setSort] = useState(() => readListSort(restored.sort));
   const [size, setSize] = useState<PageSize>(() => readPageSize(restored.size));
-  const [selected, setSelected] = useState<number[]>([]);
+  const [selected, setSelected] = useState<readonly MergeTarget[]>([]);
+  const mergeRef = useRef<HTMLDivElement>(null);
   // 상세 조건은 서버에 기능이 있을 때만 쓴다. 없거나 확인하지 못하면 기존 목록 그대로 둔다.
   const filterStatus = useWorkFeature("listFilters").status;
   const canFilter = filterStatus === "on";
@@ -137,6 +142,21 @@ export function CustomerListScreen({
   const criteria = { ...filters, ...toCustomerCriteria(detail) };
   const trail = useCursorTrail(JSON.stringify([criteria, size]), restored.trail);
   const filtered = useCustomerFilter({ criteria, cursor: trail.cursor, size }, isFiltering);
+  // 서버가 이어 보던 위치를 거절하면 첫 쪽부터 다시 읽는다.
+  if (
+    isFiltering &&
+    trail.page > 1 &&
+    filtered.isError &&
+    !filtered.isFetching &&
+    isCursorRejected(filtered.error)
+  ) {
+    trail.restart();
+  }
+  const { refetch: refetchFiltered } = filtered;
+  const { wasRejected } = trail;
+  useEffect(() => {
+    if (wasRejected) void refetchFiltered({ cancelRefetch: false });
+  }, [wasRejected, refetchFiltered]);
   const savedTrail = isFiltering ? trail.saved : hasDetail ? restored.trail : "";
   useEffect(() => {
     onStateChange?.({
@@ -183,16 +203,17 @@ export function CustomerListScreen({
     fallback: (criteria, signal) => countCustomers(criteria, signal),
   });
 
-  // 조건을 바꾸면 화면에서 사라진 고객이 선택된 채 남지 않게 비운다.
-  function clearSelection() {
-    if (canFilter) setSelected([]);
-  }
+  // 따로 검색한 두 고객을 병합할 수 있도록 검색어나 조건을 바꿔도 고른 고객을 유지한다.
+  const isSelected = (customerId: number) =>
+    selected.some((item) => item.customerId === customerId);
 
-  function toggleSelected(customerId: number) {
+  function toggleSelected({ customerId, name, phone }: MergeTarget) {
     setSelected((current) => {
-      if (current.includes(customerId)) return current.filter((id) => id !== customerId);
+      if (current.some((item) => item.customerId === customerId)) {
+        return current.filter((item) => item.customerId !== customerId);
+      }
       if (current.length >= MAX_MERGE_SELECTION) return current;
-      return [...current, customerId];
+      return [...current, { customerId, name, phone }];
     });
   }
 
@@ -206,12 +227,12 @@ export function CustomerListScreen({
             render: (row: Row) => (
               <Checkbox
                 ariaLabel={`${row.name} 선택`}
-                checked={selected.includes(row.customerId)}
+                checked={isSelected(row.customerId)}
                 disabled={
                   Boolean(row.deletedAt) ||
-                  (!selected.includes(row.customerId) && selected.length >= MAX_MERGE_SELECTION)
+                  (!isSelected(row.customerId) && selected.length >= MAX_MERGE_SELECTION)
                 }
-                onCheckedChange={() => toggleSelected(row.customerId)}
+                onCheckedChange={() => toggleSelected(row)}
               />
             ),
           },
@@ -296,6 +317,10 @@ export function CustomerListScreen({
   }
 
   const filterData = isFiltering ? filtered.data : undefined;
+  const rows: Row[] = active.data?.items ?? [];
+  const hiddenSelected = canFilter
+    ? selected.filter((item) => !rows.some((row) => row.customerId === item.customerId))
+    : [];
   const totalCount = sliceTotalCount(slice.nav, exactTotalCount(boundedCount, exactCount));
   const paging = isFiltering
     ? {
@@ -334,13 +359,11 @@ export function CustomerListScreen({
             value={draftKeyword}
             onValueChange={setDraftKeyword}
             onSearch={() => {
-              if (draftKeyword.trim() !== keyword.trim()) clearSelection();
               setKeyword(draftKeyword);
               slice.first();
             }}
             onAutoSearch={(value) => {
               if (value.trim() === keyword.trim()) return;
-              clearSelection();
               setKeyword(value);
               slice.first();
             }}
@@ -357,7 +380,6 @@ export function CustomerListScreen({
             ...CUSTOMER_ROLES.map((value) => ({ value, label: CUSTOMER_ROLE_LABEL[value] })),
           ]}
           onValueChange={(value) => {
-            clearSelection();
             setRoleFilter(value);
             slice.first();
           }}
@@ -380,16 +402,16 @@ export function CustomerListScreen({
             checked={archived}
             onCheckedChange={(value) => {
               setArchived(value);
-              setSelected([]);
+              if (!canFilter) setSelected([]);
               slice.first();
             }}
           />
         </div>
         {isOwner ? (
-          <div className="flex items-center gap-3">
+          <div ref={mergeRef} tabIndex={-1} className="flex items-center gap-3 outline-none">
             {selected.length === MAX_MERGE_SELECTION ? (
               <Link
-                href={`/customers/merge?primary=${selected[0]}&merged=${selected[1]}`}
+                href={`/customers/merge?primary=${selected[0]?.customerId}&merged=${selected[1]?.customerId}`}
                 className="inline-flex h-10 items-center rounded-control border border-primary bg-primary-soft px-4 text-caption font-semibold text-primary hover:bg-primary-line"
               >
                 선택한 두 고객 병합
@@ -401,12 +423,41 @@ export function CustomerListScreen({
             )}
           </div>
         ) : null}
+        {hiddenSelected.length > 0 ? (
+          <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 text-caption text-ink-2">
+            <span id="hidden-merge-selection">지금 목록에 없는 병합 선택</span>
+            <ul
+              aria-labelledby="hidden-merge-selection"
+              className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2"
+            >
+              {hiddenSelected.map((item) => {
+                const label = item.phone ? `${item.name} ${item.phone}` : item.name;
+                return (
+                  <li key={item.customerId} className="flex min-w-0 items-center gap-2">
+                    <span className="min-w-0 break-words font-semibold text-ink">{label}</span>
+                    <Button
+                      size="sm"
+                      variant="outlined"
+                      aria-label={`${label} 병합 선택에서 빼기`}
+                      onClick={() => {
+                        // 누른 단추가 사라지므로 바로 옆의 병합 안내로 초점을 옮긴다.
+                        mergeRef.current?.focus();
+                        toggleSelected(item);
+                      }}
+                    >
+                      빼기
+                    </Button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ) : null}
       </div>
       {canFilter ? (
         <CustomerFilterPanel
           applied={detail}
           onApply={(values) => {
-            clearSelection();
             setDetail(values);
             slice.first();
           }}
@@ -439,14 +490,14 @@ export function CustomerListScreen({
         </div>
       ) : null}
       <SliceNotice
-        message={isFiltering ? undefined : slice.nav.notice}
-        onDismiss={slice.dismissNotice}
+        message={!isFiltering ? slice.nav.notice : wasRejected ? SLICE_RESET_NOTICE : undefined}
+        onDismiss={isFiltering ? trail.first : slice.dismissNotice}
         approximate={!isFiltering && sliceApproximate(slice.nav)}
       />
       <DataTable
         caption="고객 목록"
         columns={columns}
-        rows={active.data?.items ?? []}
+        rows={rows}
         getRowId={(row) => String(row.customerId)}
         getRowHref={(row) => `/customers/${row.customerId}`}
         {...paging}
@@ -454,18 +505,9 @@ export function CustomerListScreen({
         onPageSizeChange={setSize}
         isLoading={active.isPending}
         errorMessage={
-          !active.isError
-            ? undefined
-            : isFiltering && isCursorRejected(active.error)
-              ? "목록이 바뀌어 이어서 볼 수 없습니다."
-              : describeCustomerError(active.error, "고객 목록을 불러오지 못했습니다.")
-        }
-        errorAction={
-          isFiltering && isCursorRejected(active.error) ? (
-            <Button variant="outlined" size="sm" onClick={trail.first}>
-              처음부터 보기
-            </Button>
-          ) : undefined
+          active.isError
+            ? describeCustomerError(active.error, "고객 목록을 불러오지 못했습니다.")
+            : undefined
         }
         onRetry={() => void active.refetch()}
         emptyMessage={

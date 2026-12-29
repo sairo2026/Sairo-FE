@@ -7,6 +7,7 @@ import { Button } from "@/shared/components/ui/button";
 import { Chip } from "@/shared/components/ui/chip";
 import { DataTable, readPageSize } from "@/shared/components/ui/data-table";
 import type { PageSize } from "@/shared/components/ui/data-table";
+import { SliceNotice } from "@/shared/components/ui/slice-notice";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { formatSeoulDate } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
@@ -16,6 +17,7 @@ import { isFreshQuery } from "@/shared/lib/query-fresh";
 import { settleFocus } from "@/shared/lib/settle-focus";
 import { useApprovedMembers } from "@/shared/session/assignable-members";
 import { useCursorTrail } from "@/shared/hooks/use-cursor-trail";
+import { SLICE_RESET_NOTICE } from "@/shared/lib/slice-navigation";
 import { isCursorRejected } from "@/shared/lib/slice-paging";
 import { useWorkFeature } from "@/shared/session/work-features";
 import { useMyMembership, useTaskList } from "../hooks/home-queries";
@@ -164,7 +166,15 @@ export function TaskListScreen({
   const rows = listFresh ? query.data.items : [];
   const totalCount = listFresh ? total : undefined;
   const nextCursor = listFresh ? query.data.nextCursor : undefined;
-  const cursorRejected = isFiltering && queryFailed && isCursorRejected(query.error);
+  // 서버가 이어 보던 위치를 거절하면 첫 쪽부터 다시 읽는다.
+  if (isFiltering && trail.page > 1 && queryFailed && isCursorRejected(query.error)) {
+    trail.restart();
+  }
+  const { refetch } = query;
+  const { wasRejected } = trail;
+  useEffect(() => {
+    if (wasRejected) void refetch({ cancelRefetch: false });
+  }, [wasRejected, refetch]);
   const isLoading = waitingForMe ? !meFailed : !listFresh && !queryFailed;
 
   const membersFresh = isFreshQuery(members);
@@ -314,6 +324,10 @@ export function TaskListScreen({
           }}
         />
       ) : null}
+      <SliceNotice
+        message={isFiltering && wasRejected ? SLICE_RESET_NOTICE : undefined}
+        onDismiss={trail.first}
+      />
       <div ref={tableRef} tabIndex={-1} className="outline-none">
         <DataTable
           caption="업무 목록"
@@ -333,18 +347,9 @@ export function TaskListScreen({
           errorMessage={
             meFailed
               ? "내 정보를 확인하지 못해 내 업무를 불러오지 못했습니다."
-              : cursorRejected
-                ? "목록이 바뀌어 이어서 볼 수 없습니다."
-                : queryFailed
-                  ? describeWorkError(query.error, "업무를 불러오지 못했습니다.")
-                  : undefined
-          }
-          errorAction={
-            cursorRejected ? (
-              <Button variant="outlined" size="sm" onClick={trail.first}>
-                처음부터 보기
-              </Button>
-            ) : undefined
+              : queryFailed
+                ? describeWorkError(query.error, "업무를 불러오지 못했습니다.")
+                : undefined
           }
           onRetry={() => void (meFailed ? me.refetch() : query.refetch())}
           emptyMessage={
