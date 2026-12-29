@@ -10,7 +10,7 @@ export function coverPhotoIdOf(photos: readonly PhotoOrder[]): number | undefine
 
 /**
  * 고른 사진을 대표로 만드는 데 필요한 순서 변경. 앞에 빈 번호가 없으면 지금 대표와 자리를 바꾼다.
- * 중간에 멈춰도 대표가 엉뚱한 사진으로 바뀌지 않도록 고른 사진을 먼저 옮긴다.
+ * 고른 사진을 먼저, 지금 대표를 마지막에 옮겨 중간에 멈춰도 고르지 않은 다른 사진이 대표가 되지 않게 한다.
  */
 export function planCoverPhoto(photos: readonly PhotoOrder[], photoId: number): PhotoOrder[] {
   const target = photos.find((photo) => photo.photoId === photoId);
@@ -24,6 +24,7 @@ export function planCoverPhoto(photos: readonly PhotoOrder[], photoId: number): 
     ...(target.sortOrder === first ? [] : [{ photoId, sortOrder: first }]),
     ...others
       .filter((photo) => photo.sortOrder === first && photo.photoId < photoId)
+      .sort((a, b) => b.photoId - a.photoId)
       .map((photo) => ({ photoId: photo.photoId, sortOrder: vacated })),
   ];
 }
