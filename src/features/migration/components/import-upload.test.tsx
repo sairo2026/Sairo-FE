@@ -82,11 +82,11 @@ describe("데이터 가져오기 업로드 화면", () => {
     expect(screen.queryByText(/매월 5회|월 5회/)).toBeNull();
   });
 
-  it.each([21, 1000])("남은 횟수가 %i회면 숫자는 숨기고 차감 규칙은 알린다", async (remaining) => {
+  it.each([21, 1000])("남은 횟수가 %i회여도 숫자와 차감 규칙을 함께 알린다", async (remaining) => {
     migrationState.remainingThisMonth = remaining;
     renderOffice(<ImportUploadScreen />, { role: "OWNER" });
     expect(await screen.findByRole("link", { name: "고객목록.xlsx" })).not.toBeNull();
-    expect(screen.queryByText(/직접 실행 .*회 남음/)).toBeNull();
+    expect(screen.getByText(`이번 달 직접 실행 ${remaining}회 남음`)).not.toBeNull();
     expect(screen.getByText(/실행할 때마다 1회씩 사용합니다/)).not.toBeNull();
   });
 

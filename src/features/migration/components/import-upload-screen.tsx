@@ -38,7 +38,7 @@ import {
   TARGET_TYPES,
   targetTypeLabel,
 } from "../model/labels";
-import { IMPORT_COPY, IMPORT_QUOTA_NOTICE_AT, describeMigrationError } from "../model/messages";
+import { IMPORT_COPY, describeMigrationError } from "../model/messages";
 
 type Item = ImportBatchListResponse["items"][number];
 
@@ -278,12 +278,7 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
         <FileField
           id="import-file"
           label="파일 (XLS, XLSX, CSV · 최대 4MB)"
-          hint={
-            // 안내가 나중에 나타나도 보조 기기가 읽도록 상태 영역은 항상 그려 둔다.
-            <span role="status">
-              {remaining <= IMPORT_QUOTA_NOTICE_AT ? IMPORT_COPY.quota(remaining) : null}
-            </span>
-          }
+          hint={<span role="status">{IMPORT_COPY.quota(remaining)}</span>}
           accept={IMPORT_ACCEPTED_EXTENSIONS.join(",")}
           multiple
           clearAfterSelect
@@ -556,9 +551,7 @@ function ImportWorkspace() {
                     이력 새로고침
                   </Button>
                 </div>
-                {!intake.allowed && data.remainingThisMonth <= IMPORT_QUOTA_NOTICE_AT && (
-                  <p>{IMPORT_COPY.quota(data.remainingThisMonth)}</p>
-                )}
+                {!intake.allowed && <p>{IMPORT_COPY.quota(data.remainingThisMonth)}</p>}
                 {data.items.some((item) => item.status === "EXECUTING") && (
                   <p role="status" className="text-caption text-ink-2">
                     실행 중인 파일이 있습니다. 처리가 끝나면 다음 파일을 실행할 수 있습니다.

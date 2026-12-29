@@ -16,9 +16,6 @@ const UPLOAD_ACCESS_MESSAGE = {
   consent: "필수 재위탁 동의를 확인해 주세요. 파일은 전송되지 않았습니다.",
 } as const;
 
-/** 남은 횟수는 얼마 남지 않았을 때만 알린다. 한도가 넉넉한 서버에서 큰 숫자를 보이지 않는다. */
-export const IMPORT_QUOTA_NOTICE_AT = 20;
-
 export const IMPORT_COPY = {
   uploadTitle: "가져오기",
   intakeChecking: "자료 입력 가능 범위를 확인하는 중입니다.",
