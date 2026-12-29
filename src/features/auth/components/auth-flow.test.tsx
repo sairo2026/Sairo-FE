@@ -882,10 +882,15 @@ describe("AccessNoticeScreen", () => {
     expect(screen.getByRole("link", { name: "구독·결제 시작" }).getAttribute("href")).toBe(
       "/billing",
     );
-    expect(screen.getByRole("link", { name: "직원 초대·참여 승인" }).getAttribute("href")).toBe(
+    // 승인 직후에는 결제 시작과 로그아웃만 앞에 두고 나머지는 접어 둔다. 경로는 없애지 않는다.
+    const more = screen.getByText("직원 초대·계정·지원 문의").closest("details") as HTMLElement;
+    expect(more.hasAttribute("open")).toBe(false);
+    expect(within(more).getByText("직원 초대·참여 승인").getAttribute("href")).toBe(
       "/members/requests",
     );
-    expect(screen.getByRole("link", { name: "내 계정" })).not.toBeNull();
+    expect(within(more).getByText("내 계정")).not.toBeNull();
+    expect(within(more).getByText("지원 문의")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "로그아웃" }).closest("details")).toBeNull();
   });
 
   it("활성 상태면 홈으로 보내고 로그인하지 않았으면 로그인으로 보낸다", async () => {

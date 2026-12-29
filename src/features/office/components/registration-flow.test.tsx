@@ -129,6 +129,15 @@ async function fillDetails(
 }
 
 describe("사무소 등록 신청", () => {
+  it("개설등록번호 칸에 사업자등록번호를 넣으면 조회하지 않고 바로 알려 준다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<OfficeRegistrationForm />);
+    expect(screen.getByText("사업자등록증에 적힌 숫자 10자리입니다.")).not.toBeNull();
+    await fillLookup(user, "123-45-67890");
+    expect(screen.getByText(/사업자등록번호와 같은 번호입니다/)).not.toBeNull();
+    expect(screen.queryByLabelText("사무소명")).toBeNull();
+  });
+
   it("등록번호를 비우면 검증 오류를 보여주고 조회하지 않는다", async () => {
     const user = userEvent.setup();
     renderOffice(<OfficeRegistrationForm />);
@@ -199,6 +208,25 @@ describe("사무소 등록 신청", () => {
     expect(
       screen.getByRole("heading", { name: /신규 사무소 정보 조회에 실패했습니다/ }),
     ).not.toBeNull();
+  });
+
+  it("조회 실패 뒤 두 번호를 같게 고치면 직접 입력으로 넘어가지 않고 그 칸에 알린다", async () => {
+    server.use(http.get("/api/offices/lookup", () => mockErrors.server()));
+    const user = userEvent.setup();
+    renderOffice(<OfficeRegistrationForm />);
+    await fillLookup(user);
+    await screen.findByRole("alert");
+    const license = screen.getByLabelText("중개사무소 개설등록번호");
+    const business = screen.getByLabelText("중개사무소 사업자등록번호") as HTMLInputElement;
+    await user.clear(license);
+    await user.type(license, business.value);
+    await user.click(screen.getByRole("button", { name: "정보 직접 입력" }));
+    expect(await screen.findByText(/사업자등록번호와 같은 번호입니다/)).not.toBeNull();
+    expect(screen.queryByLabelText("사무소명")).toBeNull();
+    await user.clear(license);
+    await user.type(license, "11110-2026-00001");
+    await user.click(screen.getByRole("button", { name: "정보 직접 입력" }));
+    expect(await screen.findByLabelText("사무소명")).not.toBeNull();
   });
 
   it("기본 정보가 비어 있으면 필드별 오류를 보여준다", async () => {
@@ -481,7 +509,7 @@ describe("심사 상태", () => {
     expect(await screen.findByText(/^서류를 확인하고 있습니다\./)).not.toBeNull();
   });
 
-  it("심사 진행 중 설명은 첫 문장만 두고 나머지는 자세히 보기에 접는다", async () => {
+  it("심사 진행 중 설명은 예상 소요 시간까지 보이고 나머지는 자세히 보기에 접는다", async () => {
     setMockOfficeState({
       registration: {
         registrationId: 31,
@@ -491,11 +519,13 @@ describe("심사 상태", () => {
       },
     });
     renderOffice(<OfficeReviewScreen />);
-    const summary = await screen.findByText("서류를 확인하고 있습니다.");
+    const summary = await screen.findByText(
+      /^서류를 확인하고 있습니다\..*접수 후 2영업일 안에 결과를 안내하는 것을 목표로 합니다\.$/,
+    );
     expect(summary.closest("details")).toBeNull();
     const more = screen.getByText("심사 안내 자세히 보기").closest("details");
     expect(more).not.toBeNull();
-    expect(more?.textContent).toContain("접수 후 2영업일 안에 결과를 안내하는 것을 목표로 합니다");
+    expect(more?.textContent).toContain("서류의 상태에 따라 더 걸릴 수 있습니다");
     expect(more?.textContent).toContain("재심사하거나 인증이 회수될 수 있습니다");
   });
 

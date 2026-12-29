@@ -11,6 +11,8 @@ export type AccessNotice = {
   description: string;
   details: string[];
   actions: AccessNoticeAction[];
+  /** 지금 할 일이 하나로 정해진 화면에서 접어 두는 나머지 이동 경로. */
+  moreActions?: AccessNoticeAction[];
 };
 
 const ACCOUNT_ACTIONS: AccessNoticeAction[] = [
@@ -130,18 +132,20 @@ export function describeAccess(context: AuthContextResponse): AccessNotice | nul
       return {
         title: isOwner ? "사무소 인증을 완료했습니다" : "대표의 이용 시작을 기다리고 있습니다",
         description: isOwner
-          ? "아직 사무소 업무 화면을 사용할 수 없습니다. 요금제와 출시 혜택 적용 여부, 무료 종료일을 확인해 주세요. 직원 초대와 참여 승인도 미리 확인할 수 있습니다."
+          ? "아직 사무소 업무 화면을 사용할 수 없습니다. 요금제와 출시 혜택 적용 여부, 무료 종료일을 확인해 주세요."
           : "사무소 인증은 끝났습니다. 대표가 사무소 이용을 시작하면 업무 화면이 자동으로 열립니다.",
         details: [],
-        actions: [
-          ...(isOwner
-            ? [
-                { label: "구독·결제 시작", href: AUTH_ROUTES.billing },
+        actions: isOwner
+          ? [{ label: "구독·결제 시작", href: AUTH_ROUTES.billing }]
+          : ACCOUNT_ACTIONS,
+        ...(isOwner
+          ? {
+              moreActions: [
                 { label: "직원 초대·참여 승인", href: "/members/requests" },
-              ]
-            : []),
-          ...ACCOUNT_ACTIONS,
-        ],
+                ...ACCOUNT_ACTIONS,
+              ],
+            }
+          : {}),
       };
     case "PAYMENT_OVERDUE":
       return {

@@ -13,11 +13,11 @@ function isGuideTarget(value: string): value is GuideTarget {
   return value === "CUSTOMER" || value === "PROPERTY";
 }
 
-/** 이전 순서와 올릴 파일의 열 구성, 샘플 파일을 미리 알려 준다. */
+/** 가져오기 순서와 올릴 파일의 열 구성, 샘플 파일을 미리 알려 준다. */
 export function ImportGuide({ targetType }: { targetType: string }) {
   const target = isGuideTarget(targetType) ? targetType : null;
   return (
-    <Card title="이전 순서와 파일 준비">
+    <Card title="가져오기 순서와 파일 준비">
       <div className="flex flex-col gap-5">
         <ol className="grid gap-2 text-caption text-ink sm:grid-cols-5">
           {IMPORT_COPY.steps.map((step, index) => (

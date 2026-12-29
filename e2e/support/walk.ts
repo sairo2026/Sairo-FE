@@ -66,7 +66,8 @@ export type PageFacts = {
   url: string;
 };
 
-export const MUTATING = /등록|저장|삭제|보관|추가|생성|신청|제출|발송|확정|취소|이전|내보내기/;
+export const MUTATING =
+  /등록|저장|삭제|보관|추가|생성|신청|제출|발송|확정|취소|이전|가져오기|내보내기/;
 
 export async function collectFacts(page: Page): Promise<PageFacts> {
   return page.evaluate((mutatingSource) => {

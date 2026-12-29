@@ -60,7 +60,11 @@ const OWNER_TOOL_LINKS = [
     description: "구독 상태와 결제수단, 청구 내역을 봅니다.",
   },
   { href: "/exports", label: "데이터 내보내기", description: "사무소 자료를 파일로 내려받습니다." },
-  { href: "/import", label: "데이터 이전", description: "예전에 쓰던 엑셀 자료를 옮겨 옵니다." },
+  {
+    href: "/import",
+    label: "데이터 가져오기",
+    description: "예전에 쓰던 엑셀 자료를 옮겨 옵니다.",
+  },
   {
     href: "/office/close",
     label: "사무소 종료",

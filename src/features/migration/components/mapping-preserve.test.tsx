@@ -283,7 +283,7 @@ describe("미연결 열 보존(서버가 지원할 때)", () => {
 });
 
 describe("구버전 서버(보존 미지원)", () => {
-  it("보존한다고 표시하지 않고 보내지도 않으며 이전되지 않는다고 알린다", async () => {
+  it("보존한다고 표시하지 않고 보내지도 않으며 가져오지 않는다고 알린다", async () => {
     migrationState.extraInfoSupported = false;
     const seen = captureMapping();
     const user = userEvent.setup();
@@ -295,7 +295,7 @@ describe("구버전 서버(보존 미지원)", () => {
     expect(select.value).toBe("");
     expect(within(select).queryByRole("option", { name: "추가 정보로 보존" })).toBeNull();
     expect(within(select).queryByRole("option", { name: /제외/ })).toBeNull();
-    expect(screen.getAllByText("연결되지 않은 열은 이전되지 않습니다.").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("연결되지 않은 열은 가져오지 않습니다.").length).toBeGreaterThan(0);
     expect(
       screen.getByText(/이 서버 버전에서는 연결하지 않은 열의 내용이 사이로에 저장되지 않습니다/),
     ).not.toBeNull();
@@ -327,7 +327,7 @@ describe("구버전 서버(보존 미지원)", () => {
   });
 });
 
-describe("이전 결과의 보존 현황", () => {
+describe("가져오기 결과의 보존 현황", () => {
   function completedBatch(counts: { failed: number; unprocessed: number }, withExcluded = true) {
     const batch = buildMockBatch({
       batchId: 310,
@@ -354,31 +354,31 @@ describe("이전 결과의 보존 현황", () => {
     migrationState.batches.push(batch);
   }
 
-  it("실패가 남으면 전체 이전이 끝난 것이 아니라고 알리고 열별 현황과 제외 사유를 보인다", async () => {
+  it("실패가 남으면 전체 가져오기가 끝난 것이 아니라고 알리고 열별 현황과 제외 사유를 보인다", async () => {
     completedBatch({ failed: 5, unprocessed: 0 });
     openBatch(310);
-    await screen.findByText(/전체 이전이 끝난 것이 아닙니다/);
-    expect(screen.queryByText("원본의 업무정보를 모두 이전했습니다.")).toBeNull();
-    expect(screen.getByText(/사유: 이전할 필요 없음/)).not.toBeNull();
+    await screen.findByText(/전체 가져오기가 끝난 것이 아닙니다/);
+    expect(screen.queryByText("원본의 업무정보를 모두 가져왔습니다.")).toBeNull();
+    expect(screen.getByText(/사유: 가져올 필요 없음/)).not.toBeNull();
     // 운영 BE 보존 응답에는 extraInfoRows·reviewRows가 없으므로 화면도 '확인이 필요한 행' 요약을 만들지 않는다(의도된 변경).
     expect(screen.queryByText("확인이 필요한 행")).toBeNull();
     expect(screen.queryByText("추가 정보를 남기는 행")).toBeNull();
     expect(screen.getByRole("button", { name: "실패한 줄만 다시 처리" })).not.toBeNull();
   });
 
-  it("모두 이전됐고 서버가 COMPLETE라고 할 때만 완료라고 알린다", async () => {
+  it("모두 가져왔고 서버가 COMPLETE라고 할 때만 완료라고 알린다", async () => {
     completedBatch({ failed: 0, unprocessed: 0 }, false);
     openBatch(310);
-    await screen.findByText("원본의 업무정보를 모두 이전했습니다.");
-    expect(screen.queryByText(/전체 이전이 끝난 것이 아닙니다/)).toBeNull();
+    await screen.findByText("원본의 업무정보를 모두 가져왔습니다.");
+    expect(screen.queryByText(/전체 가져오기가 끝난 것이 아닙니다/)).toBeNull();
   });
 
   it("제외한 열이 있으면 전체 완료라 하지 않고 제외 사유와 함께 알린다", async () => {
     completedBatch({ failed: 0, unprocessed: 0 });
     openBatch(310);
-    await screen.findByText(/제외한 열을 뺀 나머지 업무정보는 모두 이전했습니다/);
-    expect(screen.queryByText("원본의 업무정보를 모두 이전했습니다.")).toBeNull();
-    expect(screen.getByText(/사유: 이전할 필요 없음/)).not.toBeNull();
+    await screen.findByText(/제외한 열을 뺀 나머지 업무정보는 모두 가져왔습니다/);
+    expect(screen.queryByText("원본의 업무정보를 모두 가져왔습니다.")).toBeNull();
+    expect(screen.getByText(/사유: 가져올 필요 없음/)).not.toBeNull();
   });
 
   it("제외 열을 뺀 표준 매핑 열에 미보존 값이 있으면 COMPLETE_WITH_EXCLUDED_COLUMNS여도 완료라 하지 않고 건수를 알린다", async () => {
@@ -409,9 +409,9 @@ describe("이전 결과의 보존 현황", () => {
       ),
     );
     openBatch(310);
-    await screen.findByText(/3건의 값이 아직 보존되지 않아 전체 이전이 끝난 것이 아닙니다/);
-    expect(screen.queryByText(/제외한 열을 뺀 나머지 업무정보는 모두 이전했습니다/)).toBeNull();
-    expect(screen.queryByText("원본의 업무정보를 모두 이전했습니다.")).toBeNull();
+    await screen.findByText(/3건의 값이 아직 보존되지 않아 전체 가져오기가 끝난 것이 아닙니다/);
+    expect(screen.queryByText(/제외한 열을 뺀 나머지 업무정보는 모두 가져왔습니다/)).toBeNull();
+    expect(screen.queryByText("원본의 업무정보를 모두 가져왔습니다.")).toBeNull();
     expect(screen.getByText(/3행은 아직 보존되지 않음/)).not.toBeNull();
   });
 
@@ -428,7 +428,7 @@ describe("이전 결과의 보존 현황", () => {
     openBatch(310);
     await screen.findByText("실행 결과");
     await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(screen.queryByText("원본의 업무정보를 모두 이전했습니다.")).toBeNull();
+    expect(screen.queryByText("원본의 업무정보를 모두 가져왔습니다.")).toBeNull();
     expect(screen.queryByText("추가 정보 보존 현황")).toBeNull();
   });
 
@@ -437,7 +437,7 @@ describe("이전 결과의 보존 현황", () => {
     migrationState.extraInfoSupported = false;
     openBatch(310);
     await screen.findByText("실행 결과");
-    expect(screen.queryByText("원본의 업무정보를 모두 이전했습니다.")).toBeNull();
+    expect(screen.queryByText("원본의 업무정보를 모두 가져왔습니다.")).toBeNull();
     expect(screen.queryByText("추가 정보 보존 현황")).toBeNull();
   });
 });

@@ -38,7 +38,7 @@ export const IMPORT_GUIDE_COLUMNS: Record<GuideTarget, readonly GuideColumn[]> =
       header: "메모",
       required: false,
       description:
-        "참고 내용입니다. 주민등록번호·카드번호 같은 민감 번호는 쓰지 말아 주세요. 감지되면 그 줄은 이전되지 않습니다.",
+        "참고 내용입니다. 주민등록번호·카드번호 같은 민감 번호는 쓰지 말아 주세요. 감지되면 그 줄은 가져오지 않습니다.",
       example: "전세 문의",
     },
   ],

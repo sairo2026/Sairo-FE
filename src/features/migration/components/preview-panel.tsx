@@ -121,10 +121,10 @@ function PreviewBody({
       version: number;
       lockStateKey: string;
     }) => executeImport({ batchId, version, managingMembershipId }),
-    onMutate: (variables) => executeLock.markPending("이전 실행", variables.lockStateKey),
+    onMutate: (variables) => executeLock.markPending("가져오기 실행", variables.lockStateKey),
     onSuccess: async (_result, variables) => {
       setConfirmedPreview(null);
-      await executeLock.settle("이전 실행", variables.lockStateKey, async () => {
+      await executeLock.settle("가져오기 실행", variables.lockStateKey, async () => {
         await queryClient.invalidateQueries({ queryKey: migrationKeys.batch(batchId) });
         await queryClient.invalidateQueries({ queryKey: migrationKeys.batches });
       });
@@ -132,12 +132,12 @@ function PreviewBody({
     onError: async (caught, variables) => {
       setConfirmedPreview(null);
       const uncertain = isOutcomeUncertain(caught);
-      if (uncertain) executeLock.markUncertain("이전 실행", variables.lockStateKey);
+      if (uncertain) executeLock.markUncertain("가져오기 실행", variables.lockStateKey);
       else executeLock.clear();
       onExecutionError(
         uncertain
-          ? IMPORT_COPY.outcomeUnconfirmed("이전 실행")
-          : describeExecutionError(caught, "이전을 시작하지 못했습니다."),
+          ? IMPORT_COPY.outcomeUnconfirmed("가져오기 실행")
+          : describeExecutionError(caught, "가져오기를 시작하지 못했습니다."),
       );
       // 다른 탭·사용자가 매핑을 바꿨으면 지금 서버의 상세와 미리보기를 다시 받아 다시 확인받는다.
       // 응답을 받지 못했다면 서버가 이미 실행을 시작했을 수 있어 상태를 다시 읽고, 진행 중이면 조회가 이어받는다.
@@ -290,12 +290,12 @@ function PreviewBody({
             });
           }}
         >
-          이전 실행
+          가져오기 실행
         </Button>
       </div>
       <ConfirmDialog
         isOpen={confirmedPreview !== null && canExecute}
-        title="이전을 실행하시겠습니까?"
+        title="가져오기를 실행하시겠습니까?"
         message={IMPORT_COPY.executeConfirm(
           newCount,
           data.summary.errorRowCount,

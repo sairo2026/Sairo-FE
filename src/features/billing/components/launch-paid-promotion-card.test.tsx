@@ -4,7 +4,7 @@ import path from "node:path";
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi, onTestFinished } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import {
   billingState,
@@ -14,6 +14,7 @@ import {
   resetBillingState,
   setMockPaidPromotion,
 } from "@/mocks/handlers/billing";
+import { getMockMe, setMockMe } from "@/mocks/handlers/account";
 import { server, startMockServer } from "@/mocks/server";
 import { ApiError } from "@/shared/api/api-error";
 import { renderOffice } from "@/shared/testing/office-render";
@@ -345,6 +346,35 @@ describe("출시 유료 프로모션 카드", () => {
       await within(card).findByRole("button", { name: "이 요금제로 신청 확정" }),
     ).not.toBeNull();
     expect(within(card).queryByText(/정원을 넘습니다/)).toBeNull();
+  });
+
+  it("카카오로만 가입한 대표에게 신청 전에 이메일 인증을 안내하고 인증하면 안내를 없앤다", async () => {
+    prePayment(false);
+    openMockPaidPromotion();
+    const original = getMockMe();
+    onTestFinished(() => setMockMe(original));
+    setMockMe({ ...original, email: null, loginMethods: ["KAKAO"] });
+    const { queryClient } = show();
+    const link = await within(await promotionCard()).findByRole("link", {
+      name: "이메일 인증하기",
+    });
+    expect(link.getAttribute("href")).toBe("/settings/login-methods");
+    // 이메일 로그인이 있어도 인증 전이면 서버가 받지 않으므로 안내를 남긴다.
+    setMockMe({ ...original, loginMethods: ["KAKAO", "EMAIL"], emailVerified: false });
+    await act(() => queryClient.invalidateQueries({ queryKey: ["auth", "me"] }));
+    expect(screen.getByRole("link", { name: "이메일 인증하기" })).not.toBeNull();
+    setMockMe({ ...original, loginMethods: ["KAKAO", "EMAIL"] });
+    await act(() => queryClient.invalidateQueries({ queryKey: ["auth", "me"] }));
+    await waitFor(() => expect(screen.queryByRole("link", { name: "이메일 인증하기" })).toBeNull());
+  });
+
+  it("이메일로 가입한 대표에게는 이메일 인증을 안내하지 않는다", async () => {
+    prePayment(false);
+    openMockPaidPromotion();
+    const { queryClient } = show();
+    await promotionCard();
+    await waitFor(() => expect(queryClient.getQueryData(["auth", "me"])).toBeDefined());
+    expect(screen.queryByRole("link", { name: "이메일 인증하기" })).toBeNull();
   });
 
   it("받아 둔 신청 조건의 재조회가 실패해도 같은 요금제를 다시 고르면 복구된다", async () => {

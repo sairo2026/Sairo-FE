@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { OfficeAccessShell } from "@/features/auth/components/office-access-gate";
 import { ImportBatchScreen } from "@/features/migration/components/import-batch-screen";
 
-export const metadata: Metadata = { title: "데이터 이전 진행" };
+export const metadata: Metadata = { title: "데이터 가져오기 진행" };
 
 export default async function Page({ params }: { params: Promise<{ batchId: string }> }) {
   const { batchId } = await params;

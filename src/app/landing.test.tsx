@@ -129,7 +129,7 @@ describe("서비스 첫 화면", () => {
       "고객 관리",
       "계약 관리",
       "월말결산",
-      "데이터 이전·내보내기",
+      "데이터 가져오기·내보내기",
     ]) {
       expect(screen.getByRole("heading", { level: 3, name: feature })).not.toBeNull();
     }
