@@ -1,16 +1,16 @@
 // @vitest-environment jsdom
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http } from "msw";
+import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { mockErrors } from "@/mocks/error-responses";
 import {
   buildMockProperty,
+  bumpMockProperty,
   getMockPropertyState,
   resetMockPropertyState,
-  setMockPropertyGroupsEnabled,
   setMockPropertyState,
 } from "@/mocks/handlers/property";
+import { resetMockWorkFeatures, setMockWorkFeatures } from "@/mocks/handlers/work-features";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
 import { PropertyEditScreen } from "./property-form-screen";
@@ -27,8 +27,7 @@ beforeAll(() => {
   stopServer = startMockServer();
 });
 
-/** 거실, 주방, 욕실 사진의 정렬 순서를 정한다. */
-function seedPhotos(sortOrders: readonly number[]) {
+beforeEach(() => {
   setMockPropertyState({
     properties: [
       buildMockProperty({
@@ -38,18 +37,13 @@ function seedPhotos(sortOrders: readonly number[]) {
           photoId: 9001 + index,
           objectKey: `properties/501/photo${index + 1}.jpg`,
           description,
-          sortOrder: sortOrders[index] ?? index + 1,
+          sortOrder: index + 1,
           url: `https://storage.example.com/signed/photo${index + 1}.jpg`,
           urlExpiresAt: "2026-11-10T09:10:00+09:00",
         })),
       }),
     ],
   });
-}
-
-beforeEach(() => {
-  setMockPropertyGroupsEnabled(true);
-  seedPhotos([1, 2, 3]);
 });
 
 afterEach(() => {
@@ -57,52 +51,46 @@ afterEach(() => {
   vi.clearAllMocks();
   server.resetHandlers();
   resetMockPropertyState();
+  resetMockWorkFeatures();
 });
 
 afterAll(() => stopServer());
 
-type Write = { photoId: string; version: string | null; body: unknown };
+type Sent = { version: string | null; body: unknown };
 
-function captureWrites(failAt?: number) {
-  const writes: Write[] = [];
+/** 보낸 요청을 모은다. respond가 응답을 돌려주면 그 응답을, 아니면 모의 서버의 처리를 쓴다. */
+function captureCover(respond?: (count: number) => Response | undefined) {
+  const sent: Sent[] = [];
   server.use(
-    http.patch("/api/properties/501/photos/:photoId", async ({ params, request }) => {
-      writes.push({
-        photoId: String(params.photoId),
-        version: request.headers.get("If-Match"),
-        body: await request.clone().json(),
-      });
-      return writes.length === failAt ? mockErrors.server() : undefined;
+    http.put("/api/properties/501/cover-photo", async ({ request }) => {
+      sent.push({ version: request.headers.get("If-Match"), body: await request.clone().json() });
+      return respond?.(sent.length);
     }),
   );
-  return writes;
+  return sent;
 }
 
 const orders = () =>
   getMockPropertyState().properties[0]?.photos.map((photo) => [photo.photoId, photo.sortOrder]);
 
+const CHOOSE = "욕실 대표 사진으로 지정";
+const MOVED = [
+  [9003, 1],
+  [9001, 2],
+  [9002, 3],
+];
+
 describe("대표 사진 지정", () => {
-  it("고른 사진과 지금 대표의 순서를 바꾸고, 바뀐 버전으로 매물을 이어서 저장한다", async () => {
-    const writes = captureWrites();
+  it("고른 사진을 한 번에 맨 앞으로 옮기고, 바뀐 버전으로 매물을 이어서 저장한다", async () => {
+    const sent = captureCover();
     const user = userEvent.setup();
     renderOffice(<PropertyEditScreen propertyId={501} />, { role: "OWNER" });
-    await user.click(await screen.findByRole("button", { name: "욕실 대표 사진으로 지정" }));
+    await user.click(await screen.findByRole("button", { name: CHOOSE }));
     expect(await screen.findByRole("button", { name: "거실 대표 사진으로 지정" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "욕실 대표 사진으로 지정" })).toBeNull();
-    expect(writes).toEqual([
-      { photoId: "9003", version: "1", body: { sortOrder: 1 } },
-      { photoId: "9001", version: "2", body: { sortOrder: 3 } },
-    ]);
-    expect(orders()).toEqual([
-      [9001, 3],
-      [9002, 2],
-      [9003, 1],
-    ]);
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "저장" }).hasAttribute("disabled")).toBe(false),
-    );
+    expect(screen.queryByRole("button", { name: CHOOSE })).toBeNull();
+    expect(sent).toEqual([{ version: "1", body: { photoId: 9003 } }]);
+    expect(orders()).toEqual(MOVED);
     expect(screen.queryByText(/매물 버전이 변경되었습니다/)).toBeNull();
-    expect(getMockPropertyState().properties[0]?.version).toBe(3);
 
     const versions: Array<string | null> = [];
     server.use(
@@ -112,50 +100,69 @@ describe("대표 사진 지정", () => {
       }),
     );
     await user.type(screen.getByLabelText(/^매물명/), " 수정");
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "저장" }).hasAttribute("disabled")).toBe(false),
+    );
     await user.click(screen.getByRole("button", { name: "저장" }));
     await waitFor(() => expect(navigation.push).toHaveBeenCalledWith("/properties/501"));
-    expect(versions).toEqual(["3"]);
+    expect(versions).toEqual(["2"]);
     const [saved] = getMockPropertyState().properties;
-    expect([saved?.name, saved?.version]).toEqual(["사진 매물 수정", 4]);
-    expect(orders()).toEqual([
-      [9001, 3],
-      [9002, 2],
-      [9003, 1],
-    ]);
+    expect([saved?.name, saved?.version]).toEqual(["사진 매물 수정", 3]);
+    expect(orders()).toEqual(MOVED);
   });
 
-  it("맨 앞 순서가 여럿일 때 중간에 끊겨도 고르지 않은 사진이 대표가 되지 않는다", async () => {
-    seedPhotos([1, 1, 5]);
-    const writes = captureWrites(3);
+  it("응답을 잃으면 저절로 다시 보내지 않고, 다시 누르면 이미 바뀐 결과를 이어받는다", async () => {
+    const sent = captureCover((count) => {
+      if (count > 1) return undefined;
+      // 서버에는 저장됐지만 응답만 끊긴 경우
+      const [property] = getMockPropertyState().properties;
+      if (property) {
+        const [first, second, third] = property.photos;
+        const moved = [third, first, second].flatMap((photo) => (photo ? [photo] : []));
+        bumpMockProperty(property, {
+          photos: moved.map((photo, index) => ({ ...photo, sortOrder: index + 1 })),
+        });
+      }
+      return HttpResponse.error();
+    });
     const user = userEvent.setup();
     renderOffice(<PropertyEditScreen propertyId={501} />, { role: "OWNER" });
-    await user.click(await screen.findByRole("button", { name: "욕실 대표 사진으로 지정" }));
-    expect(await screen.findByText(/대표 사진을 바꾸다가 멈췄습니다/)).toBeTruthy();
-    expect(writes.map((write) => write.photoId)).toEqual(["9003", "9002", "9001"]);
-    expect(orders()).toEqual([
-      [9001, 1],
-      [9002, 5],
-      [9003, 1],
-    ]);
-    await user.click(screen.getByRole("button", { name: "사진 목록 다시 조회" }));
-    // 지금 대표인 거실만 지정 단추가 없다.
-    expect(await screen.findByRole("button", { name: "주방 대표 사진으로 지정" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "욕실 대표 사진으로 지정" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "거실 대표 사진으로 지정" })).toBeNull();
+    await user.click(await screen.findByRole("button", { name: CHOOSE }));
+    expect(await screen.findByText(/대표 사진이 바뀌었는지 확인하지 못했습니다/)).toBeTruthy();
+    expect(sent).toHaveLength(1);
+
+    await user.click(screen.getByRole("button", { name: CHOOSE }));
+    expect(await screen.findByRole("button", { name: "거실 대표 사진으로 지정" })).toBeTruthy();
+    expect(sent.map((item) => item.version)).toEqual(["1", "1"]);
+    expect(getMockPropertyState().properties[0]?.version).toBe(2);
+    expect(screen.queryByText(/확인하지 못했습니다/)).toBeNull();
+    expect(screen.queryByText(/매물 버전이 변경되었습니다/)).toBeNull();
   });
 
-  it("두 번째 저장이 끊기면 대표를 그대로 두고 목록을 다시 확인하게 한다", async () => {
-    captureWrites(2);
+  it("다른 사람이 먼저 바꿨으면 상세를 다시 읽어 보여 주고 최신 내용을 불러오게 한다", async () => {
     const user = userEvent.setup();
     renderOffice(<PropertyEditScreen propertyId={501} />, { role: "OWNER" });
-    await user.click(await screen.findByRole("button", { name: "욕실 대표 사진으로 지정" }));
-    expect(await screen.findByText(/대표 사진을 바꾸다가 멈췄습니다/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "사진 목록 다시 조회" })).toBeTruthy();
-    expect(orders()).toEqual([
-      [9001, 1],
-      [9002, 2],
-      [9003, 1],
-    ]);
+    const choose = await screen.findByRole("button", { name: CHOOSE });
+    const [property] = getMockPropertyState().properties;
+    if (property) {
+      bumpMockProperty(property, {
+        photos: property.photos.map((photo) =>
+          photo.photoId === 9002 ? { ...photo, description: "새 주방" } : photo,
+        ),
+      });
+    }
+    await user.click(choose);
+    expect(await screen.findByText(/다른 사용자가 먼저 수정했습니다/)).toBeTruthy();
+    expect(await screen.findByDisplayValue("새 주방")).toBeTruthy();
+    expect(getMockPropertyState().properties[0]?.version).toBe(2);
+
+    await user.click(screen.getByRole("button", { name: "최신 내용 불러오기" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "최신 내용 불러오기" })).toBeNull(),
+    );
+    await user.click(await screen.findByRole("button", { name: CHOOSE }));
+    expect(await screen.findByRole("button", { name: "거실 대표 사진으로 지정" })).toBeTruthy();
+    expect(orders()).toEqual(MOVED);
   });
 
   it("저장하지 않은 사진 설명이 있으면 먼저 저장하거나 취소하게 한다", async () => {
@@ -166,8 +173,8 @@ describe("대표 사진 지정", () => {
     expect(choose.hasAttribute("disabled")).toBe(true);
   });
 
-  it("대표 사진이 없는 서버에서는 지금 화면 그대로다", async () => {
-    setMockPropertyGroupsEnabled(false);
+  it("기능이 꺼졌거나 없는 서버에서는 지정 단추를 숨긴다", async () => {
+    setMockWorkFeatures({ propertyBuildingName: true });
     renderOffice(<PropertyEditScreen propertyId={501} />, { role: "OWNER" });
     expect(await screen.findAllByRole("button", { name: "설명·순서 저장" })).toHaveLength(3);
     expect(screen.queryByText("대표 사진")).toBeNull();

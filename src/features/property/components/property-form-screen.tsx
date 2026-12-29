@@ -40,6 +40,7 @@ import { usePropertyBuildingLookup } from "./property-building-lookup";
 import { usePropertyAddressInput } from "./property-address-field";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { useWorkFeature } from "@/shared/session/work-features";
 import {
   changePropertyCategory,
   checkDuplicateProperty,
@@ -48,19 +49,18 @@ import {
   deletePhoto,
   fetchProperty,
   putFieldValue,
+  setCoverPhoto,
   updatePhoto,
   updateProperty,
 } from "../api/property.api";
 import type { PropertyDetail } from "../api/property.api";
 import {
   propertyKeys,
-  useBuildingNameSupported,
   useFieldDefinitions,
   usePropertyCategories,
   usePropertyDetail,
-  usePropertyGroupsSupported,
 } from "../hooks/property-queries";
-import { coverPhotoIdOf, planCoverPhoto } from "../model/cover-photo";
+import { coverPhotoIdOf } from "../model/cover-photo";
 import {
   EMPTY_PROPERTY_FORM,
   activeOfferOf,
@@ -462,9 +462,10 @@ export function PropertyForm(props: FormProps) {
   const definitions = useFieldDefinitions(categoryId);
   const live = usePropertyDetail(detail?.propertyId ?? 0);
   const current = live.data ?? detail;
-  const canChooseCover = usePropertyGroupsSupported((current?.photos.length ?? 0) > 1);
-  const createAcceptsBuildingName = useBuildingNameSupported(!detail);
-  const hasBuildingName = detail ? detail.buildingName !== undefined : createAcceptsBuildingName;
+  const canChooseCover = useWorkFeature("coverPhoto").status === "on";
+  const acceptsBuildingName = useWorkFeature("propertyBuildingName").status === "on";
+  // 수정할 때는 지금 값을 받은 경우에만 보낸다. 받지 못한 채 보내면 적혀 있던 건물명을 지울 수 있다.
+  const hasBuildingName = acceptsBuildingName && (!detail || detail.buildingName !== undefined);
   const activeOffer = current ? activeOfferOf(current) : null;
   const isOfferLocked = activeOffer !== null;
 
@@ -746,6 +747,11 @@ export function PropertyForm(props: FormProps) {
             ? "사진 변경 결과가 확인되지 않았습니다. 목록을 확인한 뒤 진행해 주세요."
             : describePropertyError(caught, "사진을 처리하지 못했습니다."),
       );
+      if (isApiCode(caught, "VERSION_CONFLICT")) {
+        // 다른 사람이 바꾼 사진을 바로 보여 주되, 입력 중인 내용은 사용자가 최신 내용을 불러올 때까지 둔다.
+        setIsConflict(true);
+        void live.refetch();
+      }
     },
   });
 
@@ -885,33 +891,19 @@ export function PropertyForm(props: FormProps) {
     }
   }
 
-  /** 대표는 가장 앞 사진이라 순서를 바꿔 정한다. 두 번에 나눠 저장할 수 있어 중간에 멈추면 목록을 다시 확인하게 한다. */
-  function chooseCover(propertyId: number, startVersion: number, photoId: number) {
-    const changes = planCoverPhoto(current?.photos ?? [], photoId);
+  function chooseCover(propertyId: number, version: number, photoId: number) {
     photoMutation.mutate(async () => {
-      let version = startVersion;
-      let saved = 0;
-      for (const change of changes) {
-        photoUpload.ensureCurrent();
-        try {
-          const result = await updatePhoto(
-            propertyId,
-            change.photoId,
-            { sortOrder: change.sortOrder },
-            version,
-          );
-          version = result.version;
-          saved++;
-        } catch (caught) {
-          if (saved === 0) throw caught;
-          throw new PhotoUploadStopped(
-            "대표 사진을 바꾸다가 멈췄습니다. 사진 목록을 다시 조회해 순서를 확인해 주세요.",
-            uncertainPhotoWrite(caught),
-            saved,
-          );
-        }
+      try {
+        const result = await setCoverPhoto(propertyId, photoId, version);
+        return result.version === version ? 0 : 1;
+      } catch (caught) {
+        if (!uncertainPhotoWrite(caught)) throw caught;
+        // 같은 요청을 다시 보내도 안전하므로 목록 확인을 거치지 않고 바로 다시 누를 수 있게 둔다.
+        throw new PhotoUploadStopped(
+          "대표 사진이 바뀌었는지 확인하지 못했습니다. 그대로이면 대표 사진으로 지정을 다시 눌러 주세요.",
+          false,
+        );
       }
-      return saved;
     });
   }
 

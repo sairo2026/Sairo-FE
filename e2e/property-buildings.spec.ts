@@ -66,5 +66,20 @@ test.describe("매물 대표 사진과 건물별 보기", () => {
       await expect(page.getByText("보던 매물")).toBeVisible();
       await expectNoOverflow(page);
     });
+
+    test(`${viewport.width}px에서 건물명을 적고 대표 사진을 바꾼 뒤 저장한다`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await useMockOfficeRole(page, "OWNER");
+      await useMockBuildingProperties(page);
+      await page.goto("/properties/8101/edit");
+      await page.getByLabel("건물명 (선택)").fill("행복타워");
+      await page.getByRole("button", { name: "주방 대표 사진으로 지정" }).click();
+      await expect(page.getByRole("button", { name: "거실 대표 사진으로 지정" })).toBeVisible();
+      await expectNoOverflow(page);
+      await page.getByRole("button", { name: "저장", exact: true }).click();
+      await expect(page).toHaveURL(/\/properties\/8101$/);
+      await expect(page.getByText("행복타워", { exact: true })).toBeVisible();
+      await expectNoOverflow(page);
+    });
   }
 });

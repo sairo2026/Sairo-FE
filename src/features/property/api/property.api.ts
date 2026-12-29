@@ -257,6 +257,21 @@ export function updatePhoto(
   });
 }
 
+const CoverPhotoChangeSchema = z.object({
+  photos: z.array(z.object({ photoId: z.number(), sortOrder: z.number() })),
+  version: z.number(),
+});
+
+/** 고른 사진을 맨 앞으로 옮긴다. 이미 맨 앞이면 버전도 그대로라서, 응답을 잃은 뒤 다시 보내도 안전하다. */
+export function setCoverPhoto(propertyId: number, photoId: number, version: number) {
+  return apiFetch(`/api/properties/${propertyId}/cover-photo`, {
+    method: "PUT",
+    headers: ifMatch(version),
+    body: { photoId },
+    schema: CoverPhotoChangeSchema,
+  });
+}
+
 export function deletePhoto(propertyId: number, photoId: number) {
   return apiFetch(`/api/properties/${propertyId}/photos/${photoId}`, { method: "DELETE" });
 }

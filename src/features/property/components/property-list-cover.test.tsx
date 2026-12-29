@@ -10,6 +10,7 @@ import {
   setMockPropertyState,
 } from "@/mocks/handlers/property";
 import { mockBuildingProperties } from "@/mocks/handlers/property-buildings";
+import { resetMockWorkFeatures, setMockWorkFeatures } from "@/mocks/handlers/work-features";
 import { server, startMockServer } from "@/mocks/server";
 import { mockSliceResponse } from "@/mocks/slice-cursor";
 import { renderOffice } from "@/shared/testing/office-render";
@@ -33,6 +34,7 @@ afterEach(() => {
   server.events.removeAllListeners();
   server.resetHandlers();
   resetMockPropertyState();
+  resetMockWorkFeatures();
 });
 
 afterAll(() => stopServer());
@@ -43,6 +45,7 @@ const headers = () => screen.getAllByRole("columnheader").map((cell) => cell.tex
 
 describe("매물 목록의 면적과 대표 사진", () => {
   it("응답에 새 항목이 없으면 기존 열만 보이고 건물별 보기를 두지 않는다", async () => {
+    setMockWorkFeatures(null);
     renderOffice(<PropertyListScreen />, { role: "OWNER" });
     await screen.findByRole("link", { name: "국민대 앞 아파트" });
     expect(headers()).toEqual([

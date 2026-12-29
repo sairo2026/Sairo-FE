@@ -1,15 +1,15 @@
 // @vitest-environment jsdom
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http } from "msw";
+import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   buildMockProperty,
   getMockPropertyState,
   resetMockPropertyState,
-  setMockBuildingNameEnabled,
   setMockPropertyState,
 } from "@/mocks/handlers/property";
+import { resetMockWorkFeatures, setMockWorkFeatures } from "@/mocks/handlers/work-features";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
 import { PropertyDetailScreen } from "./property-detail-screen";
@@ -33,6 +33,7 @@ afterEach(() => {
   vi.clearAllMocks();
   server.resetHandlers();
   resetMockPropertyState();
+  resetMockWorkFeatures();
 });
 
 afterAll(() => stopServer());
@@ -40,7 +41,6 @@ afterAll(() => stopServer());
 const FIELD = "건물명 (선택)";
 
 function seedProperty(buildingName: string | null) {
-  setMockBuildingNameEnabled(true);
   setMockPropertyState({
     properties: [buildMockProperty({ propertyId: 501, name: "합성 매물", buildingName })],
   });
@@ -85,8 +85,8 @@ describe("건물명", () => {
     expect(getMockPropertyState().properties[0]?.buildingName).toBeNull();
   });
 
-  it("등록 화면은 목록 응답으로 확인한 뒤 입력란을 보이고 함께 보낸다", async () => {
-    seedProperty(null);
+  it("매물이 하나도 없는 사무소의 첫 등록에서도 입력해 함께 보낸다", async () => {
+    setMockPropertyState({ properties: [] });
     const bodies = captureBodies("post", "/api/properties");
     const user = userEvent.setup();
     renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
@@ -100,6 +100,7 @@ describe("건물명", () => {
   });
 
   it("이 항목을 모르는 서버에서는 입력란과 열을 두지 않고 요청에도 넣지 않는다", async () => {
+    setMockWorkFeatures(null);
     const bodies = captureBodies("patch", "/api/properties/501");
     const user = userEvent.setup();
     renderOffice(<PropertyEditScreen propertyId={501} />, { role: "OWNER" });
@@ -114,5 +115,20 @@ describe("건물명", () => {
     renderOffice(<PropertyListScreen />, { role: "OWNER" });
     await screen.findByRole("link", { name: "국민대 앞 아파트" });
     expect(screen.queryByRole("columnheader", { name: "건물명" })).toBeNull();
+  });
+
+  it("기능이 꺼져 있으면 응답에 값이 있어도 입력란을 두지 않고 보내지 않는다", async () => {
+    seedProperty("행복타워");
+    server.use(
+      http.get("/api/work/features", () => HttpResponse.json({ propertyBuildingName: false })),
+    );
+    const bodies = captureBodies("patch", "/api/properties/501");
+    const user = userEvent.setup();
+    renderOffice(<PropertyEditScreen propertyId={501} />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "저장" }));
+    await waitFor(() => expect(navigation.push).toHaveBeenCalledWith("/properties/501"));
+    expect(screen.queryByLabelText(FIELD)).toBeNull();
+    expect(bodies[0]).not.toHaveProperty("buildingName");
+    expect(getMockPropertyState().properties[0]?.buildingName).toBe("행복타워");
   });
 });

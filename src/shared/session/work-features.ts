@@ -19,6 +19,8 @@ export const WORK_FEATURES = [
   "openTasks",
   "inquiryStatus",
   "recordScope",
+  "coverPhoto",
+  "propertyBuildingName",
 ] as const;
 
 export type WorkFeature = (typeof WORK_FEATURES)[number];

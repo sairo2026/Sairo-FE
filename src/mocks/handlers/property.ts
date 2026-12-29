@@ -9,6 +9,7 @@ import type { PropertyListItem } from "@/features/property/api/property.api";
 import { errorResponse, mockErrors } from "../error-responses";
 import { mockCountJobHandlers, resetMockCountJobs } from "../count-jobs";
 import { mockSliceResponse } from "../slice-cursor";
+import { isMockWorkFeatureOn } from "./work-features";
 import { resetMockIdempotency, withIdempotency } from "../idempotency";
 import { resetMockAddressSearch } from "./address";
 
@@ -184,7 +185,6 @@ function initialState(): PropertyMockState {
 
 let state = initialState();
 let groupsEnabled = false;
-let buildingNameEnabled = false;
 
 /** 목록의 면적·대표 사진과 건물 묶음이 있는 서버를 흉내 낼지 정한다. 꺼져 있으면 그 항목과 경로가 없다. */
 export function setMockPropertyGroupsEnabled(value: boolean): void {
@@ -195,18 +195,16 @@ export function isMockPropertyGroupsEnabled(): boolean {
   return groupsEnabled;
 }
 
-/** 건물명을 주고받는 서버를 흉내 낼지 정한다. 꺼져 있으면 응답에 항목이 없고, 보내면 모르는 항목이라 거절한다. */
-export function setMockBuildingNameEnabled(value: boolean): void {
-  buildingNameEnabled = value;
-}
-
+/** 업무 기능에서 건물명이 꺼진 서버는 응답에 항목이 없고, 보내면 모르는 항목이라 거절한다. */
 function buildingNameField(property: MockProperty): { buildingName?: string | null } {
-  return buildingNameEnabled ? { buildingName: property.buildingName ?? null } : {};
+  return isMockWorkFeatureOn("propertyBuildingName")
+    ? { buildingName: property.buildingName ?? null }
+    : {};
 }
 
 function buildingNameFailure(body: { buildingName?: string | null }) {
   if (body.buildingName === undefined) return null;
-  const message = !buildingNameEnabled
+  const message = !isMockWorkFeatureOn("propertyBuildingName")
     ? "알 수 없는 항목입니다."
     : body.buildingName !== null &&
         (body.buildingName.trim() === "" || body.buildingName.length > 100)
@@ -218,7 +216,6 @@ function buildingNameFailure(body: { buildingName?: string | null }) {
 export function resetMockPropertyState(): void {
   state = initialState();
   groupsEnabled = false;
-  buildingNameEnabled = false;
   resetMockIdempotency();
   resetMockCountJobs();
   resetMockAddressSearch();
@@ -680,6 +677,31 @@ export const propertyHandlers = [
       photos: property.photos.map((item) => (item === photo ? updated : item)),
     });
     return HttpResponse.json({ ...updated, officeId: 12, updatedAt: NOW, version: next.version });
+  }),
+
+  http.put("/api/properties/:propertyId/cover-photo", async ({ params, request }) => {
+    const property = findProperty(params.propertyId);
+    const { photoId } = (await request.json()) as { photoId?: number };
+    const ordered = [...(property?.photos ?? [])].sort(
+      (a, b) => a.sortOrder - b.sortOrder || a.photoId - b.photoId,
+    );
+    const chosen = ordered.find((photo) => photo.photoId === photoId);
+    if (!isMockWorkFeatureOn("coverPhoto") || !property || !chosen) return mockErrors.notFound();
+    const respond = (photos: typeof ordered, version: number) =>
+      HttpResponse.json({
+        propertyId: property.propertyId,
+        photos: photos.map((photo) => ({ photoId: photo.photoId, sortOrder: photo.sortOrder })),
+        version,
+      });
+    // 이미 맨 앞이면 예전 버전으로 다시 보내도 아무것도 바꾸지 않는다.
+    if (ordered[0] === chosen) return respond(ordered, property.version);
+    const check = checkVersion(request, property.version);
+    if (check !== "ok") return versionFailure(check, property.version);
+    const photos = [chosen, ...ordered.filter((photo) => photo !== chosen)].map((photo, index) => ({
+      ...photo,
+      sortOrder: index + 1,
+    }));
+    return respond(photos, bumpMockProperty(property, { photos }).version);
   }),
 
   http.delete("/api/properties/:propertyId/photos/:photoId", ({ params }) => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ALL_DONGS, UNKNOWN_DONG, buildingCountText, toDongParam, unitLabel } from "./building";
-import { coverPhotoIdOf, planCoverPhoto } from "./cover-photo";
+import { coverPhotoIdOf } from "./cover-photo";
 import { hasAreaFields, summarizeAreas } from "./format";
 
 describe("목록 면적", () => {
@@ -53,68 +53,15 @@ describe("호실 이름과 동", () => {
   });
 });
 
-describe("대표 사진 순서", () => {
-  const photo = (photoId: number, sortOrder: number) => ({ photoId, sortOrder });
-  const apply = (photos: ReturnType<typeof photo>[], photoId: number) => {
-    const changes = new Map(
-      planCoverPhoto(photos, photoId).map((change) => [change.photoId, change.sortOrder]),
-    );
-    return photos.map((item) => photo(item.photoId, changes.get(item.photoId) ?? item.sortOrder));
-  };
-
-  it("지금 대표와 자리를 바꾸고 고른 사진을 먼저 옮긴다", () => {
-    expect(planCoverPhoto([photo(1, 1), photo(2, 2), photo(3, 3)], 3)).toEqual([
-      photo(3, 1),
-      photo(1, 3),
-    ]);
-  });
-
-  it("앞에 빈 번호가 있으면 한 번만 바꾼다", () => {
-    expect(planCoverPhoto([photo(1, 4), photo(2, 5)], 2)).toEqual([photo(2, 3)]);
-  });
-
-  it("같은 순서가 여럿이어도 고른 사진이 대표가 되고 1보다 앞 번호를 만들지 않는다", () => {
-    const cases = [
-      [photo(1, 1), photo(2, 1), photo(3, 1)],
-      [photo(1, 1), photo(2, 1), photo(3, 5)],
-      [photo(1, 2), photo(2, 1), photo(3, 1)],
-    ];
-    for (const photos of cases) {
-      for (const { photoId } of photos) {
-        const next = apply(photos, photoId);
-        expect(coverPhotoIdOf(next)).toBe(photoId);
-        expect(next.every((item) => item.sortOrder >= 1)).toBe(true);
-      }
-    }
-  });
-
-  it("몇 번째에서 멈춰도 대표는 지금 대표이거나 고른 사진이다", () => {
-    const cases = [
-      [photo(1, 1), photo(2, 1), photo(3, 5)],
-      [photo(1, 1), photo(2, 1), photo(3, 1), photo(4, 1)],
-      [photo(4, 1), photo(2, 1), photo(3, 1), photo(1, 2)],
-      [photo(1, 0), photo(2, 0), photo(3, 0)],
-    ];
-    for (const photos of cases) {
-      const before = coverPhotoIdOf(photos);
-      for (const { photoId } of photos) {
-        let current = photos;
-        for (const change of planCoverPhoto(photos, photoId)) {
-          current = current.map((item) => (item.photoId === change.photoId ? change : item));
-          expect([before, photoId]).toContain(coverPhotoIdOf(current));
-        }
-        expect(coverPhotoIdOf(current)).toBe(photoId);
-      }
-    }
-    expect(planCoverPhoto([photo(1, 1), photo(2, 1), photo(3, 5)], 3)).toEqual([
-      photo(3, 1),
-      photo(2, 5),
-      photo(1, 5),
-    ]);
-  });
-
-  it("이미 대표이거나 없는 사진이면 바꾸지 않는다", () => {
-    expect(planCoverPhoto([photo(1, 1), photo(2, 2)], 1)).toEqual([]);
-    expect(planCoverPhoto([photo(1, 1)], 9)).toEqual([]);
+describe("대표 사진", () => {
+  it("순서가 가장 앞인 사진이고, 순서가 같으면 먼저 올린 사진이다", () => {
+    expect(coverPhotoIdOf([])).toBeUndefined();
+    expect(
+      coverPhotoIdOf([
+        { photoId: 3, sortOrder: 1 },
+        { photoId: 2, sortOrder: 1 },
+        { photoId: 1, sortOrder: 2 },
+      ]),
+    ).toBe(2);
   });
 });
