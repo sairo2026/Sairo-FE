@@ -112,6 +112,7 @@ export const RELEASE_CHECK_GROUPS: readonly ReleaseCheckGroup[] = [
       "/import",
       "/exports",
       "/help",
+      "/calendar",
       "/privacy-requests",
       "/privacy/subprocessing",
     ],
