@@ -16,10 +16,13 @@ const UPLOAD_ACCESS_MESSAGE = {
   consent: "필수 재위탁 동의를 확인해 주세요. 파일은 전송되지 않았습니다.",
 } as const;
 
+/** 남은 횟수는 얼마 남지 않았을 때만 알린다. 한도가 넉넉한 서버에서 큰 숫자를 보이지 않는다. */
+export const IMPORT_QUOTA_NOTICE_AT = 20;
+
 export const IMPORT_COPY = {
   uploadTitle: "가져오기",
   intakeChecking: "자료 입력 가능 범위를 확인하는 중입니다.",
-  uploadDescription: "대표가 고객과 매물 자료를 파일로 옮깁니다.",
+  uploadDescription: "고객과 매물 자료를 파일로 옮깁니다.",
   // 구·신 서버의 월 한도가 다르며 목록 응답에는 이 사무소의 잔여 횟수만 있다.
   quota: (remaining: number) => `이번 달 직접 실행 ${remaining}회 남음`,
   quotaExhausted: "이번 달 직접 실행 횟수를 모두 사용했습니다. 다음 달에 다시 실행할 수 있습니다.",
@@ -93,7 +96,7 @@ export const IMPORT_COPY = {
   executeConfirm: (newCount: number, errors: number, skipped: number) =>
     `${newCount}개 행을 새로 가져옵니다. 오류 행 ${errors}개${
       skipped > 0 ? `와 중복으로 제외되는 행 ${skipped}개` : ""
-    }는 가져오지 않습니다. 직접 실행은 이번 달 횟수를 사용하며 실행 전 대표의 확인이 필요합니다.`,
+    }는 가져오지 않습니다. 직접 실행은 이번 달 횟수를 사용합니다.`,
   nothingToImport:
     "새로 가져올 행이 없어 실행할 수 없습니다. 모든 행이 오류이거나 이미 사이로에 있는 자료와 겹칩니다. 원본 파일을 확인해 주세요.",
   skippedHint: "중복으로 제외된 행은 새로 만들지 않고 건너뜁니다.",
