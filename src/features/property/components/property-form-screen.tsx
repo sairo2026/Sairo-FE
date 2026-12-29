@@ -57,7 +57,9 @@ import {
   useFieldDefinitions,
   usePropertyCategories,
   usePropertyDetail,
+  usePropertyGroupsSupported,
 } from "../hooks/property-queries";
+import { coverPhotoIdOf, planCoverPhoto } from "../model/cover-photo";
 import {
   EMPTY_PROPERTY_FORM,
   activeOfferOf,
@@ -457,6 +459,7 @@ export function PropertyForm(props: FormProps) {
   const definitions = useFieldDefinitions(categoryId);
   const live = usePropertyDetail(detail?.propertyId ?? 0);
   const current = live.data ?? detail;
+  const canChooseCover = usePropertyGroupsSupported((current?.photos.length ?? 0) > 1);
   const activeOffer = current ? activeOfferOf(current) : null;
   const isOfferLocked = activeOffer !== null;
 
@@ -712,6 +715,7 @@ export function PropertyForm(props: FormProps) {
         );
       }
       void queryClient.invalidateQueries({ queryKey: ["property", "slice"] });
+      void queryClient.invalidateQueries({ queryKey: propertyKeys.buildings });
     },
     onError: (caught) => {
       if (!photoUpload.isCurrent()) {
@@ -870,6 +874,36 @@ export function PropertyForm(props: FormProps) {
     }
   }
 
+  /** 대표는 가장 앞 사진이라 순서를 바꿔 정한다. 두 번에 나눠 저장할 수 있어 중간에 멈추면 목록을 다시 확인하게 한다. */
+  function chooseCover(propertyId: number, startVersion: number, photoId: number) {
+    const changes = planCoverPhoto(current?.photos ?? [], photoId);
+    photoMutation.mutate(async () => {
+      let version = startVersion;
+      let saved = 0;
+      for (const change of changes) {
+        photoUpload.ensureCurrent();
+        try {
+          const result = await updatePhoto(
+            propertyId,
+            change.photoId,
+            { sortOrder: change.sortOrder },
+            version,
+          );
+          version = result.version;
+          saved++;
+        } catch (caught) {
+          if (saved === 0) throw caught;
+          throw new PhotoUploadStopped(
+            "대표 사진을 바꾸다가 멈췄습니다. 사진 목록을 다시 조회해 순서를 확인해 주세요.",
+            uncertainPhotoWrite(caught),
+            saved,
+          );
+        }
+      }
+      return saved;
+    });
+  }
+
   function renderPhotos(part: PhotoPart) {
     if (detail) {
       return (
@@ -912,6 +946,15 @@ export function PropertyForm(props: FormProps) {
                 return 1;
               }),
             )
+          }
+          cover={
+            canChooseCover
+              ? {
+                  photoId: coverPhotoIdOf(current?.photos ?? []),
+                  onChange: (photoId) =>
+                    chooseCover(detail.propertyId, editVersion ?? detail.version, photoId),
+                }
+              : undefined
           }
         />
       );
