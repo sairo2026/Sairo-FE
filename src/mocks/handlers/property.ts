@@ -23,9 +23,11 @@ type PhotoItem = PropertyDetailResponse["photos"][number];
 export type PropertyMockState = {
   categories: CategoryItem[];
   fields: Record<number, FieldItem[]>;
-  properties: PropertyDetailResponse[];
+  properties: MockProperty[];
   nextId: number;
 };
+
+type MockProperty = PropertyDetailResponse & { buildingName?: string | null };
 
 const SYSTEM_CATEGORY_NAMES = [
   "상업용건물",
@@ -60,8 +62,8 @@ function field(
 }
 
 export function buildMockProperty(
-  partial: Partial<PropertyDetailResponse> & Pick<PropertyDetailResponse, "propertyId" | "name">,
-): PropertyDetailResponse {
+  partial: Partial<MockProperty> & Pick<MockProperty, "propertyId" | "name">,
+): MockProperty {
   return {
     customFields: [],
     offers: [],
@@ -182,6 +184,7 @@ function initialState(): PropertyMockState {
 
 let state = initialState();
 let groupsEnabled = false;
+let buildingNameEnabled = false;
 
 /** 목록의 면적·대표 사진과 건물 묶음이 있는 서버를 흉내 낼지 정한다. 꺼져 있으면 그 항목과 경로가 없다. */
 export function setMockPropertyGroupsEnabled(value: boolean): void {
@@ -192,9 +195,30 @@ export function isMockPropertyGroupsEnabled(): boolean {
   return groupsEnabled;
 }
 
+/** 건물명을 주고받는 서버를 흉내 낼지 정한다. 꺼져 있으면 응답에 항목이 없고, 보내면 모르는 항목이라 거절한다. */
+export function setMockBuildingNameEnabled(value: boolean): void {
+  buildingNameEnabled = value;
+}
+
+function buildingNameField(property: MockProperty): { buildingName?: string | null } {
+  return buildingNameEnabled ? { buildingName: property.buildingName ?? null } : {};
+}
+
+function buildingNameFailure(body: { buildingName?: string | null }) {
+  if (body.buildingName === undefined) return null;
+  const message = !buildingNameEnabled
+    ? "알 수 없는 항목입니다."
+    : body.buildingName !== null &&
+        (body.buildingName.trim() === "" || body.buildingName.length > 100)
+      ? "건물명은 1~100자로 입력해 주세요."
+      : null;
+  return message ? mockErrors.validation([{ field: "buildingName", message }]) : null;
+}
+
 export function resetMockPropertyState(): void {
   state = initialState();
   groupsEnabled = false;
+  buildingNameEnabled = false;
   resetMockIdempotency();
   resetMockCountJobs();
   resetMockAddressSearch();
@@ -246,9 +270,10 @@ function groupFields(detail: PropertyDetailResponse): Partial<PropertyListItem> 
   };
 }
 
-function toListItem(detail: PropertyDetailResponse): PropertyListResponse["items"][number] {
+function toListItem(detail: MockProperty): PropertyListResponse["items"][number] {
   return {
     ...groupFields(detail),
+    ...buildingNameField(detail),
     activeOfferSummary: detail.offers
       .filter((offer) => offer.status === "AVAILABLE" || offer.status === "NEGOTIATING")
       .map((offer) => ({
@@ -286,7 +311,7 @@ function toListItem(detail: PropertyDetailResponse): PropertyListResponse["items
 }
 
 /** 목록에는 나오지 않고 번호로만 열리는 화면 대조용 매물이다. 보관할 수 없는 상태를 보여 준다. */
-function showcaseProperties(): PropertyDetailResponse[] {
+function showcaseProperties(): MockProperty[] {
   return [
     buildMockProperty({
       propertyId: 9001,
@@ -317,17 +342,14 @@ function findProperty(id: string | readonly string[] | undefined) {
   );
 }
 
-function replaceProperty(next: PropertyDetailResponse) {
+function replaceProperty(next: MockProperty) {
   state.properties = state.properties.map((item) =>
     item.propertyId === next.propertyId ? next : item,
   );
   return next;
 }
 
-export function bumpMockProperty(
-  property: PropertyDetailResponse,
-  changes: Partial<PropertyDetailResponse>,
-) {
+export function bumpMockProperty(property: MockProperty, changes: Partial<MockProperty>) {
   return replaceProperty({
     ...property,
     ...changes,
@@ -371,7 +393,8 @@ export function matchingProperties(params: URLSearchParams) {
   }
   return state.properties.filter((item) => {
     if ((item.deletedAt !== null && item.deletedAt !== undefined) !== archived) return false;
-    if (keyword && !`${item.name}${item.address ?? ""}`.includes(keyword)) return false;
+    const searched = `${item.name}${item.address ?? ""}${buildingNameField(item).buildingName ?? ""}`;
+    if (keyword && !searched.includes(keyword)) return false;
     if (categoryId && String(item.categoryId) !== categoryId) return false;
     if (stage && item.registrationStage !== stage) return false;
     if (manager && String(item.managingMembershipId) !== manager) return false;
@@ -457,7 +480,10 @@ export const propertyHandlers = [
         categoryId: number;
         address?: string | null;
         managingMembershipId?: number | null;
+        buildingName?: string | null;
       };
+      const nameFailure = buildingNameFailure(body);
+      if (nameFailure) return nameFailure;
       const category = categoryOf(body.categoryId);
       if (!category || !category.active) {
         return mockErrors.validation([
@@ -465,7 +491,7 @@ export const propertyHandlers = [
         ]);
       }
       const created = buildMockProperty({
-        ...(body as Partial<PropertyDetailResponse>),
+        ...(body as Partial<MockProperty>),
         propertyId: state.nextId++,
         name: body.name,
         categoryId: category.categoryId,
@@ -496,7 +522,9 @@ export const propertyHandlers = [
 
   http.get("/api/properties/:propertyId", ({ params }) => {
     const property = findProperty(params.propertyId);
-    return property ? HttpResponse.json(property) : mockErrors.notFound();
+    if (!property) return mockErrors.notFound();
+    const { buildingName, ...rest } = property;
+    return HttpResponse.json({ ...rest, ...buildingNameField({ ...rest, buildingName }) });
   }),
 
   http.patch("/api/properties/:propertyId/category", async ({ params, request }) => {
@@ -531,7 +559,9 @@ export const propertyHandlers = [
     if (property.deletedAt) return errorResponse(409, "PROPERTY_ARCHIVED", "보관된 매물입니다.");
     const check = checkVersion(request, property.version);
     if (check !== "ok") return versionFailure(check, property.version);
-    const body = (await request.json()) as Partial<PropertyDetailResponse>;
+    const body = (await request.json()) as Partial<MockProperty>;
+    const nameFailure = buildingNameFailure(body);
+    if (nameFailure) return nameFailure;
     if (body.registrationStage === "ACTIVE") {
       const address = body.address ?? property.address;
       const manager = body.managingMembershipId ?? property.managingMembershipId;

@@ -22,6 +22,7 @@ export const propertyKeys = {
   offers: (propertyId: number) => ["property", "offers", propertyId] as const,
   categories: ["property", "categories"] as const,
   fields: (categoryId: number) => ["property", "fields", categoryId] as const,
+  buildingNameSupport: ["property", "building-name-support"] as const,
   buildings: ["property", "buildings"] as const,
   buildingList: ["property", "buildings", "list"] as const,
   buildingUnits: (address: string, dong: string | null) =>
@@ -82,6 +83,23 @@ export function useFieldDefinitions(categoryId: number | null) {
 }
 
 const UNSUPPORTED_STALE_MS = 5 * 60_000;
+
+/**
+ * 새 매물에 건물명을 보내도 되는 서버인지. 등록 화면에는 읽어 둔 매물이 없어 목록 한 건에 항목이 있는지 본다.
+ * 매물이 한 건도 없으면 알 수 없으므로 입력란을 두지 않는다. 등록한 뒤 수정 화면에서 적을 수 있다.
+ */
+export function useBuildingNameSupported(enabled: boolean): boolean {
+  const query = useQuery({
+    queryKey: propertyKeys.buildingNameSupport,
+    queryFn: async ({ signal }) => {
+      const { items } = await listPropertySlice({ page: 0, size: 1 }, signal);
+      return items.some((item) => item.buildingName !== undefined);
+    },
+    enabled,
+    staleTime: UNSUPPORTED_STALE_MS,
+  });
+  return enabled && query.data === true;
+}
 
 /** 건물 목록. 자료가 null이면 건물 묶음이 없는 서버다. */
 export function useBuildingList() {

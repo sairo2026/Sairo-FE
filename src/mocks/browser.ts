@@ -11,6 +11,7 @@ import { setMockOperatorRoles, setMockTrustedDevices } from "./handlers/ops-sess
 import {
   buildMockProperty,
   getMockPropertyState,
+  setMockBuildingNameEnabled,
   setMockPropertyGroupsEnabled,
   setMockPropertyState,
 } from "./handlers/property";
@@ -134,6 +135,7 @@ function applyStoredPhoneVerification(): void {
 
 setMockBulkJobsEnabled(true);
 setMockPropertyGroupsEnabled(true);
+setMockBuildingNameEnabled(true);
 applyStoredRole();
 applyStoredOpsRoles();
 applyStoredTrustedDevice();

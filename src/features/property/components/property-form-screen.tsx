@@ -13,7 +13,6 @@ import { useEffect, useRef, useState } from "react";
 import { PhotoUploadStopped, uncertainPhotoWrite, usePhotoUpload } from "./use-photo-upload";
 import type { ReactNode } from "react";
 import { createOwnerOccupant } from "@/features/customer/api/customer.api";
-import type { PropertyDetailResponse } from "@/lib/api/contracts/property.schema";
 import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
 import { useUnsavedChangesGuard } from "@/shared/hooks/use-unsaved-changes-guard";
 import { isWriteOutcomeUnknown } from "@/shared/lib/write-outcome";
@@ -52,8 +51,10 @@ import {
   updatePhoto,
   updateProperty,
 } from "../api/property.api";
+import type { PropertyDetail } from "../api/property.api";
 import {
   propertyKeys,
+  useBuildingNameSupported,
   useFieldDefinitions,
   usePropertyCategories,
   usePropertyDetail,
@@ -63,6 +64,7 @@ import { coverPhotoIdOf, planCoverPhoto } from "../model/cover-photo";
 import {
   EMPTY_PROPERTY_FORM,
   activeOfferOf,
+  buildingNameRequest,
   fieldRawFromValue,
   formFromDetail,
   toCreateRequest,
@@ -131,6 +133,7 @@ const INPUT_SCOPES: ReadonlyArray<{ key: InputScope; label: string }> = [
 /** 필수만 보기에서도 보이는 기본 정보·거래 조건 카드의 항목. 중복 확인 사유는 별도 확인 창에서 받는다. */
 const REQUIRED_SCOPE_FIELDS: ReadonlySet<string> = new Set<PropertyFormField>([
   "name",
+  "buildingName",
   "categoryId",
   "address",
   "addressDetail",
@@ -383,7 +386,7 @@ type FormProps =
   | { mode: "create" }
   | {
       mode: "edit";
-      detail: PropertyDetailResponse;
+      detail: PropertyDetail;
       initialNotice?: string;
       onReload: (notice?: string) => void;
     };
@@ -460,6 +463,8 @@ export function PropertyForm(props: FormProps) {
   const live = usePropertyDetail(detail?.propertyId ?? 0);
   const current = live.data ?? detail;
   const canChooseCover = usePropertyGroupsSupported((current?.photos.length ?? 0) > 1);
+  const createAcceptsBuildingName = useBuildingNameSupported(!detail);
+  const hasBuildingName = detail ? detail.buildingName !== undefined : createAcceptsBuildingName;
   const activeOffer = current ? activeOfferOf(current) : null;
   const isOfferLocked = activeOffer !== null;
 
@@ -543,7 +548,10 @@ export function PropertyForm(props: FormProps) {
       if (detail) {
         const updated = await updateProperty(
           detail.propertyId,
-          toUpdateRequest(submitValues, input.activate, detail.commonAreaSqm),
+          {
+            ...toUpdateRequest(submitValues, input.activate, detail.commonAreaSqm),
+            ...buildingNameRequest(submitValues, hasBuildingName),
+          },
           editVersion ?? detail.version,
         );
         let version = updated.version;
@@ -578,7 +586,10 @@ export function PropertyForm(props: FormProps) {
         }
         return { propertyId: detail.propertyId, partial: false };
       }
-      const request = toCreateRequest(submitValues);
+      const request = {
+        ...toCreateRequest(submitValues),
+        ...buildingNameRequest(submitValues, hasBuildingName),
+      };
       const created = await createProperty(request, createKeys.keyFor(request));
       photoUpload.ensureCurrent();
       createKeys.discard();
@@ -632,7 +643,7 @@ export function PropertyForm(props: FormProps) {
         await queryClient.invalidateQueries({ queryKey: propertyKeys.all });
         if (!photoUpload.isCurrent()) return;
         if (partial.completed !== undefined && partial.version !== undefined) {
-          const cached = queryClient.getQueryState<PropertyDetailResponse>(
+          const cached = queryClient.getQueryState<PropertyDetail>(
             propertyKeys.detail(partial.propertyId),
           );
           const verified =
@@ -1103,6 +1114,17 @@ export function PropertyForm(props: FormProps) {
                   error={errors.addressDetail}
                 />
               </div>
+              {hasBuildingName ? (
+                <TextField
+                  label="건물명 (선택)"
+                  placeholder="예: 행복타워"
+                  hint="주소와 따로 적어 두는 이름입니다. 매물 목록에 보이고 건물명으로도 검색할 수 있습니다."
+                  value={values.buildingName}
+                  maxLength={100}
+                  onValueChange={(value) => setField("buildingName", value)}
+                  error={errors.buildingName}
+                />
+              ) : null}
               {lookupAvailable ? <div>{building.button}</div> : null}
               <div className={FORM_GRID_CLASS}>
                 {isEdit ? (

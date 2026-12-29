@@ -375,6 +375,14 @@ const areaColumn: DataTableColumn<Row> = {
   },
 };
 
+const buildingNameColumn: DataTableColumn<Row> = {
+  key: "buildingName",
+  header: "건물명",
+  widthClass: "w-[140px]",
+  truncate: true,
+  render: (row) => row.buildingName ?? "-",
+};
+
 type ListReturnProps = {
   /** 뒤로 가기로 돌아왔을 때의 조건과 쪽. 처음 그릴 때만 쓴다. */
   restored?: PropertyListState;
@@ -642,6 +650,7 @@ function PropertyListBody({
   // 응답에 새 항목이 있을 때만 열과 건물별 보기를 보인다. 따로 묻지 않으며, 없는 서버에서는 지금 목록 그대로다.
   const hasCovers = rows.some((row) => row.coverPhoto !== undefined);
   const hasAreas = rows.some((row) => row.exclusiveAreaSqm !== undefined);
+  const hasBuildingNames = rows.some((row) => row.buildingName !== undefined);
   const canSelect = !applied.archived;
   // 보관한 매물과 활성 매물만 보는 조건에는 등록할 임시저장 매물이 없다.
   const canActivateAll =
@@ -719,6 +728,7 @@ function PropertyListBody({
       render: (row: Row) =>
         row.address ? `${row.address}${row.addressDetail ? ` ${row.addressDetail}` : ""}` : "-",
     },
+    ...(hasBuildingNames ? [buildingNameColumn] : []),
     ...(hasAreas ? [areaColumn] : []),
     {
       key: "owner",
@@ -809,7 +819,11 @@ function PropertyListBody({
         <div className="min-w-[260px] max-w-[856px] flex-1">
           <SearchField
             label="매물 검색"
-            placeholder="매물명, 주소 또는 연결 고객명을 입력해 주세요."
+            placeholder={
+              hasBuildingNames
+                ? "매물명, 주소, 건물명 또는 연결 고객명을 입력해 주세요."
+                : "매물명, 주소 또는 연결 고객명을 입력해 주세요."
+            }
             value={draft.keyword}
             onValueChange={(value) => update("keyword", value)}
             onSearch={search}

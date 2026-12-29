@@ -69,9 +69,18 @@ export type PropertyCountParams = Omit<
   "page" | "size" | "sort" | "cursor" | "edge"
 >;
 
+/** 따로 적어 두는 건물명. 값이 undefined면 이 항목을 모르는 서버이므로 보내지 않는다. */
+const BuildingNameSchema = z.string().nullish().catch(undefined);
+type BuildingNameRequest = { buildingName?: string | null };
+
+const PropertyDetailSchema = PropertyDetailResponseSchema.extend({
+  buildingName: BuildingNameSchema,
+});
+export type PropertyDetail = z.infer<typeof PropertyDetailSchema>;
+
 const OptionalAreaSchema = z.number().nullish().catch(undefined);
 
-/** 면적과 대표 사진은 이 항목을 보내지 않는 서버에서도 목록이 열리도록 선택 값으로 읽는다. */
+/** 면적, 대표 사진, 건물명은 이 항목을 보내지 않는 서버에서도 목록이 열리도록 선택 값으로 읽는다. */
 const PropertyListItemSchema = PropertyListResponseSchema.shape.items.element.extend({
   exclusiveAreaSqm: OptionalAreaSchema,
   commonAreaSqm: OptionalAreaSchema,
@@ -79,6 +88,7 @@ const PropertyListItemSchema = PropertyListResponseSchema.shape.items.element.ex
   landAreaSqm: OptionalAreaSchema,
   grossFloorAreaSqm: OptionalAreaSchema,
   coverPhoto: CoverPhotoSchema.nullish().catch(undefined),
+  buildingName: BuildingNameSchema,
 });
 export type PropertyListItem = z.infer<typeof PropertyListItemSchema>;
 
@@ -134,7 +144,10 @@ export function checkDuplicateProperty(address: string, addressDetail: string) {
   });
 }
 
-export function createProperty(request: PropertyCreateRequest, idempotencyKey?: string) {
+export function createProperty(
+  request: PropertyCreateRequest & BuildingNameRequest,
+  idempotencyKey?: string,
+) {
   return apiFetch("/api/properties", {
     method: "POST",
     body: request,
@@ -144,12 +157,12 @@ export function createProperty(request: PropertyCreateRequest, idempotencyKey?: 
 }
 
 export function fetchProperty(propertyId: number) {
-  return apiFetch(`/api/properties/${propertyId}`, { schema: PropertyDetailResponseSchema });
+  return apiFetch(`/api/properties/${propertyId}`, { schema: PropertyDetailSchema });
 }
 
 export function updateProperty(
   propertyId: number,
-  request: PropertyUpdateRequest,
+  request: PropertyUpdateRequest & BuildingNameRequest,
   version: number,
 ) {
   return apiFetch(`/api/properties/${propertyId}`, {
