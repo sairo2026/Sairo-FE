@@ -90,6 +90,11 @@ export function validateLookup(values: Record<LookupField, string>): FieldErrors
   return errors;
 }
 
+/** 개설등록번호 칸에 사업자등록번호를 그대로 옮겨 적은 경우. 하이픈 유무는 구분하지 않는다. */
+export function isBusinessNumberAsLicense(license: string, businessNumber: string): boolean {
+  return license.replace(/[\s-]/g, "") === businessNumber.replace(/\D/g, "");
+}
+
 export function validateEvidenceFile(file: File): string | null {
   const typeOk =
     EVIDENCE_MIME_PATTERN.test(file.type) || EVIDENCE_EXTENSION_PATTERN.test(file.name);

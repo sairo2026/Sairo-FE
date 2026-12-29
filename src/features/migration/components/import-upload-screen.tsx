@@ -393,7 +393,7 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
       {error ? <FormAlert>{error}</FormAlert> : null}
       {isReadOnly ? (
         <p className="text-caption text-ink-2">
-          결제가 지연되어 읽기만 가능한 동안에는 파일을 올릴 수 없습니다.
+          읽기만 가능한 동안에는 파일을 올릴 수 없습니다. 사무소의 구독·결제 상태를 확인해 주세요.
         </p>
       ) : null}
       <div>

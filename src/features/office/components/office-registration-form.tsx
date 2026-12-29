@@ -10,7 +10,12 @@ import { useRefreshOfficeState } from "../hooks/office-queries";
 import { createRegistration, lookupOffice } from "../api/office.api";
 import { ENTITY_TYPE_LABEL, APPLICANT_RELATION_OPTIONS } from "../model/labels";
 import { describeOfficeError, fieldErrorMap, isApiCode } from "../model/messages";
-import { formatBusinessNumber, validateLookup, validateRegistration } from "../model/validation";
+import {
+  formatBusinessNumber,
+  isBusinessNumberAsLicense,
+  validateLookup,
+  validateRegistration,
+} from "../model/validation";
 import type { EntityType, FieldErrors, LookupField, RegistrationField } from "../model/validation";
 import { Button } from "@/shared/components/ui/button";
 import { RadioGroup, SelectField } from "@/shared/components/ui/select-field";
@@ -109,6 +114,9 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
     });
     if (businessNumber.replace(/\D/g, "").length !== 10) {
       problems.businessRegistrationNumber = "사업자등록번호 10자리를 입력해 주세요.";
+    } else if (isBusinessNumberAsLicense(license, businessNumber)) {
+      problems.realEstateLicenseNumber =
+        "사업자등록번호와 같은 번호입니다. 중개사무소 개설등록증의 개설등록번호를 입력해 주세요.";
     }
     setErrors(problems);
     if (Object.keys(problems).length > 0) return;
@@ -172,6 +180,7 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
                 clear("businessRegistrationNumber");
               }}
               placeholder="중개사무소의 사업자등록번호를 입력해 주세요."
+              hint="사업자등록증에 적힌 숫자 10자리입니다."
               error={errors.businessRegistrationNumber}
             />
             <OfficeRegionField
@@ -195,6 +204,7 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
                 clear("realEstateLicenseNumber");
               }}
               placeholder="중개사무소의 개설등록번호를 입력해 주세요."
+              hint="중개사무소 개설등록증에 적힌 번호입니다. 사업자등록번호와 다릅니다."
               error={errors.realEstateLicenseNumber}
               maxLength={30}
             />

@@ -9,6 +9,7 @@ import {
   useFlatRatePaidConversion,
   visiblePaidConversion,
 } from "./flat-rate-paid-conversion-card";
+import { launchPaidPromotionKeys } from "../api/launch-paid-promotion.api";
 import {
   LaunchPaidPromotionCard,
   activePromotionContract,
@@ -532,6 +533,7 @@ function SubscriptionActions({
   onRecheckPromotion,
   allowEndedRetry,
   promotionHasPaymentStep,
+  promotionApplicable,
 }: {
   subscription: SubscriptionCurrent;
   chargeAmount: number | null;
@@ -546,6 +548,8 @@ function SubscriptionActions({
   onRecheckPromotion?: () => void;
   allowEndedRetry: boolean;
   promotionHasPaymentStep: boolean;
+  /** 출시 프로모션을 신청할 수 있고 따로 결제할 정액 계약이 없다. 아래 신청 카드 하나로 안내한다. */
+  promotionApplicable: boolean;
 }) {
   const queryClient = useQueryClient();
   const [dialog, setDialog] = useState<"pay" | "cancel" | "withdraw" | null>(null);
@@ -561,6 +565,8 @@ function SubscriptionActions({
       queryClient.invalidateQueries({ queryKey: billingKeys.seatCapacity }),
       // 결제 결과가 바뀌면 유료 이어가기 안내도 같은 기준으로 다시 읽는다.
       queryClient.invalidateQueries({ queryKey: flatRatePaidConversionKey }),
+      // 운영자가 방금 개방한 프로모션도 '결제 조건 다시 확인'으로 나타나야 한다.
+      queryClient.invalidateQueries({ queryKey: launchPaidPromotionKeys.all }),
     ]);
   const onError = async (caught: unknown) => {
     setDialog(null);
@@ -733,7 +739,10 @@ function SubscriptionActions({
           결제해 주세요.
         </FormAlert>
       ) : null}
-      {status === "PRE_PAYMENT" && !promotionFirstPayment && flatRatePayment === null ? (
+      {status === "PRE_PAYMENT" &&
+      !promotionFirstPayment &&
+      !promotionApplicable &&
+      flatRatePayment === null ? (
         <MutedNote>
           정액제 계약과 결제 금액을 확인할 수 없어 첫 결제를 진행할 수 없습니다.
         </MutedNote>
@@ -755,6 +764,7 @@ function SubscriptionActions({
         {/* 출시 프로모션 계약이 첫 결제를 기다리면 할인 금액을 안내하는 프로모션 카드의 버튼 하나로만 결제한다. */}
         {status === "PRE_PAYMENT" &&
         !promotionFirstPayment &&
+        !promotionApplicable &&
         promotion?.conversionStatus !== "RECONCILIATION_REQUIRED" ? (
           <Button
             isLoading={isPaying}
@@ -772,7 +782,10 @@ function SubscriptionActions({
             프로모션 다시 확인
           </Button>
         ) : null}
-        {status === "PRE_PAYMENT" && !promotionFirstPayment && flatRatePayment === null ? (
+        {status === "PRE_PAYMENT" &&
+        !promotionFirstPayment &&
+        !promotionApplicable &&
+        flatRatePayment === null ? (
           <Button variant="outlined" onClick={() => void refresh()}>
             결제 조건 다시 확인
           </Button>
@@ -960,7 +973,7 @@ function SubscriptionView({
         subscription.readiness.hasValidConsent),
   );
   // 출시 유료 프로모션 계약이 첫 결제를 기다리면 서버의 다음 청구액(정상가) 대신 계약의 할인된 첫 결제액을 보인다.
-  const paidPromotion = useLaunchPaidPromotion(null);
+  const paidPromotion = useLaunchPaidPromotion(null, true, subscription.status === "PRE_PAYMENT");
   const promotionContract =
     subscription.status === "PRE_PAYMENT" ? activePromotionContract(paidPromotion.data) : null;
   const promotionFirstPayment = promotionContract !== null;
@@ -1203,6 +1216,7 @@ function SubscriptionView({
             flatRatePayment={flatRatePayment}
             flatRate={flatRatePayment ? rate : undefined}
             promotionFirstPayment={promotionFirstPayment}
+            promotionApplicable={promotionEligible && !flatRatePayment}
             renewalConsentMissed={renewalConsentMissed}
             promotionCheck={promotionCheck}
             onRecheckPromotion={() => void paidPromotion.refetch()}

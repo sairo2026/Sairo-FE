@@ -414,7 +414,7 @@ function CustomerFormFields(props: FormProps) {
         <PageHeader title={isEdit ? "고객 수정" : "고객 등록"} />
         {isReadOnly ? (
           <FormNotice>
-            결제가 지연되어 읽기만 가능합니다. 저장하려면 결제를 먼저 마쳐 주세요.
+            지금은 읽기만 가능합니다. 저장하려면 사무소의 구독·결제 상태를 확인해 주세요.
           </FormNotice>
         ) : null}
         {formError ? <FormAlert>{formError}</FormAlert> : null}

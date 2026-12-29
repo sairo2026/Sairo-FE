@@ -347,6 +347,32 @@ describe("출시 유료 프로모션 카드", () => {
     expect(within(card).queryByText(/정원을 넘습니다/)).toBeNull();
   });
 
+  it("신청할 수 있으면 결제 불가 안내 대신 신청 카드 하나로 안내한다", async () => {
+    prePayment(false);
+    openMockPaidPromotion();
+    show();
+    await promotionCard();
+    expect(await screen.findByText(/지금 출시 프로모션을 신청할 수 있습니다/)).not.toBeNull();
+    expect(screen.queryByText(/첫 결제를 진행할 수 없습니다/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "지금 결제" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "결제 조건 다시 확인" })).toBeNull();
+  });
+
+  it("화면을 열어 둔 사이 사무소 결제가 개방되면 새로고침 없이 신청 카드가 나온다", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      prePayment(false);
+      show();
+      await screen.findByRole("button", { name: "지금 결제" });
+      expect(screen.queryByRole("heading", { name: "출시 프로모션" })).toBeNull();
+      openMockPaidPromotion();
+      await act(() => vi.advanceTimersByTimeAsync(31_000));
+      expect(await promotionCard()).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("받아 둔 신청 조건의 재조회가 실패해도 같은 요금제를 다시 고르면 복구된다", async () => {
     const user = userEvent.setup();
     prePayment(true);
@@ -712,7 +738,9 @@ describe("결제 전 일반 결제와 프로모션 조회", () => {
     openMockPaidPromotion();
     show();
     await promotionCard();
-    expect(payButton().disabled).toBe(true);
+    expect(await screen.findByText(/지금 출시 프로모션을 신청할 수 있습니다/)).not.toBeNull();
+    // 종전 금액으로 결제할 단추 자체를 두지 않는다.
+    expect(screen.queryByRole("button", { name: "지금 결제" })).toBeNull();
     expect(screen.queryByText(/39,900원/)).toBeNull();
     expect(screen.getByText(/현재 요금제와 계약을 먼저 확인/)).not.toBeNull();
   });

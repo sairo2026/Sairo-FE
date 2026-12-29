@@ -222,7 +222,8 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
       ) : null}
       {isReadOnly ? (
         <FormNotice>
-          결제가 지연되어 읽기만 가능합니다. 대표가 결제를 마치면 다시 진행할 수 있습니다.
+          지금은 읽기만 가능합니다. 대표가 구독·결제 상태를 확인해 이용을 시작하면 다시 진행할 수
+          있습니다.
         </FormNotice>
       ) : null}
       {isEditable ? (

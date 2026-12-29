@@ -54,16 +54,25 @@ import { promotionDate, promotionLastDay } from "./paid-promotion-summary";
 import { PurchasePolicyLinks } from "./purchase-policy-links";
 
 const VERIFYING_POLL_MS = 10_000;
+const OPENING_POLL_MS = 30_000;
 
-export function useLaunchPaidPromotion(plan: PromotionPlanCode | null = null, enabled = true) {
+export function useLaunchPaidPromotion(
+  plan: PromotionPlanCode | null = null,
+  enabled = true,
+  awaitOpening = false,
+) {
   return useQuery({
     queryKey: launchPaidPromotionKeys.status(plan),
     queryFn: () => readLaunchPaidPromotion(plan),
     enabled,
     retry: false,
-    // 결제사 확인 중에는 결과가 바뀔 때까지 주기적으로 다시 읽는다.
-    refetchInterval: (query) =>
-      query.state.data?.state === "PAYMENT_VERIFYING" ? VERIFYING_POLL_MS : false,
+    // 결제사 확인 중에는 결과가 바뀔 때까지 주기적으로 다시 읽는다. 결제 전 화면을 열어 둔 사이 사무소 결제가 개방되면
+    // 새로고침 없이 신청 카드가 나오도록 아직 신청할 수 없는 동안에도 다시 읽는다.
+    refetchInterval: ({ state: { data, status } }) => {
+      if (data?.state === "PAYMENT_VERIFYING") return VERIFYING_POLL_MS;
+      const closed = data === null || (data?.state === "NOT_AVAILABLE" && !data.contract);
+      return awaitOpening && status === "success" && closed ? OPENING_POLL_MS : false;
+    },
   });
 }
 
@@ -213,7 +222,10 @@ function ScheduleView({ schedule, monthly }: { schedule: PromotionSchedule; mont
         <p className="text-caption font-semibold text-ink">
           {schedule.confirmed ? "확정 일정" : "일정 미리보기"}
         </p>
-        <Badge tone={schedule.confirmed ? "blue" : "amber"} statusGroup={null}>
+        <Badge
+          tone={schedule.confirmed ? "blue" : "amber"}
+          statusGroup={schedule.confirmed ? "progress" : "warning"}
+        >
           {schedule.confirmed ? "확정" : "미리보기"}
         </Badge>
       </div>

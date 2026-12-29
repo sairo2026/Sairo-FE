@@ -383,6 +383,13 @@ describe("카드 등록", () => {
     await user.click(register);
     expect(requested).toHaveBeenCalledTimes(1);
     expect(launcher.requestBillingAuth).not.toHaveBeenCalled();
+    // 운영자가 개방한 뒤에는 화면을 나갔다 오지 않고 다시 시도할 수 있다. 확인과 동의는 새로 받는다.
+    await user.click(screen.getByRole("button", { name: "카드 등록 가능 여부 다시 확인" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(screen.getByRole("checkbox")).toHaveProperty("checked", false);
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "카드 등록" }));
+    await waitFor(() => expect(requested).toHaveBeenCalledTimes(2));
   });
 
   it("안내를 확인하면 세션을 발급받아 등록창을 연다", async () => {
