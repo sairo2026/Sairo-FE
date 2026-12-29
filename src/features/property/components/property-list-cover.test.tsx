@@ -37,6 +37,8 @@ afterEach(() => {
 
 afterAll(() => stopServer());
 
+// next/image가 브라우저처럼 전체 주소로 바꿔 두므로 화면의 주소를 기준으로 비교한다.
+const absolute = (path: string) => new URL(path, window.location.href).href;
 const headers = () => screen.getAllByRole("columnheader").map((cell) => cell.textContent);
 
 describe("매물 목록의 면적과 대표 사진", () => {
@@ -72,7 +74,7 @@ describe("매물 목록의 면적과 대표 사진", () => {
     expect(cells.getByText("전용 59.80㎡")).toBeTruthy();
     expect(cells.getByText("공급 75.20㎡")).toBeTruthy();
     const image = first?.querySelector("img");
-    expect(image?.getAttribute("src")).toBe("/api/properties/8101/photos/8201/thumbnail");
+    expect(image?.src).toBe(absolute("/api/properties/8101/photos/8201/thumbnail"));
     expect(image?.getAttribute("loading")).toBe("lazy");
 
     const second = screen.getByRole("link", { name: "합성아파트 1203호" }).closest("tr");
@@ -104,7 +106,7 @@ describe("매물 목록의 면적과 대표 사진", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("이름순에서 다음 쪽은 받은 위치로 이어서 읽는다", async () => {
+  it("이름순에서도 얕은 쪽은 번호로, 끝에서 앞으로는 받은 위치로 옮기고 정렬을 바꾸면 처음부터 읽는다", async () => {
     const [template] = mockPropertyListItems();
     const rows = Array.from({ length: 60 }, (_, index) => ({
       ...template,
@@ -119,21 +121,28 @@ describe("매물 목록의 면적과 대표 사진", () => {
         return mockSliceResponse(rows, body);
       }),
     );
+    const criteria = { sort: "name,asc" };
     const user = userEvent.setup();
     renderOffice(<PropertyListScreen />, { role: "OWNER" });
     await screen.findByRole("link", { name: "매물01번" });
     await user.selectOptions(screen.getByLabelText("정렬"), "name,asc");
-    await waitFor(() =>
-      expect(bodies.at(-1)).toEqual({ criteria: { sort: "name,asc" }, size: 25, page: 0 }),
-    );
+    await waitFor(() => expect(bodies.at(-1)).toEqual({ criteria, size: 25, page: 0 }));
     await screen.findByRole("link", { name: "매물01번" });
     await user.click(screen.getByRole("button", { name: "다음" }));
     await screen.findByRole("link", { name: "매물26번" });
-    expect(bodies.at(-1)).toEqual({
-      criteria: { sort: "name,asc" },
-      size: 25,
-      cursor: expect.any(String),
-    });
+    expect(bodies.at(-1)).toEqual({ criteria, size: 25, page: 1 });
+
+    await user.click(screen.getByRole("button", { name: "끝으로" }));
+    await screen.findByRole("link", { name: "매물60번" });
+    expect(bodies.at(-1)).toEqual({ criteria, size: 25, edge: "LAST" });
+    await user.click(screen.getByRole("button", { name: "이전" }));
+    await screen.findByRole("link", { name: "매물35번" });
+    expect(bodies.at(-1)).toEqual({ criteria, size: 25, cursor: expect.any(String) });
+
+    await user.selectOptions(screen.getByLabelText("정렬"), "name,desc");
+    await waitFor(() =>
+      expect(bodies.at(-1)).toEqual({ criteria: { sort: "name,desc" }, size: 25, page: 0 }),
+    );
   });
 });
 
@@ -149,7 +158,7 @@ describe("대표 사진 작은 그림", () => {
     fireEvent.error(image() as HTMLImageElement);
     expect(image()).toBeNull();
     act(() => void vi.advanceTimersByTime(6_000));
-    expect(image()?.getAttribute("src")).toBe(cover.thumbnailUrl);
+    expect(image()?.src).toBe(absolute(cover.thumbnailUrl));
     fireEvent.error(image() as HTMLImageElement);
     act(() => void vi.advanceTimersByTime(60_000));
     expect(image()).toBeNull();
