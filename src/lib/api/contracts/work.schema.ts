@@ -1,7 +1,7 @@
 // 이 파일은 scripts/generate-contracts.mjs가 API 명세서에서 생성한다. 직접 수정하지 않는다.
 import { z } from "zod";
 
-/** 업무가 생긴 곳. 중도금과 입주는 서버가 그 자동 업무를 켠 뒤에만 온다. */
+/** 지금 아는 업무 출처. 응답은 문자열로 읽어, 서버가 새 출처를 더해도 목록 전체가 막히지 않게 한다. */
 export const TaskSourceTypeSchema = z.enum([
   "MANUAL",
   "VISIT",
@@ -147,7 +147,7 @@ export const HomeSummaryResponseSchema = z.object({
       status: z.enum(["TODO", "DONE", "CANCELLED"]),
       assigneeMembershipId: z.number(),
       assigneeName: z.string(),
-      sourceType: TaskSourceTypeSchema,
+      sourceType: z.string(),
       sourceId: z.number().nullable().optional(),
       title: z.string(),
       taskId: z.number(),
@@ -209,7 +209,7 @@ export const TaskListResponseSchema = z.object({
       title: z.string(),
       taskId: z.number(),
       status: z.string(),
-      sourceType: TaskSourceTypeSchema,
+      sourceType: z.string(),
       sourceId: z.number().nullable().optional(),
       dueTime: z.string().nullable().optional(),
       relatedCustomerId: z.number().nullable().optional(),
@@ -252,7 +252,7 @@ export const TaskCreateResponseSchema = z.object({
   relatedPropertyId: z.number().nullable(),
   memo: z.string().nullable(),
   status: z.enum(["TODO", "DONE", "CANCELLED"]),
-  sourceType: TaskSourceTypeSchema,
+  sourceType: z.string(),
   sourceId: z.number().nullable(),
   completedAt: z.string().nullable(),
   createdAt: z.string(),
@@ -287,7 +287,7 @@ export const TaskUpdateResponseSchema = z.object({
   relatedPropertyId: z.number().nullable(),
   memo: z.string().nullable(),
   status: z.enum(["TODO", "DONE", "CANCELLED"]),
-  sourceType: TaskSourceTypeSchema,
+  sourceType: z.string(),
   sourceId: z.number().nullable(),
   completedAt: z.string().nullable(),
   createdAt: z.string(),
