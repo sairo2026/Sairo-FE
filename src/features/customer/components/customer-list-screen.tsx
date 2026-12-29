@@ -21,8 +21,9 @@ import {
   SEARCH_COUNT_LIMIT,
 } from "@/shared/components/ui/bounded-count";
 import { FilterNotices } from "@/shared/components/ui/filter-notices";
-import { DataTable, readPageSize } from "@/shared/components/ui/data-table";
+import { readPageSize } from "@/shared/components/ui/data-table";
 import type { PageSize } from "@/shared/components/ui/data-table";
+import { ArrangedTable } from "@/shared/view-preferences/arranged-table";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { SliceNotice } from "@/shared/components/ui/slice-notice";
 import { SearchField } from "@/shared/components/ui/search-field";
@@ -675,7 +676,9 @@ export function CustomerListScreen({
               }
             />
           ) : (
-            <DataTable
+            <ArrangedTable
+              viewKey="customers.table"
+              fixedKeys={["select", "name"]}
               caption="고객 목록"
               columns={columns}
               rows={rows}

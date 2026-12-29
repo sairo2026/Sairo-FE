@@ -7,8 +7,9 @@ import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { Chip } from "@/shared/components/ui/chip";
 import { FilterNotices } from "@/shared/components/ui/filter-notices";
-import { DataTable, readPageSize } from "@/shared/components/ui/data-table";
+import { readPageSize } from "@/shared/components/ui/data-table";
 import type { PageSize } from "@/shared/components/ui/data-table";
+import { ArrangedTable } from "@/shared/view-preferences/arranged-table";
 import { ConfirmDialog } from "@/shared/components/ui/modal";
 import { SliceNotice } from "@/shared/components/ui/slice-notice";
 import { PageHeader } from "@/shared/components/ui/page-header";
@@ -570,7 +571,9 @@ export function TaskListScreen({
         onDismiss={trail.first}
       />
       <div ref={tableRef} tabIndex={-1} className="outline-none">
-        <DataTable
+        <ArrangedTable
+          viewKey="tasks.table"
+          fixedKeys={["title"]}
           caption="업무 목록"
           rows={rows}
           getRowId={(row) => String(row.taskId)}

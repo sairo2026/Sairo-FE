@@ -10,7 +10,11 @@ import { FormNotice } from "@/shared/components/feedback/form-frame";
 
 import { Badge } from "@/shared/components/ui/badge";
 import { Button, ButtonLink } from "@/shared/components/ui/button";
+<<<<<<< HEAD
 import { DataTable, readPageSize } from "@/shared/components/ui/data-table";
+=======
+import { ArrangedTable } from "@/shared/view-preferences/arranged-table";
+>>>>>>> 640563af (feat: 목록에서 볼 열과 순서를 구성원마다 저장)
 import type { PageSize } from "@/shared/components/ui/data-table";
 import { CreateLink } from "@/shared/components/ui/create-link";
 import { PageHeader } from "@/shared/components/ui/page-header";
@@ -188,7 +192,9 @@ export function CoordinationListScreen({
             )}
           </div>
           <div className={LIST_CARD_CLASS}>
-            <DataTable
+            <ArrangedTable
+              viewKey="coordinations.table"
+              fixedKeys={["customer"]}
               caption="방문 조율 목록"
               rows={rows}
               getRowId={(row) => String(row.coordinationId)}

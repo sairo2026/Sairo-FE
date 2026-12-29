@@ -23,6 +23,7 @@ import { propertyHandlers } from "./property";
 import { recordScopeHandlers } from "./record-scope";
 import { propertyBuildingHandlers } from "./property-buildings";
 import { settingsHandlers } from "./settings";
+import { viewPreferenceHandlers } from "./view-preferences";
 import { workFeatureHandlers } from "./work-features";
 import { subprocessingConsentHandlers } from "./subprocessing-consent";
 import { supportHandlers } from "./support";
@@ -88,6 +89,7 @@ export const handlers = [
   ...migrationHandlers,
   ...migrationSupportHandlers,
   ...workFeatureHandlers,
+  ...viewPreferenceHandlers,
   ...supportHandlers,
   ...addressHandlers,
   ...propertyHandlers,
