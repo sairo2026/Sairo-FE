@@ -197,7 +197,7 @@ export const visitStaffHandlers = [
         return invalidState();
       }
       if (!activeApprovalOf(candidate.propertyId)) {
-        return errorResponse(409, "ACCESS_APPROVAL_MISSING", "유효한 출입승인이 없습니다.");
+        return errorResponse(422, "ACCESS_APPROVAL_MISSING", "유효한 출입승인이 없습니다.");
       }
       const startAt = String(body.startAt);
       const endAt = String(body.endAt);
@@ -216,8 +216,8 @@ export const visitStaffHandlers = [
         violated.push("CUSTOMER_TIME_MISMATCH");
       }
       if (violated.length > 0) {
-        return errorResponse(409, "APPROVER_CONDITION_VIOLATED", "조건을 벗어났습니다.", {
-          details: { violatedRules: violated },
+        return errorResponse(422, "APPROVER_CONDITION_VIOLATED", "조건을 벗어났습니다.", {
+          violatedRules: violated,
         });
       }
       const itemId = state.nextItemId++;
