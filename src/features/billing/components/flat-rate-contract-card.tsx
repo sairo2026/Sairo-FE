@@ -20,7 +20,12 @@ import { serverSplitOf } from "../model/amount-breakdown";
 import { describeBillingError } from "../model/messages";
 import { PLAN_LABEL } from "../model/labels";
 import { flatRatePaidConversionKey } from "../api/flat-rate-paid-conversion.api";
-import { launchPaidPromotionKeys, readLaunchPaidPromotion } from "../api/launch-paid-promotion.api";
+import {
+  launchPaidPromotionKeys,
+  readLaunchPaidPromotion,
+  type LaunchPaidPromotion,
+} from "../api/launch-paid-promotion.api";
+import { useRequestScope } from "../hooks/use-request-scope";
 import { quoteTermsPath } from "./flat-rate-quote-card";
 import type { FlatRateAcknowledgement } from "../api/flat-rate-check-items";
 import { FlatRateConsentChecks } from "./flat-rate-consent-checks";
@@ -88,15 +93,33 @@ function terms(
   ];
 }
 
-/** 정상 요금 계약을 확정하기 전에 출시 프로모션 자격 때문에 멈춘 이유. 문구를 그대로 보인다. */
-class PromotionCheckError extends Error {}
+/** 정상 요금 계약을 확정하기 전에 멈춘 이유와 안내. */
+const PROMOTION_CHECK_COPY = {
+  UNVERIFIED:
+    "출시 프로모션 신청 가능 여부를 확인하지 못해 계약을 확정하지 않았습니다. 잠시 뒤 다시 시도해 주세요.",
+  LEFT: "확인하는 사이 화면이 바뀌어 계약을 확정하지 않았습니다. 내용을 다시 확인해 주세요.",
+  OPEN: "할인된 첫 결제 금액으로 시작할 수 있는 출시 프로모션이 열려 있어 정상 요금 계약을 확정하지 않았습니다. 구독·결제 화면에서 출시 프로모션을 신청해 주세요.",
+};
+class PromotionCheckError extends Error {
+  constructor(readonly reason: keyof typeof PROMOTION_CHECK_COPY) {
+    super(reason);
+  }
+}
 
 /**
  * 유료 정액 계약을 대표가 견적 수락과 별도로 다시 확인하는 카드. 서버가 기능을 열지 않았고 확정 기록도 없으면 아무것도 보이지 않는다.
  * 확정은 금액·정원·약관·첫 청구 가능일·확정 문구를 기록할 뿐 청구서, 결제, 결제수단 사용을 시작하지 않는다.
  */
-export function FlatRateContractCard({ quoteId }: { quoteId?: string }) {
+export function FlatRateContractCard({
+  quoteId,
+  recordOnly = false,
+}: {
+  quoteId?: string;
+  /** 새 계약을 확정하는 양식은 숨기고 이미 확정한 기록만 보인다. */
+  recordOnly?: boolean;
+}) {
   const client = useQueryClient();
+  const beginRequest = useRequestScope();
   const queryKey = [...flatRateContractKey, quoteId ?? "none"];
   const status = useQuery({
     queryKey,
@@ -116,16 +139,23 @@ export function FlatRateContractCard({ quoteId }: { quoteId?: string }) {
       acknowledgement: FlatRateAcknowledgement;
     }) => {
       // 화면을 열어 둔 사이 출시 프로모션이 열렸을 수 있다. 정상 요금 계약을 확정하면 할인 자격을 잃으므로 직전에 다시 확인한다.
+      const promotionKey = launchPaidPromotionKeys.status(null);
+      const cached = () => client.getQueryState<LaunchPaidPromotion | null>(promotionKey);
+      const isCurrent = beginRequest();
+      const cachedAt = cached()?.dataUpdatedAt;
       const promotion = await readLaunchPaidPromotion(null).catch(() => {
-        throw new PromotionCheckError(
-          "출시 프로모션 신청 가능 여부를 확인하지 못해 계약을 확정하지 않았습니다. 잠시 뒤 다시 시도해 주세요.",
-        );
+        throw new PromotionCheckError("UNVERIFIED");
       });
-      if (promotion?.enabled && promotion.state === "ELIGIBLE") {
-        client.setQueryData(launchPaidPromotionKeys.status(null), promotion);
-        throw new PromotionCheckError(
-          "할인된 첫 결제 금액으로 시작할 수 있는 출시 프로모션이 열려 있어 정상 요금 계약을 확정하지 않았습니다. 구독·결제 화면에서 출시 프로모션을 신청해 주세요.",
-        );
+      if (!isCurrent()) {
+        throw new PromotionCheckError("LEFT");
+      }
+      // 기다리는 사이 화면의 주기 조회가 먼저 신청 가능을 확인했으면 그 결과를 따른다.
+      const latest = cached();
+      const seen = latest?.dataUpdatedAt === cachedAt ? null : latest?.data;
+      const open = [promotion, seen].find((item) => item?.enabled && item.state === "ELIGIBLE");
+      if (open) {
+        client.setQueryData(promotionKey, open);
+        throw new PromotionCheckError("OPEN");
       }
       return confirmFlatRateContract(
         offer,
@@ -166,6 +196,7 @@ export function FlatRateContractCard({ quoteId }: { quoteId?: string }) {
   const data = status.data;
   if (!data) return null;
   const { contract, offer } = data;
+  if (recordOnly && !contract) return null;
   if (!contract && !(data.enabled && offer)) {
     if (data.enabled && data.newQuoteRequired) {
       return (
@@ -224,7 +255,7 @@ export function FlatRateContractCard({ quoteId }: { quoteId?: string }) {
   const termsUrl = quoteTermsPath(offer.termsUrl);
   const failure = confirm.error
     ? confirm.error instanceof PromotionCheckError
-      ? confirm.error.message
+      ? PROMOTION_CHECK_COPY[confirm.error.reason]
       : confirm.error instanceof ApiError && STALE_OFFER_CODES.includes(confirm.error.code ?? "")
         ? "화면에 보인 내용이 최신 내용과 달라 확정하지 못했습니다. 내용을 새로 불러왔으니 다시 확인해 주세요."
         : describeBillingError(

@@ -128,7 +128,8 @@ function PlanContract({
 }) {
   const promotion = useLaunchPaidPromotion(null, true, true);
   if (promotion.isPending) return null;
-  if (promotion.isError) {
+  // 한 번 확인한 뒤의 주기 조회 실패로 작성 중인 내용을 지우지 않는다. 계약은 확정 직전에 자격을 다시 확인한다.
+  if (promotion.isLoadingError) {
     // 새 계약은 막되 이미 확정한 계약 기록은 계속 볼 수 있게 한다.
     return (
       <>
@@ -146,7 +147,7 @@ function PlanContract({
             다시 확인
           </Button>
         </Card>
-        <FlatRateContractCard />
+        <FlatRateContractCard recordOnly />
       </>
     );
   }

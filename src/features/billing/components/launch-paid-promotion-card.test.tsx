@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { forgetConfirmedSessionPrincipalInTab } from "@/shared/session/session-principal";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
@@ -559,8 +560,73 @@ describe("출시 유료 프로모션 카드", () => {
     await user.click(within(second).getByRole("button", { name: "결제하기" }));
     await waitFor(() => expect(held).toHaveLength(2));
     unmount();
+    const written = vi.spyOn(queryClient, "setQueryData");
+    const cancelled = vi.spyOn(queryClient, "cancelQueries");
     must(held[1])();
     await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(posted).not.toHaveBeenCalled();
+    // 떠난 화면의 늦은 응답이 새 화면의 조회를 취소하거나 정보를 덮지 않는다.
+    expect(written).not.toHaveBeenCalled();
+    expect(cancelled).not.toHaveBeenCalled();
+  });
+
+  it("카드를 확인하는 사이 로그인이 바뀌거나 화면이 더 새로운 카드를 받으면 결제를 보내지 않는다", async () => {
+    const user = userEvent.setup();
+    prePayment(true);
+    openMockPaidPromotion();
+    const posted = vi.fn();
+    const held: Array<() => void> = [];
+    let hold = false;
+    server.use(
+      http.post("/api/subscriptions/first-payment", () => {
+        posted();
+        return undefined;
+      }),
+      http.get("/api/subscriptions/current", async () => {
+        const snapshot = structuredClone(billingState.subscription);
+        if (hold) await new Promise<void>((resolve) => held.push(resolve));
+        return HttpResponse.json(snapshot);
+      }),
+    );
+    const { queryClient } = show();
+    const card = await promotionCard();
+    await confirmPlan(user, "프로");
+    await user.click(
+      await within(card).findByRole("checkbox", { name: /동의 문구를 확인했고 동의합니다/ }),
+    );
+    await user.click(within(card).getByRole("button", { name: "결제 조건 동의 기록" }));
+    const pay = { name: "첫 결제 29,500원 결제하기" };
+    const confirmPay = async () => {
+      await waitFor(() =>
+        expect(within(card).getByRole("button", pay)).toHaveProperty("disabled", false),
+      );
+      await user.click(within(card).getByRole("button", pay));
+      const dialog = await screen.findByRole("dialog", { name: "첫 결제를 진행할까요?" });
+      const before = held.length;
+      hold = true;
+      await user.click(within(dialog).getByRole("button", { name: "결제하기" }));
+      await waitFor(() => expect(held).toHaveLength(before + 1));
+      hold = false;
+      return must(held[before]);
+    };
+
+    const releaseCard = await confirmPay();
+    billingState.subscription.paymentMethod = {
+      ...must(billingState.subscription.paymentMethod),
+      cardLast4: "9876",
+      registeredAt: new Date().toISOString(),
+    };
+    await act(() => queryClient.invalidateQueries({ queryKey: ["billing", "subscription"] }));
+    releaseCard();
+    expect(await within(card).findByText(/결제에 쓸 카드를 확인하지 못해/)).not.toBeNull();
+    expect(within(card).getByText(/결제 카드 .*9876/)).not.toBeNull();
+
+    const releaseSession = await confirmPay();
+    const written = vi.spyOn(queryClient, "setQueryData");
+    forgetConfirmedSessionPrincipalInTab("member");
+    releaseSession();
+    expect(await within(card).findByText(/결제에 쓸 카드를 확인하지 못해/)).not.toBeNull();
+    expect(written).not.toHaveBeenCalled();
     expect(posted).not.toHaveBeenCalled();
   });
 
@@ -575,6 +641,10 @@ describe("출시 유료 프로모션 카드", () => {
       name: "이메일 인증하기",
     });
     expect(link.getAttribute("href")).toBe("/settings/login-methods");
+    // 이메일 로그인이 있어도 인증 전이면 서버가 받지 않으므로 안내를 남긴다.
+    setMockMe({ ...original, loginMethods: ["KAKAO", "EMAIL"], emailVerified: false });
+    await act(() => queryClient.invalidateQueries({ queryKey: ["auth", "me"] }));
+    expect(screen.getByRole("link", { name: "이메일 인증하기" })).not.toBeNull();
     setMockMe({ ...original, loginMethods: ["KAKAO", "EMAIL"] });
     await act(() => queryClient.invalidateQueries({ queryKey: ["auth", "me"] }));
     await waitFor(() => expect(screen.queryByRole("link", { name: "이메일 인증하기" })).toBeNull());

@@ -2,9 +2,10 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { PaymentEmailNotice } from "./payment-email-notice";
 import { useOfficePayment } from "./use-office-payment";
+import { useRequestScope } from "../hooks/use-request-scope";
 import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { DetailList, MutedNote } from "@/shared/components/feedback/page-parts";
@@ -747,22 +748,36 @@ function FirstPaymentStep({
   const [reviewedCard, setReviewedCard] = useState("");
   const [cardProblem, setCardProblem] = useState<string>();
   // 이미 진행 중인 조회에 합류하면 카드가 바뀌기 전의 응답을 받을 수 있어, 캐시를 거치지 않고 따로 읽은 뒤 캐시에 반영한다.
+  // 확인하는 사이 화면을 떠났거나 로그인이 바뀌었으면 결제도 캐시 반영도 하지 않는다. 이미 보낸 결제의 결과는 공유 잠금이 계속 추적한다.
+  const beginRequest = useRequestScope();
   const readCurrent = async () => {
+    const queryKey = billingKeys.subscription;
+    const isCurrent = beginRequest();
+    const cached = () => client.getQueryState<SubscriptionCurrent>(queryKey);
+    const cachedAt = cached()?.dataUpdatedAt;
     const fresh = await fetchSubscription();
-    await client.cancelQueries({ queryKey: billingKeys.subscription, exact: true });
-    client.setQueryData(billingKeys.subscription, fresh);
-    return fresh;
+    if (!isCurrent()) throw new Error("payment screen left");
+    const latest = cached();
+    // 기다리는 사이 이 화면이 받은 다른 응답과 카드나 청구 상태가 다르면 어느 쪽이 최신인지 알 수 없으므로 다시 읽게 한다.
+    if (
+      latest?.data &&
+      latest.dataUpdatedAt !== cachedAt &&
+      (cardIdentity(latest.data) !== cardIdentity(fresh) ||
+        isPaymentInFlight(latest.data) !== isPaymentInFlight(fresh))
+    ) {
+      void client.invalidateQueries({ queryKey, exact: true });
+      throw new Error("subscription changed while checking");
+    }
+    const refetching = latest?.fetchStatus === "fetching";
+    await client.cancelQueries({ queryKey, exact: true });
+    if (!isCurrent()) throw new Error("payment screen left");
+    client.setQueryData(queryKey, fresh);
+    // 취소한 조회가 이 응답보다 늦게 시작한 것일 수 있어 새로 읽는다.
+    if (refetching) void client.invalidateQueries({ queryKey, exact: true });
+    return { fresh, isCurrent };
   };
-  // 카드를 확인하는 사이 화면을 떠났으면 결제를 새로 보내지 않는다. 이미 보낸 결제의 결과는 공유 잠금이 계속 추적한다.
-  const mounted = useRef(false);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
   const review = useMutation({
-    mutationFn: async (next: FirstPaymentRequest) => ({ next, fresh: await readCurrent() }),
+    mutationFn: async (next: FirstPaymentRequest) => ({ next, ...(await readCurrent()) }),
     onMutate: () => setCardProblem(undefined),
     onSuccess: ({ next, fresh }) => {
       // 결제할 카드를 보여 줄 수 없으면 확인창을 열지 않는다. 그사이 등록된 카드로 결제될 수 있다.
@@ -778,9 +793,9 @@ function FirstPaymentStep({
     onError: () => setCardProblem(CARD_CHECK_FAILED),
   });
   const recheckCard = useMutation({
-    mutationFn: async (next: FirstPaymentRequest) => ({ next, fresh: await readCurrent() }),
-    onSuccess: ({ next, fresh }) => {
-      if (!mounted.current) return;
+    mutationFn: async (next: FirstPaymentRequest) => ({ next, ...(await readCurrent()) }),
+    onSuccess: ({ next, fresh, isCurrent }) => {
+      if (!isCurrent()) return;
       setPayment(null);
       if (cardIdentity(fresh) !== reviewedCard) {
         setCardProblem(

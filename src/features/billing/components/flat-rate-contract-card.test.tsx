@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
 import { readAcceptedQuoteId, writeAcceptedQuoteId } from "../api/flat-rate-contract.api";
+import { launchPaidPromotionKeys } from "../api/launch-paid-promotion.api";
 import { FlatRateContractCard } from "./flat-rate-contract-card";
 
 const PATH = "/api/subscriptions/flat-rate-contract";
@@ -128,6 +129,63 @@ describe("유료 정액 계약 확정 카드", () => {
     await user.click(screen.getByRole("button", { name: "계약 내용 확정 기록" }));
     expect(await screen.findByText(/출시 프로모션이 열려 있어 정상 요금 계약을/)).not.toBeNull();
     expect(posted).toBe(0);
+  });
+
+  it("확정용 확인이 늦는 사이 화면이 신청 가능을 먼저 확인했거나 화면을 떠났으면 계약을 보내지 않는다", async () => {
+    const user = userEvent.setup();
+    const closed = {
+      enabled: true,
+      state: "NOT_AVAILABLE",
+      cardReady: false,
+      reconsentRequired: false,
+      firstPaymentRequiresExplicitAction: true,
+    };
+    const held: Array<() => void> = [];
+    let posted = 0;
+    status({ enabled: true, contract: null, offer, chargeEnabled: false });
+    server.use(
+      http.get("/api/subscriptions/launch-paid-promotion", async () => {
+        await new Promise<void>((resolve) => held.push(resolve));
+        return HttpResponse.json(closed);
+      }),
+      http.post(PATH, () => {
+        posted += 1;
+        return HttpResponse.json(contract);
+      }),
+    );
+    const { queryClient, unmount } = renderOffice(<FlatRateContractCard />, { role: "OWNER" });
+    await checkBoth(user);
+    await user.click(screen.getByRole("button", { name: "계약 내용 확정 기록" }));
+    await waitFor(() => expect(held).toHaveLength(1));
+    queryClient.setQueryData(launchPaidPromotionKeys.status(null), {
+      ...closed,
+      state: "ELIGIBLE",
+    });
+    held[0]?.();
+    expect(await screen.findByText(/출시 프로모션이 열려 있어 정상 요금 계약을/)).not.toBeNull();
+
+    queryClient.removeQueries({ queryKey: launchPaidPromotionKeys.all });
+    await user.click(screen.getByRole("button", { name: "계약 내용 확정 기록" }));
+    await waitFor(() => expect(held).toHaveLength(2));
+    unmount();
+    held[1]?.();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(posted).toBe(0);
+  });
+
+  it("기록만 보이는 상태에서는 확정 양식을 숨기고 확정한 계약은 보인다", async () => {
+    status({ enabled: true, contract: null, offer, chargeEnabled: false });
+    const { queryClient, unmount } = renderOffice(<FlatRateContractCard recordOnly />, {
+      role: "OWNER",
+    });
+    await waitFor(() =>
+      expect(queryClient.getQueryData(["billing", "flat-rate-contract", "none"])).toBeDefined(),
+    );
+    expect(screen.queryByRole("button", { name: "계약 내용 확정 기록" })).toBeNull();
+    unmount();
+    status({ enabled: true, contract, offer: null, chargeEnabled: false });
+    renderOffice(<FlatRateContractCard recordOnly />, { role: "OWNER" });
+    expect(await screen.findByText("확정한 문구")).not.toBeNull();
   });
 
   it("V2에 필수 확인 항목이 없으면 구버전 확인으로 진행하지 않는다", async () => {
