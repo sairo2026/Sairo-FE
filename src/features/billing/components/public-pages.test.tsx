@@ -563,6 +563,43 @@ describe("출시 유료 프로모션 공개 안내", () => {
     }
   });
 
+  it("마감 전에 서버가 만든 응답이 마감 뒤에 도착해도 신청 가능으로 보이지 않는다", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: false });
+    try {
+      const endsAt = Date.parse(paid.applicationEndsAt);
+      vi.setSystemTime(endsAt - 1_000);
+      const to = (ms: number) =>
+        act(async () => void (await vi.advanceTimersByTimeAsync(ms - Date.now())));
+      const releases: Array<() => void> = [];
+      server.use(
+        http.get("/api/public/launch-offer", async () => {
+          // 열림 여부는 요청을 받은 때에 정하고, 응답은 시험이 풀어 줄 때 보낸다.
+          const isOpen = Date.now() < endsAt;
+          await new Promise<void>((resolve) => releases.push(resolve));
+          return HttpResponse.json({
+            ...MOCK_LAUNCH_OFFER,
+            plannedGeneralPromotion: null,
+            ...(isOpen ? { launchPaidPromotion: paid } : {}),
+          });
+        }),
+      );
+      renderPublic(<PublicPricingScreen />);
+      await to(endsAt - 500);
+      expect(releases).toHaveLength(1);
+      await to(endsAt + 1_000);
+      releases[0]?.();
+      await to(endsAt + 2_000);
+      expect(releases).toHaveLength(2);
+      expect(screen.queryByText("신청 가능")).toBeNull();
+      releases[1]?.();
+      await to(endsAt + 3_000);
+      expect(screen.queryByText("신청 가능")).toBeNull();
+      expect(screen.getByText(NO_PROMOTION)).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("보조 정책 응답의 프로모션도 마감 뒤 다시 들어오면 새 응답 전까지 보이지 않는다", () =>
     withClock("2031-03-31T23:59:55+09:00", async () => {
       let calls = 0;
