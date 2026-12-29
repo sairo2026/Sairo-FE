@@ -30,7 +30,7 @@ async function changePermission(page: Page, name: string, allow: boolean) {
   ).toBeVisible();
 }
 
-test("대표가 허용한 직원이 매물을 가져와 저장하고, 회수하면 바로 막힌다", async ({
+test("공인중개사 직원은 처음부터 가져올 수 있고 본인 담당으로 저장되며, 대표가 끄면 막힌다", async ({
   browser,
   request,
 }) => {
@@ -51,14 +51,8 @@ test("대표가 허용한 직원이 매물을 가져와 저장하고, 회수하�
       pageApi<{ allowed: boolean }>(staff.page, "GET", "/api/import-permissions/me");
     const before = await mine();
     expect(before.status).toBe(200);
-    expect(before.body.allowed).toBe(false);
-    await staff.page.goto("/import");
-    await expect(staff.page.getByLabel("가져올 자료")).toHaveCount(0);
-    step("허용 전 차단 확인");
-
-    await changePermission(owner.page, world.agent.name, true);
-    expect((await mine()).body.allowed).toBe(true);
-    step("대표 화면에서 허용");
+    expect(before.body.allowed).toBe(true);
+    step("대표 설정 없이 기본 허용 확인");
 
     const page = staff.page;
     await page.goto("/home");
@@ -144,6 +138,8 @@ test("대표가 허용한 직원이 매물을 가져와 저장하고, 회수하�
     expect(saved.active.registrationStage).toBe("ACTIVE");
     expect(saved.active.managingMembershipId).toBeTruthy();
     expect(saved.draft.registrationStage).toBe("DRAFT");
+    expect(managerRole(saved.active)).toBe("AGENT");
+    expect(managerRole(saved.draft)).toBe("AGENT");
 
     await changePermission(owner.page, world.agent.name, false);
     expect((await mine()).body.allowed).toBe(false);
@@ -152,6 +148,10 @@ test("대표가 허용한 직원이 매물을 가져와 저장하고, 회수하�
     await page.goto("/import");
     await expect(page.getByLabel("가져올 자료")).toHaveCount(0);
     step("회수 뒤 바로 차단", { status: blocked.status });
+
+    await changePermission(owner.page, world.agent.name, true);
+    expect((await mine()).body.allowed).toBe(true);
+    step("대표가 다시 허용");
   } finally {
     await staff.context.close();
     await owner.context.close();
