@@ -6,7 +6,11 @@ import { ApiError } from "@/shared/api/api-error";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import type { PaymentAttempt, SubscriptionCurrent } from "../api/wire";
 import { billingKeys, isPaymentInFlight } from "../hooks/billing-queries";
-import { isPaymentResultUnknown, promotionErrorCopy } from "../model/launch-paid-promotion-copy";
+import {
+  FIRST_PAYMENT_UNSETTLED_COPY,
+  isPaymentResultUnknown,
+  promotionErrorCopy,
+} from "../model/launch-paid-promotion-copy";
 import { describeBillingError, describePaymentResult } from "../model/messages";
 
 type PaymentSource = "subscription" | "promotion";
@@ -15,6 +19,8 @@ type PaymentTicket = {
   token: symbol;
   source: PaymentSource;
   invoiceId: number | null;
+  /** 구독을 시작하는 첫 결제인지. 갱신·미납 결제와 서버의 확인 방식이 달라 안내를 나눈다. */
+  isFirstPayment: boolean;
   baseline: { invoiceId: number; status: string } | null;
 };
 type PaymentState = PaymentTicket & {
@@ -100,15 +106,28 @@ export function useOfficePayment(source: PaymentSource) {
         return;
       }
       const verifying = caught instanceof ApiError && caught.code === "PAYMENT_VERIFYING";
+      let latest: SubscriptionCurrent | undefined;
       try {
-        await refreshIfVisible(submission);
+        latest = await refreshIfVisible(submission);
       } finally {
+        // 닫힌 앞선 시도 때문에 거절된 첫 결제는 기다려도 결과가 나오지 않는다. 진행 중인 청구서가 없는 것을 새로 읽어
+        // 확인했을 때만 잠금을 풀어, 새로고침하지 않고도 나중에 다시 누를 수 있게 한다. 중복 청구는 서버가 같은 코드로 막는다.
+        const unsettled =
+          verifying &&
+          ticket.isFirstPayment &&
+          latest?.status === "PRE_PAYMENT" &&
+          !isPaymentInFlight(latest);
         finish(ticket, {
-          phase: verifying ? "checking" : "finished",
+          phase: verifying && !unsettled ? "checking" : "finished",
           error:
             ticket.source === "promotion"
               ? promotionErrorCopy(caught, "payment")
-              : describeBillingError(caught, "처리하지 못했습니다. 잠시 뒤에 다시 시도해 주세요."),
+              : verifying && ticket.isFirstPayment
+                ? FIRST_PAYMENT_UNSETTLED_COPY
+                : describeBillingError(
+                    caught,
+                    "처리하지 못했습니다. 잠시 뒤에 다시 시도해 주세요.",
+                  ),
         });
       }
     },
@@ -139,6 +158,7 @@ export function useOfficePayment(source: PaymentSource) {
       token: Symbol(),
       source,
       invoiceId,
+      isFirstPayment: subscription.status === "PRE_PAYMENT",
       baseline: latest ? { invoiceId: latest.invoiceId, status: latest.status } : null,
     };
     client.setQueryData<PaymentState>(key, { ...ticket, phase: "sending" });

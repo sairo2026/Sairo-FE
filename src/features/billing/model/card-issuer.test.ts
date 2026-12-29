@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardIssuerName, cardLabel } from "./card-issuer";
+import { cardIssuerName, cardLabel, currentCardSentence } from "./card-issuer";
 
 describe("cardIssuerName", () => {
   it("토스 발급사 코드를 이름으로 바꾼다", () => {
@@ -24,7 +24,14 @@ describe("cardIssuerName", () => {
 describe("cardLabel", () => {
   it("발급사 이름과 끝자리를 함께 보여준다", () => {
     expect(cardLabel("24", "0000")).toBe("토스뱅크 끝자리 0000");
-    expect(cardLabel(null, null)).toBe("카드 끝자리 ----");
+  });
+
+  it("서버가 번호를 모르면 끝자리를 지어내지 않고, 발급사도 모르면 등록한 카드라고 한다", () => {
+    expect(cardLabel("24", null)).toBe("토스뱅크");
+    expect(cardLabel(null, null)).toBe("등록한 카드");
+    expect(cardLabel("ZZ", undefined)).toBe("등록한 카드");
+    expect(currentCardSentence("24", null)).toBe("현재 등록된 카드 토스뱅크.");
+    expect(currentCardSentence(null, null)).toBe("현재 카드가 등록되어 있습니다.");
   });
 
   it("결제대행사가 끝자리를 가린 번호는 아는 자리만 말하고 별표를 그대로 보이지 않는다", () => {

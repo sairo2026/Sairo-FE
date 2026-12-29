@@ -529,6 +529,53 @@ describe("구독 현황", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("결제된 금액은 없습니다");
   });
 
+  it.each([
+    ["닫힌 앞선 시도 때문이면 하루 뒤 안내와 함께 잠금을 풀어 새로고침 없이 다시 누를 수 있다", false],
+    ["정말 진행 중이면 결과가 나올 때까지 결제를 막아 둔다", true],
+  ])("첫 결제가 확인 중으로 거절됐을 때 %s", async (_name, inFlight) => {
+    const ready = buildSubscription({
+      status: "PRE_PAYMENT",
+      readiness: { hasBillingKey: true, hasValidConsent: true },
+    });
+    billingState.subscription = ready;
+    let attempts = 0;
+    server.use(
+      http.post("/api/subscriptions/first-payment", () => {
+        attempts += 1;
+        if (inFlight) {
+          billingState.subscription = {
+            ...ready,
+            latestInvoice: { invoiceId: 77, status: "VERIFYING" },
+          };
+        }
+        return errorResponse(409, "PAYMENT_VERIFYING", "확인 중");
+      }),
+    );
+    const user = userEvent.setup();
+    show();
+    const press = async () => {
+      await user.click(await screen.findByRole("button", { name: "지금 결제" }));
+      await user.click(
+        within(await screen.findByRole("dialog")).getByRole("button", { name: "결제하기" }),
+      );
+    };
+    await press();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("하루 뒤 다시 시도해 주세요");
+    expect(alert.textContent).not.toContain("알려드립니다");
+    const pay = screen.getByRole("button", { name: "지금 결제" });
+    if (inFlight) {
+      expect(pay.getAttribute("aria-disabled")).toBe("true");
+      await user.click(pay);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(attempts).toBe(1);
+      return;
+    }
+    await waitFor(() => expect(pay.getAttribute("aria-disabled")).not.toBe("true"));
+    await press();
+    await waitFor(() => expect(attempts).toBe(2));
+  });
+
   it("결제 결과를 확인 중이면 중복 결제를 막는다는 안내를 보여준다", async () => {
     billingState.subscription = buildSubscription({
       status: "PAST_DUE_GRACE",
