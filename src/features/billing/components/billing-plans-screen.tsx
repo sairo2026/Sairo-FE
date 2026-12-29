@@ -5,9 +5,8 @@ import { CardRegistrationNotice } from "./card-registration-notice";
 import { FlatRateContractCard } from "./flat-rate-contract-card";
 import { FlatRateQuoteCard } from "./flat-rate-quote-card";
 import { useLaunchPaidPromotion } from "./launch-paid-promotion-card";
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import type { BillingPlanListResponse } from "@/lib/api/contracts/billing.schema";
-import { readAcceptedQuoteId, writeAcceptedQuoteId } from "../api/flat-rate-contract.api";
 import { MutedNote, StatusBadge, TextLink } from "@/shared/components/feedback/page-parts";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Button } from "@/shared/components/ui/button";
@@ -15,6 +14,7 @@ import { Card } from "@/shared/components/ui/card";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { TextField } from "@/shared/components/ui/text-field";
 import { formatKrw } from "@/shared/lib/format";
+import { useAcceptedQuoteId } from "../hooks/use-accepted-quote";
 import { useBillingPlans, useSubscription } from "../hooks/billing-queries";
 import { serverSplitOf, splitText } from "../model/amount-breakdown";
 import { PLAN_LABEL, isMissing } from "../model/labels";
@@ -119,13 +119,8 @@ function LegacyPlans() {
  * 출시 프로모션을 신청할 수 있는 사무소가 여기서 정상 요금 계약을 먼저 확정하면 할인 자격을 잃는다.
  * 신청할 수 있는 동안에는 정액 견적·계약 대신 신청 화면으로 보낸다.
  */
-function PlanContract({
-  quoteId,
-  onAccepted,
-}: {
-  quoteId: string | undefined;
-  onAccepted: (quoteId: string) => void;
-}) {
+function PlanContract() {
+  const quoteId = useAcceptedQuoteId();
   const promotion = useLaunchPaidPromotion(null, true, true);
   if (promotion.isPending) return null;
   // 한 번 확인한 뒤의 주기 조회 실패로 작성 중인 내용을 지우지 않는다. 계약은 확정 직전에 자격을 다시 확인한다.
@@ -163,7 +158,7 @@ function PlanContract({
   }
   return (
     <>
-      <FlatRateQuoteCard onAccepted={onAccepted} />
+      <FlatRateQuoteCard />
       {/* 다른 견적을 수락하면 새로 시작해, 이전 견적으로 확인 중이던 확정을 보내지 않는다. */}
       <FlatRateContractCard key={quoteId ?? "none"} quoteId={quoteId} />
     </>
@@ -174,13 +169,6 @@ export function BillingPlansScreen() {
   const subscription = useSubscription();
   const legacyOpen =
     subscription.isSuccess && subscription.data.readiness.legacyPurchaseConsentAvailable === true;
-  const [acceptedQuoteId, setAcceptedQuoteId] = useState<string | undefined>(() =>
-    typeof window === "undefined" ? undefined : readAcceptedQuoteId(),
-  );
-  const rememberAcceptedQuote = useCallback((quoteId: string) => {
-    writeAcceptedQuoteId(quoteId);
-    setAcceptedQuoteId(quoteId);
-  }, []);
 
   return (
     <div className="flex flex-col gap-6">
@@ -190,7 +178,7 @@ export function BillingPlansScreen() {
         actions={<TextLink href="/billing">구독 현황으로</TextLink>}
       />
       <UserSeatCapacity />
-      <PlanContract quoteId={acceptedQuoteId} onAccepted={rememberAcceptedQuote} />
+      <PlanContract />
       <SeatPlanPreview />
       {legacyOpen ? <LegacyPlans /> : null}
       <Card title="결제 준비">

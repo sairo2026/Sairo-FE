@@ -61,6 +61,26 @@ const contract = {
   chargeEnabled: false,
 };
 
+const nextQuoteId = "018d7680-8fa2-7af1-8b91-d96dca04eff9";
+const quote = {
+  quoteId: nextQuoteId,
+  planCode: "PRO",
+  priceRevision: 1,
+  memberLimit: 3,
+  occupiedSeats: 2,
+  displayedMonthlyAmountWon: 59000,
+  vatIncluded: true,
+  totalAmountWon: 59000,
+  vatAmountWon: 5364,
+  termsVersion: "TEST-V1",
+  termsContentHash: "a".repeat(64),
+  termsUrl: "/legal/subscription-terms",
+  expiresAt: "2099-01-07T14:30:00+09:00",
+  acceptedAt: null as string | null,
+  acceptanceEnabled: true,
+  chargeEnabled: false,
+};
+
 let stop: () => void;
 beforeAll(() => {
   stop = startMockServer();
@@ -200,25 +220,6 @@ describe("유료 정액 계약 확정 카드", () => {
 
   it("견적 수락과 계약 확정은 한 번에 하나만 진행하고 새 견적으로만 계약한다", async () => {
     const user = userEvent.setup();
-    const nextQuoteId = "018d7680-8fa2-7af1-8b91-d96dca04eff9";
-    const quote = {
-      quoteId: nextQuoteId,
-      planCode: "PRO",
-      priceRevision: 1,
-      memberLimit: 3,
-      occupiedSeats: 2,
-      displayedMonthlyAmountWon: 59000,
-      vatIncluded: true,
-      totalAmountWon: 59000,
-      vatAmountWon: 5364,
-      termsVersion: "TEST-V1",
-      termsContentHash: "a".repeat(64),
-      termsUrl: "/legal/subscription-terms",
-      expiresAt: "2099-01-07T14:30:00+09:00",
-      acceptedAt: null as string | null,
-      acceptanceEnabled: true,
-      chargeEnabled: false,
-    };
     const held: Array<() => void> = [];
     let hold = false;
     const posted: string[] = [];
@@ -292,6 +293,76 @@ describe("유료 정액 계약 확정 카드", () => {
     accepting[0]?.();
     await screen.findByText("견적 수락을 기록했습니다. 결제는 진행되지 않았습니다.");
     expect(posted).toEqual([offer.quoteId]);
+
+    // 수락을 마치면 새 견적으로 계약한다.
+    await waitFor(() => expect(screen.getAllByRole("checkbox")).toHaveLength(2));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "계약 내용 확정 기록" })).not.toBe(previous),
+    );
+    await checkBoth(user);
+    await user.click(screen.getByRole("button", { name: "계약 내용 확정 기록" }));
+    await waitFor(() => expect(posted).toEqual([offer.quoteId, nextQuoteId]));
+    releasePost?.();
+  });
+
+  it("수락 응답이 오기 전에 화면을 떠났다가 돌아와도 이전 견적으로 계약하지 않는다", async () => {
+    const user = userEvent.setup();
+    let accept: (() => void) | undefined;
+    const posted: string[] = [];
+    writeAcceptedQuoteId(offer.quoteId);
+    server.use(
+      http.get("/api/public/launch-offer", () =>
+        HttpResponse.json({ ...MOCK_LAUNCH_OFFER, quoteAcceptanceEnabled: true }),
+      ),
+      http.get("/api/subscriptions/launch-paid-promotion", () =>
+        HttpResponse.json({
+          enabled: true,
+          state: "NOT_AVAILABLE",
+          cardReady: false,
+          reconsentRequired: false,
+          firstPaymentRequiresExplicitAction: true,
+        }),
+      ),
+      http.post("/api/subscriptions/flat-rate-quotes", () =>
+        HttpResponse.json(quote, { status: 201 }),
+      ),
+      http.post(`/api/subscriptions/flat-rate-quotes/${nextQuoteId}/accept`, async () => {
+        await new Promise<void>((resolve) => (accept = resolve));
+        return HttpResponse.json({ ...quote, acceptedAt: "2026-12-29T09:30:00+09:00" });
+      }),
+      http.get(PATH, ({ request }) =>
+        HttpResponse.json({
+          enabled: true,
+          contract: null,
+          offer: { ...offer, quoteId: new URL(request.url).searchParams.get("quoteId") },
+          chargeEnabled: false,
+        }),
+      ),
+      http.post(PATH, async ({ request }) => {
+        posted.push(((await request.json()) as { quoteId: string }).quoteId);
+        return HttpResponse.json(contract);
+      }),
+    );
+    const { queryClient, unmount } = renderOffice(<BillingPlansScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "프로 견적 보기" }));
+    const button = await screen.findByRole("button", { name: "견적 수락 기록" });
+    for (const box of screen.getAllByRole("checkbox")) await user.click(box);
+    await user.click(button);
+    await waitFor(() => expect(accept).toBeDefined());
+    unmount();
+
+    renderOffice(<BillingPlansScreen />, { role: "OWNER", queryClient });
+    const previous = await screen.findByRole("button", { name: "계약 내용 확정 기록" });
+    await checkBoth(user);
+    await user.click(previous);
+    expect(posted).toEqual([]);
+    accept?.();
+    await waitFor(() => expect(readAcceptedQuoteId()).toBe(nextQuoteId));
+    await waitFor(() => expect(previous.isConnected).toBe(false));
+    await screen.findByRole("button", { name: "계약 내용 확정 기록" });
+    await checkBoth(user);
+    await user.click(screen.getByRole("button", { name: "계약 내용 확정 기록" }));
+    await waitFor(() => expect(posted).toEqual([nextQuoteId]));
   });
 
   it("기록만 보이는 상태에서는 확정 양식을 숨기고 확정한 계약은 보인다", async () => {

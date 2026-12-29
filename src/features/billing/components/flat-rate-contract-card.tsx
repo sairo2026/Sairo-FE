@@ -25,6 +25,7 @@ import {
   readLaunchPaidPromotion,
   type LaunchPaidPromotion,
 } from "../api/launch-paid-promotion.api";
+import { isReplacedQuote } from "../hooks/use-accepted-quote";
 import {
   flatRateWriteKey,
   trackMemberSession,
@@ -330,7 +331,8 @@ export function FlatRateContractCard({
           pending={confirm.isPending}
           refreshing={status.isFetching || write.locked}
           onConfirm={(acknowledgement) => {
-            if (!write.isBusy()) confirm.mutate({ offer, acknowledgement });
+            if (write.isBusy() || isReplacedQuote(client, quoteId)) return;
+            confirm.mutate({ offer, acknowledgement });
           }}
         />
       </div>

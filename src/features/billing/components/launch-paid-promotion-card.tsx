@@ -229,7 +229,7 @@ function ScheduleView({ schedule, monthly }: { schedule: PromotionSchedule; mont
           tone={schedule.confirmed ? "blue" : "amber"}
           statusGroup={schedule.confirmed ? "progress" : "warning"}
         >
-          {schedule.confirmed ? "확정" : "미리보기"}
+          {schedule.confirmed ? "확정" : "예상"}
         </Badge>
       </div>
       <p className="text-caption leading-6 text-ink-2">

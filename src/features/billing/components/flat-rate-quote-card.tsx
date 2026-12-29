@@ -1,7 +1,7 @@
 "use client";
 
-import { useMutation } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
 import { DetailList, MutedNote, TextLink } from "@/shared/components/feedback/page-parts";
 import { FormAlert } from "@/shared/components/feedback/form-frame";
@@ -18,7 +18,12 @@ import { usePublicLaunchOffer } from "../hooks/billing-queries";
 import { serverSplitOf } from "../model/amount-breakdown";
 import { describeBillingError } from "../model/messages";
 import { PLAN_LABEL } from "../model/labels";
-import { flatRateWriteKey, useFlatRateWriteLock } from "../hooks/use-request-scope";
+import { rememberAcceptedQuote } from "../hooks/use-accepted-quote";
+import {
+  flatRateWriteKey,
+  trackMemberSession,
+  useFlatRateWriteLock,
+} from "../hooks/use-request-scope";
 import { LaunchTrialApplication } from "./launch-trial-application";
 
 export function quoteTermsPath(url: string): string | null {
@@ -34,18 +39,26 @@ export function quoteTermsPath(url: string): string | null {
   return null;
 }
 
-export function FlatRateQuoteCard({ onAccepted }: { onAccepted?: (quoteId: string) => void }) {
+export function FlatRateQuoteCard() {
+  const client = useQueryClient();
   const offer = usePublicLaunchOffer();
   const [quote, setQuote] = useState<FlatRateQuote | null>(null);
   const [requestedPlan, setRequestedPlan] = useState<FlatRateQuote["planCode"] | null>(null);
   const [agreed, setAgreed] = useState(false);
   const keys = useIdempotencyKeyHolder();
+  // 수락한 견적 번호를 먼저 남겨, 응답이 오기 전에 화면을 떠났어도 계약 확정 카드가 새 견적으로 확정할 내용을 읽게 한다.
+  function applyQuote(result: FlatRateQuote, isSameSession: () => boolean) {
+    if (!isSameSession()) return;
+    if (result.acceptedAt) rememberAcceptedQuote(client, result.quoteId);
+    setQuote(result);
+  }
   const create = useMutation({
     mutationFn: (planCode: FlatRateQuote["planCode"]) =>
       createFlatRateQuote(planCode, keys.keyFor({ planCode })),
-    onSuccess: (result) => {
+    onMutate: trackMemberSession,
+    onSuccess: (result, _, isSameSession) => {
       keys.discard();
-      setQuote(result);
+      applyQuote(result, isSameSession);
     },
   });
   // 이 견적을 수락하는 동안에는 이전 견적의 계약 확정을, 계약을 확정하는 동안에는 견적 수락을 막는다.
@@ -53,13 +66,9 @@ export function FlatRateQuoteCard({ onAccepted }: { onAccepted?: (quoteId: strin
   const accept = useMutation({
     mutationKey: flatRateWriteKey,
     mutationFn: acceptFlatRateQuote,
-    onSuccess: setQuote,
+    onMutate: trackMemberSession,
+    onSuccess: (result, _, isSameSession) => applyQuote(result, isSameSession),
   });
-  // 수락한 견적 번호를 알려 같은 화면의 계약 확정 카드가 그 견적으로 확정할 내용을 읽게 한다.
-  const acceptedQuoteId = quote?.acceptedAt ? quote.quoteId : null;
-  useEffect(() => {
-    if (acceptedQuoteId) onAccepted?.(acceptedQuoteId);
-  }, [acceptedQuoteId, onAccepted]);
   if (!offer.data?.published) return null;
 
   const busy = create.isPending || accept.isPending;
