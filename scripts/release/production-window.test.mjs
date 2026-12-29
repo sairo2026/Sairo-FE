@@ -91,8 +91,10 @@ describe("Vercel 운영 빌드 검사", () => {
     expect((await run("2026-12-30T07:01:00+09:00", true)).allowed).toBe(false);
   });
 
-  it("Vercel인데 환경을 알 수 없으면 밤에도 거절한다", async () => {
+  it("환경을 알 수 없으면 밤에도 거절한다", async () => {
     const unknown = [
+      {},
+      { VERCEL: "" },
       { VERCEL: "1" },
       { VERCEL: "1", VERCEL_ENV: "" },
       { VERCEL_ENV: "" },
@@ -139,9 +141,9 @@ describe("Vercel 운영 빌드 검사", () => {
     ]);
   });
 
-  it("미리보기와 로컬 빌드는 바깥 시계를 읽지 않고 통과한다", async () => {
+  it("미리보기와 개발 빌드는 바깥 시계를 읽지 않고 통과한다", async () => {
     const fetchImpl = clocks(noon);
-    for (const env of [{}, { VERCEL_ENV: "preview" }]) {
+    for (const env of [{ VERCEL_ENV: "development" }, { VERCEL_ENV: "preview" }]) {
       expect((await checkProductionBuild({ env, fetchImpl, now: () => noon })).allowed).toBe(true);
     }
     expect(fetchImpl).not.toHaveBeenCalled();

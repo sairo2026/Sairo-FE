@@ -30,11 +30,10 @@ async function readClock(url, fetchImpl) {
   }
 }
 
-/** Vercel 밖에서 하는 빌드와 미리보기만 시간을 보지 않는다. 어디에 배포되는지 알 수 없으면 운영으로 여기지도 넘기지도 않는다. */
+/** 미리보기와 개발 환경이라고 분명히 적힌 빌드만 시간을 보지 않는다. 이 검사는 Vercel 빌드 명령에서만 부르므로 환경이 비어 있어도 거절한다. */
 function deployTarget(env) {
   if (env.VERCEL_ENV === "production") return "production";
-  if (["preview", "development"].includes(env.VERCEL_ENV)) return "other";
-  return env.VERCEL_ENV === undefined && !env.VERCEL ? "other" : "unknown";
+  return ["preview", "development"].includes(env.VERCEL_ENV) ? "other" : "unknown";
 }
 
 export async function checkProductionBuild({
