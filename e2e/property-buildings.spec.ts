@@ -59,7 +59,7 @@ test.describe("매물 대표 사진과 건물별 보기", () => {
       await units.getByRole("link", { name: "101동 1201호" }).click();
       await nav.getByRole("link", { name: /다음 호실/ }).click();
       await expect(page).toHaveURL(/\/properties\/8102$/);
-      await nav.getByRole("link", { name: "호실 모두 보기" }).click();
+      await nav.getByRole("link", { name: "같은 건물 호실 보기" }).click();
       await expect(page).toHaveURL(/\/properties\/8102\/building$/);
       await expect(page.getByText("보던 매물")).toBeVisible();
       await expectNoOverflow(page);

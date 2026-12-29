@@ -68,7 +68,7 @@ export function BuildingUnitsView({
             <PageHeader
               title={address}
               layout="detail"
-              description={`매물 ${buildingCountText(data)}`}
+              description={`주소가 같은 매물 ${buildingCountText(data)}`}
               breadcrumb={breadcrumb}
             />
             <DongChoices data={data} dong={dong} onDongChange={onDongChange} />
@@ -119,7 +119,7 @@ function DongChoices({
 }) {
   if (data.dongs.length < 2) return null;
   const choices = [
-    { value: ALL_DONGS, label: "전체" },
+    { value: ALL_DONGS, label: "동 구분 없이" },
     ...data.dongs.map((item) => ({
       value: item.dong || UNKNOWN_DONG,
       label: `${item.dong ? `${item.dong}동` : "동 정보 없음"} ${buildingCountText({ propertyCount: item.propertyCount, countCapped: false })}`,
@@ -147,7 +147,7 @@ function LimitNotice({ data, dong }: { data: BuildingUnits; dong: string }) {
   return (
     <FormNotice>
       {data.countCapped
-        ? `매물이 많아 최근 수정한 ${buildingCountText({ ...data, countCapped: false })}만 묶었습니다. `
+        ? `매물이 많아 ${buildingCountText({ ...data, countCapped: false })}까지만 묶었습니다. `
         : ""}
       {data.unitsTruncated
         ? `호실이 많아 앞에서부터 ${data.units.length}건만 보입니다. ${

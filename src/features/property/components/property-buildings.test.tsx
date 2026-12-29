@@ -83,7 +83,7 @@ describe("건물별 매물", () => {
     await user.click(screen.getByRole("button", { name: "102동 1건" }));
     await waitFor(() => expect(unitLinks()).toEqual([["102동 301호", "/properties/8103"]]));
     expect(dongs).toEqual(["102"]);
-    expect(screen.getByRole("button", { name: "전체" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "동 구분 없이" })).toBeTruthy();
   });
 
   it("주소를 주소창에 남기지 않고 뒤로 가면 건물 목록, 다시 오면 보던 건물을 되살린다", async () => {
@@ -148,10 +148,10 @@ describe("건물별 매물", () => {
 });
 
 describe("같은 건물 호실 이동", () => {
-  it("매물 상세에서 앞뒤 호실과 전체 호실로 옮겨 갈 수 있다", async () => {
+  it("매물 상세에서 앞뒤 호실과 호실 목록으로 옮겨 갈 수 있다", async () => {
     renderOffice(<PropertyDetailScreen propertyId={8102} />, { role: "OWNER" });
     const nav = within(await screen.findByRole("navigation", { name: "같은 건물 호실" }));
-    expect(nav.getByText("같은 건물 매물 3건")).toBeTruthy();
+    expect(nav.getByText("주소가 같은 매물 3건")).toBeTruthy();
     const links = nav.getAllByRole("link");
     expect(links.map((link) => link.getAttribute("href"))).toEqual([
       "/properties/8101",
@@ -191,7 +191,7 @@ describe("같은 건물 호실 이동", () => {
     expect(await screen.findByRole("navigation", { name: "같은 건물 호실" })).toBeTruthy();
   });
 
-  it("전체 호실 화면은 보던 매물을 표시하고 주소가 없으면 입력을 안내한다", async () => {
+  it("호실 목록 화면은 보던 매물을 표시하고 주소가 없으면 입력을 안내한다", async () => {
     renderOffice(<PropertyBuildingScreen propertyId={8103} />, { role: "OWNER" });
     const badge = await screen.findByText("보던 매물");
     expect(badge.closest("li")?.textContent).toContain("102동 301호");

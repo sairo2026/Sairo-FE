@@ -39,11 +39,11 @@ export function SameBuildingNav({ propertyId, address }: { propertyId: number; a
       aria-label="같은 건물 호실"
       className="flex flex-wrap items-center gap-2 rounded-card-flat border border-line bg-white px-4 py-3"
     >
-      <p className="mr-auto text-caption text-ink-2">같은 건물 매물 {buildingCountText(data)}</p>
+      <p className="mr-auto text-caption text-ink-2">주소가 같은 매물 {buildingCountText(data)}</p>
       {previous ? <UnitLink unit={previous} direction="이전 호실" /> : null}
       {next ? <UnitLink unit={next} direction="다음 호실" /> : null}
       <SecondaryLink size="sm" href={`/properties/${propertyId}/building`}>
-        호실 모두 보기
+        같은 건물 호실 보기
       </SecondaryLink>
     </nav>
   );
