@@ -27,26 +27,26 @@ describe("useUncertainLock", () => {
     const { client, wrapper } = setup();
     const first = renderHook(() => useUncertainLock(7, "EXECUTING|a"), { wrapper });
     expect(first.result.current.isHeld).toBe(false);
-    act(() => first.result.current.markPending("이전 취소", "EXECUTING|a"));
+    act(() => first.result.current.markPending("가져오기 취소", "EXECUTING|a"));
     await waitFor(() => expect(first.result.current.isHeld).toBe(true));
     expect(first.result.current.isPending).toBe(true);
     // 조회 실패로 화면이 교체돼 훅이 사라졌다가 같은 상태로 복구된다.
     first.unmount();
     const second = renderHook(() => useUncertainLock(7, "EXECUTING|a"), { wrapper });
     await waitFor(() => expect(second.result.current.isHeld).toBe(true));
-    expect(second.result.current.action).toBe("이전 취소");
+    expect(second.result.current.action).toBe("가져오기 취소");
     expect(recordOf(client, 7)).not.toBeNull();
   });
 
   it("확정된 거절이면 clear로 풀리고, 응답을 못 받으면 결과 미확정으로 이어서 막는다", async () => {
     const { client, wrapper } = setup();
     const { result } = renderHook(() => useUncertainLock(8, "k"), { wrapper });
-    act(() => result.current.markPending("이전 실행", "k"));
+    act(() => result.current.markPending("가져오기 실행", "k"));
     act(() => result.current.clear());
     expect(recordOf(client, 8)).toBeNull();
     await waitFor(() => expect(result.current.isHeld).toBe(false));
-    act(() => result.current.markPending("이전 실행", "k"));
-    act(() => result.current.markUncertain("이전 실행", "k"));
+    act(() => result.current.markPending("가져오기 실행", "k"));
+    act(() => result.current.markUncertain("가져오기 실행", "k"));
     expect(recordOf(client, 8)).toMatchObject({ phase: "uncertain" });
     await waitFor(() => expect(result.current.isHeld).toBe(true));
     expect(result.current.isPending).toBe(false);
@@ -63,7 +63,7 @@ describe("useUncertainLock", () => {
       });
     let done: Promise<void> | undefined;
     act(() => {
-      done = first.result.current.settle("이전 취소", "k", reload);
+      done = first.result.current.settle("가져오기 취소", "k", reload);
     });
     expect(recordOf(client, 5)).toMatchObject({ phase: "confirming" });
     await waitFor(() => expect(first.result.current.isHeld).toBe(true));
@@ -85,7 +85,7 @@ describe("useUncertainLock", () => {
     const { client, wrapper } = setup();
     const { result } = renderHook(() => useUncertainLock(6, "k"), { wrapper });
     await act(async () => {
-      await result.current.settle("이전 취소", "k", async () => {
+      await result.current.settle("가져오기 취소", "k", async () => {
         client.setQueryData(migrationKeys.batch(6), { batchId: 6 });
       });
     });
@@ -107,7 +107,7 @@ describe("useUncertainLock", () => {
     await waitFor(() => expect(client.getQueryData(queryKey)).toEqual({ batchId: 7, version: 1 }));
     version = 2;
     await act(async () => {
-      await result.current.settle("이전 실행", "k", () =>
+      await result.current.settle("가져오기 실행", "k", () =>
         client.invalidateQueries({ queryKey: migrationKeys.batch(7) }),
       );
     });
@@ -129,7 +129,7 @@ describe("useUncertainLock", () => {
     const { client, wrapper } = setup();
     let key = "a";
     const { result, rerender } = renderHook(() => useUncertainLock(9, key), { wrapper });
-    act(() => result.current.markUncertain("이전 취소", "a"));
+    act(() => result.current.markUncertain("가져오기 취소", "a"));
     await waitFor(() => expect(result.current.isHeld).toBe(true));
     key = "b";
     rerender();

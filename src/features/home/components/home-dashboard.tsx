@@ -160,7 +160,7 @@ function FirstUseGuide({ isOwner, needsCard }: { isOwner: boolean; needsCard: bo
   const steps = [
     { href: "/properties/new", label: "매물 등록" },
     { href: "/customers/new", label: "고객 등록" },
-    ...(isOwner ? [{ href: "/import", label: "데이터 이전" }] : []),
+    ...(isOwner ? [{ href: "/import", label: "데이터 가져오기" }] : []),
     ...(needsCard ? [{ href: "/billing/card-guide", label: "카드 등록 안내" }] : []),
   ];
   return (

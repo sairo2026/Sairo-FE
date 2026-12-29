@@ -461,6 +461,9 @@ describe("요금과 환불 안내", () => {
       await screen.findByText(/해지를 신청하면 다음 결제일부터 결제되지 않습니다/),
     ).toBeTruthy();
     expect(screen.getByText("게시 버전 1.0")).toBeTruthy();
+    // 문서 기호를 그대로 내보이지 않고 제목으로 보인다.
+    expect(screen.getByRole("heading", { name: "환불정책" })).toBeTruthy();
+    expect(document.body.textContent).not.toContain("###");
   });
 
   it("결제담당이 있으면 시행 중인 요금표를 그대로 보인다", async () => {

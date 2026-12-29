@@ -106,6 +106,22 @@ export function AccessNoticeScreen() {
             로그아웃
           </Button>
         </div>
+        {notice.moreActions ? (
+          <details className="mt-5 text-caption text-ink-2">
+            <summary className="w-fit cursor-pointer rounded-sm font-semibold text-ink-2 clickable-link focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+              직원 초대·계정·지원 문의
+            </summary>
+            <ul className="mt-3 flex flex-col gap-2">
+              {notice.moreActions.map((action) => (
+                <li key={action.href}>
+                  <Link href={action.href} className="underline clickable-link">
+                    {action.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
         {logoutMutation.isError ? (
           <p role="alert" className="mt-3 text-caption text-danger">
             로그아웃하지 못했습니다. 다시 시도해 주세요.

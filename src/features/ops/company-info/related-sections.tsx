@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
+import { LegalMarkdown } from "@/shared/legal/legal-markdown";
+import { parseMarkdown, pruneEmptyBlocks } from "@/shared/legal/markdown";
 import { formatKrw, formatSeoulDateTime } from "@/shared/lib/format";
 import { OpsDetailList } from "../components/common/ops-detail-list";
 import { OpsTable, useOpsPaging } from "../components/common/ops-table";
@@ -130,9 +132,9 @@ export function PriceAndRefundSection() {
           ) : refund ? (
             <>
               <p className="text-caption text-ink-2">게시 버전 {refund.version}</p>
-              <p className="scroll-area max-h-48 overflow-y-auto whitespace-pre-wrap rounded-card-flat border border-line p-4 text-body text-ink">
-                {refund.body}
-              </p>
+              <div className="scroll-area max-h-48 overflow-y-auto rounded-card-flat border border-line p-4">
+                <LegalMarkdown blocks={pruneEmptyBlocks(parseMarkdown(refund.body))} isCompact />
+              </div>
             </>
           ) : (
             <p className="text-body text-ink-2">게시된 환불 정책 문서가 없습니다.</p>

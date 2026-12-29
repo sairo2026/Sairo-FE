@@ -66,16 +66,16 @@ export function useImportExecutionOptions(
     <>
       {batches.isError ? (
         <FormAlert>
-          이전 이력과 실행 가능 여부를 확인하지 못했습니다.
+          가져오기 이력과 실행 가능 여부를 확인하지 못했습니다.
           <Button variant="outlined" size="sm" onClick={() => void batches.refetch()}>
             이력 다시 확인
           </Button>
         </FormAlert>
       ) : !historyOk ? (
-        <p role="status">이전 이력을 확인하고 있습니다.</p>
+        <p role="status">가져오기 이력을 확인하고 있습니다.</p>
       ) : executing ? (
         <FormNotice>
-          다른 이전 작업이 진행 중입니다. 완료 후 이력을 다시 확인해 주세요.
+          다른 가져오기 작업이 진행 중입니다. 완료 후 이력을 다시 확인해 주세요.
           <Button variant="outlined" size="sm" onClick={() => void batches.refetch()}>
             이력 다시 확인
           </Button>
@@ -92,7 +92,7 @@ export function useImportExecutionOptions(
             </Button>
           </FormAlert>
         ) : query.isPending ? (
-          <p role="status">매물 이전 방식을 확인하고 있습니다.</p>
+          <p role="status">매물 가져오기 방식을 확인하고 있습니다.</p>
         ) : query.data || finishedOnly ? (
           <ManagerPicker
             owner={owner}
@@ -103,7 +103,7 @@ export function useImportExecutionOptions(
           />
         ) : (
           <FormNotice>
-            이전한 매물은 임시저장됩니다. 매물 상세에서 주소와 담당자를 확인한 뒤 활성 등록해
+            가져온 매물은 임시저장됩니다. 매물 상세에서 주소와 담당자를 확인한 뒤 활성 등록해
             주세요.
           </FormNotice>
         )
@@ -137,7 +137,7 @@ function ManagerPicker({
   return (
     <div className="grid gap-2">
       <MemberSelectField
-        label="이전할 매물의 기본 담당자"
+        label="가져올 매물의 기본 담당자"
         value={displayValue === null || displayValue === undefined ? "" : String(displayValue)}
         disabled={disabled || !members.isSuccess}
         options={[
@@ -169,8 +169,8 @@ function ManagerPicker({
         </FormNotice>
       ) : null}
       <p className="text-caption text-ink-2">
-        주소와 유효한 담당자가 있는 매물은 사무소 안에서 활성 등록됩니다. 나머지는 임시저장되어 이전
-        결과에서 보완할 수 있습니다. 외부에 공개되지 않습니다.
+        주소와 유효한 담당자가 있는 매물은 사무소 안에서 활성 등록됩니다. 나머지는 임시저장되어
+        가져오기 결과에서 보완할 수 있습니다. 외부에 공개되지 않습니다.
       </p>
     </div>
   );

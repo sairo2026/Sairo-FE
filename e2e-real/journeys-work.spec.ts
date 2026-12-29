@@ -270,7 +270,10 @@ test("여정 28 파일을 올리고 같은 바이트로 내려받으며 다른 �
   });
 });
 
-test("여정 29 CSV 자료 이전을 실행하고 고객 표 내보내기를 만든다", async ({ browser, request }) => {
+test("여정 29 CSV 자료 가져오기를 실행하고 고객 표 내보내기를 만든다", async ({
+  browser,
+  request,
+}) => {
   test.setTimeout(300_000);
   // Leave office A's consent history untouched for the subsequent privacy journey.
   const { context, page } = await loginAs(browser, world.b.owner.email);
@@ -332,7 +335,7 @@ J-${RUN}-1,${IMPORT_NAMES[0]},010-${digits.slice(0, 4)}-${digits.slice(4)},${mem
 J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)},
 `;
       await page.goto("/import");
-      await page.getByLabel("이전할 자료").selectOption("CUSTOMER");
+      await page.getByLabel("가져올 자료").selectOption("CUSTOMER");
       await page.locator("#import-file").setInputFiles({
         name: `journey-${RUN}.csv`,
         mimeType: "text/csv",
@@ -348,7 +351,7 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)},
       await expect(page).toHaveURL(new RegExp(`/import/${batchId}$`));
       await page.getByLabel("원본 시스템 이름").fill(`journey-${RUN}`);
       const mappingColumnName = "이관참고 열에 연결할 사이로 항목";
-      // 보존 기능이 있는 서버는 '연결 안 함'이 없고 '제외(이전하지 않음)'로 같은 상태를 만든다.
+      // 보존 기능이 있는 서버는 '연결 안 함'이 없고 '제외(가져오지 않음)'로 같은 상태를 만든다.
       const mappingSelect = page.getByLabel(mappingColumnName);
       await expect(mappingSelect).toBeVisible();
       const hasUnmappedOption = (await mappingSelect.locator('option[value=""]').count()) > 0;
@@ -365,8 +368,8 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)},
         .nth(2);
       await expect(normalized).toBeVisible();
       await expect(normalized).not.toContainText(memo);
-      await page.getByRole("button", { name: "이전 실행" }).click();
-      const confirm = page.getByRole("dialog", { name: "이전을 실행하시겠습니까?" });
+      await page.getByRole("button", { name: "가져오기 실행" }).click();
+      const confirm = page.getByRole("dialog", { name: "가져오기를 실행하시겠습니까?" });
       const batchPath = `/api/import-batches/${batchId}`;
       const staleVersion = ((await (await mapped).json()) as { version: number }).version;
       const readQuota = async () => {
@@ -402,7 +405,7 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)},
         expect(current.status()).toBe(200);
         latestVersion = ((await current.json()) as { version: number }).version;
         expect(latestVersion).toBeGreaterThan(staleVersion);
-        await expect(secondTab.getByRole("button", { name: "이전 실행" })).toBeEnabled();
+        await expect(secondTab.getByRole("button", { name: "가져오기 실행" })).toBeEnabled();
         expect(saves).toBe(1);
       } finally {
         await secondTab.close();
@@ -416,7 +419,7 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)},
       expect(await readQuota()).toBe(quotaBefore);
 
       await expect(normalized).toContainText(memo);
-      await page.getByRole("button", { name: "이전 실행" }).click();
+      await page.getByRole("button", { name: "가져오기 실행" }).click();
       const executed = responseFor(page, "POST", `${batchPath}/execute`);
       await confirm.getByRole("button", { name: "실행", exact: true }).click();
       const execution = await executed;
@@ -523,7 +526,7 @@ test("자료 이전을 재처리해 마지막 실패 쪽이 사라져도 남은 
       return `${source}-${index},재처리검수${RUN}-${index},${email}`;
     });
     await page.goto("/import");
-    await page.getByLabel("이전할 자료").selectOption("CUSTOMER");
+    await page.getByLabel("가져올 자료").selectOption("CUSTOMER");
     await page.locator("#import-file").setInputFiles({
       name: `${source}.csv`,
       mimeType: "text/csv",
@@ -550,7 +553,7 @@ test("자료 이전을 재처리해 마지막 실패 쪽이 사라져도 남은 
     await expect(page.getByText("28행", { exact: true })).toBeVisible();
     await expect(page.getByText("29행", { exact: true })).toHaveCount(0);
 
-    await page.getByRole("button", { name: "이전 실행" }).click();
+    await page.getByRole("button", { name: "가져오기 실행" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "실행", exact: true }).click();
     await expect(page.getByText(/전체 28건 중 성공 2건, 실패 26건/)).toBeVisible({
       timeout: 30_000,

@@ -95,7 +95,7 @@ function Progress({ batch }: { batch: ImportBatchDetail }) {
     <div className="flex flex-col gap-2">
       <div
         role="progressbar"
-        aria-label="이전 진행률"
+        aria-label="가져오기 진행률"
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={percent}
@@ -152,22 +152,22 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
   const cancelMutation = useMutation({
     mutationFn: ({ batchId, version }: { batchId: number; stateKey: string; version: number }) =>
       cancelImport(batchId, version),
-    onMutate: (variables) => lock.markPending("이전 취소", variables.stateKey),
+    onMutate: (variables) => lock.markPending("가져오기 취소", variables.stateKey),
     onSuccess: async (_result, variables) => {
       setCancelVersion(null);
       setError(undefined);
-      await lock.settle("이전 취소", variables.stateKey, refresh);
+      await lock.settle("가져오기 취소", variables.stateKey, refresh);
     },
     onError: async (caught, variables) => {
       setCancelVersion(null);
       setUncertainAt(null);
       const uncertain = isOutcomeUncertain(caught);
-      if (uncertain) lock.markUncertain("이전 취소", variables.stateKey);
+      if (uncertain) lock.markUncertain("가져오기 취소", variables.stateKey);
       else lock.clear();
       setError(
         uncertain
-          ? IMPORT_COPY.outcomeUnconfirmed("이전 취소")
-          : describeMigrationError(caught, "이전을 취소하지 못했습니다."),
+          ? IMPORT_COPY.outcomeUnconfirmed("가져오기 취소")
+          : describeMigrationError(caught, "가져오기를 취소하지 못했습니다."),
       );
       if (uncertain) await recheck();
       // 확인 창을 연 뒤 결과가 바뀌어 거절됐으면 바뀐 건수를 바로 보여 준다.
@@ -352,16 +352,16 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
                 disabled={isLocked || !canCancel || isActionBlocked}
                 onClick={() => setCancelVersion(batch.version)}
               >
-                이전 취소
+                가져오기 취소
               </Button>
             ) : null}
           </div>
         ) : null}
         <ConfirmDialog
           isOpen={cancelVersion !== null}
-          title="이전을 취소하시겠습니까?"
+          title="가져오기를 취소하시겠습니까?"
           message={IMPORT_COPY.cancelConfirm}
-          confirmLabel="이전 취소"
+          confirmLabel="가져오기 취소"
           isPending={cancelMutation.isPending}
           onConfirm={() => {
             if (cancelVersion === null) return;

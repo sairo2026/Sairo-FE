@@ -17,7 +17,9 @@ describe("데이터 이전과 내보내기 안내", () => {
     expect(screen.getByText(/기존 프로그램의 고객과 매물 자료/)).not.toBeNull();
     expect(screen.getByText(/개인정보를 올리고 처리하는 책임은 사무소에 있습니다/)).not.toBeNull();
     expect(
-      screen.getByText(/원본 파일은 이전 업무를 위해 보관하며, 현재는 자동으로 삭제되지 않습니다/),
+      screen.getByText(
+        /원본 파일은 가져오기 업무를 위해 보관하며, 현재는 자동으로 삭제되지 않습니다/,
+      ),
     ).not.toBeNull();
     expect(
       screen.getByText(/이번 달 남은 직접 실행 횟수는 파일 올리기 화면에서 확인/),

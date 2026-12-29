@@ -108,7 +108,9 @@ describe("비밀번호 규칙", () => {
       expect(passwordFeedback(invalid)).toBe(validatePasswordInput(invalid));
     }
     expect(passwordFeedback("")).toBeUndefined();
-    expect(passwordFeedback("Abcd1234!x")).toBe("강도 강함");
+    expect(passwordFeedback("abcdefgh")).toMatch(/^강도 약함/);
+    expect(passwordFeedback("abcd7942")).toBeUndefined();
+    expect(passwordFeedback("Abcd1234!x")).toBeUndefined();
     expect(passwordStrength("Abcd1234!x")).toBe("strong");
   });
 });

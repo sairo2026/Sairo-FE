@@ -54,7 +54,7 @@ async function firstFailedRow(): Promise<HTMLElement> {
   return within(list).getAllByRole("listitem")[0] as HTMLElement;
 }
 
-describe("이전 결과 줄별 구분", () => {
+describe("가져오기 결과 줄별 구분", () => {
   it("성공과 실패 건수를 한 문장으로 먼저 알려 준다", async () => {
     openBatch();
     expect(
@@ -291,7 +291,7 @@ describe("이전 결과 줄별 구분", () => {
     [401, "내려받을 권한이 없거나 로그인이 끝났습니다. 다시 로그인한 뒤 눌러 주세요."],
     [
       404,
-      "이 이전 작업의 실패한 줄 파일을 찾을 수 없습니다. 화면을 새로 고친 뒤 다시 눌러 주세요.",
+      "이 가져오기 작업의 실패한 줄 파일을 찾을 수 없습니다. 화면을 새로 고친 뒤 다시 눌러 주세요.",
     ],
     [500, "실패한 줄 파일을 내려받지 못했습니다. 잠시 후 다시 눌러 주세요."],
   ])(
