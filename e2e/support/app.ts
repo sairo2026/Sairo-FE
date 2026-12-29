@@ -48,6 +48,16 @@ export async function useMockBulkProperties(page: Page, count: number): Promise<
   ] as const);
 }
 
+export const MOCK_BUILDING_PROPERTIES_STORAGE_KEY = "sairo-mock-building-properties";
+
+/** 모의 서버에 같은 건물의 호실 세 건을 더한다. 첫 화면이 열리기 전에 적용한다. */
+export async function useMockBuildingProperties(page: Page): Promise<void> {
+  await page.addInitScript(
+    (key) => window.localStorage.setItem(key, "enabled"),
+    MOCK_BUILDING_PROPERTIES_STORAGE_KEY,
+  );
+}
+
 export const MOCK_ROLE_STORAGE_KEY = "sairo-mock-office-role";
 
 /** 모의 API가 켜진 빌드에서 첫 화면이 열리기 전에 사무소 역할을 정한다. */
