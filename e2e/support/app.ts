@@ -48,6 +48,19 @@ export async function useMockBulkProperties(page: Page, count: number): Promise<
   ] as const);
 }
 
+export const MOCK_VISIT_EXTRA_STORAGE_KEY = "sairo-mock-visit-extra";
+
+/** 모의 서버가 아직 켜지 않은 방문 기능을 제공하는 것처럼 응답하게 한다. 첫 화면이 열리기 전에 적용한다. */
+export async function useMockVisitExtra(
+  page: Page,
+  features: ReadonlyArray<"staff" | "cobrokerage" | "followup">,
+): Promise<void> {
+  await page.addInitScript(([key, value]) => window.localStorage.setItem(key, value), [
+    MOCK_VISIT_EXTRA_STORAGE_KEY,
+    features.join(","),
+  ] as const);
+}
+
 export const MOCK_ROLE_STORAGE_KEY = "sairo-mock-office-role";
 
 /** 모의 API가 켜진 빌드에서 첫 화면이 열리기 전에 사무소 역할을 정한다. */

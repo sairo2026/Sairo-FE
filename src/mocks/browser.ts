@@ -7,12 +7,16 @@ import { MOCK_ACTIVE_CONTEXT, setMockAuthContext } from "./handlers/auth";
 import { legalReviewHandlers } from "./handlers/legal-review";
 import { setMockOperatorRepresentative } from "./handlers/ops-operators";
 import { setMockOperatorRoles, setMockTrustedDevices } from "./handlers/ops-session";
+import { getMockContractExtraState } from "./handlers/contract-extra";
 import { buildMockProperty, getMockPropertyState, setMockPropertyState } from "./handlers/property";
+import { buildMockReceivedOffer, setMockCobrokerage } from "./handlers/visit-cobrokerage";
+import { setMockVisitStaff } from "./handlers/visit-staff";
 
 const ROLE_STORAGE_KEY = "sairo-mock-office-role";
 const OPS_ROLES_STORAGE_KEY = "sairo-mock-ops-roles";
 const TRUSTED_DEVICE_STORAGE_KEY = "sairo-mock-trusted-device";
 const BULK_PROPERTIES_STORAGE_KEY = "sairo-mock-bulk-properties";
+const VISIT_EXTRA_STORAGE_KEY = "sairo-mock-visit-extra";
 
 /** 접근 상태를 점검할 때 쓰는 모의 역할. 저장소 값 하나로 접근 상태와 역할을 함께 정한다. */
 const ACCESS_STATE_ROLES: Record<string, Partial<AuthContextResponse>> = {
@@ -112,10 +116,46 @@ function applyStoredPhoneVerification(): void {
   }
 }
 
+/**
+ * 아직 켜지 않은 방문 기능을 점검할 때 쓴다. 쉼표로 나눈 이름(staff, cobrokerage, followup)의 기능이 있는 서버처럼
+ * 응답한다. 기본은 모두 없다.
+ */
+function applyStoredVisitExtra(): void {
+  try {
+    const names = window.localStorage.getItem(VISIT_EXTRA_STORAGE_KEY)?.split(",") ?? [];
+    if (names.includes("staff")) setMockVisitStaff({ enabled: true });
+    if (names.includes("cobrokerage")) {
+      setMockCobrokerage({ enabled: true, received: [buildMockReceivedOffer({ offerId: 6001 })] });
+    }
+    if (names.includes("followup")) {
+      getMockContractExtraState().followupPlans = {
+        9101: {
+          extendedTasksEnabled: true,
+          balanceDateMismatch: true,
+          items: [
+            {
+              kind: "INTERIM",
+              sequenceNo: 1,
+              dueDate: "2026-11-20",
+              daysLeft: 10,
+              state: "UPCOMING",
+            },
+            { kind: "BALANCE", dueDate: "2026-12-15", daysLeft: 35, state: "UPCOMING" },
+          ],
+          settlementMonths: { agreedFee: "2026-12", leaseMaturity: null },
+        },
+      };
+    }
+  } catch {
+    return;
+  }
+}
+
 applyStoredRole();
 applyStoredOpsRoles();
 applyStoredTrustedDevice();
 applyStoredBulkProperties();
 applyStoredPhoneVerification();
+applyStoredVisitExtra();
 
 export const worker = setupWorker(...legalReviewHandlers, ...handlers);

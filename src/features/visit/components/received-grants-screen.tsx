@@ -18,6 +18,7 @@ import { useCoordinationList, useReceivedGrants, visitKeys } from "../hooks/visi
 import { MAX_CANDIDATES, labelOf, statusLabel } from "../model/labels";
 import { describeVisitError } from "../model/messages";
 import { GRANT_SCOPE_LABEL } from "../model/request-labels";
+import { ReceivedOffersSection } from "./received-offers-section";
 
 const OPEN_STATUSES = [
   "TIME_COLLECTING",
@@ -80,6 +81,7 @@ export function ReceivedGrantsScreen() {
         title="허용받은 매물"
         description="다른 사무소가 방문 신청을 허용한 매물을 보고 후보 매물로 담습니다."
       />
+      <ReceivedOffersSection isReadOnly={isReadOnly} />
       <Card>
         <div className="flex flex-col gap-4">
           <FormNotice>

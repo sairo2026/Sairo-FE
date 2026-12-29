@@ -13,12 +13,14 @@ import { settingsHandlers } from "./settings";
 import { subprocessingConsentHandlers } from "./subprocessing-consent";
 import { supportHandlers } from "./support";
 import { visitHandlers } from "./visit";
+import { visitCobrokerageHandlers } from "./visit-cobrokerage";
 import { visitContactHandlers } from "./visit-contact";
 import { visitFollowHandlers } from "./visit-follow";
 import { visitGuestConsentHandlers } from "./visit-guest-consent";
 import { visitRequestHandlers } from "./visit-request";
 import { visitApproverHandlers } from "./visit-approver";
 import { visitReviewHandlers } from "./visit-review";
+import { visitStaffHandlers } from "./visit-staff";
 import { workHandlers } from "./work";
 import { contractHandlers } from "./contract";
 import { contractExtraHandlers } from "./contract-extra";
@@ -68,6 +70,8 @@ export const handlers = [
   ...visitFollowHandlers,
   ...visitGuestConsentHandlers,
   ...visitContactHandlers,
+  ...visitStaffHandlers,
+  ...visitCobrokerageHandlers,
   ...visitReviewHandlers,
   ...workHandlers,
   ...contractHandlers,
