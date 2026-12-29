@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { WorkHandoverRequestSchema } from "@/lib/api/contracts/member-handover.schema";
+import { TRANSFER_KINDS } from "@/lib/api/contracts/work-transfer.schema";
 import type { SessionPrincipal } from "./session-principal";
 
 /**
@@ -143,4 +144,89 @@ export function dropOtherAccountsHandovers(principal: SessionPrincipal): void {
 export function clearUnconfirmedHandovers(): void {
   if (typeof window === "undefined") return;
   remove(storedKeys());
+}
+
+const TransferItemSchema = z.object({
+  targetType: z.enum(TRANSFER_KINDS),
+  targetId: z.number(),
+  version: z.number(),
+});
+
+/**
+ * 골라서 넘기는 중인 업무. 한 번에 보낼 수 있는 수를 넘으면 나눠 보내므로 남은 묶음과 앞 묶음의 결과를 함께 둔다.
+ * 첫 묶음이 지금 보냈거나 곧 보낼 묶음이고, key와 sentAt은 그 묶음의 값이다. 항목의 이름은 저장하지 않는다.
+ */
+const TransferJobSchema = z.object({
+  toMembershipId: z.number(),
+  mode: z.enum(["TRANSFER", "LEAVE"]),
+  returnOn: z.string().nullable(),
+  delegationId: z.number().nullable(),
+  batches: z.array(z.array(TransferItemSchema).min(1)),
+  key: z.string().regex(/^\S{1,100}$/),
+  sentAt: z.number(),
+  moved: z.number(),
+  needsReschedule: z.number(),
+  failures: z.array(
+    z.object({
+      targetType: z.string(),
+      targetId: z.number(),
+      result: z.string(),
+      version: z.number().nullable(),
+    }),
+  ),
+});
+export type TransferJob = z.infer<typeof TransferJobSchema>;
+
+/** 앞부분이 인계와 같아 로그아웃·계정 전환 때 함께 지워진다. */
+function transferKey(principal: SessionPrincipal, fromMembershipId: number): string {
+  return `${accountPrefix(principal)}transfer:${fromMembershipId}`;
+}
+
+export function readUnconfirmedTransferRaw(
+  principal: SessionPrincipal,
+  fromMembershipId: number,
+): string | null {
+  try {
+    return window.sessionStorage.getItem(transferKey(principal, fromMembershipId));
+  } catch {
+    return null;
+  }
+}
+
+export function parseUnconfirmedTransfer(raw: string | null): TransferJob | null {
+  if (raw === null) return null;
+  try {
+    const parsed = TransferJobSchema.safeParse(JSON.parse(raw));
+    return parsed.success && parsed.data.batches.length > 0 ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 묶음을 보내기 직전에 기억한다. false면 결과를 되찾을 길이 없으므로 보내지 않아야 한다. */
+export function rememberUnconfirmedTransfer(
+  principal: SessionPrincipal,
+  fromMembershipId: number,
+  job: TransferJob,
+): boolean {
+  const key = transferKey(principal, fromMembershipId);
+  // 정한 항목만 남기고 화면에서 쓰던 이름은 버린다.
+  const raw = JSON.stringify(TransferJobSchema.parse(job));
+  try {
+    window.sessionStorage.setItem(key, raw);
+    if (window.sessionStorage.getItem(key) !== raw) return false;
+  } catch {
+    return false;
+  }
+  emit();
+  return true;
+}
+
+/** 이 구성원의 요청은 한 번에 하나만 보내므로 묶음이 바뀌었어도 그대로 지운다. */
+export function forgetUnconfirmedTransfer(
+  principal: SessionPrincipal,
+  fromMembershipId: number,
+): void {
+  const key = transferKey(principal, fromMembershipId);
+  if (readUnconfirmedTransferRaw(principal, fromMembershipId) !== null) remove([key]);
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { WorkHistory } from "@/shared/components/work-history";
 import { WorkShares } from "@/shared/components/work-shares";
 import { useCustomerIntake } from "@/shared/components/feedback/launch-availability";
 
@@ -21,6 +22,7 @@ import { Tabs } from "@/shared/components/ui/tabs";
 import { formatSeoulDate } from "@/shared/lib/format";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { useWorkFeature } from "@/shared/session/work-features";
 import { CONTRACT_STATUS_LABEL } from "@/features/contract/model/labels";
 import { CoordinationStatusBadge } from "@/features/visit/components/coordination-status-badge";
 import { coordinationListPath } from "@/features/visit/model/visit-routes";
@@ -306,6 +308,8 @@ function DetailBody({ customer }: { customer: CustomerDetail }) {
   const isArchived = Boolean(customer.deletedAt) || customer.status === "ARCHIVED";
   const intake = useCustomerIntake();
   const canEdit = intake.allowed && !isReadOnly && !isArchived;
+  // 고객 통합 이력을 제공하는 서버에서는 그 안에 담당 변경이 함께 있어 따로 두지 않는다.
+  const hasOwnHistory = useWorkFeature("customerTimeline").status === "off";
 
   const restoreMutation = useMutation({
     mutationFn: () => restoreCustomer(customer.customerId),
@@ -383,6 +387,7 @@ function DetailBody({ customer }: { customer: CustomerDetail }) {
       {!isArchived ? (
         <WorkShares targetType="CUSTOMER" targetId={customer.customerId} disabled={!canEdit} />
       ) : null}
+      {hasOwnHistory ? <WorkHistory targetType="CUSTOMER" targetId={customer.customerId} /> : null}
       <Card>
         <Tabs
           label="고객 상세"
