@@ -77,6 +77,18 @@ describe("아래에 더 있음 표시", () => {
   });
 });
 
+describe("아래에 더 있음 표시의 크기", () => {
+  it("글자를 띄우지 않고 문서 표시는 본문 바깥 여백보다 작아 글을 가리지 않는다", () => {
+    render(<WindowScrollHint />);
+    const hint = screen.getByTestId("more-below-hint");
+    expect(hint.textContent).toBe("");
+    expect(hint.className).toContain("justify-end");
+    expect(hint.className).not.toMatch(/bg-gradient/);
+    // 업무 화면의 본문 여백은 좁은 화면 20px(px-5), 그 밖은 32px(sm:px-8)이다.
+    expect(hint.firstElementChild?.className).toMatch(/(?:^| )size-5 .*sm:size-7(?: |$)/);
+  });
+});
+
 describe("색 타일의 클릭 가능 표시", () => {
   it("링크 안에 놓을 때만 호버 클래스를 갖는다", () => {
     render(

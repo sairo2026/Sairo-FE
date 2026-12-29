@@ -7,8 +7,11 @@ import { WindowScrollHint } from "@/shared/components/ui/scroll-more-hint";
 import { ToastProvider } from "@/shared/components/ui/toast";
 import { CookieNotice } from "@/shared/legal/cookie-notice";
 import { cn } from "@/shared/lib/cn";
+import { MobileTabBar, type MobileTabBarProps } from "./mobile-tab-bar";
 
 type LayoutProps = { children: ReactNode };
+
+const OFFICE_MENU_ID = "office-main-menu";
 
 /** 고객용 사이트: 로그인 없이 링크로 여는 공개 화면. 하단에는 공개 사업자 정보 영역을 둔다. */
 export function CustomerSiteLayout({ children, footer }: LayoutProps & { footer?: ReactNode }) {
@@ -81,6 +84,8 @@ export type OfficeLayoutProps = LayoutProps & {
   headerActions?: ReactNode;
   /** 역할별 메뉴. 생략하면 기본 6개 메뉴를 보여준다. */
   navItems?: readonly OfficeNavItem[];
+  /** 좁은 화면의 하단 탭과 더보기. 주면 좁은 화면에서 가로로 스크롤되던 위쪽 메뉴를 대신한다. */
+  mobileNav?: MobileTabBarProps;
   /** board는 홈처럼 흰 바탕에 요약 카드를 배치하는 화면의 여백과 메뉴 색을 쓴다. */
   tone?: "white" | "board";
 };
@@ -92,6 +97,7 @@ export function OfficeLayout({
   officeName,
   headerActions,
   navItems,
+  mobileNav,
   tone = "white",
 }: OfficeLayoutProps) {
   const items = navItems ?? OFFICE_NAV_ITEMS;
@@ -105,12 +111,24 @@ export function OfficeLayout({
           className={cn(
             "border-b border-line px-6 py-6 lg:sticky lg:top-0 lg:z-30 lg:h-dvh lg:self-start lg:overflow-y-auto lg:border lg:px-6 lg:pt-6",
             tone === "board" ? "bg-white" : "bg-surface",
+            mobileNav && "max-lg:py-3",
           )}
         >
-          <Link href="/home" aria-label="사이로 홈" className="mb-6 block lg:mb-10">
+          <Link
+            href="/home"
+            aria-label="사이로 홈"
+            className={cn("block lg:mb-10", !mobileNav && "mb-6")}
+          >
             <BrandLogo className="w-28" />
           </Link>
-          <nav aria-label="주요 메뉴" className="flex gap-5 overflow-x-auto lg:flex-col lg:gap-3">
+          <nav
+            id={OFFICE_MENU_ID}
+            aria-label="주요 메뉴"
+            className={cn(
+              "flex gap-5 overflow-x-auto lg:flex-col lg:gap-3",
+              mobileNav && "max-lg:hidden",
+            )}
+          >
             {items.map((item) => (
               <SideNavItem
                 key={item.key}
@@ -130,12 +148,15 @@ export function OfficeLayout({
             className={cn(
               "mx-auto w-full max-w-[1220px] px-5 pt-8 pb-16 sm:px-8 xl:px-11",
               activeKey === "home" && "2xl:max-w-[1460px]",
+              // 하단 탭이 고정돼 있으므로 마지막 내용이 그 위에서 끝나게 한다.
+              mobileNav && "max-lg:pb-[calc(6rem+env(safe-area-inset-bottom,0px))]",
             )}
           >
             <OfficeFieldScope>{children}</OfficeFieldScope>
           </main>
         </div>
-        <WindowScrollHint tone="plain" className="lg:left-[220px]" />
+        <WindowScrollHint className="lg:left-[220px]" />
+        {mobileNav ? <MobileTabBar {...mobileNav} wideMenuId={OFFICE_MENU_ID} /> : null}
       </div>
     </ToastProvider>
   );
@@ -181,7 +202,7 @@ export function OpsLayout({
           </nav>
           <main className="min-w-0 px-6 pt-8 pb-28">{children}</main>
         </div>
-        <WindowScrollHint tone="surface" className="lg:left-[220px]" />
+        <WindowScrollHint className="lg:left-[220px]" />
       </div>
     </ToastProvider>
   );

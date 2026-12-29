@@ -19,6 +19,7 @@ import { describeGrace } from "../model/access-notice";
 import { landingPathFor } from "../model/landing";
 import { consumeReturnPath } from "../model/return-path";
 import { decideAccess, isOfficeRole, isStaffImportPath } from "../model/access-policy";
+import { getMobileMenu } from "../model/mobile-menu";
 import { getOfficeMenu, resolveActiveMenu } from "../model/role-menu";
 import { LinkTabs } from "@/shared/components/ui/link-tabs";
 import { RoleChangeNoticeHost } from "@/shared/legal-notices/role-change-notice-dialog";
@@ -246,14 +247,11 @@ function OptionalShellFrame({ children, activeKey }: { children: ReactNode; acti
 function OfficeShellFrame({ children, activeKey }: { children: ReactNode; activeKey?: string }) {
   const { context, role, isReadOnly, canImport } = useOfficeAccess();
   const pathname = usePathname();
-  const menu = role
-    ? getOfficeMenu(
-        role,
-        (href) => decideAccess(context, href, canImport).kind === "allow",
-        canImport,
-      )
-    : undefined;
+  const canOpen = (href: string) => decideAccess(context, href, canImport).kind === "allow";
+  const menu = role ? getOfficeMenu(role, canOpen, canImport) : undefined;
   const active = resolveActiveMenu(pathname, activeKey);
+  const mobileMenu =
+    role && menu ? getMobileMenu(role, menu, pathname, active, canOpen) : undefined;
   const activeSection = menu?.find((item) => item.key === active?.sectionKey);
   const tabs = activeSection?.tabs ?? [];
   const officeName = context.officeName ?? undefined;
@@ -270,6 +268,13 @@ function OfficeShellFrame({ children, activeKey }: { children: ReactNode; active
       officeName={officeName}
       headerActions={<OfficeHeaderActions />}
       navItems={menu}
+      mobileNav={
+        mobileMenu && {
+          ...mobileMenu,
+          // 이용이 제한된 대표는 구독·결제나 인증 상태부터 확인해야 하므로 관리 메뉴를 펼쳐 둔다.
+          opensManage: role === "OWNER" && context.accessCondition !== "ACTIVE",
+        }
+      }
       tone={activeKey === "home" ? "board" : "white"}
     >
       {banner ? (

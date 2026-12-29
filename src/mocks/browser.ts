@@ -1,17 +1,21 @@
+import { http, HttpResponse } from "msw";
 import { setupWorker } from "msw/browser";
 import { toOpsRoles } from "@/features/ops/model/roles";
 import type { AuthContextResponse } from "@/lib/api/contracts/common.schema";
-import { handlers } from "./handlers";
+import { handlers, launchAvailabilityFixture } from "./handlers";
 import { setMockPhoneVerificationRequired } from "./handlers/account";
 import { MOCK_ACTIVE_CONTEXT, setMockAuthContext } from "./handlers/auth";
 import { legalReviewHandlers } from "./handlers/legal-review";
+import { setMockOfficeState } from "./handlers/office";
 import { setMockOperatorRepresentative } from "./handlers/ops-operators";
 import { setMockOperatorRoles, setMockTrustedDevices } from "./handlers/ops-session";
 import { buildMockProperty, getMockPropertyState, setMockPropertyState } from "./handlers/property";
+import { buildMockTask, setMockWorkState } from "./handlers/work";
 
 const ROLE_STORAGE_KEY = "sairo-mock-office-role";
 const OPS_ROLES_STORAGE_KEY = "sairo-mock-ops-roles";
 const TRUSTED_DEVICE_STORAGE_KEY = "sairo-mock-trusted-device";
+const WORK_SHARING_STORAGE_KEY = "sairo-mock-work-sharing";
 const BULK_PROPERTIES_STORAGE_KEY = "sairo-mock-bulk-properties";
 
 /** 접근 상태를 점검할 때 쓰는 모의 역할. 저장소 값 하나로 접근 상태와 역할을 함께 정한다. */
@@ -43,13 +47,36 @@ const ACCESS_STATE_ROLES: Record<string, Partial<AuthContextResponse>> = {
   NEW: { accessCondition: "PRE_VERIFICATION", officeId: null, role: null },
 };
 
+/** 승인된 구성원에게 서버가 돌려주는 내 소속. 목록의 '나' 조건이 이 번호를 쓴다. */
+function setMyMembership(membershipId: number, role: "OWNER" | "AGENT" | "DEPUTY"): void {
+  setMockOfficeState({
+    myMembership: {
+      membershipId,
+      officeId: 12,
+      officeName: "사이로 공인중개사사무소",
+      role,
+      status: "APPROVED",
+      requestSource: "REQUEST",
+      createdAt: "2026-11-10T09:00:00+09:00",
+      updatedAt: "2026-11-10T09:00:00+09:00",
+      version: 1,
+    },
+  });
+}
+
 function applyStoredRole(): void {
   try {
     const role = window.localStorage.getItem(ROLE_STORAGE_KEY);
     if (role === "OWNER" || role === "AGENT" || role === "DEPUTY") {
       setMockAuthContext({ ...MOCK_ACTIVE_CONTEXT, role });
+      setMyMembership(2, role);
     } else if (role !== null && role in ACCESS_STATE_ROLES) {
-      setMockAuthContext({ ...MOCK_ACTIVE_CONTEXT, ...ACCESS_STATE_ROLES[role] });
+      const state = ACCESS_STATE_ROLES[role];
+      setMockAuthContext({ ...MOCK_ACTIVE_CONTEXT, ...state });
+      // 이용료가 밀려 읽기 전용이 되어도 승인된 구성원이라 내 소속은 그대로 온다.
+      if (state?.role && state.accessCondition === "PAYMENT_OVERDUE") {
+        setMyMembership(2, state.role);
+      }
     }
   } catch {
     return;
@@ -112,10 +139,51 @@ function applyStoredPhoneVerification(): void {
   }
 }
 
+/**
+ * 공유 업무 점검용. 값이 `OWNER`나 `AGENT`이면 공유 업무 기능을 제공하는 서버처럼 답하고,
+ * 대표(1번)나 소속공인중개사(2번)로서 대표가 만든 공유 업무 하나를 볼 수 있게 한다. 기본은 꺼짐이다.
+ */
+function workSharingHandlersForCheck() {
+  try {
+    const role = window.localStorage.getItem(WORK_SHARING_STORAGE_KEY);
+    if (role !== "OWNER" && role !== "AGENT") return [];
+    const callerMembershipId = role === "OWNER" ? 1 : 2;
+    setMyMembership(callerMembershipId, role);
+    setMockWorkState({
+      callerRole: role,
+      callerMembershipId,
+      tasks: [
+        buildMockTask({ taskId: 6001, title: "방문 안내 문자 확인" }),
+        buildMockTask({
+          taskId: 6002,
+          title: "현장 사진 다시 찍기",
+          assigneeMembershipId: 1,
+          assigneeName: "김대표",
+        }),
+      ],
+      taskShares: { 6002: [1, 2] },
+    });
+    return [
+      http.get("/api/public/launch-availability", () =>
+        HttpResponse.json(
+          { ...launchAvailabilityFixture, workSharingAvailable: true },
+          { headers: { "Cache-Control": "no-store" } },
+        ),
+      ),
+    ];
+  } catch {
+    return [];
+  }
+}
+
 applyStoredRole();
 applyStoredOpsRoles();
 applyStoredTrustedDevice();
 applyStoredBulkProperties();
 applyStoredPhoneVerification();
 
-export const worker = setupWorker(...legalReviewHandlers, ...handlers);
+export const worker = setupWorker(
+  ...workSharingHandlersForCheck(),
+  ...legalReviewHandlers,
+  ...handlers,
+);
