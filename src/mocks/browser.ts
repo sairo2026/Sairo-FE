@@ -7,6 +7,7 @@ import { MOCK_ACTIVE_CONTEXT, setMockAuthContext } from "./handlers/auth";
 import { legalReviewHandlers } from "./handlers/legal-review";
 import { setMockOperatorRepresentative } from "./handlers/ops-operators";
 import { setMockOperatorRoles, setMockTrustedDevices } from "./handlers/ops-session";
+import { setMockWorkFeatures } from "./handlers/work-features";
 import { buildMockProperty, getMockPropertyState, setMockPropertyState } from "./handlers/property";
 
 const ROLE_STORAGE_KEY = "sairo-mock-office-role";
@@ -101,6 +102,17 @@ function applyStoredBulkProperties(): void {
   }
 }
 
+/** 업무 기능 묶음을 제공하는 서버처럼 답한다. 값은 켤 기능 이름을 쉼표로 이은 목록이고 기본은 없음(404)이다. */
+function applyStoredWorkFeatures(): void {
+  try {
+    const stored = window.localStorage.getItem("sairo-mock-work-features");
+    if (stored === null) return;
+    setMockWorkFeatures(Object.fromEntries(stored.split(",").map((name) => [name.trim(), true])));
+  } catch {
+    return;
+  }
+}
+
 /** 화면 대조용 캡처에서만 쓴다. 휴대폰 인증을 요구하는 가입 화면을 열 때 저장소 값으로 켠다. */
 function applyStoredPhoneVerification(): void {
   try {
@@ -116,6 +128,7 @@ applyStoredRole();
 applyStoredOpsRoles();
 applyStoredTrustedDevice();
 applyStoredBulkProperties();
+applyStoredWorkFeatures();
 applyStoredPhoneVerification();
 
 export const worker = setupWorker(...legalReviewHandlers, ...handlers);

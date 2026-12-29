@@ -48,6 +48,16 @@ export async function useMockBulkProperties(page: Page, count: number): Promise<
   ] as const);
 }
 
+export const MOCK_WORK_FEATURES_STORAGE_KEY = "sairo-mock-work-features";
+
+/** 모의 서버가 고른 업무 기능을 제공하게 한다. 부르지 않으면 기능이 없는 이전 서버처럼 답한다. */
+export async function useMockWorkFeatures(page: Page, features: readonly string[]): Promise<void> {
+  await page.addInitScript(([key, value]) => window.localStorage.setItem(key, value), [
+    MOCK_WORK_FEATURES_STORAGE_KEY,
+    features.join(","),
+  ] as const);
+}
+
 export const MOCK_ROLE_STORAGE_KEY = "sairo-mock-office-role";
 
 /** 모의 API가 켜진 빌드에서 첫 화면이 열리기 전에 사무소 역할을 정한다. */
