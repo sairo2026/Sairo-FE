@@ -4,7 +4,7 @@ import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
 import type { PropertyListResponse } from "@/lib/api/contracts/property.schema";
 import { fetchProperty, listPropertySlice, updateProperty } from "../api/property.api";
 import type { PropertyCountParams } from "../api/property.api";
-import { describePropertyError } from "./messages";
+import { describePropertyError, isApiCode } from "./messages";
 
 export type ActivateTarget = {
   propertyId: number;
@@ -17,8 +17,6 @@ export type ActivateTarget = {
 /** 한 번에 등록하는 매물 수의 상한. 서버에 한 건씩 보내므로 이보다 많으면 나누어 처리한다. */
 export const BULK_ACTIVATE_LIMIT = 1_000;
 const COLLECT_PAGE_SIZE = 100;
-/** 주소 없는 매물이 아주 많아도 끝없이 읽지 않게 하는 안전장치다. */
-const COLLECT_MAX_PAGES = 100;
 
 export type CollectedDrafts = {
   targets: PropertyListResponse["items"];
@@ -30,7 +28,11 @@ export function hasAddress(target: { address: string | null }): boolean {
   return Boolean(target.address?.trim());
 }
 
-/** 조건에 맞는 임시저장 매물을 모든 쪽에 걸쳐 모은다. 등록하면 목록이 줄어들므로 등록 전에 모두 모은다. */
+/**
+ * 조건에 맞는 임시저장 매물을 모든 쪽에 걸쳐 모은다. 등록하면 목록이 줄어들므로 등록 전에 모두 모은다.
+ * 주소 없는 매물은 등록되지 않아 다음에도 같은 자리에 남으므로, 읽는 쪽수에는 상한을 두지 않는다.
+ * 상한을 두면 주소 없는 매물이 앞에 많을 때 뒤의 매물에 영영 닿지 못한다. 끝내려면 signal로 취소한다.
+ */
 export async function collectDraftProperties(
   criteria: PropertyCountParams,
   sort: string | undefined,
@@ -39,7 +41,7 @@ export async function collectDraftProperties(
   const found = new Map<number, CollectedDrafts["targets"][number]>();
   let sendable = 0;
   let cursor: string | undefined;
-  for (let page = 0; page < COLLECT_MAX_PAGES; page += 1) {
+  for (let page = 0; ; page += 1) {
     const slice = await listPropertySlice(
       { ...criteria, registrationStage: "DRAFT", sort, page, size: COLLECT_PAGE_SIZE, cursor },
       signal,
@@ -59,9 +61,12 @@ export async function collectDraftProperties(
       return { targets: [...found.values()], truncated: false };
     }
     // cursor를 주지 않는 옛 서버에서는 쪽 번호로 이어서 읽는다.
-    cursor = slice.nextCursor ?? undefined;
+    const next = slice.nextCursor ?? undefined;
+    if (next !== undefined && next === cursor) {
+      throw new Error("매물 목록의 다음 쪽 위치가 바뀌지 않아 모두 읽지 못했습니다.");
+    }
+    cursor = next;
   }
-  return { targets: [...found.values()], truncated: true };
 }
 
 export type ActivateOutcome = {
@@ -81,6 +86,9 @@ export type ActivateStop = {
 
 const ADDRESS_REQUIRED = "주소가 없습니다. 매물 수정에서 주소를 입력한 뒤 활성 등록해 주세요.";
 const MANAGER_REQUIRED = "담당자가 필요합니다. 담당자를 고른 뒤 다시 시도해 주세요.";
+const ARCHIVED = "보관된 매물입니다. 복원한 뒤 활성 등록해 주세요.";
+const NOT_VISIBLE =
+  "매물을 볼 수 없어 등록됐는지 확인하지 못했습니다. 매물 목록에서 확인해 주세요.";
 const FAILED = "활성 등록하지 못했습니다. 다시 시도해 주세요.";
 /** 결과를 알 수 없는 실패가 이만큼 이어지면 연결이나 서버에 문제가 있다고 보고 멈춘다. */
 const MAX_UNKNOWN_IN_A_ROW = 3;
@@ -111,10 +119,15 @@ type RunOptions = {
   onProgress: (done: number) => void;
 };
 
+/** isHalted는 멈추기를 눌렀거나 화면을 떠났거나 계정이 바뀌어 더 보내면 안 되는지를 알려 준다. */
+type StepOptions = RunOptions & { isHalted: () => boolean };
+
 type Step = { outcome: ActivateOutcome; stop?: ActivateStop; isUncertain?: boolean };
 
-async function activateOne(current: ActivateOutcome, options: RunOptions): Promise<Step> {
+async function activateOne(current: ActivateOutcome, options: StepOptions): Promise<Step> {
   let { target } = current;
+  // 앞선 요청의 결과를 모르는 매물은 이번에 분명히 확인하기 전까지 실패로 바꾸지 않는다.
+  const wasUnknown = current.status === "unknown";
   if (options.isRetry) {
     try {
       const latest = await fetchProperty(target.propertyId);
@@ -126,9 +139,7 @@ async function activateOne(current: ActivateOutcome, options: RunOptions): Promi
         version: latest.version,
       };
       if (latest.deletedAt) {
-        return {
-          outcome: { target, status: "failed", reason: "보관된 매물이라 등록하지 않았습니다." },
-        };
+        return { outcome: { target, status: "failed", reason: ARCHIVED } };
       }
       if (latest.registrationStage === "ACTIVE") return { outcome: { target, status: "done" } };
       if (!hasAddress(target)) return { outcome: skipOutcome(target) };
@@ -137,11 +148,14 @@ async function activateOne(current: ActivateOutcome, options: RunOptions): Promi
       const kind = stopKindOf(caught);
       if (kind) return { outcome: current, stop: { kind, error: caught } };
       if (isWriteOutcomeUnknown(caught)) return { outcome: current, isUncertain: true };
+      if (wasUnknown) return { outcome: { ...current, reason: NOT_VISIBLE } };
       return {
         outcome: { target, status: "failed", reason: describePropertyError(caught, FAILED) },
       };
     }
   }
+  // 최신 상태를 읽는 사이 멈추거나 화면을 떠나거나 계정이 바뀌었으면 보내지 않는다.
+  if (options.isHalted()) return { outcome: current, stop: { kind: "user" } };
   const needsManager = options.needsManager(target);
   if (needsManager && options.managerId === null) {
     return { outcome: { target, status: "failed", reason: MANAGER_REQUIRED } };
@@ -162,6 +176,10 @@ async function activateOne(current: ActivateOutcome, options: RunOptions): Promi
     const kind = stopKindOf(caught);
     // 서버가 이번 요청을 처리하지 않았다고 답했으므로 보내기 전의 상태로 둔다.
     if (kind) return { outcome: { ...current, target }, stop: { kind, error: caught } };
+    // 결과를 모르던 앞선 요청이 방금 처리돼 버전이 바뀌었을 수 있다. 다음 시도에서 단계를 다시 읽는다.
+    if (wasUnknown && isApiCode(caught, "VERSION_CONFLICT")) {
+      return { outcome: { target, status: "unknown" }, isUncertain: true };
+    }
     if (!isWriteOutcomeUnknown(caught)) {
       return {
         outcome: { target, status: "failed", reason: describePropertyError(caught, FAILED) },
@@ -185,13 +203,15 @@ export async function runActivation(
   options: RunOptions,
 ): Promise<ActivateRun | null> {
   const epoch = readTabPrincipalEpoch("member");
+  const isSwitched = () => readTabPrincipalEpoch("member") !== epoch;
+  const stepOptions = { ...options, isHalted: () => isSwitched() || options.shouldStop() };
   const outcomes = [...items];
   let unknownInARow = 0;
   for (const [index, item] of items.entries()) {
-    if (readTabPrincipalEpoch("member") !== epoch) return null;
+    if (isSwitched()) return null;
     if (options.shouldStop()) return { outcomes, stop: { kind: "user" } };
-    const step = await activateOne(item, options);
-    if (readTabPrincipalEpoch("member") !== epoch) return null;
+    const step = await activateOne(item, stepOptions);
+    if (isSwitched()) return null;
     outcomes[index] = step.outcome;
     if (step.stop) return { outcomes, stop: step.stop };
     options.onProgress(index + 1);

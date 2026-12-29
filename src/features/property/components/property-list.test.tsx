@@ -349,7 +349,9 @@ describe("매물 목록", () => {
       expect(button.getAttribute("aria-disabled")).toBe("true");
       await user.click(screen.getByLabelText("전체 선택"));
       await user.click(screen.getByRole("button", { name: "활성 등록" }));
-      return screen.findByRole("dialog", { name: /임시저장 매물 \d건을 활성 등록하시겠습니까/ });
+      return screen.findByRole("dialog", {
+        name: /임시저장 매물 \d건을 활성 등록하시겠습니까|활성 등록할 수 있는 매물이 없습니다/,
+      });
     }
 
     async function pickManager(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) {

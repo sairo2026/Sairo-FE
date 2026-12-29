@@ -16,6 +16,8 @@ import { propertyKeys } from "../hooks/property-queries";
 import { hasAddress, runActivation, skipOutcome } from "../model/bulk-activate";
 import type { ActivateOutcome, ActivateStop, ActivateTarget } from "../model/bulk-activate";
 import { LIST_BLOCKED } from "../model/messages";
+import { BlockedRetryNotice } from "./blocked-retry-notice";
+import type { BlockedList } from "./blocked-retry-notice";
 import { ResultList } from "./bulk-result-list";
 
 /** 어떤 매물을 대상으로 하는지. selection은 지금 쪽에서 고른 매물, all은 조회 조건에 맞는 모든 쪽이다. */
@@ -49,14 +51,14 @@ type Phase =
 export function BulkActivateDialog({
   targets,
   scope,
-  isBlocked,
+  blocked,
   onClose,
   onFinished,
 }: {
   targets: ActivateTarget[];
   scope: ActivateScope;
-  /** 매물 목록 조회가 거부된 동안에는 새로 시작하지 않는다. */
-  isBlocked: boolean;
+  /** 매물 목록 조회가 거부된 동안에는 새로 시작하거나 다시 시도하지 않는다. */
+  blocked: BlockedList | null;
   onClose: () => void;
   /** 결과 안내의 확인을 누를 때 활성 등록한 매물 번호를 넘긴다. */
   onFinished: (activatedIds: number[]) => void;
@@ -125,6 +127,15 @@ export function BulkActivateDialog({
     await client.invalidateQueries({ queryKey: propertyKeys.all });
   }
 
+  const membersError = members.isError ? (
+    <FormAlert>
+      담당자 목록을 불러오지 못했습니다.
+      <Button variant="outlined" size="sm" onClick={() => void members.refetch()}>
+        다시 불러오기
+      </Button>
+    </FormAlert>
+  ) : null;
+
   function managerField(label: string) {
     return (
       <>
@@ -190,6 +201,9 @@ export function BulkActivateDialog({
     const unassigned = remaining.filter((item) => needsManager(item.target));
     const finish = () => onFinished(activated.map((item) => item.target.propertyId));
     const stopError = stop?.error;
+    const canRetry = remaining.length > 0 && !isReadOnly;
+    const isRetryBusy =
+      blocked !== null || !members.isSuccess || (unassigned.length > 0 && manager === "");
     return (
       <Modal
         key="result"
@@ -203,15 +217,17 @@ export function BulkActivateDialog({
         onClose={finish}
         footer={
           <>
-            {remaining.length > 0 && !isReadOnly ? (
+            {canRetry ? (
               <WaitButton
                 size="md"
                 waitSeconds={stopError instanceof ApiError ? (stopError.retryAfterSeconds ?? 0) : 0}
                 error={stopError}
-                busy={!members.isSuccess || (unassigned.length > 0 && manager === "")}
+                busy={isRetryBusy}
                 label={`남은 ${remaining.length.toLocaleString("ko-KR")}건 다시 시도`}
                 busyLabel={`남은 ${remaining.length.toLocaleString("ko-KR")}건 다시 시도`}
-                onClick={() => void run(outcomes, true)}
+                onClick={() => {
+                  if (!isRetryBusy) void run(outcomes, true);
+                }}
               />
             ) : null}
             <Button onClick={finish}>확인</Button>
@@ -247,6 +263,8 @@ export function BulkActivateDialog({
             guide={(count) => `${count}건은 멈춘 뒤라 처리하지 않았습니다.`}
             items={of("pending")}
           />
+          {canRetry && blocked ? <BlockedRetryNotice blocked={blocked} /> : null}
+          {canRetry ? membersError : null}
           {members.isSuccess && unassigned.length > 0 && !isReadOnly
             ? managerField(`다시 시도할 매물 중 ${unassigned.length}건에 지정할 담당자`)
             : null}
@@ -260,7 +278,7 @@ export function BulkActivateDialog({
   const unassigned = sendable.filter(needsManager);
   const canStart =
     !isReadOnly &&
-    !isBlocked &&
+    blocked === null &&
     members.isSuccess &&
     sendable.length > 0 &&
     (unassigned.length === 0 || manager !== "");
@@ -269,7 +287,11 @@ export function BulkActivateDialog({
       key="confirm"
       size="form"
       isOpen
-      title={`임시저장 매물 ${targets.length.toLocaleString("ko-KR")}건을 활성 등록하시겠습니까?`}
+      title={
+        sendable.length > 0
+          ? `임시저장 매물 ${sendable.length.toLocaleString("ko-KR")}건을 활성 등록하시겠습니까?`
+          : "활성 등록할 수 있는 매물이 없습니다."
+      }
       onClose={onClose}
       footer={
         <>
@@ -294,7 +316,7 @@ export function BulkActivateDialog({
       }
     >
       <div className="flex flex-col gap-3">
-        {isBlocked ? <FormAlert>{LIST_BLOCKED}</FormAlert> : null}
+        {blocked ? <FormAlert>{LIST_BLOCKED}</FormAlert> : null}
         <p className="break-words">범위: {describeScope(scope)}</p>
         {scope.kind === "all" && scope.truncated ? (
           <FormNotice announce={false}>
@@ -314,14 +336,7 @@ export function BulkActivateDialog({
           }
           items={withoutAddress.map((target) => ({ target }))}
         />
-        {members.isError ? (
-          <FormAlert>
-            담당자 목록을 불러오지 못했습니다.
-            <Button variant="outlined" size="sm" onClick={() => void members.refetch()}>
-              다시 불러오기
-            </Button>
-          </FormAlert>
-        ) : null}
+        {membersError}
         {members.isSuccess && unassigned.length > 0
           ? managerField(`담당자 지정이 필요한 ${unassigned.length}건의 담당자`)
           : null}
