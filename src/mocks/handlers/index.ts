@@ -15,6 +15,7 @@ import { supportHandlers } from "./support";
 import { visitHandlers } from "./visit";
 import { visitCobrokerageHandlers } from "./visit-cobrokerage";
 import { visitContactHandlers } from "./visit-contact";
+import { visitDirectHandlers } from "./visit-direct";
 import { visitFollowHandlers } from "./visit-follow";
 import { visitGuestConsentHandlers } from "./visit-guest-consent";
 import { visitRequestHandlers } from "./visit-request";
@@ -70,6 +71,7 @@ export const handlers = [
   ...visitFollowHandlers,
   ...visitGuestConsentHandlers,
   ...visitContactHandlers,
+  ...visitDirectHandlers,
   ...visitStaffHandlers,
   ...visitCobrokerageHandlers,
   ...visitReviewHandlers,

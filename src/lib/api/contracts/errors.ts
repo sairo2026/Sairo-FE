@@ -50,6 +50,8 @@ export const ApiErrorBodySchema = z.object({
   changedItems: z.array(z.record(z.string(), z.unknown())).optional(),
   violatedRules: z.array(z.string()).optional(),
   candidatePropertyIds: z.array(z.number()).optional(),
+  /** 409 SCHEDULE_CONFLICT에서만: 직접 기록하려는 방문과 겹치는 확정 방문. 화면이 모양을 다시 확인한다. */
+  overlaps: z.array(z.record(z.string(), z.unknown())).optional().catch(undefined),
   affectedItems: z.array(z.record(z.string(), z.unknown())).optional(),
   missingItems: z.array(z.string()).optional(),
   /** 403 SUBPROCESSING_CONSENT_REQUIRED에서만: 막힌 업무 종류(CUSTOMER_DATA_SAVE, NEW_VISIT_LINK)와 제한 중에도 쓸 수 있는 업무 코드. */

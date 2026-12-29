@@ -230,6 +230,7 @@ function BasicInfo({ property }: { property: PropertyDetailResponse }) {
 }
 
 function RelationPanel({ property }: { property: PropertyDetailResponse }) {
+  const unlinkedVisits = property.unlinkedVisits ?? [];
   return (
     <div className="flex flex-col gap-6">
       <section className="flex flex-col gap-3">
@@ -288,7 +289,7 @@ function RelationPanel({ property }: { property: PropertyDetailResponse }) {
       </section>
       <section className="flex flex-col gap-3">
         <h3 className="text-body font-semibold text-ink">방문 이력</h3>
-        {property.visits.length === 0 ? (
+        {property.visits.length + unlinkedVisits.length === 0 ? (
           <MutedNote>기록된 방문이 없습니다.</MutedNote>
         ) : (
           <ul className="flex flex-col gap-2">
@@ -303,6 +304,21 @@ function RelationPanel({ property }: { property: PropertyDetailResponse }) {
                     : "일정 미확정"}
                 </Link>{" "}
                 · {visit.customerName} · {labelOf(VISIT_RESULT_LABEL, visit.result)}
+                {visit.directlyRecorded ? " · 직접 기록" : ""}
+              </li>
+            ))}
+            {unlinkedVisits.map((visit) => (
+              <li key={visit.scheduleItemId} className="text-body text-ink">
+                <Link
+                  href={`/coordinations/${visit.coordinationId}`}
+                  className="font-semibold text-primary hover:underline"
+                >
+                  {visit.scheduledStartAt
+                    ? formatSeoulDateTime(visit.scheduledStartAt)
+                    : "일정 미확정"}
+                </Link>{" "}
+                · 고객 미지정 · {labelOf(VISIT_RESULT_LABEL, visit.result)}
+                {visit.directlyRecorded ? " · 직접 기록" : ""}
               </li>
             ))}
           </ul>

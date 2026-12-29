@@ -58,6 +58,7 @@ import { IssuedLinkDialog } from "./issued-link-dialog";
 import type { IssuedLink } from "./issued-link-dialog";
 import { ConfirmationSection, hasConfirmationSection } from "./confirmation-section";
 import { ContactRecordSection } from "./contact-record-section";
+import { DirectRecordSection } from "./direct-record-section";
 import {
   CoordinationNextSteps,
   CoordinationStatusTasks,
@@ -1247,11 +1248,59 @@ function DetailBody({ detail }: { detail: Detail }) {
   );
 }
 
+/**
+ * 직원이 직접 기록한 방문의 본문. 링크·신청·승인 단계를 거치지 않았으므로 그 단계를 끝낸 것처럼 보이는 영역은 두지 않는다.
+ * 결과를 잘못 적었으면 기존 결과 정정을 쓴다.
+ */
+function DirectRecordBody({
+  detail,
+  record,
+}: {
+  detail: Detail;
+  record: NonNullable<Detail["directRecord"]>;
+}) {
+  const { role, isReadOnly } = useOfficeAccess();
+  return (
+    <div className="flex min-w-0 max-w-3xl flex-col gap-6">
+      <header className="flex flex-col gap-2">
+        <Breadcrumb
+          items={[{ label: "방문 조율", href: "/coordinations" }, { label: "직접 기록한 방문" }]}
+        />
+        <h1 className="min-w-0 text-h1 font-bold text-ink">
+          {detail.customerName ? `${detail.customerName} 고객 방문 기록` : "고객 미지정 방문 기록"}
+        </h1>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <CoordinationStatusBadge status={detail.status} />
+          <p className="text-caption text-ink-2">담당 {detail.managerName}</p>
+        </div>
+      </header>
+      <div className={SECTION_CARD}>
+        <DirectRecordSection detail={detail} record={record} />
+      </div>
+      {hasResultSection(detail) ? (
+        <div id="stage-results" className={`${SECTION_CARD} scroll-mt-24`}>
+          <ResultSection detail={detail} />
+        </div>
+      ) : null}
+      <div className={SECTION_CARD}>
+        <ContactRecordSection detail={detail} isReadOnly={isReadOnly} />
+      </div>
+      {role === "DEPUTY" ? null : <ManagerPanel detail={detail} isReadOnly={isReadOnly} />}
+    </div>
+  );
+}
+
 export function CoordinationDetailScreen({ coordinationId }: { coordinationId: number }) {
   const query = useCoordinationDetail(coordinationId);
   return (
     <QueryGate query={query} loadingLabel="조율 정보를 불러오는 중입니다.">
-      {(detail) => <DetailBody detail={detail} />}
+      {(detail) =>
+        detail.directRecord ? (
+          <DirectRecordBody detail={detail} record={detail.directRecord} />
+        ) : (
+          <DetailBody detail={detail} />
+        )
+      }
     </QueryGate>
   );
 }

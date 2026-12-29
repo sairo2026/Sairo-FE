@@ -8,6 +8,7 @@ import { toErrorScreenKind } from "@/shared/api/error-kind";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { FormNotice } from "@/shared/components/feedback/form-frame";
 
+import { Badge } from "@/shared/components/ui/badge";
 import { Button, ButtonLink } from "@/shared/components/ui/button";
 import { DataTable } from "@/shared/components/ui/data-table";
 import type { PageSize } from "@/shared/components/ui/data-table";
@@ -103,6 +104,11 @@ export function CoordinationListScreen({
               <CreateLink href="/coordinations/new" isDisabled={isReadOnly} size="header">
                 조율 만들기
               </CreateLink>
+              {query.data?.directRecordEnabled === true && !isReadOnly ? (
+                <ButtonLink href="/coordinations/direct-record" variant="neutral" size="action">
+                  다녀온 방문 기록
+                </ButtonLink>
+              ) : null}
               <ButtonLink href="/granted-properties" variant="neutral" size="action">
                 허용받은 매물
               </ButtonLink>
@@ -203,12 +209,19 @@ export function CoordinationListScreen({
                   header: "고객",
                   widthClass: "w-[120px]",
                   render: (row) => (
-                    <Link
-                      href={`/coordinations/${row.coordinationId}`}
-                      className="font-bold text-ink hover:text-primary hover:underline"
-                    >
-                      {row.customerName || "고객 미지정"}
-                    </Link>
+                    <span className="flex flex-col items-start gap-1">
+                      <Link
+                        href={`/coordinations/${row.coordinationId}`}
+                        className="font-bold text-ink hover:text-primary hover:underline"
+                      >
+                        {row.customerName || "고객 미지정"}
+                      </Link>
+                      {row.directlyRecorded ? (
+                        <Badge tone="gray" statusGroup={null}>
+                          직접 기록
+                        </Badge>
+                      ) : null}
+                    </span>
                   ),
                 },
                 {
