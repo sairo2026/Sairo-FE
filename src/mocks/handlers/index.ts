@@ -25,6 +25,7 @@ import { visitStaffHandlers } from "./visit-staff";
 import { workHandlers } from "./work";
 import { contractHandlers } from "./contract";
 import { contractExtraHandlers } from "./contract-extra";
+import { contractNoticeHandlers } from "./contract-notices";
 import { opsSessionHandlers } from "./ops-session";
 import { opsHomeHandlers } from "./ops-home";
 import { opsRegistrationHandlers } from "./ops-registrations";
@@ -78,6 +79,7 @@ export const handlers = [
   ...workHandlers,
   ...contractHandlers,
   ...contractExtraHandlers,
+  ...contractNoticeHandlers,
   ...opsSessionHandlers,
   ...opsHomeHandlers,
   ...opsRegistrationHandlers,

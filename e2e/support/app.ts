@@ -53,7 +53,7 @@ export const MOCK_VISIT_EXTRA_STORAGE_KEY = "sairo-mock-visit-extra";
 /** 모의 서버가 아직 켜지 않은 방문 기능을 제공하는 것처럼 응답하게 한다. 첫 화면이 열리기 전에 적용한다. */
 export async function useMockVisitExtra(
   page: Page,
-  features: ReadonlyArray<"staff" | "cobrokerage" | "followup">,
+  features: ReadonlyArray<"staff" | "cobrokerage" | "followup" | "direct" | "notices">,
 ): Promise<void> {
   await page.addInitScript(([key, value]) => window.localStorage.setItem(key, value), [
     MOCK_VISIT_EXTRA_STORAGE_KEY,

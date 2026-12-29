@@ -8,6 +8,7 @@ import { legalReviewHandlers } from "./handlers/legal-review";
 import { setMockOperatorRepresentative } from "./handlers/ops-operators";
 import { setMockOperatorRoles, setMockTrustedDevices } from "./handlers/ops-session";
 import { getMockContractExtraState } from "./handlers/contract-extra";
+import { enableMockContractNotices } from "./handlers/contract-notices";
 import { buildMockProperty, getMockPropertyState, setMockPropertyState } from "./handlers/property";
 import { setMockVisitState } from "./handlers/visit";
 import { buildMockReceivedOffer, setMockCobrokerage } from "./handlers/visit-cobrokerage";
@@ -118,7 +119,7 @@ function applyStoredPhoneVerification(): void {
 }
 
 /**
- * 아직 켜지 않은 방문 기능을 점검할 때 쓴다. 쉼표로 나눈 이름(staff, cobrokerage, followup, direct)의 기능이 있는 서버처럼
+ * 아직 켜지 않은 방문 기능을 점검할 때 쓴다. 쉼표로 나눈 이름(staff, cobrokerage, followup, direct, notices)의 기능이 있는 서버처럼
  * 응답한다. 기본은 모두 없다.
  */
 function applyStoredVisitExtra(): void {
@@ -126,6 +127,7 @@ function applyStoredVisitExtra(): void {
     const names = window.localStorage.getItem(VISIT_EXTRA_STORAGE_KEY)?.split(",") ?? [];
     if (names.includes("staff")) setMockVisitStaff({ enabled: true });
     if (names.includes("direct")) setMockVisitState({ directRecordEnabled: true });
+    if (names.includes("notices")) enableMockContractNotices();
     if (names.includes("cobrokerage")) {
       setMockCobrokerage({ enabled: true, received: [buildMockReceivedOffer({ offerId: 6001 })] });
     }
