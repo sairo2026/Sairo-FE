@@ -6,12 +6,14 @@ import type { ReactNode } from "react";
 import { FormAlert } from "@/shared/components/feedback/form-frame";
 import { Button } from "@/shared/components/ui/button";
 import { Modal } from "@/shared/components/ui/modal";
+import { isWriteOutcomeUnknown } from "@/shared/lib/write-outcome";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
-import { archiveProperty } from "../api/property.api";
+import { archiveProperty, fetchProperty } from "../api/property.api";
 import type { PropertyArchiveResult } from "../api/property.api";
 import { propertyKeys } from "../hooks/property-queries";
-import { LIST_BLOCKED, describePropertyError } from "../model/messages";
+import { LIST_BLOCKED, describePropertyError, isApiStatus } from "../model/messages";
+import { ResultList } from "./bulk-result-list";
 
 export function PropertyArchiveGuide({ draftCount }: { draftCount: number }) {
   return (
@@ -46,9 +48,11 @@ export type ArchiveTarget = {
   version: number;
 };
 
-export type ArchiveOutcome =
-  | { target: ArchiveTarget; ok: true; result: PropertyArchiveResult }
-  | { target: ArchiveTarget; ok: false; reason: string };
+/** unknown은 서버가 보관했는지 알 수 없는 경우다. 실패로 알리면 이미 보관된 매물을 다시 건드리게 된다. */
+type ArchiveOutcome =
+  | { target: ArchiveTarget; status: "done"; result: PropertyArchiveResult }
+  | { target: ArchiveTarget; status: "failed"; reason: string; needsReselect?: boolean }
+  | { target: ArchiveTarget; status: "unknown" };
 
 export function archiveCompletionTitle(results: readonly PropertyArchiveResult[]): string {
   if (results.length === 0) return "처리할 수 있는 매물이 없습니다.";
@@ -62,24 +66,83 @@ export const CHECK_ARCHIVE_RESULT =
 /** 보관 또는 삭제를 마친 뒤 보여 주는 안내. 확인을 누르면 다음 화면으로 넘어간다. */
 export function ArchiveCompletedModal({
   title,
+  size = "notice",
   children,
+  retry,
   onConfirm,
 }: {
   title: string;
+  /** 매물 목록이 길어질 수 있는 안내는 안쪽에서 스크롤되는 form을 쓴다. */
+  size?: "notice" | "form";
   children?: ReactNode;
+  /** 확인 옆에 두는 다시 시도 버튼 */
+  retry?: ReactNode;
   onConfirm: () => void;
 }) {
   return (
     <Modal
-      size="notice"
+      size={size}
       isOpen
       title={title}
       onClose={onConfirm}
-      footer={<Button onClick={onConfirm}>확인</Button>}
+      footer={
+        <>
+          {retry}
+          <Button onClick={onConfirm}>확인</Button>
+        </>
+      }
     >
       {children}
     </Modal>
   );
+}
+
+const ARCHIVE_FAILED = "보관하지 못했습니다. 다시 시도해 주세요.";
+const CHANGED_SINCE_CONFIRM =
+  "확인한 뒤 매물 내용이나 등록 단계가 바뀌었습니다. 목록에서 최신 내용을 확인한 뒤 다시 선택해 주세요.";
+
+async function sendArchive(target: ArchiveTarget): Promise<ArchiveOutcome> {
+  try {
+    return { target, status: "done", result: await archiveProperty(target) };
+  } catch (caught) {
+    if (!isWriteOutcomeUnknown(caught)) {
+      return { target, status: "failed", reason: describePropertyError(caught, ARCHIVE_FAILED) };
+    }
+    const latest = await fetchProperty(target.propertyId).catch(() => null);
+    return latest?.deletedAt
+      ? { target, status: "done", result: "archived" }
+      : { target, status: "unknown" };
+  }
+}
+
+/** 처리하지 못한 매물만 최신 상태를 다시 읽고 보낸다. 확인 창에서 안내한 결과와 달라질 매물은 보내지 않는다. */
+async function retryArchive(previous: ArchiveOutcome): Promise<ArchiveOutcome> {
+  const { target } = previous;
+  let latest;
+  try {
+    latest = await fetchProperty(target.propertyId);
+  } catch (caught) {
+    if (isWriteOutcomeUnknown(caught)) return previous;
+    // 응답을 받지 못한 임시저장 매물은 이미 삭제됐을 수 있지만, 접근할 수 없는 경우와 구분되지 않는다.
+    if (previous.status === "unknown" && isApiStatus(caught, 404)) {
+      return { target, status: "done", result: "unconfirmed" };
+    }
+    if (previous.status === "unknown") return previous;
+    return { target, status: "failed", reason: describePropertyError(caught, ARCHIVE_FAILED) };
+  }
+  if (latest.deletedAt) return { target, status: "done", result: "archived" };
+  // 임시저장 매물은 완전히 삭제될 수 있어, 확인한 뒤 바뀐 내용까지 지우지 않게 다시 고르도록 한다.
+  const isChanged =
+    latest.registrationStage !== target.registrationStage ||
+    (target.registrationStage === "DRAFT" && latest.version !== target.version);
+  if (isChanged) {
+    return { target, status: "failed", reason: CHANGED_SINCE_CONFIRM, needsReselect: true };
+  }
+  return sendArchive({ ...target, version: latest.version });
+}
+
+function canRetryArchive(item: ArchiveOutcome): boolean {
+  return item.status === "unknown" || (item.status === "failed" && !item.needsReselect);
 }
 
 /** 여러 매물을 차례로 보관한다. 보관할 수 없는 매물은 건마다 이유를 모아 알려 준다. */
@@ -98,27 +161,22 @@ export function BulkArchiveDialog({
 }) {
   const queryClient = useQueryClient();
   const { isReadOnly } = useOfficeAccess();
+  const [epoch] = useState(() => readTabPrincipalEpoch("member"));
   const started = useRef(false);
   const [outcomes, setOutcomes] = useState<ArchiveOutcome[] | null>(null);
   const canStart = !isReadOnly && !isBlocked;
   const mutation = useMutation({
     retry: false,
-    mutationFn: async (): Promise<ArchiveOutcome[] | null> => {
-      const epoch = readTabPrincipalEpoch("member");
+    mutationFn: async (
+      previous: readonly ArchiveOutcome[] | null,
+    ): Promise<ArchiveOutcome[] | null> => {
       const results: ArchiveOutcome[] = [];
-      for (const target of targets) {
+      for (const item of previous ??
+        targets.map((target) => ({ target, status: "new" as const }))) {
         // 처리하는 사이 로그아웃했거나 다른 계정으로 바뀌었으면 남은 매물을 보내지 않는다.
         if (readTabPrincipalEpoch("member") !== epoch) return null;
-        try {
-          const result = await archiveProperty(target);
-          results.push({ target, ok: true, result });
-        } catch (caught) {
-          results.push({
-            target,
-            ok: false,
-            reason: describePropertyError(caught, "보관하지 못했습니다. 다시 시도해 주세요."),
-          });
-        }
+        if (item.status === "new") results.push(await sendArchive(item.target));
+        else results.push(canRetryArchive(item) ? await retryArchive(item) : item);
       }
       return readTabPrincipalEpoch("member") === epoch ? results : null;
     },
@@ -130,36 +188,63 @@ export function BulkArchiveDialog({
       await queryClient.invalidateQueries({ queryKey: propertyKeys.all });
       setOutcomes(results);
     },
+    onSettled: () => {
+      started.current = false;
+    },
   });
 
+  function start(previous: readonly ArchiveOutcome[] | null) {
+    // 화면이 다시 그려지기 전의 연속 클릭으로 두 번 보내지 않는다.
+    if (started.current) return;
+    started.current = true;
+    mutation.mutate(previous);
+  }
+
   if (outcomes) {
-    const done = outcomes.filter((item) => item.ok);
+    const done = outcomes.filter((item) => item.status === "done");
     const results = done.map((item) => item.result);
-    const failed = outcomes.filter(
-      (item): item is Extract<ArchiveOutcome, { ok: false }> => !item.ok,
-    );
+    const failed = outcomes.filter((item) => item.status === "failed");
+    const unknown = outcomes.filter((item) => item.status === "unknown");
+    const retryCount = outcomes.filter(canRetryArchive).length;
     return (
       <ArchiveCompletedModal
-        title={archiveCompletionTitle(results)}
-        onConfirm={() => onFinished(done.map((item) => item.target.propertyId))}
+        size="form"
+        title={
+          unknown.length > 0 ? "매물 처리 결과를 확인해 주세요." : archiveCompletionTitle(results)
+        }
+        retry={
+          retryCount > 0 && !isReadOnly ? (
+            <Button
+              variant="outlined"
+              isLoading={mutation.isPending}
+              guardDoubleClick
+              onClick={() => start(outcomes)}
+            >
+              {retryCount}건 다시 시도
+            </Button>
+          ) : null
+        }
+        onConfirm={() => {
+          if (!mutation.isPending) onFinished(done.map((item) => item.target.propertyId));
+        }}
       >
-        {results.includes("unconfirmed") ? <p>{CHECK_ARCHIVE_RESULT}</p> : null}
-        {failed.length > 0 ? (
-          <div className="flex flex-col gap-3">
-            <p>
-              {done.length > 0 ? `${done.length}건을 처리했고 ` : ""}
-              {failed.length}건은 처리하지 못했습니다.
-            </p>
-            <ul className="flex list-disc flex-col gap-2 pl-5" aria-label="처리하지 못한 매물">
-              {failed.map((item) => (
-                <li key={item.target.propertyId}>
-                  <span className="font-semibold text-ink">{item.target.name}</span>
-                  <span className="block text-caption">{item.reason}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
+        <div className="flex flex-col gap-4">
+          {results.includes("unconfirmed") ? <p>{CHECK_ARCHIVE_RESULT}</p> : null}
+          <ResultList
+            label="결과를 확인하지 못한 매물"
+            guide={(count) =>
+              `${count}건은 보관 또는 삭제됐는지 확인하지 못했습니다. 다시 시도하면 최신 상태를 먼저 확인합니다.`
+            }
+            items={unknown}
+          />
+          <ResultList
+            label="처리하지 못한 매물"
+            guide={(count) =>
+              `${done.length > 0 ? `${done.length}건을 처리했고 ` : ""}${count}건은 처리하지 못했습니다.`
+            }
+            items={failed}
+          />
+        </div>
       </ArchiveCompletedModal>
     );
   }
@@ -182,10 +267,7 @@ export function BulkArchiveDialog({
             isLoading={mutation.isPending}
             disabled={!canStart}
             onClick={() => {
-              // 화면이 다시 그려지기 전의 연속 클릭으로 두 번 보내지 않는다.
-              if (!canStart || started.current) return;
-              started.current = true;
-              mutation.mutate(undefined, { onError: () => (started.current = false) });
+              if (canStart) start(null);
             }}
           >
             보관
