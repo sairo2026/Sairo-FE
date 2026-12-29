@@ -428,6 +428,14 @@ if ((status == 0 && public_entry_status != 0)); then
 fi
 if ((baseline_status == 0)) && [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
   [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
+  # 운영 V125에는 고객 나중 연결이 없으므로 일반 조율만 확인한다.
+  [[ "$LAUNCH_BE_REF" == cbdd0097a399d8fe2ec36217a56aca17311d6646 ]] || export E2E_VERIFY_DEFERRED_CUSTOMER=1
+  # 비회원 링크 문구는 마이그레이션이 DB의 실제 시각으로 시행한다. 이 시험의 서버 시계는 2026-12-07이라
+  # 운영처럼 시행 중인 상태가 되도록 격리 DB의 시행 시각만 맞춘다.
+  sql -c "UPDATE terms_catalog SET effective_at = TIMESTAMPTZ '2026-12-07 09:00:00+09'
+    WHERE terms_code LIKE 'GUEST_LINK_%' AND effective_at > TIMESTAMPTZ '2026-12-07 09:00:00+09'"
+  sql -c "SELECT json_agg(json_build_object('code', terms_code, 'version', terms_version, 'at', effective_at))
+    FROM terms_catalog WHERE terms_code LIKE 'GUEST_LINK_%'"
   run_browser_specs e2e-real/deferred-customer.spec.ts || status=$?
   # 나머지 업무 여정은 실행 52429156850에서 같은 코드로 통과했다. 이 시험 브랜치에서는 다시 돌리지 않는다.
   exit "$status"

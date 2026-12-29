@@ -6,13 +6,8 @@ import {
   pickVisitCandidate,
   pickVisitCustomer,
 } from "./support/flows";
-import {
-  createCustomer,
-  createProperty,
-  issueApproval,
-  phoneOf,
-  seoulDate,
-} from "./support/followup";
+import { createCustomer, createProperty, issueApproval, phoneOf } from "./support/followup";
+import { clockOffsetMs } from "./support/env";
 import { ensureWorld, loginAs } from "./support/journey-world";
 import { expect, test } from "./support/test";
 
@@ -20,6 +15,13 @@ test.use({ actionTimeout: 30_000, navigationTimeout: 60_000 });
 
 const step = (name: string, detail: Record<string, unknown> = {}) =>
   console.log(`SAIRO-EVIDENCE BULK-DEFERRED ${name} ${JSON.stringify(detail)}`);
+
+/** 시험 서버와 브라우저가 함께 쓰는 시각 기준의 서울 날짜. */
+function seoulDate(offsetDays: number): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(
+    new Date(Date.now() + clockOffsetMs() + offsetDays * 86_400_000),
+  );
+}
 
 function dateChip(offsetDays: number): string {
   const [year = 0, month = 1, day = 1] = seoulDate(offsetDays).split("-").map(Number);
@@ -93,6 +95,7 @@ for (const deferred of [false, true]) {
           propertyPath,
           "나중연결 승인자",
           phoneOf(deferred ? "72" : "74"),
+          seoulDate(-1),
         );
         step("매물·고객·승인자 준비");
 
