@@ -17,6 +17,14 @@ export const SUBPROCESSING_COPY = {
   documentsEmpty: "지금 동의 기준이 되는 문서가 게시되지 않았습니다.",
   notOpen: "지금은 동의를 받을 수 없는 상태입니다. 동의 버튼은 받을 수 있게 되면 활성화됩니다.",
   ownerOnly: "대표가 동의해야 합니다",
+  staffConsented: "대표가 필수 재위탁에 동의했습니다. 따로 하실 일은 없습니다.",
+  documentsIncomplete:
+    "동의에 필요한 문서 내용을 모두 확인하지 못해 지금은 동의할 수 없습니다. 다시 불러와도 같으면 고객지원에 문의해 주세요.",
+  companyLoading: "문서에 들어갈 회사 정보를 불러오는 중입니다. 다 불러오면 동의할 수 있습니다.",
+  companyFailed:
+    "문서에 들어갈 회사 정보를 불러오지 못해 지금은 동의할 수 없습니다. 다시 불러와 주세요.",
+  reload: "문서 다시 불러오기",
+  checkingLatest: "최신 문서인지 확인하는 중입니다.",
   featureOffHeadline: "아직 열리지 않은 기능이라 고객정보 저장이 제한됩니다.",
   featureOffBody: "재위탁 동의는 아직 받지 않습니다. 열리면 대표가 이 화면에서 동의할 수 있습니다.",
   awaitingHeadline: "재위탁 동의는 시행 대기 중이라 고객정보 저장이 제한됩니다.",
@@ -39,6 +47,8 @@ export const SUBPROCESSING_COPY = {
   withdrawRequiredConfirm: "필수 동의 철회",
   withdrawOptionalTitle: "선택 재위탁 동의를 철회하시겠습니까?",
   withdrawOptionalConfirm: "선택 동의 철회",
+  withdrawOptionalEffect:
+    "철회하면 사무소 고객에게 인증번호 이메일을 보내지 않습니다. 다른 기능은 그대로 쓸 수 있습니다.",
   exportLink: "자료 내보내기",
   cancelLink: "구독 해지",
   conflict: "동의 문서나 문구가 바뀌었습니다. 새로 불러온 내용을 확인한 뒤 다시 선택해 주세요.",
@@ -60,6 +70,8 @@ export const SUBPROCESSING_COPY = {
   requiredDialogBody:
     "필수 재위탁 동의가 없어 새 고객 정보를 저장하거나 수정하는 작업이 제한되었습니다.",
   bannerAction: "동의 화면으로",
+  statusUnknown: "재위탁 동의 상태를 확인하지 못했습니다. 동의했는지 아직 알 수 없습니다.",
+  statusRecheck: "동의 상태 다시 확인",
   linkCardTitle: "재위탁 동의",
   linkCardDescription: "동의 상태를 확인하고 동의하거나 철회합니다.",
 } as const;

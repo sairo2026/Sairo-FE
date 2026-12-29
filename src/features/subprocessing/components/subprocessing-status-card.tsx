@@ -13,6 +13,7 @@ import {
   REQUIREMENT,
   isRequiredWithdrawn,
   isWithdrawable,
+  requirementLabel,
   stateLabel,
 } from "../model/consent-model";
 import {
@@ -56,7 +57,10 @@ function PurposeRow({
   return (
     <li className="flex flex-col gap-2 rounded-control border border-line px-4 py-3">
       <div className="flex flex-wrap items-center gap-2">
-        <StatusBadge tone={isRequired ? "blue" : "silver"} label={isRequired ? "필수" : "선택"} />
+        <StatusBadge
+          tone={isRequired ? "blue" : "silver"}
+          label={requirementLabel(purpose.requirement)}
+        />
         <StatusBadge tone={stateTone(purpose)} label={stateLabel(purpose)} />
       </div>
       <p className="text-body text-ink">{purpose.label}</p>
@@ -83,7 +87,7 @@ function PurposeRow({
           <Button
             variant="outlined"
             size="sm"
-            aria-label={`${isRequired ? "필수" : "선택"} 재위탁 동의 ${COPY.withdraw}`}
+            aria-label={`${requirementLabel(purpose.requirement)} 재위탁 동의 ${COPY.withdraw}`}
             onClick={() => onWithdraw(purpose)}
           >
             {COPY.withdraw}
@@ -123,13 +127,6 @@ export function SubprocessingStatusCard({ status }: { status: SubprocessingStatu
   return (
     <Card title={COPY.statusCard}>
       <div className="flex flex-col gap-4">
-        <div className="flex flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <StatusBadge tone="gray" label={copyStatus.label} />
-            <span className="text-caption text-ink-2">문구 버전 {status.copy.version}</span>
-          </div>
-          <p className="text-caption text-ink-2">{copyStatus.note}</p>
-        </div>
         <ul className="flex flex-col gap-3">
           {status.purposes.map((purpose) => (
             <PurposeRow
@@ -149,6 +146,13 @@ export function SubprocessingStatusCard({ status }: { status: SubprocessingStatu
         {status.customerEmailGateEnforced ? (
           <p className="text-caption text-ink-2">{COPY.emailGateNote}</p>
         ) : null}
+        <div className="flex flex-col gap-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusBadge tone="gray" label={copyStatus.label} />
+            <span className="text-caption text-ink-2">문구 버전 {status.copy.version}</span>
+          </div>
+          <p className="text-caption text-ink-2">{copyStatus.note}</p>
+        </div>
         {error ? <FormAlert>{error}</FormAlert> : null}
         {message ? (
           <p role="status" className="text-caption font-semibold text-primary">
@@ -172,7 +176,10 @@ export function SubprocessingStatusCard({ status }: { status: SubprocessingStatu
               <p className="text-caption text-ink-2">{COPY.withdrawRequiredCascade}</p>
             </div>
           ) : (
-            <p className="text-caption text-ink-2">{target?.label}</p>
+            <div className="flex flex-col gap-3 text-caption text-ink-2">
+              <p>{target?.label}</p>
+              <p>{COPY.withdrawOptionalEffect}</p>
+            </div>
           )
         }
       />

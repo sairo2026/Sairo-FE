@@ -115,6 +115,40 @@ describe("선택 동의 화면", () => {
     expect(await screen.findByRole("group", { name: "날짜 선택" })).not.toBeNull();
   });
 
+  it.each([
+    ["문구에 채우지 않은 자리가 남으면", { text: "{수탁사}로 인증번호를 받는 데 동의합니다" }, {}],
+    ["문구가 비면", { text: " " }, {}],
+    ["문구 버전이 비면", { version: "" }, {}],
+    ["안내 버전이 비면", {}, { noticeVersion: "" }],
+  ])("%s 동의할 수 없다", async (_name, copy, patch) => {
+    enableConsent();
+    server.use(
+      http.get("*/api/public/customer-visit-links/:token/consents", () =>
+        HttpResponse.json({
+          enabled: true,
+          customerEmailGateEnforced: true,
+          noticeVersion: "1.1",
+          purposes: [
+            {
+              purposeCode: EMAIL,
+              state: "NOT_CONSENTED",
+              effective: false,
+              copy: { version: "C1", text: "인증번호 동의", ...copy },
+            },
+          ],
+          ...patch,
+        }),
+      ),
+    );
+    renderLink();
+    const section = await screen.findByRole("region", { name: "선택 동의" });
+    expect(within(section).getByText(/동의 안내를 모두 확인하지 못해/)).not.toBeNull();
+    expect((within(section).getByRole("checkbox") as HTMLInputElement).disabled).toBe(true);
+    expect(
+      (within(section).getByRole("button", { name: "동의 저장" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+
   it("동의하면 서버가 준 안내 버전과 문구 버전, 이메일 인증 목적 하나만 보낸다", async () => {
     enableConsent();
     let body: unknown;

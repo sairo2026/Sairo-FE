@@ -47,6 +47,8 @@ export function useSubprocessingEvents(isEnabled: boolean) {
 function useApplyChange() {
   const queryClient = useQueryClient();
   return async (change: SubprocessingChange) => {
+    // 먼저 보낸 상태 조회가 늦게 도착해 방금 기록한 동의·철회를 옛 상태로 덮지 않게 한다.
+    await queryClient.cancelQueries({ queryKey: subprocessingKeys.status });
     queryClient.setQueryData(subprocessingKeys.status, change.status);
     await queryClient.invalidateQueries({ queryKey: subprocessingKeys.events });
   };

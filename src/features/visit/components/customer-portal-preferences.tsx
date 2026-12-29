@@ -57,7 +57,7 @@ function PreferenceForm({
     preference.preferenceDisclosureText,
   ]);
   const consentKey = consentCopy
-    ? JSON.stringify([consentCopy.version, consentCopy.sha256])
+    ? JSON.stringify([consentCopy.version, consentCopy.sha256, consentCopy.text])
     : undefined;
   const save = useMutation({
     mutationFn: saveCustomerPreference,
