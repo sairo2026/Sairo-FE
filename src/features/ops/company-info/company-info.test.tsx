@@ -466,10 +466,7 @@ describe("요금과 환불 안내", () => {
     expect(document.body.textContent).not.toContain("###");
   });
 
-  it.each([
-    ["2026-10-31T15:00:00Z", "시행 버전 1.1 / 시행일 2026-11-01"],
-    [null, "시행 버전 1.1 / 시행일 (시행일 미정)"],
-  ])("환불 정책 본문의 자리를 게시 값으로 채운다 (시행 시각 %s)", async (effectiveAt, line) => {
+  function serveRefund(effectiveAt: string | null) {
     server.use(
       http.get("/api/ops/policy-documents", () =>
         HttpResponse.json({
@@ -479,7 +476,7 @@ describe("요금과 환불 안내", () => {
               docType: "REFUND",
               version: "1.1",
               status: "PUBLISHED",
-              body: "### 환불정책\n\n시행 버전 {버전} / 시행일 {시행일}\n\n문의는 {지원 이메일}로 접수해 주세요.",
+              body: "### 환불정책\n\n시행 버전 {버전} / 시행일 {시행일}\n\n문의는 {지원 이메일}로 접수해 주세요.\n\n처리 기한은 {처리 기한}입니다.",
               changeSummary: "정정",
               noticeAt: null,
               requiresConsent: false,
@@ -495,13 +492,49 @@ describe("요금과 환불 안내", () => {
         }),
       ),
     );
+  }
+
+  it.each([
+    ["2026-10-31T15:00:00Z", "시행 버전 1.1 / 시행일 2026-11-01"],
+    [null, "시행 버전 1.1 / 시행일 (시행일 미정)"],
+  ])("환불 정책 본문의 자리를 게시 값으로 채운다 (시행 시각 %s)", async (effectiveAt, line) => {
+    serveRefund(effectiveAt);
     await loaded();
     const section = await screen.findByRole("region", { name: "환불 안내" });
     expect(await within(section).findByText(line)).toBeTruthy();
     expect(
       within(section).getByText(`문의는 ${value("지원 이메일")}로 접수해 주세요.`),
     ).toBeTruthy();
-    expect(section.textContent).not.toMatch(/[{}]/);
+    // 모르는 자리가 있는 문장도 지우지 않는다.
+    expect(within(section).getByText("처리 기한은 {처리 기한}입니다.")).toBeTruthy();
+  });
+
+  it.each([
+    ["확인 중", () => delay("infinite"), "(지원 이메일 확인 중)"],
+    ["조회 실패", () => mockErrors.forbidden(), "(지원 이메일을 불러오지 못했습니다)"],
+    [
+      "미등록",
+      () =>
+        HttpResponse.json({
+          items: [],
+          page: 0,
+          size: 100,
+          totalElements: 0,
+          launchReady: false,
+          missingItems: [],
+        }),
+      "(지원 이메일 미등록)",
+    ],
+  ])("지원 이메일을 모르면 상태를 적는다 (%s)", async (_, respond, text) => {
+    serveRefund(null);
+    server.use(
+      http.get(
+        "/api/ops/company-service-info",
+        async () => (await respond()) ?? HttpResponse.error(),
+      ),
+    );
+    renderScreen(["OPS"]);
+    expect(await screen.findByText(`문의는 ${text}로 접수해 주세요.`)).toBeTruthy();
   });
 
   it("결제담당이 있으면 시행 중인 요금표를 그대로 보인다", async () => {

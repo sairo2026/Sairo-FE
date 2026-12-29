@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
-import { LegalMarkdown, prepareLegalBlocks } from "@/shared/legal/legal-markdown";
+import { LegalMarkdown } from "@/shared/legal/legal-markdown";
+import { parseMarkdown, pruneEmptyBlocks } from "@/shared/legal/markdown";
 import { formatKrw, formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/format";
 import { OpsDetailList } from "../components/common/ops-detail-list";
 import { OpsTable, useOpsPaging } from "../components/common/ops-table";
@@ -73,7 +74,11 @@ export function PriceAndRefundSection() {
   const prices = useActivePrices(canSeePrice);
   const documents = useRefundDocuments();
   const company = useCompanyInfo();
-  const supportEmail = company.data ? latestInfo(company.data.items)?.supportEmail : undefined;
+  const supportEmail = company.data
+    ? latestInfo(company.data.items)?.supportEmail || "(지원 이메일 미등록)"
+    : company.isError
+      ? "(지원 이메일을 불러오지 못했습니다)"
+      : "(지원 이메일 확인 중)";
 
   const active = prices.data?.items.find(
     (item) => item.audience === "STANDARD" && item.status === "ACTIVE",
@@ -81,6 +86,14 @@ export function PriceAndRefundSection() {
   const refund = documents.data?.items.find(
     (item) => item.docType === "REFUND" && item.status === "PUBLISHED",
   );
+
+  // 회원 화면과 달리 모르는 자리가 있어도 문장을 지우지 않는다. 운영자가 게시 원문에서 빠진 값을 볼 수 있어야 한다.
+  const refundBody = (refund?.body ?? "")
+    .replaceAll("{버전}", () => refund?.version ?? "")
+    .replaceAll("{시행일}", () =>
+      refund?.effectiveAt ? formatSeoulDate(refund.effectiveAt) : "(시행일 미정)",
+    )
+    .replaceAll("{지원 이메일}", () => supportEmail);
 
   return (
     <Card title="시행 중인 요금과 환불 안내">
@@ -143,23 +156,7 @@ export function PriceAndRefundSection() {
             <>
               <p className="text-caption text-ink-2">게시 버전 {refund.version}</p>
               <div className="scroll-area max-h-48 overflow-y-auto rounded-card-flat border border-line p-4">
-                <LegalMarkdown
-                  // 값을 모르는 문장을 지우면 운영자가 빠진 항목을 알 수 없으므로 상태를 적는다.
-                  blocks={prepareLegalBlocks(
-                    refund.body,
-                    {
-                      버전: refund.version,
-                      시행일: refund.effectiveAt
-                        ? formatSeoulDate(refund.effectiveAt)
-                        : "(시행일 미정)",
-                      "지원 이메일":
-                        supportEmail ||
-                        (company.data ? "(지원 이메일 미등록)" : "(지원 이메일 확인 전)"),
-                    },
-                    false,
-                  )}
-                  isCompact
-                />
+                <LegalMarkdown blocks={pruneEmptyBlocks(parseMarkdown(refundBody))} isCompact />
               </div>
             </>
           ) : (
