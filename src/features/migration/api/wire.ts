@@ -183,6 +183,8 @@ export const BatchDetailWireSchema = ImportBatchDetailResponseSchema.extend({
   completeness: z.string().nullish(),
   /** 실패했거나 처리하지 못한 줄을 다시 처리할 수 있는지. 이 값을 보내는 서버는 실행 멈추기도 받는다. */
   retryable: z.boolean().nullish(),
+  /** 들어 있는 묶음. 묶음에 없으면 null이고, 이 값을 보내지 않는 서버도 있다. */
+  sessionId: z.number().int().positive().nullish(),
   counts: z
     .object({
       total: z.number(),

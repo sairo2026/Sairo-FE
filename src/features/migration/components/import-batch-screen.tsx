@@ -97,6 +97,8 @@ function Body({ batch, sessionId }: { batch: ImportBatchDetail; sessionId?: numb
   const linked = list.data?.items.find((item) => item.batchId === batch.batchId);
   const isManaged = isActiveSupportLink(linked?.supportRequestStatus);
   const isLocked = isReadOnly || isManaged;
+  // 서버가 묶음 번호를 알려 주면 그 값을, 아니면 묶음에서 열 때 받은 번호를 쓴다.
+  const parentSession = batch.sessionId === undefined ? sessionId : batch.sessionId;
   const isInputLocked = isLocked || !intake.allowed;
   const isFinished = batch.status === "COMPLETED" || batch.status === "FAILED";
   const outcome = useImportPreservationOutcome(batch.batchId, isFinished);
@@ -194,8 +196,8 @@ function Body({ batch, sessionId }: { batch: ImportBatchDetail; sessionId?: numb
               {/* 실행 실패 배치는 '실패' 배지를 그대로 두므로 조회 상태는 보조 기기에만 따로 알린다. */}
               {!isCompleted && checkLabel ? <span className="sr-only">{checkLabel}</span> : null}
             </span>
-            {sessionId ? (
-              <TextLink href={`/import/sessions/${sessionId}`}>묶음으로 돌아가기</TextLink>
+            {parentSession ? (
+              <TextLink href={`/import/sessions/${parentSession}`}>묶음으로 돌아가기</TextLink>
             ) : null}
             <TextLink href="/import">가져오기 이력</TextLink>
           </>
@@ -270,7 +272,12 @@ function Body({ batch, sessionId }: { batch: ImportBatchDetail; sessionId?: numb
         <PropertyActivationPanel batch={batch} isLocked={isInputLocked} />
       )}
       {!isEditable ? (
-        <ResultPanel batch={batch} isLocked={isLocked} isInputLocked={isInputLocked} />
+        <ResultPanel
+          batch={batch}
+          isManaged={isManaged}
+          isLocked={isLocked}
+          isInputLocked={isInputLocked}
+        />
       ) : null}
     </div>
   );

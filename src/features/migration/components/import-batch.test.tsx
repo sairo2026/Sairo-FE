@@ -2044,5 +2044,29 @@ describe("실행 멈추기와 이어하기", () => {
     openBatch(311);
     expect(await screen.findByText("실행 결과")).not.toBeNull();
     expect(screen.queryByRole("button", { name: /다시 처리$/ })).toBeNull();
+    // 버튼 대신 이유와 확인할 곳을 알리고, 고쳐도 소용없는 칸은 보이지 않는다.
+    expect(screen.getByText(/지금은 남은 줄을 이 화면에서 다시 처리할 수 없습니다/)).not.toBeNull();
+    expect(screen.queryByText(/값을 고쳐 저장한 뒤 '실패한 줄만 다시 처리'를/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "고친 값 저장" })).toBeNull();
+  });
+
+  it("읽기만 가능한 사무소에서도 실행을 멈출 수 있다", async () => {
+    executing(false);
+    renderOffice(<ImportBatchScreen batchId={310} />, { role: "OWNER", isReadOnly: true });
+    const stop = await screen.findByRole("button", { name: "실행 멈추기" });
+    expect(stop.hasAttribute("disabled")).toBe(false);
+  });
+
+  it("서버가 알려 준 묶음으로 돌아가고, 묶음에서 뺀 파일이면 주소의 번호를 쓰지 않는다", async () => {
+    const batch = executing(false);
+    batch.detail.sessionId = 9;
+    renderOffice(<ImportBatchScreen batchId={310} />, { role: "OWNER" });
+    const link = await screen.findByRole("link", { name: "묶음으로 돌아가기" });
+    expect(link.getAttribute("href")).toBe("/import/sessions/9");
+    cleanup();
+    batch.detail.sessionId = null;
+    renderOffice(<ImportBatchScreen batchId={310} sessionId={9} />, { role: "OWNER" });
+    expect(await screen.findByRole("button", { name: "실행 멈추기" })).not.toBeNull();
+    expect(screen.queryByRole("link", { name: "묶음으로 돌아가기" })).toBeNull();
   });
 });

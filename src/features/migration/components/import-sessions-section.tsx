@@ -3,6 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
 import { FormAlert } from "@/shared/components/feedback/form-frame";
 import { TextLink } from "@/shared/components/feedback/page-parts";
 import { Badge } from "@/shared/components/ui/badge";
@@ -43,17 +44,26 @@ export function ImportSessionsSection({
   const [page, setPage] = useState(0);
   const [error, setError] = useState<string>();
   const query = useImportSessions(page, true);
+  const keys = useIdempotencyKeyHolder();
 
   const mutation = useMutation({
-    mutationFn: createImportSession,
+    mutationFn: (sessionName: string) =>
+      createImportSession({
+        name: sessionName,
+        idempotencyKey: keys.keyFor({ name: sessionName }),
+      }),
     onSuccess: (session) => {
+      keys.discard();
       setError(undefined);
       router.push(`/import/sessions/${session.sessionId}`);
     },
     onError: async (caught) => {
+      const uncertain = isOutcomeUncertain(caught);
+      // 만들어졌는지 모를 때만 같은 키를 남겨, 다시 눌러도 처음 만든 묶음을 열게 한다.
+      if (!uncertain) keys.discard();
       setError(
-        isOutcomeUncertain(caught)
-          ? "묶음이 만들어졌는지 확인하지 못했습니다. 다시 만들기 전에 아래 목록을 확인해 주세요."
+        uncertain
+          ? "묶음이 만들어졌는지 확인하지 못했습니다. 아래 목록에 있으면 그 묶음을 열고, 없으면 같은 이름으로 다시 눌러 주세요."
           : describeMigrationError(caught, "묶음을 만들지 못했습니다."),
       );
       await queryClient.invalidateQueries({ queryKey: importSessionKeys.all });

@@ -33,6 +33,7 @@ import {
   describeSessionUploadError,
   megabytes,
   sessionFileProblem,
+  splitHelps,
 } from "../model/import-session-copy";
 
 type QueueItem = {
@@ -53,6 +54,15 @@ type QueueItem = {
   uploadId?: number;
   sha256?: string;
 };
+
+/** 조각으로 나누어 올리는 파일인지. */
+function isLarge({ file, split }: QueueItem): boolean {
+  return split === true || file.size > IMPORT_MAX_FILE_BYTES;
+}
+
+function isExpired({ receipt }: QueueItem): boolean {
+  return receipt !== undefined && new Date().getTime() >= receipt.expiresAt;
+}
 
 function isUncertain(error: unknown): boolean {
   return (
@@ -89,6 +99,7 @@ export function SessionFileUploader({
   limits,
   uploadSession,
   disabled,
+  closedReason,
   onUploadStarted,
   onSplitStarted,
 }: {
@@ -98,6 +109,8 @@ export function SessionFileUploader({
   limits: LargeUploadLimits | null;
   uploadSession: ImportUploadSession;
   disabled: boolean;
+  /** 더는 파일을 더할 수 없는 이유. 이미 고른 파일은 그대로 남겨 올리던 것을 끊지 않는다. */
+  closedReason?: string;
   onUploadStarted: (uploadId: number) => void;
   onSplitStarted: (upload: ImportUpload) => void;
 }) {
@@ -161,7 +174,16 @@ export function SessionFileUploader({
   async function send(item: QueueItem, current: AbortSignal): Promise<boolean> {
     const { file, id } = item;
     const asStaff = role === "AGENT";
-    if (item.split || file.size > IMPORT_MAX_FILE_BYTES) {
+    // 응답을 못 받은 파일은 같은 번호로 다시 보내 서버가 처음 접수를 돌려주게 한다.
+    const receipt =
+      item.receipt && !isExpired(item)
+        ? item.receipt
+        : {
+            key: crypto.randomUUID(),
+            expiresAt: new Date().getTime() + IMPORT_UPLOAD_RECEIPT_WINDOW_MS,
+          };
+    patch(id, { receipt });
+    if (isLarge(item)) {
       if (!limits) throw new ImportUploadAccessError("unavailable");
       const upload = await sendLargeFile({
         file,
@@ -170,6 +192,7 @@ export function SessionFileUploader({
         chunkBytes: limits.partBytes,
         asStaff,
         signal: current,
+        idempotencyKey: receipt.key,
         uploadId: item.uploadId,
         sha256: item.sha256,
         onHashed: (sha256) => patch(id, { sha256 }),
@@ -183,11 +206,6 @@ export function SessionFileUploader({
       onSplitStarted(upload);
       return upload.status !== "FAILED" && upload.status !== "CANCELLED";
     }
-    const receipt = item.receipt ?? {
-      key: crypto.randomUUID(),
-      expiresAt: new Date().getTime() + IMPORT_UPLOAD_RECEIPT_WINDOW_MS,
-    };
-    patch(id, { receipt });
     const batch = await uploadImportFile(
       {
         file,
@@ -225,7 +243,8 @@ export function SessionFileUploader({
     setNotice(undefined);
     let sent = 0;
     for (const item of targets) {
-      if (item.receipt && new Date().getTime() >= item.receipt.expiresAt) {
+      // 큰 파일은 서버가 내용으로도 올리던 파일을 찾으므로 시간이 지났으면 새 번호로 보낸다.
+      if (!isLarge(item) && isExpired(item)) {
         patch(item.id, {
           state: "failed",
           message:
@@ -270,14 +289,13 @@ export function SessionFileUploader({
           });
           break;
         }
-        const large = item.split === true || item.file.size > IMPORT_MAX_FILE_BYTES;
+        const large = isLarge(item);
         const uncertain = isUncertain(error);
         patch(item.id, {
           state: uncertain ? "interrupted" : "failed",
           canSplit:
             !large &&
-            error instanceof ApiError &&
-            error.code === "IMPORT_LIMIT_EXCEEDED" &&
+            splitHelps(error) &&
             fileCount + sent < SESSION_MAX_FILES &&
             canSplit(item.file, limits),
           otherSessionId: error instanceof OtherSessionUploadError ? error.sessionId : undefined,
@@ -328,39 +346,43 @@ export function SessionFileUploader({
   return (
     <Card title="파일 더하기">
       <div className="flex flex-col gap-5">
-        <div className="grid gap-4 lg:grid-cols-[minmax(12rem,1fr)_minmax(0,2fr)]">
-          <SelectField
-            label="더할 자료"
-            value={target}
-            placeholder="자료 종류를 선택해 주세요"
-            options={options}
-            disabled={locked}
-            onValueChange={(value) => {
-              setTarget(value);
-              setItems((current) =>
-                current.map((item) => (item.target ? item : { ...item, target: value })),
-              );
-              setProblem(undefined);
-            }}
-          />
-          <FileField
-            id="import-session-file"
-            label={`파일 (XLS, XLSX, CSV · 최대 ${maxLabel})`}
-            accept={IMPORT_ACCEPTED_EXTENSIONS.join(",")}
-            multiple
-            clearAfterSelect
-            file={items[0]?.file ?? null}
-            onFileChange={(_, files) => addFiles(files)}
-            disabled={locked}
-          />
-        </div>
-        {limits ? (
+        {closedReason ? (
+          <FormNotice>{closedReason}</FormNotice>
+        ) : (
+          <div className="grid gap-4 lg:grid-cols-[minmax(12rem,1fr)_minmax(0,2fr)]">
+            <SelectField
+              label="더할 자료"
+              value={target}
+              placeholder="자료 종류를 선택해 주세요"
+              options={options}
+              disabled={locked}
+              onValueChange={(value) => {
+                setTarget(value);
+                setItems((current) =>
+                  current.map((item) => (item.target ? item : { ...item, target: value })),
+                );
+                setProblem(undefined);
+              }}
+            />
+            <FileField
+              id="import-session-file"
+              label={`파일 (XLS, XLSX, CSV · 최대 ${maxLabel})`}
+              accept={IMPORT_ACCEPTED_EXTENSIONS.join(",")}
+              multiple
+              clearAfterSelect
+              file={items[0]?.file ?? null}
+              onFileChange={(_, files) => addFiles(files)}
+              disabled={locked}
+            />
+          </div>
+        )}
+        {limits && !closedReason ? (
           <p className="text-caption text-ink-2">
             4MB가 넘는 XLSX·CSV 파일은 나누어 보내고, 서버가 1만 줄 이하 파일 여러 개로 만들어 이
             묶음에 넣습니다. 결과의 줄 번호는 나눈 파일 기준입니다.
           </p>
         ) : null}
-        {resumable && !running ? (
+        {resumable && !running && !closedReason ? (
           <FormNotice>
             올리다 멈춘 큰 파일이 있습니다. 같은 파일을 같은 종류로 다시 선택하면 받은 부분부터
             이어서 올립니다.
@@ -438,25 +460,27 @@ export function SessionFileUploader({
           </ol>
         ) : null}
         {notice ? <FormNotice>{notice}</FormNotice> : null}
-        <div className="flex flex-wrap items-center gap-3">
-          <Button
-            isLoading={running}
-            disabled={disabled || (!running && waiting.length === 0)}
-            onClick={() => void run(waiting)}
-          >
-            {waiting.length > 1 ? `파일 ${waiting.length}개 올리기` : "올리기"}
-          </Button>
-          {signal ? (
-            <Button variant="ghost" onClick={() => cancelUpload(signal)}>
-              올리기 멈추기
+        {closedReason && items.length === 0 ? null : (
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              isLoading={running}
+              disabled={disabled || (!running && waiting.length === 0)}
+              onClick={() => void run(waiting)}
+            >
+              {waiting.length > 1 ? `파일 ${waiting.length}개 올리기` : "올리기"}
             </Button>
-          ) : null}
-          {running ? (
-            <p className="text-caption text-ink-2">
-              올리는 동안 이 화면을 열어 두세요. 화면을 닫으면 남은 파일은 올리지 않습니다.
-            </p>
-          ) : null}
-        </div>
+            {signal ? (
+              <Button variant="ghost" onClick={() => cancelUpload(signal)}>
+                올리기 멈추기
+              </Button>
+            ) : null}
+            {running ? (
+              <p className="text-caption text-ink-2">
+                올리는 동안 이 화면을 열어 두세요. 화면을 닫으면 남은 파일은 올리지 않습니다.
+              </p>
+            ) : null}
+          </div>
+        )}
       </div>
     </Card>
   );

@@ -27,6 +27,10 @@ const SessionListItemSchema = z.object({
   name: z.string().nullish(),
   /** IDLE 또는 RUNNING. 모르는 값이 와도 화면이 깨지지 않게 문자열로 받는다. */
   status: z.string(),
+  /** EXECUTE 또는 RETRY. 끝난 뒤에도 마지막 값이 남고, 한 번도 실행하지 않았으면 null이다. */
+  runMode: z.string().nullish(),
+  /** 지금 보는 사람이 파일을 더할 수 있는지. 이 값을 보내지 않으면 더해 보고 서버의 답을 따른다. */
+  canAddFiles: z.boolean().nullish(),
   stoppedReason: z.string().nullish(),
   stoppedBatchId: z.number().nullish(),
   createdAt: z.string(),
@@ -87,10 +91,13 @@ export function fetchImportSession(sessionId: number, signal?: AbortSignal) {
   });
 }
 
-export function createImportSession(name: string) {
+/** 응답을 못 받았을 때 같은 이름과 같은 키로 다시 부르면 처음 만든 묶음을 돌려받는다. */
+export function createImportSession(request: { name: string; idempotencyKey: string }) {
+  const { name, idempotencyKey } = request;
   return apiFetch(base, {
     method: "POST",
     body: name ? { name } : {},
+    idempotencyKey,
     schema: z.object({ sessionId: z.number().int().positive() }),
   });
 }
@@ -111,15 +118,21 @@ export function applyImportSessionMapping(request: { sessionId: number; batchId:
 
 export type SessionAction = "execute" | "retry-failed" | "stop";
 
-/** 응답 본문은 쓰지 않는다. 실행 상태는 부른 뒤 묶음을 다시 읽어 확인한다. */
+/**
+ * 묶음의 지금 상태를 돌려준다. 응답을 못 받은 실행과 다시 시도는 같은 키로 다시 부른다.
+ * 멈추기는 여러 번 눌러도 결과가 같아 키를 받지 않는다.
+ */
 export function runImportSessionAction(request: {
   sessionId: number;
   action: SessionAction;
   managingMembershipId?: number;
+  idempotencyKey?: string;
 }) {
   const { managingMembershipId } = request;
   return apiFetch(`${base}/${request.sessionId}/${request.action}`, {
     method: "POST",
+    idempotencyKey: request.action === "stop" ? undefined : request.idempotencyKey,
+    schema: ImportSessionSchema,
     ...(request.action === "execute"
       ? { body: managingMembershipId === undefined ? {} : { managingMembershipId } }
       : {}),

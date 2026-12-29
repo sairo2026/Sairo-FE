@@ -9,7 +9,6 @@ import { MOCK_ACTIVE_CONTEXT, resetMockAuthState, setMockAuthContext } from "@/m
 import { buildMockBatch, migrationState, resetMigrationState } from "@/mocks/handlers/migration";
 import { launchAvailabilityFixture } from "@/mocks/handlers";
 import {
-  addMockSession,
   enableMockImportSessions,
   importSessionState,
   resetImportSessionState,
@@ -163,22 +162,30 @@ describe("데이터 가져오기 업로드 화면", () => {
     expect(importSessionState.sessions[0]?.name).toBe("12월 자료");
   });
 
-  it("묶음 만들기의 응답을 못 받으면 다시 만들기 전에 목록을 확인하게 한다", async () => {
+  it("묶음 만들기의 응답을 못 받으면 목록을 확인하게 하고, 같은 이름으로 다시 눌러도 하나만 만든다", async () => {
     enableMockImportSessions();
+    const keys: Array<string | null> = [];
     server.use(
-      http.post("/api/import-sessions", () => {
-        addMockSession({ name: "만들어진 묶음" });
-        return HttpResponse.error();
+      http.post("/api/import-sessions", ({ request }) => {
+        keys.push(request.headers.get("Idempotency-Key"));
       }),
     );
+    importSessionState.lostResponses = 1;
     const user = userEvent.setup();
     renderOffice(<ImportUploadScreen />, { role: "OWNER" });
-    await user.click(await screen.findByRole("button", { name: "새 묶음 만들기" }));
+    await user.type(await screen.findByLabelText("묶음 이름 (선택)"), "만들어진 묶음");
+    await user.click(screen.getByRole("button", { name: "새 묶음 만들기" }));
     expect(await screen.findByText(/묶음이 만들어졌는지 확인하지 못했습니다/)).not.toBeNull();
     expect((await screen.findByRole("link", { name: "만들어진 묶음" })).getAttribute("href")).toBe(
       "/import/sessions/7",
     );
     expect(push).not.toHaveBeenCalled();
+    // 더블 클릭으로 보지 않게 잠시 뒤에 다시 누른다.
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    await user.click(screen.getByRole("button", { name: "새 묶음 만들기" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/import/sessions/7"));
+    expect(keys[1]).toBe(keys[0]);
+    expect(importSessionState.sessions).toHaveLength(1);
   });
 
   it("이력이 먼저 와도 가능 범위 확인이 끝날 때까지 짧은 안내로 바꿔 끼우지 않아 화면이 밀리지 않는다", async () => {

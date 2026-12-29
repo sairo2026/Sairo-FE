@@ -20,12 +20,16 @@ type MockSession = {
   sessionId: number;
   name: string | null;
   status: "IDLE" | "RUNNING";
+  runMode: "EXECUTE" | "RETRY" | null;
+  /** 지금 보는 사람이 만든 묶음인지. */
+  mine: boolean;
+  updates: number;
   stoppedReason: string | null;
   stoppedBatchId: number | null;
   batchIds: number[];
 };
 
-type MockUpload = ImportUpload & { sha256: string; ticks: number };
+type MockUpload = ImportUpload & { receivedParts: number[]; sha256: string; ticks: number };
 
 type ImportSessionState = {
   sessions: MockSession[];
@@ -34,10 +38,22 @@ type ImportSessionState = {
   nextUploadId: number;
   /** 머리글이 다르다고 볼 파일 이름. 열 연결 적용에서 빠진다. */
   mismatchedHeaders: string[];
+  /** 받은 Idempotency-Key와 그때의 내용, 만든 묶음이나 올리기의 번호. */
+  receipts: Map<string, { content: string; id: number }>;
+  /** 요청은 처리하고 응답만 잃게 할 횟수. */
+  lostResponses: number;
 };
 
 function initialState(): ImportSessionState {
-  return { sessions: [], uploads: [], nextSessionId: 7, nextUploadId: 31, mismatchedHeaders: [] };
+  return {
+    sessions: [],
+    uploads: [],
+    nextSessionId: 7,
+    nextUploadId: 31,
+    mismatchedHeaders: [],
+    receipts: new Map(),
+    lostResponses: 0,
+  };
 }
 
 export const importSessionState: ImportSessionState = initialState();
@@ -64,6 +80,9 @@ export function addMockSession(overrides: Partial<MockSession> = {}): MockSessio
     sessionId: importSessionState.nextSessionId,
     name: null,
     status: "IDLE",
+    runMode: null,
+    mine: true,
+    updates: 0,
     stoppedReason: null,
     stoppedBatchId: null,
     batchIds: [],
@@ -83,6 +102,7 @@ export function addMockSessionFile(
   const batch = buildMockBatch({ batchId: migrationState.nextBatchId, ...overrides });
   migrationState.nextBatchId = Math.max(migrationState.nextBatchId, batch.detail.batchId) + 1;
   batch.mappingSaved = mapped;
+  batch.detail.sessionId = session.sessionId;
   if (mapped && batch.detail.status === "UPLOADED") batch.detail.status = "MAPPING";
   migrationState.batches.unshift(batch);
   session.batchIds.push(batch.detail.batchId);
@@ -199,11 +219,12 @@ function toSession(session: MockSession) {
     sessionId: session.sessionId,
     name: session.name,
     status: session.status,
-    runMode: "EXECUTE",
+    runMode: session.runMode,
+    canAddFiles: session.mine && files.length < 200,
     stoppedReason: session.stoppedReason,
     stoppedBatchId: session.stoppedBatchId,
     createdAt: NOW,
-    updatedAt: NOW,
+    updatedAt: new Date(new Date(NOW).getTime() + session.updates * 1000).toISOString(),
     summary: {
       files: files.length,
       waitingMapping: files.filter(
@@ -220,6 +241,51 @@ function toSession(session: MockSession) {
       skippedRows: sum("skippedDuplicate"),
     },
   };
+}
+
+function toDetail(session: MockSession) {
+  return {
+    ...toSession(session),
+    files: filesOf(session).map((batch) => ({
+      sourceSystem: batch.mappingSaved ? "샘플원장" : null,
+      selectedSheetName: batch.selectedSheetName,
+      batch: toListItem(batch),
+    })),
+    // 묶음 응답의 목록에는 받은 조각을 넣지 않는다.
+    uploads: importSessionState.uploads
+      .filter(({ sessionId }) => sessionId === session.sessionId)
+      .slice(-20)
+      .map((upload) => ({ ...toUpload(upload), receivedParts: undefined })),
+  };
+}
+
+/** 같은 키로 받은 요청이면 처음 만든 것의 번호를, 처음 받은 키면 null을, 내용이 다르면 400을 돌려준다. */
+function replay(
+  request: Request,
+  content: unknown,
+): number | ReturnType<typeof errorResponse> | null {
+  const key = request.headers.get("Idempotency-Key");
+  const receipt = key ? importSessionState.receipts.get(key) : undefined;
+  if (!receipt) return null;
+  return receipt.content === JSON.stringify(content)
+    ? receipt.id
+    : mockErrors.validation([
+        { field: "Idempotency-Key", code: "NOT_ALLOWED", message: "다른 내용에 쓴 번호입니다." },
+      ]);
+}
+
+function remember(request: Request, content: unknown, id: number) {
+  const key = request.headers.get("Idempotency-Key");
+  if (key) importSessionState.receipts.set(key, { content: JSON.stringify(content), id });
+}
+
+/** 요청을 처리한 뒤 돌려주는 응답. lostResponses가 남아 있으면 응답이 닿지 않은 것처럼 끊는다. */
+function answer(body: Record<string, unknown>, status = 200) {
+  if (importSessionState.lostResponses > 0) {
+    importSessionState.lostResponses -= 1;
+    return HttpResponse.error();
+  }
+  return HttpResponse.json(body, { status });
 }
 
 function findSession(id: string | readonly string[] | undefined) {
@@ -259,8 +325,12 @@ export const importSessionHandlers = [
     const blocked = unavailable();
     if (blocked) return blocked;
     const { name } = (await request.json()) as { name?: string };
-    const session = addMockSession({ name: name ?? null });
-    return HttpResponse.json({ ...toSession(session), files: [], uploads: [] }, { status: 201 });
+    const content = ["create", name ?? null];
+    const first = replay(request, content);
+    if (first instanceof Response) return first;
+    const session = findSession(String(first)) ?? addMockSession({ name: name ?? null });
+    remember(request, content, session.sessionId);
+    return answer(toDetail(session), 201);
   }),
 
   http.get("/api/import-sessions/:sessionId", ({ params }) => {
@@ -269,17 +339,7 @@ export const importSessionHandlers = [
     const session = findSession(params.sessionId);
     if (!session) return mockErrors.notFound();
     advance(session);
-    return HttpResponse.json({
-      ...toSession(session),
-      files: filesOf(session).map((batch) => ({
-        sourceSystem: batch.mappingSaved ? "샘플원장" : null,
-        selectedSheetName: batch.selectedSheetName,
-        batch: toListItem(batch),
-      })),
-      uploads: importSessionState.uploads
-        .filter(({ sessionId }) => sessionId === session.sessionId)
-        .map(toUpload),
-    });
+    return HttpResponse.json(toDetail(session));
   }),
 
   http.delete("/api/import-sessions/:sessionId/files/:batchId", ({ params }) => {
@@ -290,6 +350,7 @@ export const importSessionHandlers = [
     if (!session || !batch) return mockErrors.notFound();
     if (!EDITABLE.includes(batch.detail.status)) return conflict();
     session.batchIds = session.batchIds.filter((id) => id !== batch.detail.batchId);
+    batch.detail.sessionId = null;
     return new HttpResponse(null, { status: 204 });
   }),
 
@@ -325,26 +386,40 @@ export const importSessionHandlers = [
     return HttpResponse.json({ applied, skipped });
   }),
 
-  http.post("/api/import-sessions/:sessionId/execute", ({ params }) => {
+  http.post("/api/import-sessions/:sessionId/execute", async ({ params, request }) => {
     const blocked = unavailable();
     if (blocked) return blocked;
     const session = findSession(params.sessionId);
     if (!session) return mockErrors.notFound();
+    const content = ["execute", session.sessionId, await request.json()];
+    const first = replay(request, content);
+    if (first instanceof Response) return first;
+    if (first !== null) return HttpResponse.json(toDetail(session));
     if (session.status === "RUNNING" || !filesOf(session).some(isReady)) return conflict();
+    remember(request, content, session.sessionId);
     session.status = "RUNNING";
+    session.runMode = "EXECUTE";
+    session.updates += 1;
     session.stoppedReason = null;
     session.stoppedBatchId = null;
     startNext(session);
-    return HttpResponse.json(toSession(session));
+    return answer(toDetail(session));
   }),
 
-  http.post("/api/import-sessions/:sessionId/retry-failed", ({ params }) => {
+  http.post("/api/import-sessions/:sessionId/retry-failed", ({ params, request }) => {
     const blocked = unavailable();
     if (blocked) return blocked;
     const session = findSession(params.sessionId);
     if (!session) return mockErrors.notFound();
+    const content = ["retry-failed", session.sessionId];
+    const first = replay(request, content);
+    if (first instanceof Response) return first;
+    if (first !== null) return HttpResponse.json(toDetail(session));
     const targets = filesOf(session).filter(isRetryable);
     if (session.status === "RUNNING" || targets.length === 0) return conflict();
+    remember(request, content, session.sessionId);
+    session.runMode = "RETRY";
+    session.updates += 1;
     for (const batch of targets) {
       const counts = batch.detail.counts;
       if (!counts) continue;
@@ -359,7 +434,7 @@ export const importSessionHandlers = [
       batch.detail.failureReason = null;
       batch.detail.version += 1;
     }
-    return HttpResponse.json(toSession(session));
+    return answer(toDetail(session));
   }),
 
   http.post("/api/import-sessions/:sessionId/stop", ({ params }) => {
@@ -370,7 +445,8 @@ export const importSessionHandlers = [
     if (session.status !== "RUNNING") return conflict();
     session.status = "IDLE";
     session.stoppedReason = "STOPPED";
-    return HttpResponse.json(toSession(session));
+    session.updates += 1;
+    return HttpResponse.json(toDetail(session));
   }),
 
   http.post("/api/import-batches", async ({ request }) => {
@@ -383,12 +459,15 @@ export const importSessionHandlers = [
     if (!session) return mockErrors.notFound();
     const form = await request.formData().catch(() => null);
     const file = form?.get("file");
-    const batch = addMockSessionFile(session, {
-      fileName: file && typeof file !== "string" ? file.name : "업로드한 파일.csv",
-      targetType: String(form?.get("targetType") ?? "CUSTOMER"),
-    });
+    const fileName = file && typeof file !== "string" ? file.name : "업로드한 파일.csv";
+    const targetType = String(form?.get("targetType") ?? "CUSTOMER");
+    const content = ["file", session.sessionId, fileName, targetType];
+    const first = replay(request, content);
+    if (first instanceof Response) return first;
+    const batch = findBatch(String(first)) ?? addMockSessionFile(session, { fileName, targetType });
+    remember(request, content, batch.detail.batchId);
     const { detail } = batch;
-    return HttpResponse.json(
+    return answer(
       {
         batchId: detail.batchId,
         status: detail.status,
@@ -400,7 +479,7 @@ export const importSessionHandlers = [
         updatedAt: detail.updatedAt,
         version: detail.version,
       },
-      { status: 201 },
+      201,
     );
   }),
 
@@ -416,6 +495,10 @@ export const importSessionHandlers = [
       targetType: string;
       sessionId?: number;
     };
+    const first = replay(request, body);
+    if (first instanceof Response) return first;
+    const started = first === null ? undefined : findUpload(String(first));
+    if (started) return HttpResponse.json(toUpload(started), { status: 201 });
     if (body.size > limits.maxBytes) {
       return errorResponse(413, "FILE_TOO_LARGE", "파일이 너무 큽니다.");
     }
@@ -427,7 +510,10 @@ export const importSessionHandlers = [
         item.size === body.size &&
         item.targetType === body.targetType,
     );
-    if (ongoing) return HttpResponse.json(toUpload(ongoing), { status: 201 });
+    if (ongoing) {
+      remember(request, body, ongoing.uploadId);
+      return HttpResponse.json(toUpload(ongoing), { status: 201 });
+    }
     if (
       importSessionState.uploads.filter(({ status }) => ["UPLOADING", "SPLITTING"].includes(status))
         .length >= 2
@@ -443,7 +529,8 @@ export const importSessionHandlers = [
       partBytes: limits.partBytes,
       partCount: Math.ceil(body.size / limits.partBytes),
     });
-    return HttpResponse.json(toUpload(upload), { status: 201 });
+    remember(request, body, upload.uploadId);
+    return answer(toUpload(upload), 201);
   }),
 
   http.get("/api/import-uploads/:uploadId", ({ params }) => {
@@ -481,7 +568,7 @@ export const importSessionHandlers = [
       upload.retryable = false;
       upload.ticks = 0;
     }
-    return HttpResponse.json(toUpload(upload));
+    return answer(toUpload(upload));
   }),
 
   http.delete("/api/import-uploads/:uploadId", ({ params }) => {

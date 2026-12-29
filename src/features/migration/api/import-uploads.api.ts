@@ -14,7 +14,8 @@ export const ImportUploadSchema = z.object({
   size: z.number(),
   partBytes: z.number().int().positive(),
   partCount: z.number().int().positive(),
-  receivedParts: z.array(z.number()),
+  /** 받은 조각 번호. 묶음 응답의 목록에는 없으므로 필요하면 올리기 상태를 따로 읽는다. */
+  receivedParts: z.array(z.number()).nullish(),
   /** 서버가 파일을 한 번 다 읽기 전에는 null이다. */
   totalRows: z.number().nullish(),
   totalFiles: z.number().nullish(),
@@ -40,9 +41,14 @@ export function fetchImportUpload(uploadId: number, signal?: AbortSignal) {
   return apiFetch(`${base}/${uploadId}`, { schema: ImportUploadSchema, cache: "no-store", signal });
 }
 
-/** 다 받은 조각을 나누기 시작한다. 여러 번 불러도 한 번만 나누므로 결과를 모르면 상태를 읽고 다시 불러도 된다. */
+/** 다 받은 조각을 나누기 시작하고 지금 상태를 돌려준다. 여러 번 불러도 한 번만 나누므로 결과를 모르면 다시 불러도 된다. */
 export function completeImportUpload(uploadId: number, signal?: AbortSignal) {
-  return apiFetch(`${base}/${uploadId}/complete`, { method: "POST", signal, timeoutMs: 30_000 });
+  return apiFetch(`${base}/${uploadId}/complete`, {
+    method: "POST",
+    signal,
+    timeoutMs: 30_000,
+    schema: ImportUploadSchema,
+  });
 }
 
 export function cancelImportUpload(uploadId: number) {
@@ -132,6 +138,7 @@ export type LargeUploadStep = { phase: "checking" | "sending"; percent: number }
 
 /**
  * 큰 파일을 조각으로 올리고 나누기를 시작시킨다. 나누는 동안의 상태는 돌려준 번호로 따로 읽는다.
+ * 시작 응답을 못 받았으면 같은 idempotencyKey로 다시 부른다. 서버가 처음 시작한 올리기를 돌려준다.
  * uploadId가 있으면 이미 시작한 올리기를 이어 간다. 그 번호의 상태부터 읽으므로, 나누기까지 끝난 파일을 새로 올리지 않는다.
  */
 export async function sendLargeFile(request: {
@@ -141,6 +148,7 @@ export async function sendLargeFile(request: {
   chunkBytes: number;
   asStaff: boolean;
   signal: AbortSignal;
+  idempotencyKey: string;
   uploadId?: number;
   sha256?: string;
   onHashed: (sha256: string) => void;
@@ -169,6 +177,7 @@ export async function sendLargeFile(request: {
         targetType: request.targetType,
         sessionId: request.sessionId,
       },
+      idempotencyKey: request.idempotencyKey,
       signal,
       timeoutMs: 30_000,
       schema: ImportUploadSchema,
@@ -179,7 +188,7 @@ export async function sendLargeFile(request: {
   request.onUpload(upload);
 
   if (upload.status === "UPLOADING") {
-    const received = new Set(upload.receivedParts);
+    const received = new Set(upload.receivedParts ?? []);
     const report = () =>
       request.onProgress({
         phase: "sending",
@@ -194,8 +203,7 @@ export async function sendLargeFile(request: {
     }
   }
   if (upload.status === "UPLOADING" || (upload.status === "FAILED" && upload.retryable === true)) {
-    await completeImportUpload(upload.uploadId, signal);
-    return fetchImportUpload(upload.uploadId, signal);
+    return completeImportUpload(upload.uploadId, signal);
   }
   return upload;
 }

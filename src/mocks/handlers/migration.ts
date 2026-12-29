@@ -42,6 +42,8 @@ export type MockMigrationState = {
   batches: MockBatch[];
   /** 실행 중 건수·다시 처리 가능 여부·멈추기를 주는 새 서버인지. false면 그 필드를 보내지 않는다. */
   liveStatus: boolean;
+  /** 실패한 줄이 있어도 다시 처리할 수 없다고 답하는지. */
+  retryBlocked: boolean;
   /** 여러 파일 묶음을 받는 서버인지. 묶음 자체의 상태는 import-sessions 모의 서버가 갖는다. */
   sessions: boolean;
   largeUpload: LargeUploadLimits | null;
@@ -131,6 +133,7 @@ function initialState(): MockMigrationState {
       buildMockBatch({ batchId: 302, fileName: "매물목록.csv", targetType: "PROPERTY" }),
     ],
     liveStatus: false,
+    retryBlocked: false,
     sessions: false,
     largeUpload: null,
     nextBatchId: 400,
@@ -399,7 +402,8 @@ export function denied() {
 
 export function isRetryable({ detail }: MockBatch): boolean {
   const counts = detail.counts;
-  if (!counts || !["COMPLETED", "FAILED"].includes(detail.status)) return false;
+  if (migrationState.retryBlocked || !counts || !["COMPLETED", "FAILED"].includes(detail.status))
+    return false;
   return counts.failed > 0 || (detail.status === "FAILED" && counts.unprocessed > 0);
 }
 

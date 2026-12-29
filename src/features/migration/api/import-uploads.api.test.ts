@@ -65,6 +65,7 @@ function send(change: Partial<Parameters<typeof sendLargeFile>[0]> = {}) {
     chunkBytes: PART,
     asStaff: false,
     signal: new AbortController().signal,
+    idempotencyKey: "start-1",
     onHashed: vi.fn(),
     onUpload: vi.fn(),
     onProgress: vi.fn(),
@@ -75,15 +76,18 @@ function send(change: Partial<Parameters<typeof sendLargeFile>[0]> = {}) {
 const partCalls = () => calls.filter(({ path }) => path.includes("/parts/"));
 
 describe("큰 파일 조각 올리기", () => {
-  it("원본을 그대로 나누어 보내고 나누기를 시작한 뒤 상태를 읽는다", async () => {
+  it("원본을 그대로 나누어 보내고, 나누기를 시작한 응답의 상태를 그대로 쓴다", async () => {
     reply = ({ method, path }) => {
       if (method === "PUT") return new Response(null, { status: 204 });
-      if (path.endsWith("/complete")) return new Response(null, { status: 204 });
-      if (method === "POST") return Response.json(upload(), { status: 201 });
-      return Response.json(upload({ status: "SPLITTING", receivedParts: [0, 1, 2] }));
+      if (path.endsWith("/complete")) {
+        return Response.json(upload({ status: "SPLITTING", receivedParts: [0, 1, 2] }));
+      }
+      return Response.json(upload(), { status: 201 });
     };
     const result = await send();
     expect(result.status).toBe("SPLITTING");
+    expect(calls.every(({ method }) => method !== "GET")).toBe(true);
+    expect(new Headers(calls[0]?.init.headers).get("idempotency-key")).toBe("start-1");
     expect(JSON.parse(String(calls[0]?.init.body))).toEqual({
       fileName: "합성.csv",
       size: SIZE,
@@ -103,8 +107,8 @@ describe("큰 파일 조각 올리기", () => {
 
   it("서버가 이미 받은 조각은 다시 보내지 않는다", async () => {
     reply = ({ method, path }) => {
-      if (method === "PUT" || path.endsWith("/complete"))
-        return new Response(null, { status: 204 });
+      if (method === "PUT") return new Response(null, { status: 204 });
+      if (path.endsWith("/complete")) return Response.json(upload({ status: "SPLITTING" }));
       return Response.json(upload({ receivedParts: [0, 2] }));
     };
     await send();

@@ -3,6 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { ApiError } from "@/shared/api/client";
+import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { useCustomerIntake } from "@/shared/components/feedback/launch-availability";
@@ -33,13 +34,16 @@ import { stopImport } from "../api/migration.api";
 import {
   importSessionKeys,
   isSessionBusy,
+  ownImportSession,
   useImportSession,
+  useStoreImportSession,
 } from "../hooks/import-session-queries";
 import { migrationKeys, useImportBatches } from "../hooks/migration-queries";
 import { useImportUploadSession } from "../hooks/use-import-upload-session";
 import type { ImportUploadSession } from "../hooks/use-import-upload-session";
 import { EDITABLE_BATCH_STATUSES, targetTypeLabel } from "../model/labels";
 import {
+  addClosedReason,
   describeSessionActionError,
   mappingSkipReason,
   sessionOutcomeUnknown,
@@ -84,6 +88,24 @@ function openLabel({ batch, sourceSystem }: ImportSessionFile): string {
   return sourceSystem ? "미리보기 확인" : "시트와 열 연결 확인";
 }
 
+/** 끝났지만 남은 줄을 다시 처리할 수 없는 파일인지. */
+function isRetryClosed({ batch }: ImportSessionFile): boolean {
+  return (
+    batch.retryable === false &&
+    (batch.status === "COMPLETED" || batch.status === "FAILED") &&
+    (batch.failedCount ?? 0) + (batch.unprocessedCount ?? 0) > 0
+  );
+}
+
+/** 묶음의 상태를 나타내는 값. 이 값이 그대로면 응답을 못 받은 요청이 아직 처리되지 않은 것으로 본다. */
+function stateOf({ status, updatedAt, files }: ImportSession) {
+  return [
+    status,
+    updatedAt,
+    files.map(({ batch }) => [batch.batchId, batch.status, batch.version]),
+  ];
+}
+
 /** 응답을 받지 못했거나 최신 상태를 아직 다시 읽지 못한 요청. 확인되기 전에는 실행 버튼을 막는다. */
 type Feedback = { text: string; tone: "alert" | "notice" };
 
@@ -98,7 +120,7 @@ function SessionBody({
   refetch: () => Promise<boolean>;
 }) {
   const queryClient = useQueryClient();
-  const { isReadOnly, role } = useOfficeAccess();
+  const { context, isReadOnly, role } = useOfficeAccess();
   const intake = useCustomerIntake();
   const list = useImportBatches();
   const remaining = remainingRuns(list);
@@ -112,6 +134,8 @@ function SessionBody({
   const [feedback, setFeedback] = useState<Feedback>();
   const [applied, setApplied] = useState<MappingApplyResult>();
   const [unconfirmed, setUnconfirmed] = useState(false);
+  const keys = useIdempotencyKeyHolder();
+  const store = useStoreImportSession(session.sessionId);
   const { files, summary } = session;
   const running = session.status === "RUNNING";
   const busy = isSessionBusy(session);
@@ -134,23 +158,35 @@ function SessionBody({
   }
 
   const actionMutation = useMutation({
-    mutationFn: runImportSessionAction,
+    mutationFn: async (request: { action: SessionAction; managingMembershipId?: number }) =>
+      ownImportSession(
+        await runImportSessionAction({
+          ...request,
+          sessionId: session.sessionId,
+          // 응답을 못 받은 뒤 묶음이 그대로면 같은 키로 다시 보내고, 상태가 바뀌었으면 새 요청으로 본다.
+          idempotencyKey: keys.keyFor({ ...request, state: stateOf(session) }),
+        }),
+        session.sessionId,
+        context.officeId,
+      ),
     onMutate: () => {
       setFeedback(undefined);
       setApplied(undefined);
     },
-    onSuccess: async () => {
+    onSuccess: async (latest) => {
+      keys.discard();
       setConfirming(false);
-      await confirmLatest();
+      await store(latest);
+      void queryClient.invalidateQueries({ queryKey: migrationKeys.batches });
     },
     onError: async (caught, { action }) => {
       setConfirming(false);
       const label = ACTION_LABEL[action];
+      const uncertain = isOutcomeUncertain(caught);
+      if (!uncertain) keys.discard();
       setFeedback({
         tone: "alert",
-        text: isOutcomeUncertain(caught)
-          ? sessionOutcomeUnknown(label)
-          : describeSessionActionError(caught, label),
+        text: uncertain ? sessionOutcomeUnknown(label) : describeSessionActionError(caught, label),
       });
       await confirmLatest();
     },
@@ -214,6 +250,7 @@ function SessionBody({
   const serverUploads = session.uploads.filter(
     ({ uploadId, status }) => status !== "UPLOADING" || !localUploads.includes(uploadId),
   );
+  const closedReason = session.canAddFiles === false ? addClosedReason(files.length) : undefined;
   const nameOf = (batchId: number) =>
     files.find(({ batch }) => batch.batchId === batchId)?.batch.fileName ?? "파일";
 
@@ -227,7 +264,7 @@ function SessionBody({
             <span role="status">
               {running ? (
                 <Badge tone="amber" statusGroup="progress">
-                  실행 중
+                  {session.runMode === "RETRY" ? "다시 처리 중" : "실행 중"}
                 </Badge>
               ) : null}
             </span>
@@ -304,9 +341,7 @@ function SessionBody({
                 disabled={pending || unconfirmed}
                 guardDoubleClick
                 isLoading={actionMutation.isPending}
-                onClick={() =>
-                  actionMutation.mutate({ sessionId: session.sessionId, action: "stop" })
-                }
+                onClick={() => actionMutation.mutate({ action: "stop" })}
               >
                 다음 파일부터 멈추기
               </Button>
@@ -326,9 +361,7 @@ function SessionBody({
                 isLoading={
                   actionMutation.isPending && actionMutation.variables?.action === "retry-failed"
                 }
-                onClick={() =>
-                  actionMutation.mutate({ sessionId: session.sessionId, action: "retry-failed" })
-                }
+                onClick={() => actionMutation.mutate({ action: "retry-failed" })}
               >
                 실패한 줄 다시 시도
               </Button>
@@ -336,11 +369,22 @@ function SessionBody({
           </div>
           <p className="text-caption text-ink-2">
             {running
-              ? "지금 처리 중인 파일은 끝까지 진행합니다. 화면을 닫아도 실행은 이어집니다."
+              ? `지금 처리 중인 파일은 끝까지 진행합니다. 화면을 닫아도 실행은 이어집니다.${
+                  session.runMode === "EXECUTE"
+                    ? " 실행이 끝나기 전에 열 연결을 마친 파일도 이어서 실행합니다."
+                    : ""
+                }`
               : summary.ready === 0
                 ? "열 연결을 마친 파일이 있으면 실행할 수 있습니다."
                 : "열 연결을 마친 파일을 고객, 매물, 계약 순서로 하나씩 실행합니다."}
           </p>
+          {!running && retryable.some(({ batch }) => batch.targetType !== "CUSTOMER") ? (
+            <p className="text-caption text-ink-2">
+              다시 시도한 줄은 처음 실행할 때의 담당자를 그대로 씁니다. 그 사람이 더는 담당할 수
+              없으면 다시 시도한 사람이 담당합니다.
+              {role === "OWNER" ? " 담당자를 바꾸려면 파일을 열어 다시 처리해 주세요." : null}
+            </p>
+          ) : null}
         </div>
       </Card>
 
@@ -379,6 +423,12 @@ function SessionBody({
                     </div>
                     <BatchStatusBadge item={batch} />
                   </div>
+                  {!busy && isRetryClosed(file) ? (
+                    <p className="text-caption text-ink-2">
+                      남은 줄이 있지만 지금은 다시 처리할 수 없습니다. 결과 확인에서 줄마다 원인을
+                      확인해 주세요.
+                    </p>
+                  ) : null}
                   <div className="flex flex-wrap items-center gap-3">
                     <TextLink href={`/import/${batch.batchId}?session=${session.sessionId}`}>
                       {openLabel(file)}
@@ -433,6 +483,7 @@ function SessionBody({
         uploadSession={uploadSession}
         // 큰 파일을 받는 서버인지 알기 전에는 4MB 한도로 잘못 막지 않도록 기다린다.
         disabled={inputLocked || list.isPending}
+        closedReason={closedReason}
         onUploadStarted={(uploadId) =>
           setLocalUploads((current) => [...current.filter((id) => id !== uploadId), uploadId])
         }
@@ -472,7 +523,6 @@ function SessionBody({
         guardConfirm
         onConfirm={() =>
           actionMutation.mutate({
-            sessionId: session.sessionId,
             action: "execute",
             managingMembershipId: needsManager ? managerId : undefined,
           })

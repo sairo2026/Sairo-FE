@@ -169,6 +169,121 @@ describe("여러 파일 묶음", () => {
     expect(execute).toHaveBeenCalledTimes(1);
   });
 
+  it("실행 응답을 못 받았고 상태가 그대로면 같은 요청으로, 답을 받은 뒤에는 새 요청으로 보낸다", async () => {
+    const session = addMockSession();
+    addMockSessionFile(session, { fileName: "고객.csv" }, true);
+    const keys: Array<string | null> = [];
+    server.use(
+      http.post("/api/import-sessions/:sessionId/execute", ({ request }) => {
+        keys.push(request.headers.get("Idempotency-Key"));
+        if (keys.length === 1) return HttpResponse.error();
+        return keys.length === 2
+          ? errorResponse(409, "INVALID_TRANSITION", "지금은 할 수 없습니다.")
+          : undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    const execute = async () => {
+      await press(user, "차례대로 실행");
+      await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "실행" }));
+    };
+    open();
+    await execute();
+    expect(await screen.findByText(/차례대로 실행이 처리됐는지 확인하지/)).not.toBeNull();
+    await execute();
+    expect(
+      await screen.findByText(/이미 실행 중이거나 지금 처리할 파일이 없습니다/),
+    ).not.toBeNull();
+    await execute();
+    expect(await screen.findByRole("button", { name: "다음 파일부터 멈추기" })).not.toBeNull();
+    expect(keys[0]).toMatch(/^\S{1,100}$/);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it("다시 시도의 응답을 못 받았는데 이미 처리됐으면 바뀐 결과를 보이고 버튼을 거둔다", async () => {
+    const session = addMockSession();
+    addMockSessionFile(session, {
+      fileName: "고객.csv",
+      status: "COMPLETED",
+      counts: { total: 60, succeeded: 58, failed: 2, skippedDuplicate: 0, unprocessed: 0 },
+    });
+    const retry = vi.fn();
+    server.use(http.post("/api/import-sessions/:sessionId/retry-failed", () => void retry()));
+    importSessionState.lostResponses = 1;
+    const user = userEvent.setup();
+    open();
+    await press(user, "실패한 줄 다시 시도");
+    expect(await screen.findByText(/성공 60건 · 실패 0건/, { selector: "dd" })).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "실패한 줄 다시 시도" })).toBeNull();
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it("파일을 올린 응답을 못 받으면 같은 접수로 확인해 같은 파일이 두 번 들어가지 않는다", async () => {
+    const session = addMockSession();
+    const keys: Array<string | null> = [];
+    server.use(
+      http.post("/api/import-batches", ({ request }) => {
+        keys.push(request.headers.get("Idempotency-Key"));
+      }),
+    );
+    // 서버는 접수했지만 응답이 오지 않은 경우다.
+    importSessionState.lostResponses = 1;
+    const user = userEvent.setup();
+    open();
+    await pick(user, [new File(["성명"], "고객.csv")]);
+    await press(user, "올리기");
+    expect(await screen.findByText(/접수됐는지 확인하지 못했습니다/)).not.toBeNull();
+    await press(user, "고객.csv 다시 시도");
+    await waitFor(() => expect(screen.queryByRole("list", { name: "올릴 파일" })).toBeNull());
+    expect(keys[1]).toBe(keys[0]);
+    expect(session.batchIds).toHaveLength(1);
+    expect(await screen.findByRole("heading", { name: "파일 1개" })).not.toBeNull();
+  });
+
+  it("다른 사람이 만든 묶음이면 파일 더하기 양식 대신 이유를 보인다", async () => {
+    addMockSession({ mine: false });
+    open();
+    expect(await screen.findByText(/이 묶음을 만든 사람만 파일을 더할 수 있습니다/)).not.toBeNull();
+    expect(screen.queryByLabelText("더할 자료")).toBeNull();
+    expect(screen.queryByRole("button", { name: "올리기" })).toBeNull();
+  });
+
+  it("다시 처리할 수 없는 파일은 다시 시도 버튼 대신 확인할 곳을 알린다", async () => {
+    const session = addMockSession();
+    addMockSessionFile(session, {
+      fileName: "고객.csv",
+      status: "COMPLETED",
+      counts: { total: 60, succeeded: 58, failed: 2, skippedDuplicate: 0, unprocessed: 0 },
+    });
+    migrationState.retryBlocked = true;
+    open();
+    expect(
+      await screen.findByText(/남은 줄이 있지만 지금은 다시 처리할 수 없습니다/),
+    ).not.toBeNull();
+    expect(screen.getByRole("link", { name: "결과 확인" })).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "실패한 줄 다시 시도" })).toBeNull();
+  });
+
+  it("매물이나 계약이 있을 때만 다시 시도의 담당자가 처음 실행과 같다고 알린다", async () => {
+    const session = addMockSession();
+    const counts = { total: 9, succeeded: 8, failed: 1, skippedDuplicate: 0, unprocessed: 0 };
+    addMockSessionFile(session, {
+      fileName: "매물.csv",
+      targetType: "PROPERTY",
+      status: "COMPLETED",
+      counts,
+    });
+    open();
+    expect(await screen.findByText(/처음 실행할 때의 담당자를 그대로 씁니다/)).not.toBeNull();
+    cleanup();
+    session.batchIds = [];
+    addMockSessionFile(session, { fileName: "고객.csv", status: "COMPLETED", counts });
+    open();
+    expect(await screen.findByRole("button", { name: "실패한 줄 다시 시도" })).not.toBeNull();
+    expect(screen.queryByText(/처음 실행할 때의 담당자/)).toBeNull();
+  });
+
   it("열 연결을 다른 파일에 적용하고 적용하지 못한 파일과 이유를 보여 준다", async () => {
     const session = addMockSession();
     addMockSessionFile(session, { fileName: "기준.csv" }, true);
@@ -242,6 +357,70 @@ describe("큰 파일", () => {
     expect(await screen.findByText("큰고객 2-10001행.csv")).not.toBeNull();
     expect(importSessionState.uploads).toHaveLength(1);
   }, 20_000);
+
+  it("시작 응답을 못 받으면 같은 요청으로 다시 보내 같은 파일을 두 번 올리지 않는다", async () => {
+    addMockSession();
+    const keys: Array<string | null> = [];
+    server.use(
+      http.post("/api/import-uploads", ({ request }) => {
+        keys.push(request.headers.get("Idempotency-Key"));
+      }),
+    );
+    importSessionState.lostResponses = 1;
+    const user = userEvent.setup();
+    open();
+    await pick(user, [large()]);
+    await press(user, "올리기");
+    expect(await screen.findByText("접수 결과 확인 필요")).not.toBeNull();
+    await press(user, "큰고객.csv 다시 시도");
+    expect(
+      await screen.findByText(/파일 2개로 나누어 묶음에 넣었습니다/, undefined, { timeout: 8_000 }),
+    ).not.toBeNull();
+    expect(keys[0]).toMatch(/^\S{1,100}$/);
+    expect(keys).toEqual([keys[0], keys[0]]);
+    expect(importSessionState.uploads).toHaveLength(1);
+    expect(importSessionState.sessions[0]?.batchIds).toHaveLength(2);
+  }, 20_000);
+
+  it("나누기를 시작한 응답을 못 받아도 조각과 파일을 다시 만들지 않는다", async () => {
+    addMockSession();
+    const parts = vi.fn();
+    server.use(
+      http.put("/api/import-uploads/:uploadId/parts/:index", () => void parts()),
+      http.post("/api/import-uploads/:uploadId/complete", () => {
+        importSessionState.lostResponses = 1;
+      }),
+    );
+    const user = userEvent.setup();
+    open();
+    await pick(user, [large()]);
+    await press(user, "올리기");
+    await press(user, "큰고객.csv 이어 올리기");
+    expect(
+      await screen.findByText(/파일 2개로 나누어 묶음에 넣었습니다/, undefined, { timeout: 8_000 }),
+    ).not.toBeNull();
+    expect(parts).toHaveBeenCalledTimes(2);
+    expect(importSessionState.uploads).toHaveLength(1);
+    expect(importSessionState.sessions[0]?.batchIds).toHaveLength(2);
+  }, 20_000);
+
+  it("열이 너무 많은 파일은 나누어 올려도 소용없으므로 이유만 알린다", async () => {
+    addMockSession();
+    server.use(
+      http.post("/api/import-batches", () =>
+        errorResponse(400, "IMPORT_LIMIT_EXCEEDED", "범위를 넘었습니다.", {
+          fieldErrors: [{ field: "columns", code: "OUT_OF_RANGE", message: "열이 많습니다." }],
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    open();
+    await pick(user, [new File(["열"], "열많음.csv")]);
+    await press(user, "올리기");
+    expect(await screen.findByText(/열은 100개까지 올릴 수 있습니다/)).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "열많음.csv 나누어 올리기" })).toBeNull();
+    expect(screen.getByRole("button", { name: "열많음.csv 다시 시도" })).not.toBeNull();
+  });
 
   it("큰 파일을 받지 않는 서버에서는 4MB 안내를 그대로 보이고 보내지 않는다", async () => {
     addMockSession();

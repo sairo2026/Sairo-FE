@@ -137,6 +137,11 @@ export const IMPORT_COPY = {
   failedGuide:
     "실패한 줄은 아래에서 원인을 보고 값을 고쳐 저장한 뒤 '실패한 줄만 다시 처리'를 눌러 주세요. 이미 성공한 줄은 다시 만들지 않습니다. 파일 전체를 다시 올리면 이미 가져온 고객·매물이 중복될 수 있으니 올리지 마세요.",
   readyToRetry: "고친 값을 저장했습니다. 위의 '실패한 줄만 다시 처리'를 누르면 이 줄을 가져옵니다.",
+  /** 서버가 다시 처리할 수 없다고 알렸을 때 버튼 대신 보인다. */
+  retryClosed:
+    "지금은 남은 줄을 이 화면에서 다시 처리할 수 없습니다. 위의 '실패' 목록에서 줄마다 원인을 확인해 주세요. 더 가져와야 하면 실패한 줄만 내려받아 고친 뒤 새 파일로 올려 주세요.",
+  retryClosedUnprocessed:
+    "처리하지 못한 줄이 남아 있지만 지금은 이어서 처리할 수 없습니다. 위의 '성공' 목록과 원본을 비교해 주세요. 더 가져와야 하면 빠진 줄만 담은 새 파일을 올려 주세요.",
   correctionNothing: "바꾼 값이 없습니다. 값을 고친 뒤 저장해 주세요.",
   hiddenValueField:
     "저장할 수 없는 정보로 보여 값을 가렸습니다. 새 값을 입력하거나 이 칸을 비워 주세요. 가려진 문구를 그대로 저장할 수는 없습니다.",
@@ -222,6 +227,24 @@ export const MIGRATION_ERROR_BY_CODE: Record<string, string> = {
     "직전 결제 결과를 확인하고 있습니다. 확인이 끝날 때까지 다시 결제할 수 없습니다.",
 };
 
+/** 한도를 넘은 까닭. 서버가 무엇이 넘었는지 알려 주지 않으면 위의 전체 안내를 쓴다. */
+const LIMIT_BY_FIELD: Record<string, string> = {
+  sessionId: "한 묶음에는 파일을 200개까지 넣을 수 있습니다. 새 묶음을 만들어 주세요.",
+  rows: "시트 하나에 자료를 1만 줄까지 올릴 수 있습니다. 파일을 나누어 다시 선택해 주세요.",
+  columns: "열은 100개까지 올릴 수 있습니다. 필요 없는 열을 지운 뒤 다시 선택해 주세요.",
+  sheets:
+    "시트는 50개까지 올릴 수 있습니다. 필요한 시트만 남기거나 파일을 나누어 다시 선택해 주세요.",
+  cell: "한 칸에는 32,767자까지 넣을 수 있습니다. 내용이 너무 긴 칸을 줄인 뒤 다시 선택해 주세요.",
+  content:
+    "파일 안의 내용이 너무 큽니다. 필요 없는 시트와 서식을 지우거나 파일을 나누어 다시 선택해 주세요.",
+};
+
+/** 한도를 넘은 오류이면 넘은 항목을, 서버가 알려 주지 않았으면 빈 문자열을 돌려준다. */
+export function exceededLimit(error: unknown): string | undefined {
+  if (!(error instanceof ApiError) || error.code !== "IMPORT_LIMIT_EXCEEDED") return undefined;
+  return error.fieldErrors?.[0]?.field ?? "";
+}
+
 /** 요청이 서버에 닿았는지·처리됐는지 알 수 없는 오류인지. 서버가 거절한 4xx는 해당하지 않는다. */
 export function isOutcomeUncertain(error: unknown): boolean {
   if (error instanceof ApiNetworkError) return error.kind !== "aborted";
@@ -240,6 +263,8 @@ export function describeMigrationError(error: unknown, fallback: string): string
   ) {
     return IMPORT_COPY.targetNotAllowed;
   }
+  const limit = LIMIT_BY_FIELD[exceededLimit(error) ?? ""];
+  if (limit) return limit;
   return describeApiError(error, fallback, MIGRATION_ERROR_BY_CODE);
 }
 

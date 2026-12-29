@@ -3,7 +3,12 @@ import { subjectParticle } from "@/shared/lib/korean";
 import { OtherSessionUploadError, UnreadableFileError } from "../api/import-uploads.api";
 import type { LargeUploadLimits } from "../api/wire";
 import { IMPORT_ACCEPTED_EXTENSIONS, IMPORT_MAX_FILE_BYTES } from "./labels";
-import { IMPORT_COPY, describeExecutionError, describeMigrationError } from "./messages";
+import {
+  IMPORT_COPY,
+  describeExecutionError,
+  describeMigrationError,
+  exceededLimit,
+} from "./messages";
 
 export const SESSION_MAX_FILES = 200;
 export const SESSION_NAME_MAX = 100;
@@ -76,6 +81,21 @@ export function canSplit(file: File, limits: LargeUploadLimits | null): boolean 
   );
 }
 
+/** 나누어 올리면 풀리는 한도인지. 무엇이 넘었는지 알려 주지 않는 서버이면 나누어 올려 보게 한다. */
+export function splitHelps(error: unknown): boolean {
+  const limit = exceededLimit(error);
+  return limit === "" || limit === "rows" || limit === "content";
+}
+
+const SESSION_FULL = `한 묶음에는 파일을 ${SESSION_MAX_FILES}개까지 넣을 수 있습니다. 새 묶음을 만들어 주세요.`;
+
+/** 서버가 파일을 더할 수 없다고 알렸을 때 양식 대신 보일 이유. */
+export function addClosedReason(fileCount: number): string {
+  return fileCount >= SESSION_MAX_FILES
+    ? SESSION_FULL
+    : "이 묶음을 만든 사람만 파일을 더할 수 있습니다. 새 묶음을 만들어 올려 주세요.";
+}
+
 /** 묶음에 넣을 수 없는 파일이면 이유를 돌려준다. */
 export function sessionFileProblem(file: File, limits: LargeUploadLimits | null) {
   if (!IMPORT_ACCEPTED_EXTENSIONS.some((item) => file.name.toLowerCase().endsWith(item))) {
@@ -103,9 +123,7 @@ export function describeSessionUploadError(
     if (error.status === 403 && error.code === "FORBIDDEN") {
       return "이 묶음에는 파일을 더할 수 없습니다. 묶음을 만든 사람만 더할 수 있고, 가져오기 권한도 있어야 합니다.";
     }
-    if (error.code === "IMPORT_LIMIT_EXCEEDED" && sessionFull) {
-      return `한 묶음에는 파일을 ${SESSION_MAX_FILES}개까지 넣을 수 있습니다. 새 묶음을 만들어 주세요.`;
-    }
+    if (exceededLimit(error) === "" && sessionFull) return SESSION_FULL;
     if (large && error.status === 429) {
       return "사무소에서 이미 큰 파일을 올리고 있습니다. 끝나거나 취소된 뒤 다시 시도해 주세요.";
     }

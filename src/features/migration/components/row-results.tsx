@@ -403,10 +403,13 @@ export function RowResults({
   batch,
   counts,
   isLocked,
+  isRetryClosed = false,
 }: {
   batch: ImportBatchDetail;
   counts: Counts;
   isLocked: boolean;
+  /** 서버가 다시 처리할 수 없다고 알린 경우. 고쳐도 다시 처리하지 못하므로 고치는 칸을 보이지 않는다. */
+  isRetryClosed?: boolean;
 }) {
   const [active, setActive] = useState<RowOutcome | "">("");
   const defaultKey: RowOutcome =
@@ -415,7 +418,10 @@ export function RowResults({
   const tab = (key: RowOutcome, label: string, count: number) => ({
     key,
     label: `${label} ${count}건`,
-    panel: key === current ? <OutcomeList batch={batch} outcome={key} isLocked={isLocked} /> : null,
+    panel:
+      key === current ? (
+        <OutcomeList batch={batch} outcome={key} isLocked={isLocked || isRetryClosed} />
+      ) : null,
   });
   return (
     <section aria-label="줄별 결과" className="flex flex-col gap-4">
@@ -429,7 +435,9 @@ export function RowResults({
       </p>
       {counts.failed > 0 ? (
         <div className="flex flex-col gap-2 rounded-control border border-line bg-surface p-4">
-          <p className="text-caption text-ink">{IMPORT_COPY.failedGuide}</p>
+          {isRetryClosed ? null : (
+            <p className="text-caption text-ink">{IMPORT_COPY.failedGuide}</p>
+          )}
           <FailedRowsDownload key={batch.batchId} batchId={batch.batchId} />
         </div>
       ) : null}

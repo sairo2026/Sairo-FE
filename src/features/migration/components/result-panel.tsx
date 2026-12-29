@@ -25,7 +25,13 @@ import {
   remainingRuns,
 } from "../model/messages";
 
-type Props = { batch: ImportBatchDetail; isLocked: boolean; isInputLocked: boolean };
+type Props = {
+  batch: ImportBatchDetail;
+  /** 이전 지원 신청에 연결돼 직접 실행하거나 멈출 수 없는 파일. */
+  isManaged: boolean;
+  isLocked: boolean;
+  isInputLocked: boolean;
+};
 
 const CLOCK_REFRESH_MS = 30_000;
 
@@ -117,7 +123,7 @@ function Progress({ batch }: { batch: ImportBatchDetail }) {
   );
 }
 
-export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
+export function ResultPanel({ batch, isManaged, isLocked, isInputLocked }: Props) {
   const queryClient = useQueryClient();
   const hasMonthlyLimit = typeof remainingRuns(useImportBatches()) === "number";
   // 확인 창을 연 시점의 배치 버전. 열어 둔 사이 결과가 바뀌면 서버가 취소를 거절한다.
@@ -246,6 +252,12 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
     : !!counts &&
       (isCompleted || isFailed) &&
       (counts.failed > 0 || (isFailed && counts.unprocessed > 0));
+  // 이전 지원에 연결된 파일은 화면 위에서 이유를 따로 알린다.
+  const isRetryClosed =
+    batch.retryable === false &&
+    !isManaged &&
+    (isCompleted || isFailed) &&
+    (counts?.failed ?? 0) + (counts?.unprocessed ?? 0) > 0;
   const onlyUnprocessed = tellsRetryable && counts?.failed === 0 && counts.unprocessed > 0;
   const execution = useImportExecutionOptions(
     batch.batchId,
@@ -282,7 +294,8 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
               variant="outlined"
               size="sm"
               guardDoubleClick
-              disabled={isLocked || isRechecking}
+              // 읽기만 가능한 사무소에서도 멈추기는 할 수 있다.
+              disabled={isManaged || isRechecking}
               isLoading={stopMutation.isPending}
               onClick={() => stopMutation.mutate(batch.batchId)}
             >
@@ -314,7 +327,12 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
           />
         ) : null}
         {counts && !isExecuting && (isCompleted || batch.status === "FAILED") ? (
-          <RowResults batch={batch} counts={counts} isLocked={isInputLocked} />
+          <RowResults
+            batch={batch}
+            counts={counts}
+            isLocked={isInputLocked}
+            isRetryClosed={isRetryClosed}
+          />
         ) : null}
         {batch.failureReason && !isExecuting ? (
           <FormNotice>{batch.failureReason}</FormNotice>
@@ -372,6 +390,14 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
         ) : null}
         {(isCompleted || isFailed) && createdLink && (counts?.succeeded ?? 0) > 0 ? (
           <TextLink href={createdLink.href}>{createdLink.label}</TextLink>
+        ) : null}
+        {isRetryClosed ? (
+          <FormNotice>
+            {(counts?.failed ?? 0) > 0
+              ? IMPORT_COPY.retryClosed
+              : IMPORT_COPY.retryClosedUnprocessed}
+            {batch.sessionId ? " 묶음을 실행하는 중이면 끝난 뒤 다시 확인해 주세요." : null}
+          </FormNotice>
         ) : null}
         {execution.options}
         {isCompleted || isFailed ? (

@@ -25,7 +25,10 @@ const STATUS = {
 
 function progressText(upload: ImportUpload): string {
   if (upload.status === "UPLOADING") {
-    return `${upload.partCount}개로 나눈 조각 중 ${upload.receivedParts.length}개를 받았습니다. 같은 파일을 다시 선택하면 이어서 올립니다.`;
+    const received = upload.receivedParts
+      ? `${upload.partCount}개로 나눈 조각 중 ${upload.receivedParts.length}개를 받았습니다. `
+      : "";
+    return `${received}같은 파일을 다시 선택하면 이어서 올립니다.`;
   }
   if (upload.status === "SPLITTING") {
     return upload.totalFiles
