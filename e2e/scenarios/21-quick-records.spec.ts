@@ -14,6 +14,7 @@ async function horizontalOverflow(page: Page): Promise<number> {
 
 test("기능이 없는 서버에서는 빠른 저장과 정리할 기록이 보이지 않는다", async ({ page }) => {
   await useMockOfficeRole(page, "OWNER");
+  await useMockWorkFeatures(page, null);
   await page.goto("/home");
   await settle(page);
   await expect(page.getByRole("button", { name: "빠른 저장" })).toHaveCount(0);

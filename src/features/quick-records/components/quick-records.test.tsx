@@ -13,7 +13,7 @@ import {
   resetMockQuickRecords,
   setMockQuickRecords,
 } from "@/mocks/handlers/quick-records";
-import { setMockWorkFeatures } from "@/mocks/handlers/work-features";
+import { resetMockWorkFeatures, setMockWorkFeatures } from "@/mocks/handlers/work-features";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
 import type { RenderOptions } from "@/shared/testing/office-render";
@@ -43,7 +43,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   server.resetHandlers();
-  setMockWorkFeatures(null);
+  resetMockWorkFeatures();
   resetMockQuickRecords();
   resetMockCustomerState();
   resetMockPropertyState();

@@ -23,7 +23,8 @@ export function QuickSaveLauncher() {
   }
   return (
     <>
-      <Button size="sm" aria-haspopup="dialog" onClick={() => setIsOpen(true)}>
+      {/* 넓은 화면에서는 오른쪽 동작 옆에, 좁은 화면에서는 사무소 이름과 같은 줄에 놓인다. */}
+      <Button size="sm" className="ml-auto" aria-haspopup="dialog" onClick={() => setIsOpen(true)}>
         빠른 저장
       </Button>
       {/* 상단 막대는 겹침 순서가 메뉴보다 낮아 창은 문서 끝에 그린다. */}

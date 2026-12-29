@@ -270,10 +270,10 @@ function OfficeShellFrame({ children, activeKey }: { children: ReactNode; active
       activeKey={active?.sectionKey ?? activeKey}
       officeName={officeName}
       headerActions={
-        <div className="flex flex-wrap items-center gap-3">
+        <>
           <QuickSaveLauncher />
           <OfficeHeaderActions />
-        </div>
+        </>
       }
       navItems={menu}
       tone={activeKey === "home" ? "board" : "white"}
