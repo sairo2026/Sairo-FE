@@ -28,6 +28,7 @@ import { TextField } from "@/shared/components/ui/text-field";
 import { Toggle } from "@/shared/components/ui/select-field";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { subscribeTabPrincipalEpoch } from "@/shared/session/session-principal";
 import type { PropertyListResponse } from "@/lib/api/contracts/property.schema";
 import { useExactCountJob } from "@/shared/hooks/use-exact-count-job";
 import { useSliceNavigation } from "@/shared/hooks/use-slice-navigation";
@@ -63,7 +64,10 @@ import {
 import { LIST_SORT_OPTIONS } from "@/shared/lib/list-sort";
 import { describePropertyError } from "../model/messages";
 import { BulkArchiveDialog } from "./archive-notices";
+import type { BlockedList } from "./blocked-retry-notice";
 import { BulkActivateDialog } from "./bulk-activate-dialog";
+import type { ActivateScope } from "./bulk-activate-dialog";
+import { CollectDraftsDialog } from "./collect-drafts-dialog";
 
 const TRADE_TYPE_BY_DEAL: Record<string, TradeType> = {
   MONTHLY: "monthly",
@@ -184,6 +188,38 @@ function toCountCriteria(filters: Filters): PropertyCountParams {
   };
 }
 
+function rangeText(min: string, max: string, unit: string): string {
+  return `${min.trim()}${min.trim() ? unit : ""}~${max.trim()}${max.trim() ? unit : ""}`;
+}
+
+/** 전체 결과를 처리하기 전에 어떤 조건의 결과인지 알려 준다. 조건을 걸지 않았으면 비어 있다. */
+function describeConditions(
+  filters: Filters,
+  names: { category?: string; manager?: string },
+): string[] {
+  const hasArea = filters.areaMin.trim() !== "" || filters.areaMax.trim() !== "";
+  const hasPrice =
+    filters.dealType !== "" && (filters.priceMin.trim() !== "" || filters.priceMax.trim() !== "");
+  return [
+    filters.keyword.trim() ? `검색어 ‘${filters.keyword.trim()}’` : "",
+    filters.managingMembershipId ? `담당자 ${names.manager ?? "선택한 구성원"}` : "",
+    isDealType(filters.dealType) ? `거래유형 ${DEAL_TYPE_LABEL[filters.dealType]}` : "",
+    filters.categoryId ? `카테고리 ${names.category ?? "선택한 카테고리"}` : "",
+    hasArea
+      ? `${labelOf(AREA_TYPE_LABEL, filters.areaType)} ${rangeText(filters.areaMin, filters.areaMax, "㎡")}`
+      : "",
+    hasPrice
+      ? `${priceBasisLabel(filters.dealType)} ${rangeText(filters.priceMin, filters.priceMax, "만원")}`
+      : "",
+  ].filter((text) => text !== "");
+}
+
+type CollectRequest = {
+  criteria: PropertyCountParams;
+  sort?: string;
+  conditions: string[];
+};
+
 /** 처음·끝으로 이동할 때 선택한 항목을 비운다. 단추가 보이는 조건(구 서버 방어 등)은 그대로 둔다. */
 function pagingWithSelectionReset(
   paging: ReturnType<typeof slicePaging>,
@@ -211,10 +247,27 @@ export function PropertyListScreen() {
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
   // 활성 등록이나 보관 뒤 목록을 다시 읽지 못해 오류 화면으로 바뀌어도 처리 결과가 사라지지 않게 목록 밖에 둔다.
   // 대상은 여는 순간의 매물로 고정한다.
-  const [activating, setActivating] = useState<Row[] | null>(null);
+  const [activating, setActivating] = useState<{ targets: Row[]; scope: ActivateScope } | null>(
+    null,
+  );
+  const [collecting, setCollecting] = useState<CollectRequest | null>(null);
+  // 등록하지 못한 매물은 목록의 같은 자리에 남는다. 다음 전체 등록이 같은 매물만 되풀이하지 않게 기억한다.
+  const [triedIds, setTriedIds] = useState<readonly number[]>([]);
   const [archiving, setArchiving] = useState<Row[] | null>(null);
   // 목록 조회가 거부된 동안에는 열려 있는 확인 창에서 새 처리를 시작하지 못하게 한다.
-  const [isBlocked, setIsBlocked] = useState(false);
+  const [blocked, setBlocked] = useState<BlockedList | null>(null);
+  // 로그아웃했거나 다른 계정으로 바뀌면 이전 계정의 대상과 처리 결과를 비운다.
+  useEffect(
+    () =>
+      subscribeTabPrincipalEpoch("member", () => {
+        setSelectedIds(new Set());
+        setCollecting(null);
+        setActivating(null);
+        setTriedIds([]);
+        setArchiving(null);
+      }),
+    [],
+  );
   function deselect(ids: readonly number[]) {
     setSelectedIds((current) => {
       const next = new Set(current);
@@ -227,17 +280,38 @@ export function PropertyListScreen() {
       <PropertyListBody
         selectedIds={selectedIds}
         setSelectedIds={setSelectedIds}
-        onActivate={setActivating}
+        onActivate={(targets) => setActivating({ targets, scope: { kind: "selection" } })}
+        onActivateAll={setCollecting}
         onArchive={setArchiving}
-        onBlockedChange={setIsBlocked}
+        onBlockedChange={setBlocked}
       />
+      {collecting ? (
+        <CollectDraftsDialog
+          criteria={collecting.criteria}
+          sort={collecting.sort}
+          tried={triedIds}
+          onClose={() => setCollecting(null)}
+          onCollected={({ targets, leftover }) => {
+            setCollecting(null);
+            setActivating({
+              targets,
+              scope: { kind: "all", conditions: collecting.conditions, leftover },
+            });
+          }}
+        />
+      ) : null}
       {activating ? (
         <BulkActivateDialog
-          targets={activating}
-          isBlocked={isBlocked}
+          targets={activating.targets}
+          scope={activating.scope}
+          blocked={blocked}
           onClose={() => setActivating(null)}
-          onFinished={(activatedIds) => {
+          onFinished={(activatedIds, failedIds) => {
             setActivating(null);
+            setTriedIds((current) => {
+              const settled = new Set([...activatedIds, ...failedIds]);
+              return [...current.filter((id) => !settled.has(id)), ...failedIds];
+            });
             deselect(activatedIds);
           }}
         />
@@ -245,7 +319,7 @@ export function PropertyListScreen() {
       {archiving ? (
         <BulkArchiveDialog
           targets={archiving}
-          isBlocked={isBlocked}
+          blocked={blocked}
           onClose={() => setArchiving(null)}
           onFinished={(archivedIds) => {
             setArchiving(null);
@@ -261,14 +335,16 @@ function PropertyListBody({
   selectedIds,
   setSelectedIds,
   onActivate,
+  onActivateAll,
   onArchive,
   onBlockedChange,
 }: {
   selectedIds: ReadonlySet<string>;
   setSelectedIds: Dispatch<SetStateAction<ReadonlySet<string>>>;
   onActivate: (targets: Row[]) => void;
+  onActivateAll: (request: CollectRequest) => void;
   onArchive: (targets: Row[]) => void;
-  onBlockedChange: (isBlocked: boolean) => void;
+  onBlockedChange: (blocked: BlockedList | null) => void;
 }) {
   const [draft, setDraft] = useState<Filters>(EMPTY_FILTERS);
   const [applied, setApplied] = useState<Filters>(EMPTY_FILTERS);
@@ -291,10 +367,17 @@ function PropertyListBody({
   });
   const queryData = query.data;
   const observe = slice.observe;
-  const isBlocked =
-    query.isError && query.error instanceof ApiError && [403, 429].includes(query.error.status);
+  const { refetch } = query;
+  const blockedError =
+    query.isError && query.error instanceof ApiError && [403, 429].includes(query.error.status)
+      ? query.error
+      : null;
   // 오류 화면이 그려지기 전에 확인 창도 함께 막는다. useEffect면 그 사이에 실행 단추가 눌릴 수 있다.
-  useLayoutEffect(() => onBlockedChange(isBlocked), [isBlocked, onBlockedChange]);
+  useLayoutEffect(
+    () =>
+      onBlockedChange(blockedError ? { error: blockedError, recheck: () => void refetch() } : null),
+    [blockedError, refetch, onBlockedChange],
+  );
   useEffect(() => {
     if (query.isError) {
       observe({ itemCount: 1, cursorRejected: isCursorRejected(query.error) });
@@ -356,6 +439,9 @@ function PropertyListBody({
 
   const rows = query.data?.items ?? [];
   const canSelect = !applied.archived;
+  // 보관한 매물과 활성 매물만 보는 조건에는 등록할 임시저장 매물이 없다.
+  const canActivateAll =
+    canSelect && !applied.availableOnly && applied.registrationStage !== "ACTIVE";
   const allSelected =
     rows.length > 0 && rows.every((row) => selectedIds.has(String(row.propertyId)));
   const selectedRows = rows.filter((row) => selectedIds.has(String(row.propertyId)));
@@ -466,11 +552,11 @@ function PropertyListBody({
     { key: "manager", header: "담당자", render: (row: Row) => row.managingMemberName ?? "-" },
   ];
 
-  if (isBlocked) {
+  if (blockedError) {
     return (
       <ErrorScreen
-        kind={toErrorScreenKind(query.error)}
-        error={query.error}
+        kind={toErrorScreenKind(blockedError)}
+        error={blockedError}
 
         onRetry={() => void query.refetch()}
       />
@@ -497,7 +583,7 @@ function PropertyListBody({
       </div>
       <div className="flex flex-wrap items-center gap-x-8 gap-y-4">
         {canSelect ? (
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <Checkbox
               label="전체 선택"
               checked={allSelected}
@@ -529,6 +615,29 @@ function PropertyListBody({
             >
               활성 등록
             </Button>
+            {canActivateAll ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={isReadOnly || query.isPlaceholderData || rows.length === 0}
+                onClick={() =>
+                  onActivateAll({
+                    criteria: countCriteria,
+                    sort: applied.sort || undefined,
+                    conditions: describeConditions(applied, {
+                      category: categories.data?.items.find(
+                        (item) => String(item.categoryId) === applied.categoryId,
+                      )?.name,
+                      manager: members.data?.find(
+                        (item) => String(item.membershipId) === applied.managingMembershipId,
+                      )?.displayName,
+                    }),
+                  })
+                }
+              >
+                임시저장 전체 활성 등록
+              </Button>
+            ) : null}
           </div>
         ) : null}
         <MemberSelectField
