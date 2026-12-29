@@ -158,7 +158,7 @@ async function findCustomers(page: Page, name: string) {
 /** 업로드 화면에서 자료 종류와 파일을 고른다. 올리기 버튼은 누르지 않는다. */
 async function chooseFile(page: Page, target: Target, file: UploadFile | string) {
   await page.goto("/import");
-  await page.getByLabel("이전할 자료").selectOption(target);
+  await page.getByLabel("가져올 자료").selectOption(target);
   await page.locator("#import-file").setInputFiles(file);
 }
 
@@ -277,10 +277,10 @@ async function readPreviewErrors(page: Page, batchId: number): Promise<Record<nu
   return result;
 }
 
-/** 이전 실행을 누르고 확인한 뒤 서버가 완료(또는 실패)로 끝낼 때까지 상태를 읽는다. 지나간 상태 순서를 돌려준다. */
+/** 가져오기 실행을 누르고 확인한 뒤 서버가 완료(또는 실패)로 끝낼 때까지 상태를 읽는다. 지나간 상태 순서를 돌려준다. */
 async function executeAndWait(page: Page, batchId: number) {
-  await expect(page.getByRole("button", { name: "이전 실행" })).toBeEnabled();
-  await page.getByRole("button", { name: "이전 실행" }).click();
+  await expect(page.getByRole("button", { name: "가져오기 실행" })).toBeEnabled();
+  await page.getByRole("button", { name: "가져오기 실행" }).click();
   const executed = page.waitForResponse(
     (r) =>
       r.request().method() === "POST" &&
@@ -424,7 +424,7 @@ test.beforeAll(async ({ browser, request }) => {
     await ensureSubprocessingConsent(page, browser, request, `M${TAG}`, (step, status) =>
       evidence(`consent ${step}`, { status }),
     );
-    // 이전 실행 횟수는 실행하는 시험이 각자 시작할 때 점검한다. 시험이 실패하면 Playwright가 새 작업자로 이 훅을
+    // 가져오기 실행 횟수는 실행하는 시험이 각자 시작할 때 점검한다. 시험이 실패하면 Playwright가 새 작업자로 이 훅을
     // 다시 돌리므로, 여기서 횟수를 요구하면 실행이 필요 없는 시험까지 가려진다.
   } finally {
     await context.close();
@@ -582,7 +582,7 @@ test("올릴 수 없는 파일: 확장자·빈 파일·용량은 보내기 전�
       await expect(page).toHaveURL(/\/import$/);
     }
 
-    // 거절된 파일은 이전 이력에 남지 않는다.
+    // 거절된 파일은 가져오기 이력에 남지 않는다.
     const historyAfter = (await pageApi<{ items: unknown[] }>(page, "GET", "/api/import-batches"))
       .body.items.length;
     expect(historyAfter, "거절한 파일이 이력에 남음").toBe(historyBefore);
@@ -648,7 +648,7 @@ test("한글 엑셀 CSV(CP949)와 제품 샘플 고객 CSV: 한글이 깨지지 
 
     // 제품이 내려 주는 샘플 CSV를 그대로 올린다.
     await page.goto("/import");
-    await page.getByLabel("이전할 자료").selectOption("CUSTOMER");
+    await page.getByLabel("가져올 자료").selectOption("CUSTOMER");
     const [download] = await Promise.all([
       page.waitForEvent("download"),
       page.getByRole("link", { name: "샘플 파일 내려받기 (CSV)" }).click(),
@@ -692,7 +692,9 @@ test("구글 시트 CSV: 자동 매핑 → 실행 → 건수 대사 → 실패�
     const fileName = `구글시트-${TAG}.csv`;
     const sourceSystem = `google-sheets-${TAG}`;
     const quotaBefore = await readQuota(page);
-    expect(quotaBefore, "사무소 B의 이번 달 이전 실행 횟수가 없습니다").toBeGreaterThanOrEqual(1);
+    expect(quotaBefore, "사무소 B의 이번 달 가져오기 실행 횟수가 없습니다").toBeGreaterThanOrEqual(
+      1,
+    );
 
     // 업로드와 자동 매핑: 서버가 이름으로 알아본 연결을 사람이 건드리지 않고 그대로 쓴다.
     const { batchId, table } = await uploadToMapping(page, "CUSTOMER", {
@@ -939,9 +941,9 @@ test("구글 시트 CSV: 자동 매핑 → 실행 → 건수 대사 → 실패�
     await expect(failedItems(page)).toHaveCount(1);
     await expect(failedItems(page).filter({ hasText: "파일 5행" })).toHaveCount(1);
 
-    // 이전 이력에서 다시 열 수 있다.
+    // 가져오기 이력에서 다시 열 수 있다.
     await page.goto("/import");
-    const history = page.getByRole("table", { name: "이전 이력" });
+    const history = page.getByRole("table", { name: "가져오기 이력" });
     await expect(history).toBeVisible();
     await history.getByRole("link", { name: fileName }).first().click();
     await expect(page).toHaveURL(new RegExp(`/import/${batchId}$`));
@@ -1072,7 +1074,9 @@ test("구글 시트·엑셀 xlsx: 시트 고르기 → 직접 매핑 → 앞자�
     const { xlsx, rows } = googleSheetsXlsx(TAG);
     const fileName = `구글시트-${TAG}.xlsx`;
     const quotaBefore = await readQuota(page);
-    expect(quotaBefore, "사무소 B의 이번 달 이전 실행 횟수가 없습니다").toBeGreaterThanOrEqual(1);
+    expect(quotaBefore, "사무소 B의 이번 달 가져오기 실행 횟수가 없습니다").toBeGreaterThanOrEqual(
+      1,
+    );
     const { batchId, body, table } = await uploadToMapping(page, "CUSTOMER", {
       name: fileName,
       mimeType: XLSX_MIME,
@@ -1092,7 +1096,7 @@ test("구글 시트·엑셀 xlsx: 시트 고르기 → 직접 매핑 → 앞자�
         new URL(r.url()).pathname === `/api/import-batches/${batchId}/sheet`,
       { timeout: 60_000 },
     );
-    await page.getByLabel("이전할 시트").selectOption(XLSX_DATA_SHEET);
+    await page.getByLabel("가져올 시트").selectOption(XLSX_DATA_SHEET);
     const sheetResponse = await sheetChanged;
     expect(sheetResponse.status()).toBe(200);
     expect(sheetResponse.request().headers()["if-match"]).toMatch(/^\d+$/);
@@ -1214,9 +1218,11 @@ test("제품 샘플 매물 CSV: 내려받은 파일 그대로 올려 자동 매�
   const { context, page } = await loginAs(browser, world.b.owner.email);
   try {
     const quotaBefore = await readQuota(page);
-    expect(quotaBefore, "사무소 B의 이번 달 이전 실행 횟수가 없습니다").toBeGreaterThanOrEqual(1);
+    expect(quotaBefore, "사무소 B의 이번 달 가져오기 실행 횟수가 없습니다").toBeGreaterThanOrEqual(
+      1,
+    );
     await page.goto("/import");
-    await page.getByLabel("이전할 자료").selectOption("PROPERTY");
+    await page.getByLabel("가져올 자료").selectOption("PROPERTY");
     const [download] = await Promise.all([
       page.waitForEvent("download"),
       page.getByRole("link", { name: "샘플 파일 내려받기 (CSV)" }).click(),

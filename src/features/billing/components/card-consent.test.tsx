@@ -383,6 +383,20 @@ describe("카드 등록", () => {
     await user.click(register);
     expect(requested).toHaveBeenCalledTimes(1);
     expect(launcher.requestBillingAuth).not.toHaveBeenCalled();
+    // 다시 확인하는 조회가 실패하면 닫힌 상태를 유지한다.
+    let failing = true;
+    server.use(
+      http.get("/api/subscriptions/current", () =>
+        failing ? mockErrors.maintenance() : undefined,
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: "카드 등록 가능 여부 다시 확인" }));
+    await waitFor(() => expect(screen.getAllByRole("alert").length).toBeGreaterThan(1), {
+      timeout: 5000,
+    });
+    expect(screen.getByRole("button", { name: "카드 등록" })).toHaveProperty("disabled", true);
+    expect(requested).toHaveBeenCalledTimes(1);
+    failing = false;
     // 운영자가 개방한 뒤에는 화면을 나갔다 오지 않고 다시 시도할 수 있다. 확인과 동의는 새로 받는다.
     await user.click(screen.getByRole("button", { name: "카드 등록 가능 여부 다시 확인" }));
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());

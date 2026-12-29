@@ -12,7 +12,7 @@ export const DEFAULT_EXCLUDE_REASON: ExcludeReasonCode = "NOT_NEEDED";
 export const EXCLUDE_REASON_LABEL: Record<ExcludeReasonCode, string> = {
   EMPTY: "모든 칸이 비어 있음",
   DUPLICATE: "다른 열과 중복",
-  NOT_NEEDED: "이전할 필요 없음",
+  NOT_NEEDED: "가져올 필요 없음",
   SENSITIVE: "민감한 개인정보 열",
 };
 

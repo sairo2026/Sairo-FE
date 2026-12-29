@@ -41,9 +41,9 @@ afterAll(() => stopServer());
 
 const NAME_LINE = "성명: 고객명 항목에 연결";
 const UNMIGRATED_NOTICE =
-  "아직 이전되지 않은 정보가 남아 있어 전체 이전이 끝난 것이 아닙니다. 실패한 줄은 아래에서 고친 뒤 '실패한 줄만 다시 처리'로 이어서 이전할 수 있습니다.";
+  "아직 이전되지 않은 정보가 남아 있어 전체 이전이 끝난 것이 아닙니다. 실패한 줄은 아래에서 고친 뒤 '실패한 줄만 다시 처리'로 이어서 가져올 수 있습니다.";
 const CHECK_FAILED_NOTICE =
-  "이전 결과를 확인하지 못했습니다. 모든 값이 이전됐다고 확인된 것은 아닙니다. '다시 확인'을 눌러 주세요.";
+  "가져오기 결과를 확인하지 못했습니다. 모든 값이 이전됐다고 확인된 것은 아닙니다. '다시 확인'을 눌러 주세요.";
 const FILE_DELETED_NOTICE =
   "원본 파일 보관 기간이 지나 보존 여부를 확인할 수 없습니다. 모든 값이 이전됐다고 확인된 것은 아닙니다.";
 const notPreservedNotice = (count: number) =>
@@ -300,7 +300,7 @@ describe("COMPLETE_WITH_EXCLUDED_COLUMNS와 중복 건너뜀이 함께 있을 �
     expect(columnLine("성명")).toBe(
       `${NAME_LINE} — 값이 있는 60행 중 58행 보존, 2행은 중복으로 건너뛴 줄이라 새로 만들지 않음`,
     );
-    expect(columnLine("주민번호")).toBe("주민번호: 제외 — 사유: 이전할 필요 없음");
+    expect(columnLine("주민번호")).toBe("주민번호: 제외 — 사유: 가져올 필요 없음");
   });
 
   it("건너뛴 줄이 없으면 기존 문구와 '완료' 배지를 그대로 쓴다", async () => {
@@ -387,7 +387,7 @@ describe("NOT_PRESERVED 열", () => {
     open();
     expect(await screen.findByText("일부 확인 필요")).not.toBeNull();
     expect(columnLine("비고")).toBe(
-      "비고: 보존되지 않음 — 이전할 항목에 연결되지 않아 값이 있는 12행의 내용이 옮겨지지 않았습니다",
+      "비고: 보존되지 않음 — 가져올 항목에 연결되지 않아 값이 있는 12행의 내용이 옮겨지지 않았습니다",
     );
     expect(columnLine("빈열")).toBe("빈열: 보존되지 않음 — 값이 있는 행이 없습니다");
   });
@@ -648,7 +648,7 @@ describe("다시 확인 버튼의 키보드 초점", () => {
     expect(calls).toBe(3);
     // 버튼이 사라지는 성공 전환 뒤에는 초점이 문서로 떨어지지 않고 결과 상태 제목으로 옮겨진다.
     expect(button.isConnected).toBe(false);
-    expect(document.activeElement).toBe(screen.getByRole("heading", { name: /^자료 이전 상태/ }));
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: /^가져오기 상태/ }));
   });
 
   it("다시 확인 결과가 IMPORT_FILE_DELETED(확인 불가)여도 초점이 결과 상태 제목으로 옮겨진다", async () => {
@@ -675,7 +675,7 @@ describe("다시 확인 버튼의 키보드 초점", () => {
     await userEvent.keyboard("{Enter}");
     expect(await screen.findByText(FILE_DELETED_NOTICE)).not.toBeNull();
     expect(button.isConnected).toBe(false);
-    expect(document.activeElement).toBe(screen.getByRole("heading", { name: /^자료 이전 상태/ }));
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: /^가져오기 상태/ }));
   });
 
   it("사용자가 다른 곳으로 초점을 옮겼으면 결과가 와도 초점을 가로채지 않는다", async () => {
@@ -704,8 +704,8 @@ describe("다시 확인 버튼의 키보드 초점", () => {
     button.focus();
     await userEvent.keyboard("{Enter}");
     expect(await screen.findByText("결과 확인 중")).not.toBeNull();
-    // 처리 중에 사용자가 이전 이력 링크로 초점을 옮긴다.
-    const history = screen.getByRole("link", { name: "이전 이력" });
+    // 처리 중에 사용자가 가져오기 이력 링크로 초점을 옮긴다.
+    const history = screen.getByRole("link", { name: "가져오기 이력" });
     history.focus();
     release();
     expect(await screen.findByText("원본의 업무정보를 모두 이전했습니다.")).not.toBeNull();
@@ -803,7 +803,7 @@ describe("재연결·창 포커스로 원본 파일을 다시 읽지 않는다",
 
 describe("배치 상태 x 보존 조회 상태 조합", () => {
   const FAILED_CHECKING =
-    "일부만 옮겨졌을 수 있어 이전 결과를 확인하고 있습니다. 잠시만 기다려 주세요.";
+    "일부만 옮겨졌을 수 있어 가져오기 결과를 확인하고 있습니다. 잠시만 기다려 주세요.";
   const FAILED_FILE_DELETED =
     "원본 파일 보관 기간이 지나 어디까지 옮겨졌는지 확인할 수 없습니다. 이전된 항목은 고객·매물 목록에서 직접 확인해 주세요.";
   const failedBatch = () =>
@@ -871,7 +871,7 @@ describe("배치 상태 x 보존 조회 상태 조합", () => {
     expect(screen.getByText("실패", { selector: "span:not(.sr-only)" })).not.toBeNull();
     // 초점이 옮겨진 제목도 배지 글자뿐 아니라 안내까지 함께 전달한다(의도 변경: 제목에 안내를 덧붙임).
     expect(document.activeElement).toBe(
-      screen.getByRole("heading", { name: `자료 이전 상태: 실패. ${FAILED_FILE_DELETED}` }),
+      screen.getByRole("heading", { name: `가져오기 상태: 실패. ${FAILED_FILE_DELETED}` }),
     );
   });
 
@@ -906,7 +906,8 @@ describe("배치 상태 x 보존 조회 상태 조합", () => {
     expect(screen.queryByText(FAILED_CHECKING)).toBeNull();
   });
 
-  const RECHECKING = "이전 결과를 다시 확인하고 있습니다. 확인되기 전에는 완료라고 할 수 없습니다.";
+  const RECHECKING =
+    "가져오기 결과를 다시 확인하고 있습니다. 확인되기 전에는 완료라고 할 수 없습니다.";
   const regionText = (region: Element) => (region.textContent ?? "").replace(/\s+/g, " ").trim();
 
   /** 처음부터 마운트된 하나의 상태 영역. 보존 조회 안내는 이 영역의 글만 바뀌어야 한다. */
@@ -1080,7 +1081,7 @@ describe("배치 상태 x 보존 조회 상태 조합", () => {
       });
       server.use(serverError());
       open();
-      expect(await screen.findByRole("heading", { name: /^자료 이전 상태/ })).not.toBeNull();
+      expect(await screen.findByRole("heading", { name: /^가져오기 상태/ })).not.toBeNull();
       await new Promise((resolve) => setTimeout(resolve, 300));
       expect(urls.some((path) => path.includes("/preservation"))).toBe(false);
       expect(screen.queryByText(CHECK_FAILED_NOTICE)).toBeNull();
@@ -1130,7 +1131,7 @@ describe("보존 현황 조회 실패", () => {
     expect(await screen.findByText("결과 확인 실패")).not.toBeNull();
     expect(
       screen.getByText(
-        "이전 결과를 확인하지 못했습니다. 모든 값이 이전됐다고 확인된 것은 아닙니다. '다시 확인'을 눌러 주세요.",
+        "가져오기 결과를 확인하지 못했습니다. 모든 값이 이전됐다고 확인된 것은 아닙니다. '다시 확인'을 눌러 주세요.",
       ),
     ).not.toBeNull();
     expect(screen.queryByText("완료")).toBeNull();
@@ -1180,7 +1181,7 @@ describe("보존 현황 조회 실패", () => {
     expect(recheckButton.getAttribute("aria-disabled")).toBe("true");
     expect(
       screen.getByText(
-        "이전 결과를 다시 확인하고 있습니다. 확인되기 전에는 완료라고 할 수 없습니다.",
+        "가져오기 결과를 다시 확인하고 있습니다. 확인되기 전에는 완료라고 할 수 없습니다.",
       ),
     ).not.toBeNull();
     release();

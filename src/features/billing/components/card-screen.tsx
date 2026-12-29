@@ -145,10 +145,20 @@ function CardView({
 
   // 열려 있지 않다는 답을 받은 뒤 운영자가 사무소를 개방하면 화면을 나갔다 오지 않아도 다시 시도할 수 있어야 한다.
   const recheck = useMutation({
-    mutationFn: () => queryClient.invalidateQueries({ queryKey: billingKeys.subscription }),
-    onSettled: () => {
+    mutationFn: () =>
+      queryClient.refetchQueries({ queryKey: billingKeys.subscription }, { throwOnError: true }),
+    onSuccess: () => {
       setRegistrationRejected(false);
       setError(undefined);
+    },
+    // 확인하지 못했으면 닫힌 것으로 두고 다시 확인할 단추만 남긴다.
+    onError: (caught) => {
+      setError(
+        describeBillingError(
+          caught,
+          "카드 등록 가능 여부를 확인하지 못했습니다. 잠시 뒤에 다시 확인해 주세요.",
+        ),
+      );
     },
   });
 

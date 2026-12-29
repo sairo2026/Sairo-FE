@@ -13,6 +13,7 @@ import { describeOfficeError, fieldErrorMap, isApiCode } from "../model/messages
 import {
   formatBusinessNumber,
   isBusinessNumberAsLicense,
+  LICENSE_IS_BUSINESS_NUMBER,
   validateLookup,
   validateRegistration,
 } from "../model/validation";
@@ -115,8 +116,7 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
     if (businessNumber.replace(/\D/g, "").length !== 10) {
       problems.businessRegistrationNumber = "사업자등록번호 10자리를 입력해 주세요.";
     } else if (isBusinessNumberAsLicense(license, businessNumber)) {
-      problems.realEstateLicenseNumber =
-        "사업자등록번호와 같은 번호입니다. 중개사무소 개설등록증의 개설등록번호를 입력해 주세요.";
+      problems.realEstateLicenseNumber = LICENSE_IS_BUSINESS_NUMBER;
     }
     setErrors(problems);
     if (Object.keys(problems).length > 0) return;

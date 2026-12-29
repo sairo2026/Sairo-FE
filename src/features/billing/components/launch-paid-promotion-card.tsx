@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useOfficePayment } from "./use-office-payment";
 import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -442,6 +442,14 @@ function EligibleStep({ data, current }: { data: LaunchPaidPromotion; current: b
     },
   });
 
+  // 다른 탭이나 기기에서 이미 신청했으면 요금제별 응답이 먼저 다음 단계를 알려 준다. 기본 상태를 다시 읽어 그 단계로 넘어간다.
+  const movedOn = selected.isSuccess && !!selected.data && selected.data.state !== "ELIGIBLE";
+  const answeredAt = selected.dataUpdatedAt;
+  useEffect(() => {
+    if (!movedOn) return;
+    void client.invalidateQueries({ queryKey: launchPaidPromotionKeys.status(null), exact: true });
+  }, [movedOn, answeredAt, client]);
+
   const policy = data.policy;
   const offer =
     current &&
@@ -542,6 +550,21 @@ function EligibleStep({ data, current }: { data: LaunchPaidPromotion; current: b
             ? offerUnavailableCopy(offerReason)
             : promotionUnavailableCopy(selected.data.unavailableReason)}
         </FormAlert>
+      ) : null}
+      {plan !== null && !selected.isPending && !offer ? (
+        <div>
+          <Button
+            variant="outlined"
+            size="sm"
+            isLoading={selected.fetchStatus === "fetching"}
+            onClick={() => {
+              setCheckRevision((value) => value + 1);
+              void refresh();
+            }}
+          >
+            신청 조건 다시 확인
+          </Button>
+        </div>
       ) : null}
       {offer ? (
         <div className="flex flex-col gap-4">

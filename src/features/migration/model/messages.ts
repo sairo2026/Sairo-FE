@@ -9,8 +9,8 @@ export function importRetryCsvEnabled() {
 
 const UPLOAD_ACCESS_MESSAGE = {
   unavailable:
-    "파일을 보내기 전 사무소의 자료 이전 권한을 확인하지 못했습니다. 다시 시도해 주세요.",
-  closed: "현재 자료 가져오기를 받지 않습니다. 이전 이력과 기존 자료는 확인할 수 있습니다.",
+    "파일을 보내기 전 사무소의 자료 가져오기 권한을 확인하지 못했습니다. 다시 시도해 주세요.",
+  closed: "현재 자료 가져오기를 받지 않습니다. 가져오기 이력과 기존 자료는 확인할 수 있습니다.",
   office: "사무소 대표 권한을 다시 확인해 주세요. 파일은 전송되지 않았습니다.",
   staff: "직원 가져오기 권한을 다시 확인해 주세요. 파일은 전송되지 않았습니다.",
   consent: "필수 재위탁 동의를 확인해 주세요. 파일은 전송되지 않았습니다.",
@@ -23,22 +23,22 @@ export const IMPORT_COPY = {
   // 구·신 서버의 월 한도가 다르며 목록 응답에는 이 사무소의 잔여 횟수만 있다.
   quota: (remaining: number) => `이번 달 직접 실행 ${remaining}회 남음`,
   quotaExhausted: "이번 달 직접 실행 횟수를 모두 사용했습니다. 다음 달에 다시 실행할 수 있습니다.",
-  ownerOnly: "데이터 이전은 사무소 대표만 할 수 있습니다.",
+  ownerOnly: "데이터 가져오기는 사무소 대표만 할 수 있습니다.",
   fileRequired: "올릴 파일을 선택해 주세요.",
-  targetRequired: "이전할 자료의 종류를 선택해 주세요.",
+  targetRequired: "가져올 자료의 종류를 선택해 주세요.",
   targetNotAllowed:
-    "이 종류의 자료는 자동으로 옮길 수 없습니다. 이전할 수 있는 자료는 고객과 매물입니다. 계약은 계약 등록 화면에서 직접 입력해 주세요(매물이 먼저 있어야 합니다).",
+    "이 종류의 자료는 자동으로 옮길 수 없습니다. 가져올 수 있는 자료는 고객과 매물입니다. 계약은 계약 등록 화면에서 직접 입력해 주세요(매물이 먼저 있어야 합니다).",
   extension: "엑셀(XLS, XLSX) 또는 CSV 파일만 올릴 수 있습니다.",
   emptyFile: "내용이 없는 파일입니다. 고객 또는 매물 자료가 들어 있는 파일을 올려 주세요.",
   steps: [
     "파일 올리기",
     "열 연결 확인",
     "미리보기로 점검",
-    "이전 실행",
+    "가져오기 실행",
     "결과 확인과 실패한 줄 고치기",
   ],
   fileTips: [
-    "이전할 수 있는 자료는 고객과 매물입니다. 계약은 이전 대상이 아니니 계약 시트는 올리지 마세요.",
+    "가져올 수 있는 자료는 고객과 매물입니다. 계약은 가져오기 대상이 아니니 계약 시트는 올리지 마세요.",
     "집주인·세입자, 임장, 상담 기록을 따로 옮기는 기능은 없습니다. 고객 메모와 매물 메모 열은 그대로 옮길 수 있습니다.",
     "PDF, 사진, 수기 장부는 이 화면에서 읽지 못합니다. 엑셀이나 CSV 파일로 정리해서 올려 주세요.",
     "전화번호 열은 엑셀에서 텍스트 서식으로 저장하면 앞자리 0이 그대로 옮겨집니다. 미리보기에서 앞자리 0을 확인해 주세요. 행을 직접 고치거나 실패 목록 CSV를 다시 올릴 때도 앞자리 0을 확인해 주세요.",
@@ -49,19 +49,19 @@ export const IMPORT_COPY = {
       ? "실패한 줄을 파일로 고쳐서 올릴 때는 ‘재업로드용 내려받기’를 사용하세요. 원래 열만 담겨 있어 보조 열을 지울 필요가 없습니다. 실패 원인은 ‘실패한 줄 내려받기’에서 확인하세요."
       : "실패한 줄 파일에는 맨 앞 '원본 행 번호'와 맨 끝 '실패 원인'·'고치는 방법' 열 3개가 더 붙어 있습니다. 한 번에 올릴 수 있는 열은 100개까지라서, 원래 자료의 열이 98개 이상이면 이 3열을 지우고 올려 주세요.",
     "CSV는 UTF-8과 엑셀 기본 한글 형식(EUC-KR) 모두 읽습니다. 엑셀 파일은 수식이 아니라 저장된 값만 읽습니다.",
-    "이전은 새로 만들거나 이미 이전한 자료와 연결하는 것만 하며 기존 자료를 덮어쓰지 않습니다. 이전을 실행한 뒤 같은 파일을 통째로 다시 올리면 이미 이전된 고객·매물이 중복될 수 있으니, 실패한 줄은 결과 화면에서 고쳐 다시 처리해 주세요.",
+    "가져오기는 새로 만들거나 이미 이전한 자료와 연결하는 것만 하며 기존 자료를 덮어쓰지 않습니다. 가져오기를 실행한 뒤 같은 파일을 통째로 다시 올리면 이미 이전된 고객·매물이 중복될 수 있으니, 실패한 줄은 결과 화면에서 고쳐 다시 처리해 주세요.",
   ],
   guideColumnNote:
     "열 이름이 달라도 열을 연결하는 단계에서 직접 연결할 수 있습니다. 연결하지 않은 열은 보존으로 지정하면 원본 열 이름과 함께 메모에 남습니다. 제외한 열과 민감한 정보로 감지되어 보존할 수 없는 열은 옮기지 않습니다.",
-  guidePickTarget: "이전할 자료를 선택하면 필요한 열과 샘플 파일을 보여 줍니다.",
+  guidePickTarget: "가져올 자료를 선택하면 필요한 열과 샘플 파일을 보여 줍니다.",
   tooLarge:
     "이 화면은 4MB 이하 파일만 올릴 수 있습니다. 큰 자료는 시트를 나누어 올리거나 이전 지원을 요청해 주세요.",
   uploaded: "파일을 올렸습니다. 매핑을 확인해 주세요.",
-  historyTitle: "이전 이력",
-  historyEmpty: "아직 올린 이전 파일이 없습니다.",
+  historyTitle: "가져오기 이력",
+  historyEmpty: "아직 올린 파일이 없습니다.",
   managedBySupport:
     "유료 이전 지원 신청에 연결된 파일입니다. 신청이 끝나거나 취소될 때까지 직접 매핑과 실행은 할 수 없고 매핑 제안과 미리보기만 볼 수 있습니다.",
-  sheetLabel: "이전할 시트",
+  sheetLabel: "가져올 시트",
   sourceSystemLabel: "원본 시스템 이름",
   sourceSystemRequired: "원본 시스템 이름을 입력해 주세요.",
   requiredFieldMissing: (labels: string) => `${labels} 항목을 한 열에 연결해 주세요.`,
@@ -95,13 +95,13 @@ export const IMPORT_COPY = {
       skipped > 0 ? `와 중복으로 제외되는 행 ${skipped}개` : ""
     }는 이전되지 않습니다. 직접 실행은 이번 달 횟수를 사용하며 실행 전 대표의 확인이 필요합니다.`,
   nothingToImport:
-    "새로 이전할 행이 없어 실행할 수 없습니다. 모든 행이 오류이거나 이미 사이로에 있는 자료와 겹칩니다. 원본 파일을 확인해 주세요.",
+    "새로 가져올 행이 없어 실행할 수 없습니다. 모든 행이 오류이거나 이미 사이로에 있는 자료와 겹칩니다. 원본 파일을 확인해 주세요.",
   skippedHint: "중복으로 제외된 행은 새로 만들지 않고 건너뜁니다.",
   skippedReasonsTitle: "제외된 건수의 사유",
-  executeStarted: "이전을 시작했습니다. 진행 상태가 자동으로 갱신됩니다.",
+  executeStarted: "가져오기를 시작했습니다. 진행 상태가 자동으로 갱신됩니다.",
   progress: (done: number, total: number) => `${done} / ${total}건 처리`,
   cancelConfirm:
-    "실행한 이전을 취소합니다. 외부 연결, 이전 후 수정, 법정 보존 서류가 생긴 항목은 취소되지 않고 남습니다.",
+    "실행한 가져오기를 취소합니다. 외부 연결, 이전 후 수정, 법정 보존 서류가 생긴 항목은 취소되지 않고 남습니다.",
   cancelWindow: (until: string) => `${until}까지 취소할 수 있습니다.`,
   cancelExpired: "취소할 수 있는 기간이 지났습니다.",
   resultHeadline: (total: number, succeeded: number, failed: number, skipped: number) =>
@@ -139,15 +139,15 @@ export const IMPORT_COPY = {
     skipped && skipped > 0 ? `완료(중복 ${skipped}줄은 건너뜀)` : "완료(중복은 건너뜀)",
   /** 보존 현황 조회가 일시적으로 실패했을 때(원본 보관 기간 경과와 구분한다). */
   preservationCheckFailed:
-    "이전 결과를 확인하지 못했습니다. 모든 값이 이전됐다고 확인된 것은 아닙니다. '다시 확인'을 눌러 주세요.",
+    "가져오기 결과를 확인하지 못했습니다. 모든 값이 이전됐다고 확인된 것은 아닙니다. '다시 확인'을 눌러 주세요.",
   preservationCheckFailedBadge: "결과 확인 실패",
   preservationChecking: "결과 확인 중",
   preservationRechecking:
-    "이전 결과를 다시 확인하고 있습니다. 확인되기 전에는 완료라고 할 수 없습니다.",
+    "가져오기 결과를 다시 확인하고 있습니다. 확인되기 전에는 완료라고 할 수 없습니다.",
   preservationRecheck: "다시 확인",
   /** 실행에 실패한 이전은 배지가 '실패'로 남으므로 조회 상태를 보이는 안내로 따로 알린다. */
   preservationCheckingFailedBatch:
-    "일부만 옮겨졌을 수 있어 이전 결과를 확인하고 있습니다. 잠시만 기다려 주세요.",
+    "일부만 옮겨졌을 수 있어 가져오기 결과를 확인하고 있습니다. 잠시만 기다려 주세요.",
   preservationFileDeletedFailedBatch:
     "원본 파일 보관 기간이 지나 어디까지 옮겨졌는지 확인할 수 없습니다. 이전된 항목은 고객·매물 목록에서 직접 확인해 주세요.",
   fixInFile:
@@ -184,7 +184,7 @@ export const MIGRATION_ERROR_BY_CODE: Record<string, string> = {
   INVALID_TRANSITION:
     "현재 상태에서는 이 작업을 할 수 없습니다. 화면을 새로 고쳐 상태를 확인해 주세요.",
   VERSION_CONFLICT: "다른 곳에서 먼저 바뀌었습니다. 화면을 새로 고친 뒤 다시 시도해 주세요.",
-  RESOURCE_NOT_FOUND: "대상을 찾을 수 없습니다. 이전 이력에서 다시 선택해 주세요.",
+  RESOURCE_NOT_FOUND: "대상을 찾을 수 없습니다. 가져오기 이력에서 다시 선택해 주세요.",
   STEP_UP_REQUIRED: "본인 확인이 필요합니다. 확인 후 이어서 진행해 주세요.",
   EXPORT_EXPIRED: "내보내기 파일이 만료됐습니다. 다시 내보내기를 요청해 주세요.",
   CHANGE_REQUEST_LIMIT_EXCEEDED: "표준 범위의 수정 요청은 1회까지입니다.",
@@ -217,7 +217,7 @@ export function describeMigrationError(error: unknown, fallback: string): string
 /** 실행과 재처리는 사무소의 실행 자리를 공유한다. 미리보기 등 다른 429에는 이 설명을 쓰지 않는다. */
 export function describeExecutionError(error: unknown, fallback: string) {
   if (error instanceof ApiError && error.status === 429 && error.code === "RATE_LIMITED") {
-    return "잠시 실행할 수 없습니다. 이전 이력에서 진행 중인 작업을 확인하고, 작업이 끝나거나 잠시 지난 뒤 다시 시도해 주세요.";
+    return "잠시 실행할 수 없습니다. 가져오기 이력에서 진행 중인 작업을 확인하고, 작업이 끝나거나 잠시 지난 뒤 다시 시도해 주세요.";
   }
   return describeMigrationError(error, fallback);
 }
@@ -241,7 +241,7 @@ export function describeFailedRowsDownloadError(error: unknown): string {
       return "내려받을 권한이 없거나 로그인이 끝났습니다. 다시 로그인한 뒤 눌러 주세요.";
     }
     if (error.status === 404) {
-      return "이 이전 작업의 실패한 줄 파일을 찾을 수 없습니다. 화면을 새로 고친 뒤 다시 눌러 주세요.";
+      return "이 가져오기 작업의 실패한 줄 파일을 찾을 수 없습니다. 화면을 새로 고친 뒤 다시 눌러 주세요.";
     }
   }
   return "실패한 줄 파일을 내려받지 못했습니다. 잠시 후 다시 눌러 주세요.";

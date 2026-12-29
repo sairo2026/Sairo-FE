@@ -47,7 +47,7 @@ function csv(): Buffer {
 /** 매물 CSV를 올리고 업로드 응답을 돌려준다. */
 async function upload(page: Page, fileName: string) {
   await page.goto("/import");
-  await page.getByLabel("이전할 자료").selectOption("PROPERTY");
+  await page.getByLabel("가져올 자료").selectOption("PROPERTY");
   await page
     .locator("#import-file")
     .setInputFiles({ name: fileName, mimeType: "text/csv", buffer: csv() });
@@ -171,8 +171,8 @@ test("연결하지 않은 열은 추가 정보로 보존되고 결과·매물 �
     expect(await summaryCount(page, "중복 제외")).toBe(0);
     evidence("미리보기", { rows: 1, newRows: 1 });
 
-    await expect(page.getByRole("button", { name: "이전 실행" })).toBeEnabled();
-    await page.getByRole("button", { name: "이전 실행" }).click();
+    await expect(page.getByRole("button", { name: "가져오기 실행" })).toBeEnabled();
+    await page.getByRole("button", { name: "가져오기 실행" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "실행", exact: true }).click();
 
     const result = page.getByRole("region", { name: "추가 정보 보존 현황" });
@@ -220,9 +220,9 @@ test("같은 파일을 같은 원본 시스템 이름으로 다시 이전하면 
     expect(await summaryCount(page, "오류 행")).toBe(0);
     expect(await summaryCount(page, "새로 만들 행")).toBe(0);
     expect(await summaryCount(page, "중복 제외")).toBe(1);
-    // 새로 이전할 행이 없으면 실행할 수 없다.
-    await expect(page.getByRole("button", { name: "이전 실행" })).toBeDisabled();
-    await expect(page.getByText(/새로 이전할 행이 없어 실행할 수 없습니다/)).toBeVisible();
+    // 새로 가져올 행이 없으면 실행할 수 없다.
+    await expect(page.getByRole("button", { name: "가져오기 실행" })).toBeDisabled();
+    await expect(page.getByText(/새로 가져올 행이 없어 실행할 수 없습니다/)).toBeVisible();
     evidence("재이전 미리보기", { alreadyImported: 1, newRows: 0 });
 
     // 같은 매물이 그대로 하나이고 메모 전문이 처음과 같다.

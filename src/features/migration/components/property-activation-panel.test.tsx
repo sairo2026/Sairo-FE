@@ -86,7 +86,7 @@ it("대표 기본값을 바꾸고 실행·재처리에는 담당자와 확인한
     }),
   );
   renderOffice(<Options />, { role: "OWNER" });
-  const picker = await screen.findByLabelText("이전할 매물의 기본 담당자");
+  const picker = await screen.findByLabelText("가져올 매물의 기본 담당자");
   await waitFor(() => expect(picker).toHaveProperty("disabled", false));
   expect(picker).toHaveProperty("value", "1");
   await user.selectOptions(picker, "2");
@@ -170,12 +170,12 @@ it("사무소 또는 권한이 다르면 명단을 요청하지 않는다", () =
   expect(calls).not.toHaveBeenCalled();
 });
 
-it("이전 실행 중에는 월 잔여 횟수가 있어도 다른 실행을 막는다", async () => {
+it("가져오기 실행 중에는 월 잔여 횟수가 있어도 다른 실행을 막는다", async () => {
   const batch = migrationState.batches[0];
   if (!batch) throw new Error("합성 배치 누락");
   batch.detail.status = "EXECUTING";
   renderOffice(<Options />, { role: "OWNER" });
-  await screen.findByText(/다른 이전 작업이 진행 중입니다/);
+  await screen.findByText(/다른 가져오기 작업이 진행 중입니다/);
   expect(screen.getByText("실행 대상 미지정")).toHaveProperty("disabled", true);
 });
 

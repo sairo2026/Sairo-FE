@@ -165,7 +165,7 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
     onError: async (caught, request) => {
       if (request.signal.aborted) return;
       if (caught instanceof ImportUploadAccessError) {
-        setError(describeMigrationError(caught, "자료 이전 권한을 확인하지 못했습니다."));
+        setError(describeMigrationError(caught, "자료 가져오기 권한을 확인하지 못했습니다."));
       } else {
         const uncertain =
           caught instanceof InvalidReceipt ||
@@ -176,7 +176,7 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
         if (uncertain) setReceiptUncertain(true);
         setError(
           uncertain
-            ? "서버 접수 결과를 확인하지 못했습니다. 다시 올리기 전에 아래 자료 이전 이력을 확인해 주세요."
+            ? "서버 접수 결과를 확인하지 못했습니다. 다시 올리기 전에 아래 가져오기 이력을 확인해 주세요."
             : describeMigrationError(caught, "파일을 올리지 못했습니다."),
         );
       }
@@ -208,7 +208,7 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
     if (nextFileError || nextTargetError) return;
     if (attempt.current && Date.now() >= attempt.current.expiresAt) {
       setError(
-        "같은 접수를 확인할 수 있는 24시간이 지났습니다. 이전 이력을 확인한 뒤 새로 올릴 파일을 선택해 주세요.",
+        "같은 접수를 확인할 수 있는 24시간이 지났습니다. 가져오기 이력을 확인한 뒤 새로 올릴 파일을 선택해 주세요.",
       );
       return;
     }
@@ -258,7 +258,7 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
       {remaining <= 0 ? <FormNotice>{IMPORT_COPY.quotaExhausted}</FormNotice> : null}
       <div className="grid gap-4 lg:grid-cols-[minmax(12rem,1fr)_minmax(0,2fr)]">
         <SelectField
-          label="이전할 자료"
+          label="가져올 자료"
           value={targetType}
           placeholder="자료 종류를 선택해 주세요"
           options={options}
@@ -510,7 +510,7 @@ function ImportWorkspace() {
   const query = useImportBatches();
   const session = useImportUploadSession();
   if (session.checkingSession) {
-    return <PageSkeleton label="변경된 세션의 자료 이전 권한을 확인하는 중입니다." />;
+    return <PageSkeleton label="변경된 세션의 자료 가져오기 권한을 확인하는 중입니다." />;
   }
 
   return (
@@ -524,9 +524,9 @@ function ImportWorkspace() {
         }
       />
       <DataMigrationUploadNotice />
-      <QueryGate query={query} loadingLabel="이전 이력을 불러오는 중입니다.">
+      <QueryGate query={query} loadingLabel="가져오기 이력을 불러오는 중입니다.">
         {(data) =>
-          // 가능 범위 확인이 끝나기 전에 짧은 안내를 먼저 보였다가 업로드 양식으로 바꾸면 아래 이전 이력이
+          // 가능 범위 확인이 끝나기 전에 짧은 안내를 먼저 보였다가 업로드 양식으로 바꾸면 아래 가져오기 이력이
           // 밀려 내려가 화면이 흔들린다. 확인이 끝날 때까지 이력 조회와 같은 불러오는 중 표시를 유지한다.
           intake.isPending ? (
             <PageSkeleton label={IMPORT_COPY.intakeChecking} />

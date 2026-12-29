@@ -171,7 +171,7 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
     <div ref={screenRef} className="flex flex-col gap-6">
       <PageHeader
         title={batch.fileName}
-        description={`${targetTypeLabel(batch.targetType)} 자료 이전`}
+        description={`${targetTypeLabel(batch.targetType)} 자료 가져오기`}
         actions={
           <>
             {/* 조회 상태가 바뀌면 보조 기기가 읽도록 항상 그려 두는 상태 영역 안에 배지를 둔다. */}
@@ -180,12 +180,12 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
               {/* 실행 실패 배치는 '실패' 배지를 그대로 두므로 조회 상태는 보조 기기에만 따로 알린다. */}
               {!isCompleted && checkLabel ? <span className="sr-only">{checkLabel}</span> : null}
             </span>
-            <TextLink href="/import">이전 이력</TextLink>
+            <TextLink href="/import">가져오기 이력</TextLink>
           </>
         }
       />
       <h2 ref={landingRef} tabIndex={-1} className="sr-only">
-        {`자료 이전 상태: ${status?.label ?? batch.status}${notice ? `. ${notice}` : ""}`}
+        {`가져오기 상태: ${status?.label ?? batch.status}${notice ? `. ${notice}` : ""}`}
       </h2>
       {list.isSuccess ? (
         <p className="text-caption text-ink-2">{IMPORT_COPY.quota(list.data.remainingThisMonth)}</p>
@@ -227,11 +227,11 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
         </FormNotice>
       ) : null}
       {isEditable ? (
-        <Card title="이전할 시트">
+        <Card title="가져올 시트">
           <SheetSelector batch={batch} isLocked={isInputLocked} />
           <p className="text-caption text-ink-2">
             {batch.rowCount !== null && batch.rowCount !== undefined
-              ? `${batch.rowCount}행을 이전 대상으로 읽었습니다.`
+              ? `${batch.rowCount}행을 가져올 대상으로 읽었습니다.`
               : "행 수는 매핑을 확정한 뒤 미리보기에서 확인합니다."}
           </p>
         </Card>
@@ -268,7 +268,7 @@ function AuthorizedBatch({ batchId }: { batchId: number }) {
   const query = useImportBatch(batchId);
   // 허용받은 직원도 자신이 올린 파일만 볼 수 있다. 대표 세션의 이전 캐시를 먼저 그리지 않는다.
   if (role === "AGENT" && !query.isFetchedAfterMount) {
-    return <PageSkeleton label="이전 정보를 불러오는 중입니다." />;
+    return <PageSkeleton label="가져오기 정보를 불러오는 중입니다." />;
   }
   if (role === "AGENT" && query.data && (!query.isError || isTemporaryFailure(query.error))) {
     if (query.data.officeId !== context.officeId || query.data.batchId !== batchId)
@@ -306,7 +306,7 @@ function AuthorizedBatch({ batchId }: { batchId: number }) {
     );
   }
   return (
-    <QueryGate query={query} loadingLabel="이전 정보를 불러오는 중입니다.">
+    <QueryGate query={query} loadingLabel="가져오기 정보를 불러오는 중입니다.">
       {(batch) =>
         batch.officeId === context.officeId && batch.batchId === batchId ? (
           <Body batch={batch} />

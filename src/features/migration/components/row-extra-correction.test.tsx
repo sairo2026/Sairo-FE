@@ -330,7 +330,7 @@ describe("보존 판정을 얻지 못한 완료 배치", () => {
     expect(await screen.findByText("결과 확인 실패")).not.toBeNull();
     expect(
       screen.getByText(
-        "이전 결과를 확인하지 못했습니다. 모든 값이 이전됐다고 확인된 것은 아닙니다. '다시 확인'을 눌러 주세요.",
+        "가져오기 결과를 확인하지 못했습니다. 모든 값이 이전됐다고 확인된 것은 아닙니다. '다시 확인'을 눌러 주세요.",
       ),
     ).not.toBeNull();
     expect(screen.getByRole("button", { name: "다시 확인" })).not.toBeNull();

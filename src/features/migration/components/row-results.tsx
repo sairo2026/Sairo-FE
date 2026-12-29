@@ -311,7 +311,7 @@ function OutcomeList({
 function FailedRowsDownload({ batchId }: { batchId: number }) {
   const [pending, setPending] = useState<FailedRowsPurpose>();
   const [error, setError] = useState("");
-  // 새 계정 또는 다른 이전 작업에서 직전 요청의 개인정보 파일이 저장되는 것을 막는다.
+  // 새 계정 또는 다른 가져오기 작업에서 직전 요청의 개인정보 파일이 저장되는 것을 막는다.
   const active = useRef<AbortController | null>(null);
   useLayoutEffect(() => {
     function stop() {
@@ -398,7 +398,7 @@ function FailedRowsDownload({ batchId }: { batchId: number }) {
   );
 }
 
-/** 이전 결과를 성공·실패·제외로 나누어 줄 단위로 보여 주고 실패한 줄은 앱에서 고치게 한다. */
+/** 가져오기 결과를 성공·실패·제외로 나누어 줄 단위로 보여 주고 실패한 줄은 앱에서 고치게 한다. */
 export function RowResults({
   batch,
   counts,
@@ -434,7 +434,7 @@ export function RowResults({
         </div>
       ) : null}
       <Tabs
-        label="이전 결과 구분"
+        label="가져오기 결과 구분"
         activeKey={current}
         onActiveKeyChange={(key) => setActive(key as RowOutcome)}
         items={[

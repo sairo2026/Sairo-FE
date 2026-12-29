@@ -362,7 +362,7 @@ function StatusBody({
         {promotionEligible ? (
           <p className="text-body font-semibold text-primary">
             지금 출시 프로모션을 신청할 수 있습니다. 아래 출시 프로모션에서 할인 금액과 조건을
-            확인해 주세요. 정상 요금으로 이용하려면 현재 요금제와 계약을 먼저 확인해 주세요.
+            확인해 주세요.
           </p>
         ) : null}
         {promotionFirstPayment ? (
@@ -548,7 +548,7 @@ function SubscriptionActions({
   onRecheckPromotion?: () => void;
   allowEndedRetry: boolean;
   promotionHasPaymentStep: boolean;
-  /** 출시 프로모션을 신청할 수 있고 따로 결제할 정액 계약이 없다. 아래 신청 카드 하나로 안내한다. */
+  /** 출시 프로모션을 신청할 수 있다. 할인 없이 정상 요금으로 결제하지 않도록 아래 신청 카드 하나로 안내한다. */
   promotionApplicable: boolean;
 }) {
   const queryClient = useQueryClient();
@@ -733,7 +733,8 @@ function SubscriptionActions({
           출시 프로모션 적용 여부를 확인하고 있습니다. 확인이 끝나면 결제할 수 있습니다.
         </MutedNote>
       ) : null}
-      {status === "PRE_PAYMENT" && !promotionFirstPayment && promotionCheck === "error" ? (
+      {/* 받아 둔 계약이 있어도 재조회가 실패하면 신청 카드가 결제를 닫으므로, 다시 확인할 길은 항상 남긴다. */}
+      {status === "PRE_PAYMENT" && promotionCheck === "error" ? (
         <FormAlert variant="notice">
           출시 프로모션 적용 여부를 확인하지 못해 실제 결제 금액을 정할 수 없습니다. 다시 확인한 뒤
           결제해 주세요.
@@ -777,7 +778,7 @@ function SubscriptionActions({
             지금 결제
           </Button>
         ) : null}
-        {status === "PRE_PAYMENT" && !promotionFirstPayment && promotionCheck === "error" ? (
+        {status === "PRE_PAYMENT" && promotionCheck === "error" ? (
           <Button variant="outlined" onClick={onRecheckPromotion}>
             프로모션 다시 확인
           </Button>
@@ -1216,7 +1217,7 @@ function SubscriptionView({
             flatRatePayment={flatRatePayment}
             flatRate={flatRatePayment ? rate : undefined}
             promotionFirstPayment={promotionFirstPayment}
-            promotionApplicable={promotionEligible && !flatRatePayment}
+            promotionApplicable={promotionEligible}
             renewalConsentMissed={renewalConsentMissed}
             promotionCheck={promotionCheck}
             onRecheckPromotion={() => void paidPromotion.refetch()}
@@ -1224,7 +1225,7 @@ function SubscriptionView({
         </div>
       </Card>
       <LaunchPaidPromotionCard subscription={subscription} />
-      <FlatRatePaidConversionCard subscription={subscription} />
+      {promotionEligible ? null : <FlatRatePaidConversionCard subscription={subscription} />}
       <LaunchPromotionStatus hideGeneralBenefit={hidesGeneralBenefit} />
       <UserSeatCapacity />
       <Card title="결제수단">

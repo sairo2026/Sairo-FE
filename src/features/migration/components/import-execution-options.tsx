@@ -66,16 +66,16 @@ export function useImportExecutionOptions(
     <>
       {batches.isError ? (
         <FormAlert>
-          이전 이력과 실행 가능 여부를 확인하지 못했습니다.
+          가져오기 이력과 실행 가능 여부를 확인하지 못했습니다.
           <Button variant="outlined" size="sm" onClick={() => void batches.refetch()}>
             이력 다시 확인
           </Button>
         </FormAlert>
       ) : !historyOk ? (
-        <p role="status">이전 이력을 확인하고 있습니다.</p>
+        <p role="status">가져오기 이력을 확인하고 있습니다.</p>
       ) : executing ? (
         <FormNotice>
-          다른 이전 작업이 진행 중입니다. 완료 후 이력을 다시 확인해 주세요.
+          다른 가져오기 작업이 진행 중입니다. 완료 후 이력을 다시 확인해 주세요.
           <Button variant="outlined" size="sm" onClick={() => void batches.refetch()}>
             이력 다시 확인
           </Button>
@@ -137,7 +137,7 @@ function ManagerPicker({
   return (
     <div className="grid gap-2">
       <MemberSelectField
-        label="이전할 매물의 기본 담당자"
+        label="가져올 매물의 기본 담당자"
         value={displayValue === null || displayValue === undefined ? "" : String(displayValue)}
         disabled={disabled || !members.isSuccess}
         options={[

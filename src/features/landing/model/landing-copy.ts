@@ -81,7 +81,7 @@ export const FEATURE_COPY = {
       points: ["월별 지표 확인", "지표에서 상세 내역으로 이동", "월간 메모"],
     },
     {
-      title: "데이터 이전·내보내기",
+      title: "데이터 가져오기·내보내기",
       body: "엑셀이나 CSV로 관리하던 고객과 매물 자료를 옮겨 올 수 있습니다.",
       points: [
         "XLS·XLSX·CSV 파일 업로드",

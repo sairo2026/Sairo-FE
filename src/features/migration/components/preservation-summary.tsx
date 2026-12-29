@@ -126,7 +126,7 @@ function columnDetail(
   if (column.disposition === "NOT_PRESERVED") {
     if (typeof column.nonEmptyRows !== "number") return "";
     return column.nonEmptyRows > 0
-      ? ` — 이전할 항목에 연결되지 않아 값이 있는 ${column.nonEmptyRows}행의 내용이 옮겨지지 않았습니다`
+      ? ` — 가져올 항목에 연결되지 않아 값이 있는 ${column.nonEmptyRows}행의 내용이 옮겨지지 않았습니다`
       : " — 값이 있는 행이 없습니다";
   }
   if (typeof column.nonEmptyRows !== "number" || typeof column.preservedRows !== "number") {
@@ -175,7 +175,7 @@ export function PreservationSummary({
         ) : unmigrated ? (
           <FormNotice>
             아직 이전되지 않은 정보가 남아 있어 전체 이전이 끝난 것이 아닙니다. 실패한 줄은 아래에서
-            고친 뒤 &apos;실패한 줄만 다시 처리&apos;로 이어서 이전할 수 있습니다.
+            고친 뒤 &apos;실패한 줄만 다시 처리&apos;로 이어서 가져올 수 있습니다.
           </FormNotice>
         ) : notPreserved > 0 ? (
           <FormNotice>

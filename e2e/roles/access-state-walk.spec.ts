@@ -47,6 +47,7 @@ const NOTICE_STATES: readonly NoticeState[] = [
   {
     role: "OWNER_UNPAID",
     title: "사무소 인증을 완료했습니다",
+    // 결제 시작만 앞에 두고 나머지 셋은 접어 둔다. 이동 경로 자체는 남아 있어야 한다.
     links: ["구독·결제 시작", "직원 초대·참여 승인", "내 계정", "지원 문의"],
     open: [
       ...ACCOUNT_OPEN,

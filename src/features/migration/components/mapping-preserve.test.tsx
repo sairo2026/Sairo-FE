@@ -327,7 +327,7 @@ describe("구버전 서버(보존 미지원)", () => {
   });
 });
 
-describe("이전 결과의 보존 현황", () => {
+describe("가져오기 결과의 보존 현황", () => {
   function completedBatch(counts: { failed: number; unprocessed: number }, withExcluded = true) {
     const batch = buildMockBatch({
       batchId: 310,
@@ -359,7 +359,7 @@ describe("이전 결과의 보존 현황", () => {
     openBatch(310);
     await screen.findByText(/전체 이전이 끝난 것이 아닙니다/);
     expect(screen.queryByText("원본의 업무정보를 모두 이전했습니다.")).toBeNull();
-    expect(screen.getByText(/사유: 이전할 필요 없음/)).not.toBeNull();
+    expect(screen.getByText(/사유: 가져올 필요 없음/)).not.toBeNull();
     // 운영 BE 보존 응답에는 extraInfoRows·reviewRows가 없으므로 화면도 '확인이 필요한 행' 요약을 만들지 않는다(의도된 변경).
     expect(screen.queryByText("확인이 필요한 행")).toBeNull();
     expect(screen.queryByText("추가 정보를 남기는 행")).toBeNull();
@@ -378,7 +378,7 @@ describe("이전 결과의 보존 현황", () => {
     openBatch(310);
     await screen.findByText(/제외한 열을 뺀 나머지 업무정보는 모두 이전했습니다/);
     expect(screen.queryByText("원본의 업무정보를 모두 이전했습니다.")).toBeNull();
-    expect(screen.getByText(/사유: 이전할 필요 없음/)).not.toBeNull();
+    expect(screen.getByText(/사유: 가져올 필요 없음/)).not.toBeNull();
   });
 
   it("제외 열을 뺀 표준 매핑 열에 미보존 값이 있으면 COMPLETE_WITH_EXCLUDED_COLUMNS여도 완료라 하지 않고 건수를 알린다", async () => {

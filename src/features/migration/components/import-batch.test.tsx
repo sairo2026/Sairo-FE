@@ -69,11 +69,13 @@ describe("매핑 검토", () => {
     closeCustomerIntake();
     openBatch(302);
     await screen.findByText(/데이터 가져오기도 제한됩니다/);
-    const sheet = await screen.findByLabelText("이전할 시트");
+    const sheet = await screen.findByLabelText("가져올 시트");
     expect(sheet.hasAttribute("disabled")).toBe(true);
     const mapping = await screen.findByRole("button", { name: "매핑 확정하고 미리보기" });
     expect(mapping.hasAttribute("disabled")).toBe(true);
-    expect(screen.getByRole("link", { name: "이전 이력" }).getAttribute("href")).toBe("/import");
+    expect(screen.getByRole("link", { name: "가져오기 이력" }).getAttribute("href")).toBe(
+      "/import",
+    );
   });
   it("추천 점수 퍼센트 대신 상태를 보여 주고, 연결 안 된 열은 추가 정보로 보존한다고 알린다", async () => {
     openBatch(302);
@@ -107,7 +109,7 @@ describe("매핑 검토", () => {
 
   it("행 수를 알면 이전 대상 행 수를 보여준다", async () => {
     openBatch(302);
-    await screen.findByText("60행을 이전 대상으로 읽었습니다.");
+    await screen.findByText("60행을 가져올 대상으로 읽었습니다.");
   });
 
   it("원본 시스템 이름이 없으면 저장하지 않는다", async () => {
@@ -285,7 +287,7 @@ describe("시트 선택", () => {
       updatedAt: "2026-11-10T09:00:00+09:00",
       version: 1,
     });
-    const sheet = await screen.findByLabelText("이전할 시트");
+    const sheet = await screen.findByLabelText("가져올 시트");
     await waitFor(() => expect(sheet.hasAttribute("disabled")).toBe(false));
     await user.selectOptions(sheet, "메모");
     await waitFor(() => expect(seen).toEqual(["1"]));
@@ -336,7 +338,7 @@ function watchStaleBanner() {
 }
 
 async function changeSheet(user: ReturnType<typeof userEvent.setup>, sheetName: string) {
-  const sheet = await screen.findByLabelText("이전할 시트");
+  const sheet = await screen.findByLabelText("가져올 시트");
   await waitFor(() => expect(sheet.hasAttribute("disabled")).toBe(false));
   await user.selectOptions(sheet, sheetName);
   return sheet;
@@ -450,7 +452,7 @@ describe("시트 변경 직후의 매핑 패널", () => {
       openBatch(302);
       await fillSourceSystem(user);
       const source = screen.getByLabelText(/원본 시스템 이름/) as HTMLInputElement;
-      const sheet = await screen.findByLabelText("이전할 시트");
+      const sheet = await screen.findByLabelText("가져올 시트");
       await user.selectOptions(sheet, "메모");
       const status = await screen.findByText(/시트를 바꾸는 중입니다/);
       expect(document.activeElement).toBe(status);
@@ -472,7 +474,7 @@ describe("시트 변경 직후의 매핑 패널", () => {
       }
       await waitFor(() => expect(screen.queryByText(/시트를 바꾸는 중입니다/)).toBeNull());
       await waitFor(() =>
-        expect(document.activeElement).toBe(screen.getByLabelText("이전할 시트")),
+        expect(document.activeElement).toBe(screen.getByLabelText("가져올 시트")),
       );
       expect(
         screen.getByRole("button", { name: "매핑 확정하고 미리보기" }).hasAttribute("disabled"),
@@ -730,7 +732,7 @@ describe("시트 변경 직후의 매핑 패널", () => {
       const reload = await screen.findByRole("button", { name: "최신 매핑 불러오기" });
       reloading = true;
       await user.click(reload);
-      const sheet = await screen.findByLabelText("이전할 시트");
+      const sheet = await screen.findByLabelText("가져올 시트");
       await user.selectOptions(sheet, "메모");
       await screen.findByText(/시트를 바꾸는 중입니다/);
       reloadGate();
@@ -791,7 +793,7 @@ describe("시트 변경 직후의 매핑 패널", () => {
     const sheet = await changeSheet(user, "메모");
     await screen.findByRole("rowheader", { name: "관리번호" });
     expect((screen.getByLabelText(/원본 시스템 이름/) as HTMLInputElement).value).toBe("양셀-2026");
-    expect(screen.getByLabelText("이전할 시트")).toBe(sheet);
+    expect(screen.getByLabelText("가져올 시트")).toBe(sheet);
     expect((sheet as HTMLSelectElement).value).toBe("메모");
   });
 
@@ -944,7 +946,7 @@ describe("시트 변경 직후의 매핑 패널", () => {
 describe("시트 선택 다시 들어오기", () => {
   it("업로드 응답 없이 다시 열어도 상세 응답의 시트 목록으로 시트를 고를 수 있다", async () => {
     openBatch(302);
-    const select = await screen.findByLabelText("이전할 시트");
+    const select = await screen.findByLabelText("가져올 시트");
     expect((select as HTMLSelectElement).value).toBe("고객");
   });
 
@@ -1072,7 +1074,7 @@ describe("시트 선택 다시 들어오기", () => {
     expect(seen).toEqual(["1"]);
     // 다시 보내지 않아도 화면은 멈추지 않고 저장된 매핑의 미리보기 단계에 그대로 있다.
     expect(screen.getByText("이 단계에서는 아무 데이터도 만들어지지 않습니다.")).not.toBeNull();
-    const execute = screen.getByRole("button", { name: "이전 실행" });
+    const execute = screen.getByRole("button", { name: "가져오기 실행" });
     await waitFor(() => expect(execute.hasAttribute("disabled")).toBe(false));
     expect(execute.getAttribute("aria-busy")).toBeNull();
     expect(again.getAttribute("aria-busy")).toBeNull();
@@ -1197,7 +1199,7 @@ describe("시트 선택 다시 들어오기", () => {
     await fillSourceSystem(user);
     await user.click(screen.getByRole("button", { name: "매핑 확정하고 미리보기" }));
     await screen.findByText("이 단계에서는 아무 데이터도 만들어지지 않습니다.");
-    await user.click(screen.getByRole("button", { name: "이전 실행" }));
+    await user.click(screen.getByRole("button", { name: "가져오기 실행" }));
     expect(screen.getByRole("button", { name: "실행" })).toBeTruthy();
 
     const batch = migrationState.batches.find((item) => item.detail.batchId === 302);
@@ -1212,16 +1214,16 @@ describe("시트 선택 다시 들어오기", () => {
     );
     await act(() => view.queryClient.invalidateQueries({ queryKey: migrationKeys.batch(302) }));
     await waitFor(() => expect(screen.queryByRole("button", { name: "실행" })).toBeNull());
-    const latestExecute = await screen.findByRole("button", { name: "이전 실행" });
+    const latestExecute = await screen.findByRole("button", { name: "가져오기 실행" });
     expect(screen.getByText("행 수", { exact: true }).parentElement?.textContent).toBe("행 수10");
     await user.click(latestExecute);
-    const latestConfirm = screen.getByRole("dialog", { name: "이전을 실행하시겠습니까?" });
+    const latestConfirm = screen.getByRole("dialog", { name: "가져오기를 실행하시겠습니까?" });
     expect(latestConfirm.textContent).toContain("8개");
     expect(executes).toEqual([]);
     expect(migrationState.remainingThisMonth).toBe(3);
   });
 
-  it("이전 실행은 확인한 미리보기의 배치 버전을 If-Match로 보내고, 그 사이 바뀌었으면 충돌을 알리고 미리보기를 다시 받는다", async () => {
+  it("가져오기 실행은 확인한 미리보기의 배치 버전을 If-Match로 보내고, 그 사이 바뀌었으면 충돌을 알리고 미리보기를 다시 받는다", async () => {
     const executes: Array<string | null> = [];
     let previewGets = 0;
     server.use(
@@ -1242,7 +1244,7 @@ describe("시트 선택 다시 들어오기", () => {
     // 다른 탭이 매핑을 바꿔 서버 버전이 3이 됐다.
     batch.detail.version = 3;
     const before = previewGets;
-    const execute = await screen.findByRole("button", { name: "이전 실행" });
+    const execute = await screen.findByRole("button", { name: "가져오기 실행" });
     await waitFor(() => expect(execute.hasAttribute("disabled")).toBe(false));
     await user.click(execute);
     await user.click(screen.getByRole("button", { name: "실행" }));
@@ -1251,12 +1253,12 @@ describe("시트 선택 다시 들어오기", () => {
     expect(migrationState.remainingThisMonth).toBe(3);
     await waitFor(() => expect(previewGets).toBeGreaterThan(before));
     // 최신 상세(버전 3)를 받은 뒤 다시 확인하고 실행하면 그 버전으로 보낸다.
-    const again = await screen.findByRole("button", { name: "이전 실행" });
+    const again = await screen.findByRole("button", { name: "가져오기 실행" });
     await waitFor(() => expect(again.hasAttribute("disabled")).toBe(false));
     await new Promise((resolve) => setTimeout(resolve, 350));
     await user.click(again);
     await user.click(screen.getByRole("button", { name: "실행" }));
-    await screen.findByRole("progressbar", { name: "이전 진행률" });
+    await screen.findByRole("progressbar", { name: "가져오기 진행률" });
     expect(executes).toEqual(["2", "3"]);
   });
 
@@ -1398,7 +1400,7 @@ describe("미리보기와 실행", () => {
   it("실행 전 확인을 거쳐 진행 상태가 갱신되고 완료 결과를 보여준다", async () => {
     const user = userEvent.setup();
     await toPreview(user);
-    const execute = await screen.findByRole("button", { name: "이전 실행" });
+    const execute = await screen.findByRole("button", { name: "가져오기 실행" });
     await waitFor(() => expect(execute.hasAttribute("disabled")).toBe(false));
     await user.click(execute);
     expect(
@@ -1407,7 +1409,7 @@ describe("미리보기와 실행", () => {
       ),
     ).not.toBeNull();
     await user.click(screen.getByRole("button", { name: "실행" }));
-    const bar = await screen.findByRole("progressbar", { name: "이전 진행률" });
+    const bar = await screen.findByRole("progressbar", { name: "가져오기 진행률" });
     expect(Number(bar.getAttribute("aria-valuenow"))).toBeLessThan(100);
     expect(
       await screen.findByText("실패한 줄만 다시 처리", undefined, { timeout: 8000 }),
@@ -1430,7 +1432,7 @@ describe("미리보기와 실행", () => {
     );
     const user = userEvent.setup();
     await toPreview(user);
-    const execute = await screen.findByRole("button", { name: "이전 실행" });
+    const execute = await screen.findByRole("button", { name: "가져오기 실행" });
     await waitFor(() => expect(execute.hasAttribute("disabled")).toBe(false));
     await user.click(execute);
     const confirm = screen.getByRole("button", { name: "실행" });
@@ -1443,7 +1445,7 @@ describe("미리보기와 실행", () => {
     await user.click(confirm);
     expect(executes).toBe(1);
     release();
-    await screen.findByRole("progressbar", { name: "이전 진행률" });
+    await screen.findByRole("progressbar", { name: "가져오기 진행률" });
     expect(executes).toBe(1);
   });
 
@@ -1481,10 +1483,10 @@ describe("미리보기와 실행", () => {
     );
     const user = userEvent.setup();
     await toPreview(user);
-    expect(await screen.findByText(/새로 이전할 행이 없어 실행할 수 없습니다/)).not.toBeNull();
-    expect(screen.getByRole("button", { name: "이전 실행" }).getAttribute("aria-disabled")).toBe(
-      "true",
-    );
+    expect(await screen.findByText(/새로 가져올 행이 없어 실행할 수 없습니다/)).not.toBeNull();
+    expect(
+      screen.getByRole("button", { name: "가져오기 실행" }).getAttribute("aria-disabled"),
+    ).toBe("true");
   });
 
   it("횟수가 없으면 실행을 막고 안내한다", async () => {
@@ -1492,12 +1494,12 @@ describe("미리보기와 실행", () => {
     const user = userEvent.setup();
     await toPreview(user);
     expect(await screen.findByText(/직접 실행 횟수를 모두 사용했습니다/)).not.toBeNull();
-    expect(screen.getByRole("button", { name: "이전 실행" }).getAttribute("aria-disabled")).toBe(
-      "true",
-    );
+    expect(
+      screen.getByRole("button", { name: "가져오기 실행" }).getAttribute("aria-disabled"),
+    ).toBe("true");
   });
 
-  it("실행 자리가 없으면 월 한도 초과와 구분해 이전 이력을 안내한다", async () => {
+  it("실행 자리가 없으면 월 한도 초과와 구분해 가져오기 이력을 안내한다", async () => {
     server.use(
       http.post("/api/import-batches/:batchId/execute", () =>
         errorResponse(429, "RATE_LIMITED", "요청 제한"),
@@ -1505,11 +1507,11 @@ describe("미리보기와 실행", () => {
     );
     const user = userEvent.setup();
     await toPreview(user);
-    const execute = await screen.findByRole("button", { name: "이전 실행" });
+    const execute = await screen.findByRole("button", { name: "가져오기 실행" });
     await waitFor(() => expect(execute.hasAttribute("disabled")).toBe(false));
     await user.click(execute);
     await user.click(screen.getByRole("button", { name: "실행" }));
-    expect(await screen.findByText(/이전 이력에서 진행 중인 작업을 확인/)).not.toBeNull();
+    expect(await screen.findByText(/가져오기 이력에서 진행 중인 작업을 확인/)).not.toBeNull();
     expect(screen.queryByText(/이번 달 직접 실행 횟수를 모두 사용했습니다/)).toBeNull();
   });
 
@@ -1521,7 +1523,7 @@ describe("미리보기와 실행", () => {
     );
     const user = userEvent.setup();
     await toPreview(user);
-    const execute = await screen.findByRole("button", { name: "이전 실행" });
+    const execute = await screen.findByRole("button", { name: "가져오기 실행" });
     await waitFor(() => expect(execute.hasAttribute("disabled")).toBe(false));
     await user.click(execute);
     await user.click(screen.getByRole("button", { name: "실행" }));
@@ -1542,13 +1544,13 @@ describe("미리보기와 실행", () => {
     );
     const user = userEvent.setup();
     await toPreview(user);
-    const execute = await screen.findByRole("button", { name: "이전 실행" });
+    const execute = await screen.findByRole("button", { name: "가져오기 실행" });
     await waitFor(() => expect(execute.hasAttribute("disabled")).toBe(false));
     await user.click(execute);
     const readsBefore = batchReads;
     await user.click(screen.getByRole("button", { name: "실행" }));
     expect(
-      await screen.findByText(/이전 실행 요청의 처리 결과를 확인하지 못했습니다/),
+      await screen.findByText(/가져오기 실행 요청의 처리 결과를 확인하지 못했습니다/),
     ).not.toBeNull();
     expect(screen.queryByText(/시작하지 못했습니다/)).toBeNull();
     await waitFor(() => expect(batchReads).toBeGreaterThan(readsBefore));
@@ -1562,7 +1564,7 @@ describe("미리보기와 실행", () => {
     );
     const user = userEvent.setup();
     await toPreview(user);
-    const execute = await screen.findByRole("button", { name: "이전 실행" });
+    const execute = await screen.findByRole("button", { name: "가져오기 실행" });
     await waitFor(() => expect(execute.hasAttribute("disabled")).toBe(false));
     await user.click(execute);
     await user.click(screen.getByRole("button", { name: "실행" }));
@@ -1582,7 +1584,7 @@ describe("실행 결과", () => {
     expect(screen.queryByRole("button", { name: "고친 값 저장" })).toBeNull();
     const retry = screen.getByRole("button", { name: "실패한 줄만 다시 처리" });
     expect(retry.hasAttribute("disabled")).toBe(true);
-    const cancel = screen.getByRole("button", { name: "이전 취소" });
+    const cancel = screen.getByRole("button", { name: "가져오기 취소" });
     expect(cancel.hasAttribute("disabled")).toBe(false);
   });
   it("완료된 이전의 건수와 실패 사유를 보여준다", async () => {
@@ -1632,7 +1634,7 @@ describe("실행 결과", () => {
         http.get("/api/import-batches/:batchId", () => HttpResponse.json(executing.detail)),
       );
       openBatch(305);
-      await screen.findByRole("progressbar", { name: "이전 진행률" });
+      await screen.findByRole("progressbar", { name: "가져오기 진행률" });
       expect(screen.queryByText(/한동안 진행 상황이 바뀌지 않고 있습니다/)).toBeNull();
       // 정상적으로 오래 걸리는 구간에서는 아직 알리지 않는다.
       await act(async () => {
@@ -1666,7 +1668,7 @@ describe("실행 결과", () => {
         http.get("/api/import-batches/:batchId", () => HttpResponse.json(executing.detail)),
       );
       openBatch(306);
-      await screen.findByRole("progressbar", { name: "이전 진행률" });
+      await screen.findByRole("progressbar", { name: "가져오기 진행률" });
       const openedAt = new Date().getTime();
       await act(async () => {
         await vi.advanceTimersByTimeAsync(9 * 60_000);
@@ -1706,7 +1708,7 @@ describe("실행 결과", () => {
     });
     server.use(http.get("/api/import-batches/:batchId", () => HttpResponse.json(executing.detail)));
     openBatch(304);
-    const bar = await screen.findByRole("progressbar", { name: "이전 진행률" });
+    const bar = await screen.findByRole("progressbar", { name: "가져오기 진행률" });
     expect(bar.getAttribute("aria-valuenow")).toBe("50");
   });
 
@@ -1723,8 +1725,10 @@ describe("실행 결과", () => {
   it("취소하면 취소되지 않은 항목과 사유를 함께 보여준다", async () => {
     const user = userEvent.setup();
     openBatch(301);
-    await user.click(await screen.findByRole("button", { name: "이전 취소" }));
-    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "이전 취소" }));
+    await user.click(await screen.findByRole("button", { name: "가져오기 취소" }));
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "가져오기 취소" }),
+    );
     expect(await screen.findByText("55건을 취소했습니다.")).not.toBeNull();
     expect(screen.getByText(/고객 9001: 외부 연결이 생긴 항목/)).not.toBeNull();
   });
@@ -1745,7 +1749,7 @@ describe("실행 결과", () => {
     const matches: (string | null)[] = [];
     const user = userEvent.setup();
     openBatch(301);
-    await user.click(await screen.findByRole("button", { name: "이전 취소" }));
+    await user.click(await screen.findByRole("button", { name: "가져오기 취소" }));
     const opened = migrationState.batches.find((item) => item.detail.batchId === 301);
     if (!opened) throw new Error("배치 301이 없습니다");
     const seen = opened.detail.version;
@@ -1764,7 +1768,7 @@ describe("실행 결과", () => {
     });
     try {
       await user.click(
-        within(screen.getByRole("dialog")).getByRole("button", { name: "이전 취소" }),
+        within(screen.getByRole("dialog")).getByRole("button", { name: "가져오기 취소" }),
       );
       expect(await screen.findByText(/다른 곳에서 먼저 바뀌었습니다/)).not.toBeNull();
     } finally {
@@ -1791,16 +1795,18 @@ describe("실행 결과", () => {
     );
     const user = userEvent.setup();
     const { queryClient } = openBatch(301);
-    await user.click(await screen.findByRole("button", { name: "이전 취소" }));
-    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "이전 취소" }));
+    await user.click(await screen.findByRole("button", { name: "가져오기 취소" }));
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "가져오기 취소" }),
+    );
     await waitFor(() => expect(submissions).toBe(1));
     // 응답이 오기 전에 이미 캐시에 대기 중 잠금이 있어, 화면이 교체돼도 같은 요청이 새로 나가지 않는다.
     expect(queryClient.getQueryData(["migration", "uncertain", 301])).toMatchObject({
-      action: "이전 취소",
+      action: "가져오기 취소",
       phase: "pending",
     });
     release?.();
-    await screen.findByText(/이전 취소 요청의 처리 결과를 확인하지 못했습니다/);
+    await screen.findByText(/가져오기 취소 요청의 처리 결과를 확인하지 못했습니다/);
     expect(queryClient.getQueryData(["migration", "uncertain", 301])).toMatchObject({
       phase: "uncertain",
     });
@@ -1841,8 +1847,10 @@ describe("실행 결과", () => {
     );
     const user = userEvent.setup();
     const { queryClient } = openBatch(301);
-    await user.click(await screen.findByRole("button", { name: "이전 취소" }));
-    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "이전 취소" }));
+    await user.click(await screen.findByRole("button", { name: "가져오기 취소" }));
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "가져오기 취소" }),
+    );
     await waitFor(() => expect(cancels).toBe(1));
     // 성공 응답을 받았어도 최신 상태를 읽어 확인하는 동안은 계속 막는다.
     await waitFor(() =>
@@ -1870,10 +1878,12 @@ describe("실행 결과", () => {
     );
     const user = userEvent.setup();
     openBatch(301);
-    await user.click(await screen.findByRole("button", { name: "이전 취소" }));
-    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "이전 취소" }));
+    await user.click(await screen.findByRole("button", { name: "가져오기 취소" }));
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "가져오기 취소" }),
+    );
     // 서버 오류로 끝나면 취소가 처리됐는지 알 수 없으므로 "취소하지 못했다"고 단정하지 않고 결과 미확정으로 알린다.
-    await screen.findByText(/이전 취소 요청의 처리 결과를 확인하지 못했습니다/);
+    await screen.findByText(/가져오기 취소 요청의 처리 결과를 확인하지 못했습니다/);
     expect(screen.getByText("실행 결과")).not.toBeNull();
     expect(screen.queryByText("55건을 취소했습니다.")).toBeNull();
     expect(submissions).toBe(1);
@@ -1882,8 +1892,10 @@ describe("실행 결과", () => {
     expect(submissions).toBe(1);
     // 다시 읽은 상태가 그대로여도 결과를 알 수 없는 동안에는 취소를 다시 보낼 수 없다.
     expect(screen.getByText(/같은 요청을 다시 보내지 않습니다/)).not.toBeNull();
-    expect(screen.getByRole("button", { name: "이전 취소" }).hasAttribute("disabled")).toBe(true);
-    await user.click(screen.getByRole("button", { name: "이전 취소" }));
+    expect(screen.getByRole("button", { name: "가져오기 취소" }).hasAttribute("disabled")).toBe(
+      true,
+    );
+    await user.click(screen.getByRole("button", { name: "가져오기 취소" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(submissions).toBe(1);
   });
@@ -1906,11 +1918,13 @@ describe("실행 결과", () => {
     );
     const user = userEvent.setup();
     openBatch(301);
-    await user.click(await screen.findByRole("button", { name: "이전 취소" }));
-    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "이전 취소" }));
+    await user.click(await screen.findByRole("button", { name: "가져오기 취소" }));
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "가져오기 취소" }),
+    );
     expect(await screen.findByText("55건을 취소했습니다.")).not.toBeNull();
     await waitFor(() =>
-      expect(screen.queryByText(/이전 취소 요청의 처리 결과를 확인하지 못했습니다/)).toBeNull(),
+      expect(screen.queryByText(/가져오기 취소 요청의 처리 결과를 확인하지 못했습니다/)).toBeNull(),
     );
   });
 
@@ -1922,9 +1936,9 @@ describe("실행 결과", () => {
     );
     const user = userEvent.setup();
     openBatch(301);
-    await user.click(await screen.findByRole("button", { name: "이전 취소" }));
+    await user.click(await screen.findByRole("button", { name: "가져오기 취소" }));
     const dialog = screen.getByRole("dialog");
-    await user.click(within(dialog).getByRole("button", { name: "이전 취소" }));
+    await user.click(within(dialog).getByRole("button", { name: "가져오기 취소" }));
     expect(await screen.findByText(/취소할 수 있는 기간이 지났거나/)).not.toBeNull();
   });
 
@@ -1933,8 +1947,8 @@ describe("실행 결과", () => {
     if (batch) batch.detail.cancellableUntil = "2026-11-09T10:30:00+09:00";
     openBatch(301);
     expect(await screen.findByText("취소할 수 있는 기간이 지났습니다.")).not.toBeNull();
-    expect(screen.getByRole("button", { name: "이전 취소" }).getAttribute("aria-disabled")).toBe(
-      "true",
-    );
+    expect(
+      screen.getByRole("button", { name: "가져오기 취소" }).getAttribute("aria-disabled"),
+    ).toBe("true");
   });
 });

@@ -61,7 +61,7 @@ describe("사무소 정보", () => {
     const expected = {
       "구독·결제": "/billing",
       "데이터 내보내기": "/exports",
-      "데이터 이전": "/import",
+      "데이터 가져오기": "/import",
       "사무소 종료": "/office/close",
     };
     for (const [name, href] of Object.entries(expected)) {

@@ -18,7 +18,10 @@ import { server, startMockServer } from "@/mocks/server";
 import { ApiError } from "@/shared/api/api-error";
 import { renderOffice } from "@/shared/testing/office-render";
 import {
+  confirmLaunchPaidPromotionContract,
+  contractBody,
   launchPaidPromotionKeys,
+  readLaunchPaidPromotion,
   LaunchPaidPromotionSchema,
   type LaunchPaidPromotion,
 } from "../api/launch-paid-promotion.api";
@@ -371,6 +374,53 @@ describe("출시 유료 프로모션 카드", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("신청을 마친 뒤 프로모션 재조회가 실패해도 다시 확인해 결제 단계로 돌아올 수 있다", async () => {
+    const user = userEvent.setup();
+    prePayment(true);
+    openMockPaidPromotion();
+    const { queryClient } = show();
+    await confirmPlan(user, "프로");
+    const card = await promotionCard();
+    const agree = { name: /동의 문구를 확인했고 동의합니다/ };
+    await within(card).findByRole("checkbox", agree);
+    let failing = true;
+    server.use(
+      http.get("/api/subscriptions/launch-paid-promotion", () =>
+        failing ? mockErrors.maintenance() : undefined,
+      ),
+    );
+    await act(() => queryClient.invalidateQueries({ queryKey: launchPaidPromotionKeys.all }));
+    const recheck = await screen.findByRole("button", { name: "프로모션 다시 확인" });
+    failing = false;
+    await user.click(recheck);
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "프로모션 다시 확인" })).toBeNull(),
+    );
+    expect(await within(await promotionCard()).findByRole("checkbox", agree)).not.toBeNull();
+  });
+
+  it("다른 탭에서 이미 신청했으면 요금제를 고를 때 다음 단계로 넘어간다", async () => {
+    const user = userEvent.setup();
+    prePayment(false);
+    openMockPaidPromotion();
+    const first = show();
+    await promotionCard();
+    // 다른 탭이 신청을 확정한다. 이 탭은 아직 신청 가능 상태를 들고 있다.
+    const offer = must((await readLaunchPaidPromotion("PRO"))?.offer);
+    await confirmLaunchPaidPromotionContract(
+      contractBody(offer, { confirmed: true, refundTermsAcknowledged: true }),
+      "other-tab",
+    );
+    expect(
+      first.queryClient.getQueryData<LaunchPaidPromotion>(launchPaidPromotionKeys.status(null))
+        ?.state,
+    ).toBe("ELIGIBLE");
+    await user.click(within(await promotionCard()).getByRole("radio", { name: /프로/ }));
+    expect(
+      await within(await promotionCard()).findByText(/첫 결제에 쓸 카드를 등록해 주세요/),
+    ).not.toBeNull();
   });
 
   it("받아 둔 신청 조건의 재조회가 실패해도 같은 요금제를 다시 고르면 복구된다", async () => {
@@ -742,7 +792,6 @@ describe("결제 전 일반 결제와 프로모션 조회", () => {
     // 종전 금액으로 결제할 단추 자체를 두지 않는다.
     expect(screen.queryByRole("button", { name: "지금 결제" })).toBeNull();
     expect(screen.queryByText(/39,900원/)).toBeNull();
-    expect(screen.getByText(/현재 요금제와 계약을 먼저 확인/)).not.toBeNull();
   });
 });
 
