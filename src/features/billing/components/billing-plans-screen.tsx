@@ -4,6 +4,7 @@ import { SeatPlanPreview, UserSeatCapacity } from "./user-seat-capacity";
 import { CardRegistrationNotice } from "./card-registration-notice";
 import { FlatRateContractCard } from "./flat-rate-contract-card";
 import { FlatRateQuoteCard } from "./flat-rate-quote-card";
+import { GeneralFirstPaidGuide } from "./general-first-paid-guide";
 import { useLaunchPaidPromotion } from "./launch-paid-promotion-card";
 import { useState } from "react";
 import type { BillingPlanListResponse } from "@/lib/api/contracts/billing.schema";
@@ -15,6 +16,8 @@ import { PageHeader } from "@/shared/components/ui/page-header";
 import { TextField } from "@/shared/components/ui/text-field";
 import { formatKrw } from "@/shared/lib/format";
 import { useAcceptedQuoteId } from "../hooks/use-accepted-quote";
+import { useFlatRateContract } from "../hooks/use-flat-rate-contract";
+import { describeGeneralFirstPaid } from "../model/general-first-paid";
 import { useBillingPlans, useSubscription } from "../hooks/billing-queries";
 import { serverSplitOf, splitText } from "../model/amount-breakdown";
 import { PLAN_LABEL, isMissing } from "../model/labels";
@@ -122,6 +125,8 @@ function LegacyPlans() {
 function PlanContract() {
   const quoteId = useAcceptedQuoteId();
   const promotion = useLaunchPaidPromotion(null, true, true);
+  const canPromote = promotion.data?.enabled === true && promotion.data.state === "ELIGIBLE";
+  const contract = useFlatRateContract(quoteId, promotion.data !== undefined && !canPromote);
   if (promotion.isPending) return null;
   // 한 번 확인한 뒤의 주기 조회 실패로 작성 중인 내용을 지우지 않는다. 계약은 확정 직전에 자격을 다시 확인한다.
   if (promotion.isLoadingError) {
@@ -146,7 +151,7 @@ function PlanContract() {
       </>
     );
   }
-  if (promotion.data?.enabled && promotion.data.state === "ELIGIBLE") {
+  if (canPromote) {
     return (
       <Card title="출시 프로모션을 신청할 수 있습니다">
         <p className="mb-3 text-body text-ink">
@@ -156,8 +161,36 @@ function PlanContract() {
       </Card>
     );
   }
+  const guide = describeGeneralFirstPaid(contract.data?.generalFirstPaid);
   return (
     <>
+      {/* 계약을 확정한 뒤의 재조회가 실패해도 다음 단계를 다시 확인할 수 있게 한다. */}
+      {contract.isError ? (
+        <Card title="계약 진행 상태 확인">
+          <p role="alert" className="mb-3 text-caption text-ink-2">
+            계약 진행 상태를 불러오지 못했습니다. 다시 확인해 주세요.
+          </p>
+          <Button
+            variant="outlined"
+            size="sm"
+            isLoading={contract.isFetching}
+            onClick={() => void contract.refetch()}
+          >
+            다시 확인
+          </Button>
+        </Card>
+      ) : null}
+      {guide && !contract.isError ? (
+        <GeneralFirstPaidGuide
+          guide={guide}
+          currentPath="/billing/plans"
+          isRefreshing={contract.isFetching}
+          onRecheck={() => {
+            void contract.refetch();
+            void promotion.refetch();
+          }}
+        />
+      ) : null}
       <FlatRateQuoteCard />
       {/* 다른 견적을 수락하면 새로 시작해, 이전 견적으로 확인 중이던 확정을 보내지 않는다. */}
       <FlatRateContractCard key={quoteId ?? "none"} quoteId={quoteId} />
