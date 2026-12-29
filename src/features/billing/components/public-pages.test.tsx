@@ -454,24 +454,91 @@ describe("출시 유료 프로모션 공개 안내", () => {
     expect(screen.queryByText("신규 요금제 구매를 준비 중입니다.")).toBeNull();
   });
 
+  const NO_PROMOTION = "지금 신청할 수 있는 혜택이 있으면 여기에 표시합니다.";
+
+  /** 실제 서버처럼 마감 전에만 프로모션을 싣고, 마감 뒤에는 키 자체를 뺀다. */
+  function serveUntilDeadline(serverLagMs = 0) {
+    const calls = { count: 0, blocked: false };
+    server.use(
+      http.get("/api/public/launch-offer", () => {
+        calls.count += 1;
+        if (calls.blocked) return mockErrors.maintenance();
+        const open = Date.now() - serverLagMs < Date.parse(paid.applicationEndsAt);
+        return HttpResponse.json({
+          ...MOCK_LAUNCH_OFFER,
+          plannedGeneralPromotion: null,
+          ...(open ? { launchPaidPromotion: paid } : {}),
+        });
+      }),
+    );
+    return calls;
+  }
+
+  async function withClock(iso: string, run: () => Promise<void>) {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      vi.setSystemTime(iso);
+      await run();
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  it("마감 직후 다시 읽지 못해도 끝난 프로모션을 신청 가능으로 두지 않는다", () =>
+    withClock("2031-03-31T23:59:30+09:00", async () => {
+      const calls = serveUntilDeadline();
+      renderPublic(<PublicPricingScreen />);
+      expect(await screen.findByText("신청 가능")).not.toBeNull();
+      calls.blocked = true;
+      await act(() => vi.advanceTimersByTimeAsync(31_000));
+      expect(calls.count).toBeGreaterThan(1);
+      expect(screen.queryByText("신청 가능")).toBeNull();
+      expect(screen.getByText(NO_PROMOTION)).not.toBeNull();
+    }));
+
+  it("서버 시계가 늦어 아직 열려 있다고 하면 그대로 보이고, 닫히면 이어서 내린다", () =>
+    withClock("2031-03-31T23:59:30+09:00", async () => {
+      serveUntilDeadline(20_000);
+      renderPublic(<PublicPricingScreen />);
+      expect(await screen.findByText("신청 가능")).not.toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(32_000));
+      expect(await screen.findByText("신청 가능")).not.toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(31_000));
+      expect(await screen.findByText(NO_PROMOTION)).not.toBeNull();
+      expect(screen.queryByText("신청 가능")).toBeNull();
+    }));
+
+  it("마감 직전에 읽은 캐시로 마감 뒤 다시 들어오면 곧바로 다시 읽는다", () =>
+    withClock("2031-03-31T23:59:55+09:00", async () => {
+      const calls = serveUntilDeadline();
+      const queryClient = createQueryClient();
+      const page = () =>
+        render(
+          <QueryClientProvider client={queryClient}>
+            <PublicPricingScreen />
+          </QueryClientProvider>,
+        );
+      const first = page();
+      expect(await screen.findByText("신청 가능")).not.toBeNull();
+      first.unmount();
+      vi.setSystemTime("2031-04-01T00:00:02+09:00");
+      const before = calls.count;
+      page();
+      expect(screen.queryByText("신청 가능")).toBeNull();
+      await waitFor(() => expect(calls.count).toBe(before + 1));
+      expect(await screen.findByText(NO_PROMOTION)).not.toBeNull();
+    }));
+
   it("신청 마감을 넘겨 열어 둔 화면은 새로고침 없이 끝난 프로모션을 내린다", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       vi.setSystemTime("2031-03-31T23:59:30+09:00");
-      server.use(
-        http.get("/api/public/launch-offer", () =>
-          HttpResponse.json({
-            ...MOCK_LAUNCH_OFFER,
-            plannedGeneralPromotion: null,
-            launchPaidPromotion: Date.now() < Date.parse(paid.applicationEndsAt) ? paid : null,
-          }),
-        ),
-      );
+      serveUntilDeadline();
       renderPublic(<PublicPricingScreen />);
       const promotion = await screen.findByRole("region", { name: "출시 프로모션 안내" });
       expect(within(promotion).getByText("신청 가능")).not.toBeNull();
       await act(() => vi.advanceTimersByTimeAsync(32_000));
-      await screen.findByText("지금 신청할 수 있는 혜택이 있으면 여기에 표시합니다.");
+      await screen.findByText(NO_PROMOTION);
       expect(screen.queryByText("신청 가능")).toBeNull();
       expect(screen.queryByText(/첫 달 36,600원/)).toBeNull();
       expect(screen.queryByText(/지금은 아래 출시 프로모션으로 시작할 수 있습니다/)).toBeNull();

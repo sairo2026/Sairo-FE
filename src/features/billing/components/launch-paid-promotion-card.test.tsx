@@ -378,17 +378,44 @@ describe("출시 유료 프로모션 카드", () => {
     }
   });
 
-  it("신청 화면을 열어 둔 채 마감이 지나면 신청 단추가 새로고침 없이 사라진다", async () => {
+  it("신청을 확정하기 직전에 마감이 지나면 확정하지 못하고, 다시 확인되면 카드가 사라진다", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
       prePayment(false);
-      openMockPaidPromotion(Date.now(), { applicationEndsAtMs: Date.now() + 40_000 });
+      const endsAt = Math.ceil(Date.now() / 1000) * 1000 + 60_000;
+      openMockPaidPromotion(Date.now(), { applicationEndsAtMs: endsAt });
+      let delayed = false;
+      server.use(
+        http.get("/api/subscriptions/launch-paid-promotion", () => {
+          if (Date.now() < endsAt) return undefined;
+          if (delayed) return mockErrors.maintenance();
+          setMockPaidPromotion({ policyStatus: "CLOSED" });
+          return undefined;
+        }),
+      );
       show();
-      await promotionCard();
-      setMockPaidPromotion({ policyStatus: "CLOSED" });
-      await act(() => vi.advanceTimersByTimeAsync(20_000));
-      expect(screen.queryByRole("heading", { name: "출시 프로모션" })).not.toBeNull();
-      await act(() => vi.advanceTimersByTimeAsync(23_000));
+      const card = await promotionCard();
+      await user.click(
+        within(card).getByRole("radio", { name: (label) => label.startsWith("프로") }),
+      );
+      await within(card).findByText("신청 확정 문구");
+      await user.click(
+        within(card).getByRole("checkbox", { name: /신청 확정 문구를 확인했습니다/ }),
+      );
+      const confirm = () =>
+        within(card).queryByRole("button", {
+          name: "이 요금제로 신청 확정",
+        }) as HTMLButtonElement | null;
+      expect(confirm()?.disabled).toBe(false);
+
+      delayed = true;
+      await act(() => vi.advanceTimersByTimeAsync(Math.max(endsAt - Date.now(), 0) + 500));
+      expect(within(card).getByText("신청 마감 확인 중")).not.toBeNull();
+      expect(confirm()?.disabled ?? true).toBe(true);
+
+      delayed = false;
+      await user.click(within(card).getByRole("button", { name: "신청 상태 다시 확인" }));
       await waitFor(() =>
         expect(screen.queryByRole("heading", { name: "출시 프로모션" })).toBeNull(),
       );

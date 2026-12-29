@@ -42,6 +42,7 @@ import type {
 } from "../api/launch-paid-promotion.api";
 import type { SubscriptionCurrent } from "../api/wire";
 import { billingKeys, isPaymentInFlight, usePublicLaunchOffer } from "../hooks/billing-queries";
+import { boundaryRefetchOptions, useUnverifiedDeadline } from "../hooks/promotion-boundary";
 import { cardLabel } from "../model/card-issuer";
 import { PLAN_LABEL } from "../model/labels";
 import {
@@ -51,7 +52,7 @@ import {
   promotionErrorCopy,
   promotionUnavailableCopy,
 } from "../model/launch-paid-promotion-copy";
-import { promotionBoundaryDelay, refetchAfterBoundary } from "../model/launch-offer-state";
+import { promotionBoundaryDelay } from "../model/promotion-boundary";
 import { amountWithSplitText, resolveAmountSplit, serverSplitOf } from "../model/amount-breakdown";
 import { promotionDate, promotionLastDay } from "./paid-promotion-summary";
 import { PurchasePolicyLinks } from "./purchase-policy-links";
@@ -82,12 +83,14 @@ export function useLaunchPaidPromotion(
       if (data?.state === "PAYMENT_VERIFYING") return VERIFYING_POLL_MS;
       // 한 번 읽은 뒤의 일시적인 실패로 멈추지 않는다. 처음부터 읽지 못했으면 data가 없어 되풀이하지 않는다.
       const closed = data === null || (data?.state === "NOT_AVAILABLE" && !data.contract);
-      if (awaitOpening && closed) return OPENING_POLL_MS;
+      // 신청이 끝난 프로모션은 다시 열리기를 기다리지 않는다.
+      if (awaitOpening && closed && data?.unavailableReason !== "APPLICATION_CLOSED") {
+        return OPENING_POLL_MS;
+      }
       // 신청 마감이나 첫 결제 기한을 넘겨 열어 둔 화면에 끝난 조건의 신청·결제 단추가 남지 않게 한다.
       return promotionBoundaryDelay(promotionDeadlines(data), new Date().getTime());
     },
-    refetchOnWindowFocus: ({ state: { data, dataUpdatedAt } }) =>
-      refetchAfterBoundary(promotionDeadlines(data), dataUpdatedAt, new Date().getTime()),
+    ...boundaryRefetchOptions<LaunchPaidPromotion | null>(promotionDeadlines),
   });
 }
 
@@ -1186,16 +1189,20 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
   const query = useLaunchPaidPromotion(null);
   const refresh = useRefreshPromotion();
   const data = visibleLaunchPaidPromotion(query.data);
+  const isUnverified = useUnverifiedDeadline(data?.policy?.applicationEndsAt, query.dataUpdatedAt);
   if (!data) return null;
   const { contract, schedule } = data;
   const state = data.unavailableReason === "CLOSED_BY_REFUND" ? "NOT_AVAILABLE" : data.state;
   const withdrawn = Boolean(contract?.withdrawnAt);
   const renewalPending = Boolean(schedule?.confirmed && schedule.renewalConsentRecorded === false);
+  const checkingDeadline = state === "ELIGIBLE" && isUnverified;
   const badgeLabel = withdrawn
     ? "신청 철회"
-    : state === "NORMAL_BILLING" && renewalPending
-      ? "정상 요금 전환 동의 미완료"
-      : STATE_LABEL[state];
+    : checkingDeadline
+      ? "신청 마감 확인 중"
+      : state === "NORMAL_BILLING" && renewalPending
+        ? "정상 요금 전환 동의 미완료"
+        : STATE_LABEL[state];
   const canWithdraw =
     subscription.status === "PRE_PAYMENT" &&
     contract !== null &&
@@ -1242,10 +1249,22 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
         {state === "ELIGIBLE" || state === "CARD_REQUIRED" || state === "READY_FOR_CONSENT" ? (
           <PaymentEmailNotice />
         ) : null}
+        {checkingDeadline ? (
+          <div className="flex flex-col items-start gap-3">
+            <p role="status" className="text-body text-ink">
+              신청 마감 시각이 지나 신청할 수 있는지 다시 확인하고 있습니다.
+            </p>
+            <Button variant="outlined" size="sm" onClick={() => void refresh()}>
+              신청 상태 다시 확인
+            </Button>
+          </div>
+        ) : null}
         {state === "ELIGIBLE" ? (
           <EligibleStep
             data={data}
-            current={query.isSuccess && query.fetchStatus === "idle" && data.enabled}
+            current={
+              query.isSuccess && query.fetchStatus === "idle" && data.enabled && !checkingDeadline
+            }
           />
         ) : null}
         {state !== "ELIGIBLE" &&
