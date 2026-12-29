@@ -497,6 +497,20 @@ describe("희망조건", () => {
   it("후보 매물에서 고객과 매물을 채운 방문 조율과 업무를 바로 만든다", async () => {
     const bodies: unknown[] = [];
     server.use(
+      // 새 업무의 기본 담당자는 내 소속 정보에서 온다.
+      http.get("/api/memberships/me", () =>
+        HttpResponse.json({
+          membershipId: 1,
+          officeId: 12,
+          officeName: "사이로 공인중개사사무소",
+          role: "OWNER",
+          status: "APPROVED",
+          requestSource: "REQUEST",
+          createdAt: "2026-11-10T09:00:00+09:00",
+          updatedAt: "2026-11-10T09:00:00+09:00",
+          version: 1,
+        }),
+      ),
       http.post("/api/tasks", async ({ request }) => {
         bodies.push(await request.clone().json());
         return undefined;
@@ -524,6 +538,7 @@ describe("희망조건", () => {
     expect(bodies).toEqual([
       expect.objectContaining({
         title: "매물 안내 전화",
+        assigneeMembershipId: 1,
         relatedCustomerId: 301,
         relatedPropertyId: propertyId,
       }),
