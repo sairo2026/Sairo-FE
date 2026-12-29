@@ -15,12 +15,20 @@ import type { WorkAction, WorkOutcome } from "../model/work-scope";
 import { homeKeys, useMyMembership } from "./home-queries";
 import { useTaskLookup } from "./work-sharing-queries";
 
-/** 공유 업무 API를 제공하는 서버에서, 대표와 직원에게만 공유 업무 기능을 연다. */
-export function useCanShareWork(): boolean {
+/**
+ * 공유 업무 API를 제공하는 서버에서, 대표와 직원에게만 공유 업무 기능을 연다.
+ * 확인에 실패하면 버튼이 말없이 사라지지 않도록 오류와 다시 확인할 방법을 함께 돌려준다.
+ */
+function useWorkSharing() {
   const { role } = useOfficeAccess();
   const allowed = role === "OWNER" || role === "AGENT";
   const availability = useLaunchAvailability({ enabled: allowed });
-  return allowed && availability.isSuccess && availability.data.workSharingAvailable === true;
+  return {
+    canShare: allowed && availability.isSuccess && availability.data.workSharingAvailable === true,
+    availabilityError: allowed && availability.isError ? availability.error : null,
+    isChecking: availability.isFetching,
+    recheck: () => void availability.refetch(),
+  };
 }
 
 /**
@@ -33,7 +41,7 @@ export function useWorkActions(
 ) {
   const queryClient = useQueryClient();
   const { role, isReadOnly } = useOfficeAccess();
-  const canShare = useCanShareWork();
+  const { canShare, availabilityError, isChecking, recheck } = useWorkSharing();
   const targets = canShare ? rows.filter(needsWorkLookup) : [];
   const lookup = useTaskLookup(targets, canShare);
   const me = useMyMembership(canShare && targets.length > 0);
@@ -104,6 +112,9 @@ export function useWorkActions(
 
   return {
     canShare,
+    availabilityError,
+    isChecking,
+    recheck,
     lookupOf,
     actionsOf,
     run,

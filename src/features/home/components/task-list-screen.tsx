@@ -13,7 +13,9 @@ import { PageHeader } from "@/shared/components/ui/page-header";
 import { SearchField } from "@/shared/components/ui/search-field";
 import { formatSeoulDate } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { ApiError } from "@/shared/api/client";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
+import { WaitButton } from "@/shared/components/feedback/wait-button";
 import { MemberSelectField } from "@/shared/components/ui/member-select-field";
 import { isFreshQuery } from "@/shared/lib/query-fresh";
 import { settleFocus } from "@/shared/lib/settle-focus";
@@ -283,6 +285,26 @@ export function TaskListScreen({ preset = NO_PRESET }: { preset?: TaskListPreset
             구성원 목록 다시 불러오기
           </button>
         </FormAlert>
+      ) : null}
+      {work.availabilityError ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-line bg-surface px-4 py-3 text-caption text-ink">
+          <p role="alert">
+            공유 업무를 쓸 수 있는지 확인하지 못해 공유 업무 만들기·맡기·반납·회수를 잠시 쓸 수
+            없습니다.
+          </p>
+          <WaitButton
+            waitSeconds={
+              work.availabilityError instanceof ApiError
+                ? (work.availabilityError.retryAfterSeconds ?? 0)
+                : 0
+            }
+            error={work.availabilityError}
+            busy={work.isChecking}
+            label="다시 확인"
+            busyLabel="확인 중"
+            onClick={work.recheck}
+          />
+        </div>
       ) : null}
       {work.isFailed ? (
         <FormAlert>

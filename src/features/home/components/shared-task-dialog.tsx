@@ -18,6 +18,7 @@ import { fieldErrorMap, isApiCode } from "@/shared/lib/api-messages";
 import { isFreshQuery } from "@/shared/lib/query-fresh";
 import {
   blockHeldKeyRepeat,
+  isDecidedRejection,
   isWriteOutcomeUnknown,
   withWriteReference,
 } from "@/shared/lib/write-outcome";
@@ -58,8 +59,9 @@ export function SharedTaskDialog({ onClose, onCreated }: SharedTaskDialogProps) 
   const [selected, setSelected] = useState<number[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string>();
-  // 응답을 받지 못해 만들어졌는지 모르는 상태. 같은 키로 같은 내용만 다시 보내도록 입력을 잠근다.
-  const [isUnconfirmed, setIsUnconfirmed] = useState(false);
+  // 만들어졌는지 모르는 요청. 같은 키로 같은 내용만 다시 보내도록 입력을 잠근다.
+  const [unconfirmed, setUnconfirmed] = useState<SharedTaskCreateRequest | null>(null);
+  const isUnconfirmed = unconfirmed !== null;
   const [epoch] = useState(() => readTabPrincipalEpoch("member"));
   const keys = useIdempotencyKeyHolder();
   const saving = useRef(false);
@@ -101,10 +103,12 @@ export function SharedTaskDialog({ onClose, onCreated }: SharedTaskDialogProps) 
       await queryClient.invalidateQueries({ queryKey: homeKeys.all });
       onClose();
     },
-    onError: (error) => {
+    onError: (error, request) => {
       if (epoch !== readTabPrincipalEpoch("member")) return;
-      if (isWriteOutcomeUnknown(error)) {
-        setIsUnconfirmed(true);
+      // 서버는 권한과 요청 횟수를 먼저 보므로, 다시 확인하다 거절되어도 처음 요청이 실패했다는 뜻은 아니다.
+      const isStillUnknown = isUnconfirmed && !isDecidedRejection(error);
+      if (isWriteOutcomeUnknown(error) || isStillUnknown) {
+        setUnconfirmed(request);
         setFormError(
           withWriteReference(
             "만들어졌는지 확인하지 못했습니다. 아래 ‘다시 확인’을 누르면 같은 업무가 두 번 만들어지지 않습니다.",
@@ -115,7 +119,7 @@ export function SharedTaskDialog({ onClose, onCreated }: SharedTaskDialogProps) 
         return;
       }
       keys.discard();
-      setIsUnconfirmed(false);
+      setUnconfirmed(null);
       const { membershipIds, participantMembershipIds, ...fields } = fieldErrorMap(error);
       const rejected = membershipIds ?? participantMembershipIds;
       const memberGone = isApiCode(error, "RESOURCE_NOT_FOUND");
@@ -147,6 +151,12 @@ export function SharedTaskDialog({ onClose, onCreated }: SharedTaskDialogProps) 
     if (saving.current || isReadOnly) return;
     if (epoch !== readTabPrincipalEpoch("member")) {
       setFormError("로그인한 계정이 바뀌었습니다. 창을 닫고 화면을 새로 열어 주세요.");
+      return;
+    }
+    if (unconfirmed) {
+      saving.current = true;
+      setFormError(undefined);
+      save.mutate(unconfirmed);
       return;
     }
     // 담당자는 서버가 만든 사람으로 정하므로 입력 검사에서만 채워 둔다.
@@ -187,7 +197,7 @@ export function SharedTaskDialog({ onClose, onCreated }: SharedTaskDialogProps) 
             onClick={submit}
             onKeyDown={blockHeldKeyRepeat}
             isLoading={busy}
-            disabled={isReadOnly || !ready || isAlone}
+            disabled={isReadOnly || (!isUnconfirmed && (!ready || isAlone))}
           >
             {isUnconfirmed ? "다시 확인" : "공유 업무 만들기"}
           </Button>
@@ -214,6 +224,22 @@ export function SharedTaskDialog({ onClose, onCreated }: SharedTaskDialogProps) 
           disabled={locked}
           maxLength={100}
         />
+        {/* 결과를 모르는 동안 아래 입력은 잠기므로 다시 불러오기는 잠기는 영역 밖에 둔다. */}
+        {failed ? (
+          <p role="alert" className="text-caption text-status-danger-text">
+            구성원 목록을 불러오지 못했습니다.{" "}
+            <button
+              type="button"
+              className="underline clickable-link"
+              onClick={() => {
+                void members.refetch();
+                void me.refetch();
+              }}
+            >
+              다시 불러오기
+            </button>
+          </p>
+        ) : null}
         <fieldset
           disabled={locked}
           aria-describedby={errors.participants ? participantsErrorId : undefined}
@@ -222,21 +248,7 @@ export function SharedTaskDialog({ onClose, onCreated }: SharedTaskDialogProps) 
           <legend className="mb-2 text-caption font-semibold text-ink">
             함께 맡을 사람 {selected.length}명 선택
           </legend>
-          {failed ? (
-            <p role="alert" className="text-caption text-status-danger-text">
-              구성원 목록을 불러오지 못했습니다.{" "}
-              <button
-                type="button"
-                className="underline clickable-link"
-                onClick={() => {
-                  void members.refetch();
-                  void me.refetch();
-                }}
-              >
-                다시 불러오기
-              </button>
-            </p>
-          ) : !ready ? (
+          {failed ? null : !ready ? (
             <p role="status" className="text-caption text-ink-2">
               구성원 목록을 불러오고 있습니다.
             </p>
