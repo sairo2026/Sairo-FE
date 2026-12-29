@@ -47,6 +47,8 @@ const MoveResultSchema = z.object({
   /** 서버가 새 결과를 더할 수 있어 문자열로 받고, 모르는 값은 넘기지 못한 것으로 본다. */
   result: z.string(),
   version: z.number().nullable(),
+  /** 고객·매물·계약의 매물·방문의 고객 이름이나 업무 제목. 이름이 없으면 null이고 이전 서버는 보내지 않는다. */
+  title: z.string().nullable().optional(),
 });
 export type MoveResult = z.infer<typeof MoveResultSchema>;
 

@@ -22,6 +22,7 @@ import {
 import {
   HANDOVER_KEY_TTL_MS,
   clearUnconfirmedHandovers,
+  rememberUnconfirmedTransfer,
 } from "@/shared/session/unconfirmed-handover";
 import { renderOffice } from "@/shared/testing/office-render";
 import { createTransferJob, runTransfer } from "../model/work-transfer";
@@ -241,21 +242,85 @@ describe("업무 골라 넘기기", () => {
     expect(screen.getByRole("button", { name: "결과 다시 확인" })).not.toBeNull();
   });
 
-  it("휴가 위임으로 맡길 수 없다는 거절은 고른 업무를 남기고 알린다", async () => {
-    server.use(
-      http.post(TRANSFER_PATH, () =>
-        errorResponse(409, "INVALID_TRANSITION", "현재 상태에서 할 수 없는 작업입니다."),
-      ),
-    );
+  async function delegateBothCustomers() {
     const user = await openTransfer();
-    await user.click(screen.getByLabelText("김수요"));
+    await user.click(screen.getByLabelText("불러온 고객 2건 모두 고르기"));
     await chooseReceiver(user);
     await user.click(screen.getByLabelText("휴가 동안 맡기기"));
     fireEvent.change(screen.getByLabelText(/돌려받을 날/), { target: { value: "2099-01-10" } });
     await user.click(screen.getByRole("button", { name: "고른 업무 맡기기" }));
     await confirmWith(user, "맡기기");
-    expect(await screen.findByText(/휴가 위임으로 맡길 수 없습니다/)).not.toBeNull();
-    expect(screen.getByText("고른 업무: 고객 1건")).not.toBeNull();
+  }
+
+  function setUnreturnable(targetIds: readonly number[]) {
+    setMockTransferState({
+      items: getMockTransferState().items.map((item) =>
+        targetIds.includes(item.targetId) ? { ...item, returnable: false } : item,
+      ),
+    });
+  }
+
+  it("돌려받을 수 없는 업무만 빼고 나머지는 휴가 위임으로 맡긴다", async () => {
+    setUnreturnable([302]);
+    await delegateBothCustomers();
+    expect(
+      await screen.findByText(/김대표님에게 1건을 맡겼습니다\. 1건은 그대로 있습니다/),
+    ).not.toBeNull();
+    const failures = screen.getByRole("region", { name: "넘기지 못한 업무" });
+    expect(within(failures).getByText("고객 · 박법인")).not.toBeNull();
+    expect(within(failures).getByText(/돌려받을 수 없어 맡기지 않았습니다/)).not.toBeNull();
+    expect(screen.getByRole("link", { name: "휴가 위임 보기" })).not.toBeNull();
+    expect(getMockTransferState().delegations.map((item) => item.total)).toEqual([1]);
+  });
+
+  it("모두 돌려받을 수 없으면 휴가 위임이 만들어졌다고 하지 않는다", async () => {
+    setUnreturnable([301, 302]);
+    await delegateBothCustomers();
+    expect(
+      await screen.findByText(/휴가 위임을 만들지 않았습니다\. 2건은 그대로 있습니다/),
+    ).not.toBeNull();
+    expect(screen.queryByText(/맡겼습니다/)).toBeNull();
+    expect(screen.queryByRole("link", { name: "휴가 위임 보기" })).toBeNull();
+    expect(getMockTransferState().delegations).toEqual([]);
+  });
+
+  it("요청 전체가 거절되면 고른 업무를 남기고 알린다", async () => {
+    server.use(
+      http.post(TRANSFER_PATH, () =>
+        errorResponse(409, "INVALID_TRANSITION", "현재 상태에서 할 수 없는 작업입니다."),
+      ),
+    );
+    await delegateBothCustomers();
+    expect(await screen.findByRole("alert")).not.toBeNull();
+    expect(screen.getByText("고른 업무: 고객 2건")).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "결과 다시 확인" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "휴가 위임 보기" })).toBeNull();
+  });
+
+  it("새로고침한 뒤 확인한 결과에도 서버가 준 이름을 보이고, 이름이 없으면 종류만 보인다", async () => {
+    setMockTransferState({
+      items: getMockTransferState().items.map((item) => {
+        if (item.targetId === 301) return { ...item, assignee: 4 };
+        return item.targetId === 302 ? { ...item, assignee: 4, title: null } : item;
+      }),
+    });
+    const job = createTransferJob({
+      toMembershipId: 1,
+      returnOn: null,
+      items: [301, 302].map((targetId) => ({
+        targetType: "CUSTOMER" as const,
+        targetId,
+        title: null,
+        version: 1,
+      })),
+    });
+    rememberUnconfirmedTransfer(OWNER, 2, job);
+    const user = userEvent.setup();
+    renderOffice(<WorkTransferScreen membershipId={2} />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "결과 다시 확인" }));
+    const failures = await screen.findByRole("region", { name: "넘기지 못한 업무" });
+    expect(within(failures).getByText("고객 · 김수요")).not.toBeNull();
+    expect(within(failures).getByText("고객")).not.toBeNull();
   });
 
   it("대표가 아니면 열 수 없고, 기능이 꺼진 서버의 구성원 상세는 그대로다", async () => {
@@ -329,8 +394,66 @@ describe("휴가 위임 돌려받기", () => {
     await confirmWith(user, "돌려받기");
     expect(await screen.findByText("1건을 돌려받았습니다.")).not.toBeNull();
     const left = screen.getByRole("region", { name: "돌아오지 않은 업무" });
-    expect(within(left).getByText(/고객 1건: 그사이 담당자가 다른 사람으로 바뀌어/)).not.toBeNull();
+    expect(within(left).getByText("고객 · 손님 2")).not.toBeNull();
+    expect(within(left).getByText(/그사이 담당자가 다른 사람으로 바뀌어/)).not.toBeNull();
     expect(await screen.findByText("맡긴 업무가 없습니다")).not.toBeNull();
+  });
+
+  it("이름이 오지 않은 업무는 종류와 건수로 보인다", async () => {
+    const items = customers(2, 4).map((item) => ({ ...item, title: null }));
+    setMockTransferState({ items, delegations: [delegationOf(items)] });
+    const user = userEvent.setup();
+    renderOffice(<DelegationsScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: /돌려받기/ }));
+    await confirmWith(user, "돌려받기");
+    expect(await screen.findByText("돌아온 업무가 없습니다.")).not.toBeNull();
+    const left = screen.getByRole("region", { name: "돌아오지 않은 업무" });
+    expect(within(left).getByText("고객 2건")).not.toBeNull();
+  });
+
+  it("역할이 바뀌어 하나도 돌려받을 수 없으면 까닭을 알리고 위임을 남긴다", async () => {
+    const items = customers(1, 1).map((item) => ({ ...item, returnable: false }));
+    setMockTransferState({ items, delegations: [delegationOf(items)] });
+    const user = userEvent.setup();
+    renderOffice(<DelegationsScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: /돌려받기/ }));
+    await confirmWith(user, "돌려받기");
+    expect(await screen.findByText(/원래 담당자의 상태나 역할이 바뀌어/)).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "결과 다시 확인" })).toBeNull();
+    expect(screen.getByRole("button", { name: /돌려받기/ })).not.toBeNull();
+  });
+
+  it("돌려받지 못한 업무가 계속 남으면 같은 요청을 되풀이하지 않는다", async () => {
+    const items = customers(2, 1);
+    setMockTransferState({ items, delegations: [delegationOf(items)] });
+    let calls = 0;
+    server.use(
+      http.post(RETURN_PATH, () => {
+        calls += 1;
+        return HttpResponse.json({
+          moved: 0,
+          failed: 1,
+          remaining: 1,
+          status: "ACTIVE",
+          items: [
+            {
+              targetType: "CUSTOMER",
+              targetId: 1000,
+              result: "NOT_RETURNABLE",
+              version: null,
+              title: "손님 1",
+            },
+          ],
+        });
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<DelegationsScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: /돌려받기/ }));
+    await confirmWith(user, "돌려받기");
+    expect(await screen.findByText(/아직 1건이 남아 있습니다/)).not.toBeNull();
+    expect(screen.getAllByText("고객 · 손님 1")).toHaveLength(1);
+    expect(calls).toBe(2);
   });
 
   it("100건이 넘으면 묶음마다 새 키로 남은 업무가 없을 때까지 보낸다", async () => {

@@ -34,6 +34,8 @@ import {
   describeUnknownResult,
   isMoved,
   isTransferExpired,
+  itemKey,
+  itemTitle,
   resultText,
 } from "../model/work-transfer";
 
@@ -44,21 +46,43 @@ const MAX_BATCHES = 200;
 
 /** 결과를 모르는 요청. 같은 키로 다시 보내면 같은 묶음을 두 번 처리하지 않는다. */
 type Attempt = { delegationId: number; key: string; sentAt: number };
-type Notice = { tone: "info" | "error"; text: string; leftBehind: string[] };
+type LeftBehind = { key: string; title: string; reason: string };
+type Notice = { tone: "info" | "error"; text: string; leftBehind: LeftBehind[] };
 
 function nameOf(name: string | null): string {
   return name ? `${name}님` : "이전 구성원";
 }
 
-/** 돌아오지 않은 업무를 까닭별로 센다. 서버는 번호만 주므로 이름은 보일 수 없다. */
-function describeLeftBehind(failures: readonly MoveResult[]): string[] {
-  const reasons = [...new Set(failures.map((item) => item.result))];
-  return reasons.map((reason) => {
-    const items = failures.filter((item) => item.result === reason);
-    const text =
-      reason === "ALREADY_ASSIGNED" ? "이미 원래 담당자가 맡고 있습니다." : resultText(reason);
-    return `${countText(items) || `${items.length}건`}: ${text}`;
-  });
+function reasonOf(result: string): string {
+  if (result === "ALREADY_ASSIGNED") return "이미 원래 담당자가 맡고 있습니다.";
+  if (result === "NOT_RETURNABLE") {
+    return "원래 담당자가 지금은 맡을 수 없어 그대로 두었습니다.";
+  }
+  return resultText(result);
+}
+
+/** 이름을 아는 업무는 하나씩 보이고, 이름이 없는 업무는 까닭별로 종류와 건수만 보인다. */
+function describeLeftBehind(failures: readonly MoveResult[]): LeftBehind[] {
+  // 돌아오지 못하고 남은 업무는 다음 묶음의 결과에 다시 올 수 있다.
+  const items = [...new Map(failures.map((item) => [itemKey(item), item])).values()];
+  const unnamed = items.filter((item) => !item.title);
+  return [
+    ...items
+      .filter((item) => item.title)
+      .map((item) => ({
+        key: itemKey(item),
+        title: itemTitle(item.targetType, item.title),
+        reason: reasonOf(item.result),
+      })),
+    ...[...new Set(unnamed.map((item) => item.result))].map((result) => {
+      const same = unnamed.filter((item) => item.result === result);
+      return {
+        key: result,
+        title: countText(same) || `${same.length}건`,
+        reason: reasonOf(result),
+      };
+    }),
+  ];
 }
 
 /** 휴가 동안 맡긴 업무의 목록과 돌려받기. 대표만 쓸 수 있다. */
@@ -108,7 +132,7 @@ function DelegationsBody() {
     let attempt = first;
     let isRetry = isRecheck;
     let moved = 0;
-    let remaining = 0;
+    let remaining = Number.POSITIVE_INFINITY;
     let failure: { error: unknown; isUnknown: boolean } | undefined;
     let isExpired = false;
     const failures: MoveResult[] = [];
@@ -121,10 +145,12 @@ function DelegationsBody() {
       }
       try {
         const response = await returnDelegation(attempt.delegationId, attempt.key);
+        // 돌아올 수 없는 업무만 남으면 더 보내도 줄지 않는다.
+        const isStuck = response.moved === 0 && response.remaining >= remaining;
         moved += response.moved;
         remaining = response.remaining;
         failures.push(...response.items.filter((item) => !isMoved(item)));
-        if (remaining <= 0) break;
+        if (remaining <= 0 || isStuck) break;
         attempt = { ...attempt, key: createRequestId(), sentAt: new Date().getTime() };
         isRetry = false;
       } catch (error) {
@@ -159,7 +185,7 @@ function DelegationsBody() {
       });
     } else if (failure) {
       const reason = isApiStatus(failure.error, 409)
-        ? "이미 모두 돌려받았거나 원래 담당자가 지금은 업무를 맡을 수 없습니다. 목록과 구성원 상태를 확인해 주세요."
+        ? "이미 모두 돌려받았거나, 원래 담당자의 상태나 역할이 바뀌어 남은 업무를 돌려받을 수 없습니다. 목록과 구성원 상세를 확인해 주세요."
         : describeOfficeError(failure.error, "돌려받지 못했습니다. 다시 시도해 주세요.");
       setNotice({ tone: "error", text: `${done} ${reason}`.trim(), leftBehind });
     } else {
@@ -211,9 +237,11 @@ function DelegationsBody() {
               className="rounded-control border border-line bg-white p-4"
             >
               <h2 className="text-body font-semibold text-ink">돌아오지 않은 업무</h2>
-              <ul className="mt-2 flex flex-col gap-1 text-caption text-ink-2">
-                {notice.leftBehind.map((text) => (
-                  <li key={text}>{text}</li>
+              <ul className="mt-2 flex max-h-72 flex-col gap-1 overflow-y-auto text-caption text-ink-2">
+                {notice.leftBehind.map((item) => (
+                  <li key={item.key} className="min-w-0 break-words">
+                    <span className="font-semibold text-ink">{item.title}</span> {item.reason}
+                  </li>
                 ))}
               </ul>
             </section>

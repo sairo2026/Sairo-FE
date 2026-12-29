@@ -36,6 +36,9 @@ const RESULT_TEXT: Record<string, string> = {
   CLOSED: "보관·완료되었거나 이미 끝났습니다.",
   NOT_TRANSFERABLE: "담당을 바꿀 수 없는 항목입니다.",
   NOT_FOUND: "삭제되었거나 찾을 수 없습니다.",
+  // 휴가 위임에서만 오고, 이 항목만 빠지고 나머지는 맡겨진다.
+  NOT_RETURNABLE:
+    "나중에 원래 담당자가 돌려받을 수 없어 맡기지 않았습니다. 넘기려면 ‘완전히 넘기기’를 이용해 주세요.",
 };
 
 export function resultText(result: string): string {
@@ -52,6 +55,11 @@ export function itemKey(item: { targetType: string; targetId: number }): string 
 
 export function kindLabel(targetType: string): string {
   return TRANSFER_KIND_LABEL[targetType as TransferKind] ?? "업무";
+}
+
+/** '고객 · 김수요'처럼 이름을 붙이고, 이름을 모르면 종류만 보인다. */
+export function itemTitle(targetType: string, title: string | null | undefined): string {
+  return title ? `${kindLabel(targetType)} · ${title}` : kindLabel(targetType);
 }
 
 /** '고객 2건, 방문 1건'처럼 종류별로 센다. */

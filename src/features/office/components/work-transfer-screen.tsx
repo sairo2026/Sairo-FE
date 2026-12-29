@@ -42,7 +42,7 @@ import type { TransferJob } from "@/shared/session/unconfirmed-handover";
 import { transferWork } from "../api/work-transfer.api";
 import { useUnconfirmedTransfer } from "../hooks/use-unconfirmed-transfer";
 import { transferKeys, useTransferItems, useTransferPreview } from "../hooks/work-transfer-queries";
-import { describeOfficeError, isApiCode, isApiStatus } from "../model/messages";
+import { describeOfficeError, isApiCode } from "../model/messages";
 import {
   DELEGATIONS_PATH,
   TRANSFER_KIND_LABEL,
@@ -52,7 +52,7 @@ import {
   describeUnknownResult,
   isTransferExpired,
   itemKey,
-  kindLabel,
+  itemTitle,
   resultText,
   runTransfer,
   seoulDateAfter,
@@ -109,7 +109,7 @@ function TransferBody({ preview }: { preview: TransferPreviewResponse }) {
   // 화면을 열어 둔 채 기간이 지난 것을 누른 순간 알게 된 요청의 키.
   const [expiredKey, setExpiredKey] = useState<string>();
   const [epoch] = useState(() => readTabPrincipalEpoch("member"));
-  // 결과에는 번호만 오므로 고른 항목의 이름을 기억해 두었다가 안내에 쓴다.
+  // 고를 때와 응답에서 받은 이름을 기억해 두었다가 안내에 쓴다. 저장소에는 남기지 않는다.
   const titles = useRef(new Map<string, string>());
   const sending = useRef(false);
   const messageRef = useRef<HTMLDivElement>(null);
@@ -157,16 +157,21 @@ function TransferBody({ preview }: { preview: TransferPreviewResponse }) {
     const receiver = receiverOf(job.toMembershipId);
     const verb = job.mode === "LEAVE" ? "맡겼습니다" : "넘겼습니다";
     const failed = job.failures.length > 0 ? ` ${job.failures.length}건은 그대로 있습니다.` : "";
+    // 하나도 맡기지 못하면 서버는 위임을 만들지 않는다.
+    const none =
+      job.mode === "LEAVE"
+        ? "맡긴 업무가 없어 휴가 위임을 만들지 않았습니다."
+        : "담당이 바뀐 업무가 없습니다.";
     return {
       text:
         job.moved > 0
           ? `${receiver}에게 ${job.moved}건을 ${verb}.${failed}`
-          : `담당이 바뀐 업무가 없습니다.${failed}`,
+          : `${none}${failed}`,
       isLeave: job.mode === "LEAVE" && job.moved > 0,
       needsReschedule: job.needsReschedule,
       failures: job.failures.map((item) => ({
         key: itemKey(item),
-        title: `${kindLabel(item.targetType)} · ${titles.current.get(itemKey(item)) ?? "이름을 다시 확인해 주세요"}`,
+        title: itemTitle(item.targetType, titles.current.get(itemKey(item))),
         reason: resultText(item.result),
       })),
     };
@@ -229,10 +234,6 @@ function TransferBody({ preview }: { preview: TransferPreviewResponse }) {
       setError(
         "나눠 맡기는 사이 이 휴가 위임이 끝나 남은 업무를 맡기지 못했습니다. 남은 업무를 확인한 뒤 다시 맡겨 주세요.",
       );
-    } else if (job.mode === "LEAVE" && (isApiStatus(caught, 409) || isApiStatus(caught, 400))) {
-      setError(
-        "고른 업무를 휴가 위임으로 맡길 수 없습니다. 나중에 돌려받을 수 없는 업무가 들어 있을 수 있으니 고른 업무를 줄이거나 ‘완전히 넘기기’를 이용해 주세요.",
-      );
     } else {
       setError(describeOfficeError(caught, "고른 업무를 넘기지 못했습니다. 다시 시도해 주세요."));
     }
@@ -261,7 +262,14 @@ function TransferBody({ preview }: { preview: TransferPreviewResponse }) {
       fromMembershipId: fromId,
       job,
       isRecheck,
-      send: transferWork,
+      send: async (request, key) => {
+        const response = await transferWork(request, key);
+        // 새로고침한 뒤 확인한 결과에도 이름을 붙인다.
+        for (const item of response.items) {
+          if (item.title) titles.current.set(itemKey(item), item.title);
+        }
+        return response;
+      },
       remember: (next) => rememberUnconfirmedTransfer(principal, fromId, next),
       isSameAccount: () => epoch === readTabPrincipalEpoch("member"),
     });

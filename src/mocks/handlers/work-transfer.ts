@@ -20,6 +20,8 @@ export type MockTransferItem = {
   title: string | null;
   version: number;
   assignee: number;
+  /** false면 원래 담당자가 돌려받을 수 없는 업무라 휴가 위임에서 이 항목만 빠진다. */
+  returnable?: boolean;
 };
 
 type MockDelegation = Delegation & { items: { targetType: TransferKind; targetId: number }[] };
@@ -70,6 +72,7 @@ function move(
   ref: { targetType: string; targetId: number; version?: number },
   from: number,
   to: number,
+  isLeave = false,
 ) {
   const found = state.items.find(
     (item) => item.targetType === ref.targetType && item.targetId === ref.targetId,
@@ -79,8 +82,10 @@ function move(
     targetId: ref.targetId,
     result,
     version,
+    title: found?.title ?? null,
   });
   if (!found) return line("NOT_FOUND", null);
+  if (isLeave && found.returnable === false) return line("NOT_RETURNABLE", null);
   if (found.assignee === to) return line("ALREADY_ASSIGNED", found.version);
   if (found.assignee !== from) return line("ASSIGNEE_CHANGED", found.version);
   if (ref.version !== undefined && ref.version !== found.version) {
@@ -172,7 +177,7 @@ export const workTransferHandlers = [
       if (delegationId !== null && current?.status !== "ACTIVE") {
         return refuse("delegationId", "NOT_ALLOWED");
       }
-      const results = items.map((item) => move(item, from, to));
+      const results = items.map((item) => move(item, from, to, isLeave));
       const movedRefs = items.filter((_, index) => results[index]?.result === "MOVED");
       let id = delegationId;
       if (isLeave && movedRefs.length > 0) {
@@ -243,7 +248,20 @@ export const workTransferHandlers = [
         (item) => String(item.delegationId) === params.delegationId,
       );
       if (!found) return mockErrors.notFound();
-      if (found.status !== "ACTIVE" || memberOf(found.fromMembershipId)?.status !== "APPROVED") {
+      // 위임한 뒤 역할이 바뀌어 남은 업무를 하나도 돌려받을 수 없어도 거절한다.
+      const isNoneReturnable = found.items.every((ref) =>
+        state.items.some(
+          (item) =>
+            item.targetType === ref.targetType &&
+            item.targetId === ref.targetId &&
+            item.returnable === false,
+        ),
+      );
+      if (
+        found.status !== "ACTIVE" ||
+        isNoneReturnable ||
+        memberOf(found.fromMembershipId)?.status !== "APPROVED"
+      ) {
         return errorResponse(409, "INVALID_TRANSITION", "현재 상태에서 할 수 없는 작업입니다.");
       }
       const batch = found.items.slice(0, BATCH_LIMIT);
