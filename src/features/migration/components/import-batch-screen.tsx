@@ -31,7 +31,7 @@ import {
   isActiveSupportLink,
   targetTypeLabel,
 } from "../model/labels";
-import { IMPORT_COPY, describeMigrationError } from "../model/messages";
+import { IMPORT_COPY, IMPORT_QUOTA_NOTICE_AT, describeMigrationError } from "../model/messages";
 import { MappingPanel } from "./mapping-panel";
 import { PreviewPanel } from "./preview-panel";
 import {
@@ -188,7 +188,11 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
         {`가져오기 상태: ${status?.label ?? batch.status}${notice ? `. ${notice}` : ""}`}
       </h2>
       {list.isSuccess ? (
-        <p className="text-caption text-ink-2">{IMPORT_COPY.quota(list.data.remainingThisMonth)}</p>
+        list.data.remainingThisMonth <= IMPORT_QUOTA_NOTICE_AT ? (
+          <p className="text-caption text-ink-2">
+            {IMPORT_COPY.quota(list.data.remainingThisMonth)}
+          </p>
+        ) : null
       ) : list.isError ? (
         <Button
           size="sm"

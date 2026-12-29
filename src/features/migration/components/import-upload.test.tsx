@@ -67,7 +67,7 @@ describe("데이터 가져오기 업로드 화면", () => {
     expect(await screen.findByRole("link", { name: "고객목록.xlsx" })).not.toBeNull();
     expect(await screen.findByText("이번 달 직접 실행 3회 남음")).not.toBeNull();
     expect(screen.getByText("데이터 가져오기 업로드 안내")).not.toBeNull();
-    expect(screen.getByText("대표가 고객과 매물 자료를 파일로 옮깁니다.")).not.toBeNull();
+    expect(screen.getByText("고객과 매물 자료를 파일로 옮깁니다.")).not.toBeNull();
     expect(
       Array.from((screen.getByLabelText("가져올 자료") as HTMLSelectElement).options)
         .map((option) => option.value)
@@ -80,6 +80,13 @@ describe("데이터 가져오기 업로드 화면", () => {
     renderOffice(<ImportUploadScreen />, { role: "OWNER" });
     expect(await screen.findByText("이번 달 직접 실행 20회 남음")).not.toBeNull();
     expect(screen.queryByText(/매월 5회|월 5회/)).toBeNull();
+  });
+
+  it("남은 횟수가 넉넉하면 횟수 안내를 보이지 않는다", async () => {
+    migrationState.remainingThisMonth = 1000;
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    expect(await screen.findByRole("link", { name: "고객목록.xlsx" })).not.toBeNull();
+    expect(screen.queryByText(/직접 실행 .*회 남음|1회씩 사용/)).toBeNull();
   });
 
   it("이력이 먼저 와도 가능 범위 확인이 끝날 때까지 짧은 안내로 바꿔 끼우지 않아 화면이 밀리지 않는다", async () => {

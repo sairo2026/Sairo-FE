@@ -38,7 +38,7 @@ import {
   TARGET_TYPES,
   targetTypeLabel,
 } from "../model/labels";
-import { IMPORT_COPY, describeMigrationError } from "../model/messages";
+import { IMPORT_COPY, IMPORT_QUOTA_NOTICE_AT, describeMigrationError } from "../model/messages";
 
 type Item = ImportBatchListResponse["items"][number];
 
@@ -278,7 +278,11 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
         <FileField
           id="import-file"
           label="파일 (XLS, XLSX, CSV · 최대 4MB)"
-          hint={<span role="status">{IMPORT_COPY.quota(remaining)}</span>}
+          hint={
+            remaining <= IMPORT_QUOTA_NOTICE_AT ? (
+              <span role="status">{IMPORT_COPY.quota(remaining)}</span>
+            ) : undefined
+          }
           accept={IMPORT_ACCEPTED_EXTENSIONS.join(",")}
           multiple
           clearAfterSelect
@@ -290,8 +294,8 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
       </div>
       <p className="text-caption text-ink-2">
         여러 파일을 선택하거나 더 추가할 수 있습니다. 4MB는 파일별 한도입니다. 파일마다 종류와 출처,
-        시트, 열 연결을 확인한 뒤 미리보기에서 하나씩 실행하세요. 파일 접수와 실행은 별도이며 직접
-        실행할 때마다 1회씩 사용합니다.
+        시트, 열 연결을 확인한 뒤 미리보기에서 하나씩 실행하세요. 파일 접수와 실행은 별도입니다.
+        {remaining <= IMPORT_QUOTA_NOTICE_AT ? " 직접 실행할 때마다 1회씩 사용합니다." : ""}
       </p>
       {queue.length > remaining && remaining > 0 ? (
         <FormNotice>
@@ -551,7 +555,9 @@ function ImportWorkspace() {
                     이력 새로고침
                   </Button>
                 </div>
-                {!intake.allowed && <p>{IMPORT_COPY.quota(data.remainingThisMonth)}</p>}
+                {!intake.allowed && data.remainingThisMonth <= IMPORT_QUOTA_NOTICE_AT && (
+                  <p>{IMPORT_COPY.quota(data.remainingThisMonth)}</p>
+                )}
                 {data.items.some((item) => item.status === "EXECUTING") && (
                   <p role="status" className="text-caption text-ink-2">
                     실행 중인 파일이 있습니다. 처리가 끝나면 다음 파일을 실행할 수 있습니다.

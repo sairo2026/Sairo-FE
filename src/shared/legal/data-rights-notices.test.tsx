@@ -22,7 +22,7 @@ describe("데이터 이전과 내보내기 안내", () => {
       ),
     ).not.toBeNull();
     expect(
-      screen.getByText(/이번 달 남은 직접 실행 횟수는 파일 올리기 화면에서 확인/),
+      screen.getByText(/이번 달 실행할 수 있는 횟수가 얼마 남지 않으면 가져오기 화면에 표시/),
     ).not.toBeNull();
   });
 
