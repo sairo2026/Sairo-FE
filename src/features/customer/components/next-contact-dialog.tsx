@@ -1,0 +1,243 @@
+"use client";
+
+import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { createTask } from "@/features/home/api/home.api";
+import { homeKeys } from "@/features/home/hooks/home-queries";
+import { seoulToday } from "@/features/property/model/format";
+import type { TaskCreateRequest } from "@/lib/api/contracts/work.schema";
+import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
+import { Button } from "@/shared/components/ui/button";
+import { DateTimeField } from "@/shared/components/ui/date-time-field";
+import { MemberSelectField } from "@/shared/components/ui/member-select-field";
+import { Modal } from "@/shared/components/ui/modal";
+import { TextAreaField } from "@/shared/components/ui/textarea-field";
+import { countCodePoints, TEXT_LIMITS } from "@/shared/lib/format";
+import { htmlMarkupError } from "@/shared/lib/html-markup";
+import {
+  blockHeldKeyRepeat,
+  isWriteOutcomeUnknown,
+  withWriteReference,
+} from "@/shared/lib/write-outcome";
+import { useAssignableMembers } from "@/shared/session/assignable-members";
+import { fetchCustomer } from "../api/customer.api";
+import type { CustomerDetail } from "../api/wire";
+import { customerKeys } from "../hooks/customer-queries";
+import { useMemberWrite } from "../hooks/use-member-write";
+import { describeCustomerError, fieldErrorMap } from "../model/messages";
+
+const TITLE_PREFIX = "다음 연락: ";
+
+function contactTitle(name: string): string {
+  return [...`${TITLE_PREFIX}${name}`].slice(0, TEXT_LIMITS.title).join("");
+}
+
+type Errors = Partial<Record<"dueDate" | "assigneeMembershipId" | "memo", string>>;
+
+/**
+ * 다음 연락일을 이 고객의 업무로 저장한다. 업무 등록은 같은 요청을 알아보는 키가 없어, 결과를 모르면
+ * 그대로 다시 보내지 않고 고객의 할 일을 새로 읽어 저장되었는지 먼저 확인한다.
+ */
+export function NextContactDialog({
+  customer,
+  onClose,
+  onSaved,
+}: {
+  customer: CustomerDetail;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const members = useAssignableMembers();
+  const [today] = useState(() => seoulToday(new Date()));
+  const [knownIds] = useState(() => new Set(customer.tasks.map((task) => task.taskId)));
+  const [dueDate, setDueDate] = useState("");
+  const [dueTime, setDueTime] = useState("");
+  const [chosenMember, setChosenMember] = useState<string>();
+  const [memo, setMemo] = useState("");
+  const [errors, setErrors] = useState<Errors>({});
+  const [formError, setFormError] = useState<string>();
+  const [unresolved, setUnresolved] = useState<TaskCreateRequest | null>(null);
+  const [isNotFound, setIsNotFound] = useState(false);
+  const write = useMemberWrite(onClose);
+
+  const options = (members.data ?? []).map((item) => ({
+    value: String(item.membershipId),
+    label: item.displayName,
+  }));
+  const manager = String(customer.managingMembershipId);
+  const assignee = chosenMember ?? (options.some((item) => item.value === manager) ? manager : "");
+
+  async function finish() {
+    onSaved();
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: customerKeys.all }),
+      queryClient.invalidateQueries({ queryKey: homeKeys.all }),
+    ]);
+  }
+
+  async function submit() {
+    const next: Errors = {};
+    if (dueDate === "") next.dueDate = "연락할 날짜를 골라 주세요.";
+    else if (dueDate < today) next.dueDate = "오늘이나 그 뒤의 날짜를 골라 주세요.";
+    if (assignee === "") next.assigneeMembershipId = "연락할 담당자를 골라 주세요.";
+    if (countCodePoints(memo) > TEXT_LIMITS.shortMemo) {
+      next.memo = `메모는 ${TEXT_LIMITS.shortMemo}자까지 입력할 수 있습니다.`;
+    } else {
+      const markup = htmlMarkupError(memo);
+      if (markup) next.memo = markup;
+    }
+    setErrors(next);
+    setFormError(undefined);
+    if (Object.keys(next).length > 0) return;
+    const request: TaskCreateRequest = {
+      title: contactTitle(customer.name),
+      assigneeMembershipId: Number(assignee),
+      dueDate,
+      dueTime: dueTime === "" ? null : dueTime,
+      relatedCustomerId: customer.customerId,
+      relatedPropertyId: null,
+      memo: memo.trim() === "" ? null : memo.trim(),
+    };
+    const result = await write.run(() => createTask(request));
+    if (result.status === "done") {
+      await finish();
+    } else if (result.status === "failed") {
+      setIsNotFound(false);
+      if (isWriteOutcomeUnknown(result.error)) {
+        setUnresolved(request);
+        setFormError(withWriteReference("저장되었는지 아직 확인하지 못했습니다.", result.error));
+        return;
+      }
+      const mapped = fieldErrorMap(result.error);
+      setErrors({
+        dueDate: mapped.dueDate,
+        assigneeMembershipId: mapped.assigneeMembershipId,
+        memo: mapped.memo,
+      });
+      setFormError(describeCustomerError(result.error, "다음 연락일을 저장하지 못했습니다."));
+    }
+  }
+
+  async function checkSaved(sent: TaskCreateRequest) {
+    setFormError(undefined);
+    const result = await write.run(() => fetchCustomer(customer.customerId));
+    if (result.status === "ignored") return;
+    if (result.status === "failed") {
+      setFormError(
+        describeCustomerError(result.error, "저장 결과를 확인하지 못했습니다. 다시 확인해 주세요."),
+      );
+      return;
+    }
+    const isSaved = result.value.tasks.some(
+      (task) =>
+        !knownIds.has(task.taskId) && task.title === sent.title && task.dueDate === sent.dueDate,
+    );
+    if (isSaved) await finish();
+    else setIsNotFound(true);
+  }
+
+  const isLocked = write.isPending || unresolved !== null;
+  return (
+    <Modal
+      isOpen
+      size="form"
+      title="다음 연락일 정하기"
+      onClose={() => {
+        if (!write.isPending) onClose();
+      }}
+    >
+      <form
+        noValidate
+        className="flex flex-col gap-5 pb-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void (unresolved ? checkSaved(unresolved) : submit());
+        }}
+      >
+        <p className="text-caption text-ink-2">
+          담당자의 업무로 저장되어 업무 목록과 달력에서도 볼 수 있습니다. 고객에게 알림이 가지는
+          않습니다.
+        </p>
+        <fieldset className="flex min-w-0 flex-col gap-5" disabled={isLocked}>
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+            <DateTimeField
+              label="연락할 날짜"
+              kind="date"
+              required
+              min={today}
+              value={dueDate}
+              onValueChange={setDueDate}
+              error={errors.dueDate}
+            />
+            <DateTimeField
+              label="시각 (선택)"
+              kind="time"
+              value={dueTime}
+              onValueChange={setDueTime}
+            />
+          </div>
+          <MemberSelectField
+            searchableMembers={members.data ?? []}
+            label="담당자"
+            required
+            layout="block"
+            placeholder={members.isPending ? "불러오는 중입니다." : "담당자 선택"}
+            value={assignee}
+            options={options}
+            onValueChange={setChosenMember}
+            error={errors.assigneeMembershipId}
+          />
+          {members.isError ? (
+            <p role="status" className="text-caption text-ink-2">
+              구성원 목록을 불러오지 못했습니다.{" "}
+              <button
+                type="button"
+                className="font-semibold text-primary underline clickable-link"
+                onClick={() => void members.refetch()}
+              >
+                다시 불러오기
+              </button>
+            </p>
+          ) : null}
+          <TextAreaField
+            label="메모 (선택)"
+            rows={3}
+            value={memo}
+            onValueChange={setMemo}
+            error={errors.memo}
+          />
+        </fieldset>
+        {formError ? <FormAlert>{formError}</FormAlert> : null}
+        {unresolved ? (
+          <FormNotice>
+            {isNotFound
+              ? "아직 이 고객의 할 일에 보이지 않습니다. 잠시 뒤 다시 확인해 주세요. 계속 보이지 않으면 ‘다시 입력’을 눌러 새로 저장할 수 있습니다."
+              : "‘저장 결과 확인’을 누르면 이미 저장되었는지 먼저 확인합니다."}
+          </FormNotice>
+        ) : null}
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          <Button variant="cancel" disabled={write.isPending} onClick={onClose}>
+            닫기
+          </Button>
+          {unresolved && isNotFound ? (
+            <Button
+              variant="neutral"
+              disabled={write.isPending}
+              onClick={() => {
+                setUnresolved(null);
+                setIsNotFound(false);
+                setFormError(undefined);
+              }}
+            >
+              다시 입력
+            </Button>
+          ) : null}
+          <Button type="submit" isLoading={write.isPending} onKeyDown={blockHeldKeyRepeat}>
+            {unresolved ? "저장 결과 확인" : "저장"}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

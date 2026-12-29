@@ -8,6 +8,7 @@ import type {
 } from "@/lib/api/contracts/work.schema";
 import { isPageSize } from "@/lib/api/contracts/pagination";
 import { errorResponse, mockErrors } from "../error-responses";
+import { getMockCustomerState, setMockCustomerState } from "./customer";
 import { getMockOfficeState } from "./office";
 import { getMockPropertyState } from "./property";
 
@@ -222,6 +223,19 @@ export function addMockContractTasks(contract: {
   };
   if (contract.balanceDueDate) add("CONTRACT_BALANCE", "잔금 예정 · ", contract.balanceDueDate);
   if (contract.maturityDate) add("CONTRACT_MATURITY", "임대 만기 · ", contract.maturityDate);
+}
+
+/** 고객 상세는 관련 업무를 함께 돌려주므로 고객을 고른 업무를 그 고객에도 이어 둔다. */
+function linkTaskToCustomer(customerId: number | null | undefined, task: MockTask): void {
+  if (!customerId) return;
+  const { taskId, title, dueDate } = task;
+  setMockCustomerState({
+    customers: getMockCustomerState().customers.map((customer) =>
+      customer.customerId === customerId
+        ? { ...customer, tasks: [...customer.tasks, { taskId, title, dueDate, status: "TODO" }] }
+        : customer,
+    ),
+  });
 }
 
 export function resetMockWorkState(): void {
@@ -521,6 +535,7 @@ export const workHandlers = [
       memo: body.memo ?? null,
     });
     state.tasks = [...state.tasks, created];
+    linkTaskToCustomer(body.relatedCustomerId, created);
     return HttpResponse.json({ ...created, sourceId: null }, { status: 201 });
   }),
 

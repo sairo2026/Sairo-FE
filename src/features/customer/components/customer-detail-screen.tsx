@@ -21,6 +21,7 @@ import { Tabs } from "@/shared/components/ui/tabs";
 import { formatSeoulDate } from "@/shared/lib/format";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { useWorkFeature } from "@/shared/session/work-features";
 import { CONTRACT_STATUS_LABEL } from "@/features/contract/model/labels";
 import { CoordinationStatusBadge } from "@/features/visit/components/coordination-status-badge";
 import { coordinationListPath } from "@/features/visit/model/visit-routes";
@@ -43,7 +44,10 @@ import {
   isRetentionExpired,
 } from "../model/legal-copy";
 import { ConsultationPanel } from "./consultation-panel";
+import { ContactHoursSection } from "./contact-hours-section";
+import { CustomerTimelinePanel } from "./customer-timeline-panel";
 import { DemandPanel } from "./demand-panel";
+import { InquiryPanel } from "./inquiry-panel";
 import { RelationsPanel } from "./relations-panel";
 
 type Contract = CustomerDetail["upcomingContracts"][number];
@@ -84,7 +88,15 @@ function PhoneValue({ phone, name, via }: { phone: string; name: string; via?: s
   );
 }
 
-function BasicInfo({ customer }: { customer: CustomerDetail }) {
+function BasicInfo({
+  customer,
+  canEdit,
+  hasContactHours,
+}: {
+  customer: CustomerDetail;
+  canEdit: boolean;
+  hasContactHours: boolean;
+}) {
   const [nowMs] = useState(() => new Date().getTime());
   const members = useAssignableMembers();
   const managerName =
@@ -116,6 +128,9 @@ function BasicInfo({ customer }: { customer: CustomerDetail }) {
           { label: "업무 메모", value: customer.memo ?? "-" },
         ]}
       />
+      {hasContactHours ? (
+        <ContactHoursSection customerId={customer.customerId} canEdit={canEdit} />
+      ) : null}
       <section className="flex flex-col gap-3">
         <h3 className="text-body font-semibold text-ink">개인정보 수집 안내</h3>
         <DetailList
@@ -306,6 +321,8 @@ function DetailBody({ customer }: { customer: CustomerDetail }) {
   const isArchived = Boolean(customer.deletedAt) || customer.status === "ARCHIVED";
   const intake = useCustomerIntake();
   const canEdit = intake.allowed && !isReadOnly && !isArchived;
+  const hasTimeline = useWorkFeature("customerTimeline").status === "on";
+  const hasInquiries = useWorkFeature("inquiryStatus").status === "on";
 
   const restoreMutation = useMutation({
     mutationFn: () => restoreCustomer(customer.customerId),
@@ -386,10 +403,38 @@ function DetailBody({ customer }: { customer: CustomerDetail }) {
       <Card>
         <Tabs
           label="고객 상세"
-          activeKey={tab}
+          activeKey={
+            (tab === "timeline" && !hasTimeline) || (tab === "inquiries" && !hasInquiries)
+              ? "info"
+              : tab
+          }
           onActiveKeyChange={setTab}
           items={[
-            { key: "info", label: "기본 정보", panel: <BasicInfo customer={customer} /> },
+            {
+              key: "info",
+              label: "기본 정보",
+              panel: (
+                <BasicInfo customer={customer} canEdit={canEdit} hasContactHours={hasInquiries} />
+              ),
+            },
+            ...(hasTimeline
+              ? [
+                  {
+                    key: "timeline",
+                    label: "전체 이력",
+                    panel: <CustomerTimelinePanel customer={customer} canEdit={canEdit} />,
+                  },
+                ]
+              : []),
+            ...(hasInquiries
+              ? [
+                  {
+                    key: "inquiries",
+                    label: "문의",
+                    panel: <InquiryPanel customer={customer} canEdit={canEdit} />,
+                  },
+                ]
+              : []),
             {
               key: "demand",
               label: "희망조건",

@@ -20,6 +20,12 @@ import {
 import { DEAL_TYPES, DEAL_TYPE_LABEL, isDealType } from "../model/labels";
 import type { DealType } from "../model/labels";
 import { describeCustomerError, isApiCode } from "../model/messages";
+import {
+  CandidateEmpty,
+  CandidateGuide,
+  CandidateMore,
+  CandidateReasons,
+} from "./candidate-reasons";
 import { htmlMarkupError } from "@/shared/lib/html-markup";
 import { topicParticle } from "@/shared/lib/korean";
 
@@ -282,7 +288,7 @@ function CandidateList({ conditionId }: { conditionId: number }) {
       </p>
     );
   }
-  if (query.isError) {
+  if (query.data === undefined) {
     return (
       <FormAlert>
         {describeCustomerError(query.error, "후보 매물을 불러오지 못했습니다.")}
@@ -291,11 +297,9 @@ function CandidateList({ conditionId }: { conditionId: number }) {
   }
   return (
     <div className="flex flex-col gap-2 rounded-card-flat bg-surface p-4">
-      <p className="text-caption text-ink-2">
-        희망조건을 단순 필터로 찾은 결과이며 적합성을 보증하지 않습니다.
-      </p>
+      <CandidateGuide hasReasons={query.data.hasReasons} />
       {query.data.items.length === 0 ? (
-        <p className="text-caption text-ink-2">조건에 맞는 후보 매물이 없습니다.</p>
+        <CandidateEmpty hasNext={query.hasNextPage} />
       ) : (
         <ul className="flex flex-col gap-1">
           {query.data.items.map((item) => (
@@ -307,10 +311,12 @@ function CandidateList({ conditionId }: { conditionId: number }) {
                 {item.name}
               </Link>{" "}
               · {isDealType(item.dealType) ? DEAL_TYPE_LABEL[item.dealType] : item.dealType}
+              <CandidateReasons reasons={item.reasons} />
             </li>
           ))}
         </ul>
       )}
+      <CandidateMore query={query} />
     </div>
   );
 }

@@ -1,9 +1,9 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import type { InfiniteData } from "@tanstack/react-query";
 import {
   countCustomers,
-  fetchCandidateProperties,
   fetchCustomer,
   listConsultationRevisions,
   listConsultations,
@@ -11,6 +11,8 @@ import {
   listPropertyCategories,
 } from "../api/customer.api";
 import type { CustomerCountParams, CustomerListParams } from "../api/customer.api";
+import { fetchCandidatePage } from "../api/matching.api";
+import type { CandidatePage } from "../api/matching.api";
 
 export const customerKeys = {
   all: ["customer"] as const,
@@ -62,10 +64,21 @@ export function useConsultationRevisions(consultationId: number) {
   });
 }
 
+function mergeCandidatePages(data: InfiniteData<CandidatePage>) {
+  return {
+    items: data.pages.flatMap((page) => page.items),
+    hasReasons: data.pages[0]?.hasReasons ?? false,
+  };
+}
+
+/** 후보 매물. 서버가 나눠 찾아 주면 hasNextPage가 참인 동안 fetchNextPage로 이어서 찾는다. */
 export function useCandidateProperties(conditionId: number, enabled: boolean) {
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: customerKeys.candidates(conditionId),
-    queryFn: () => fetchCandidateProperties(conditionId),
+    queryFn: ({ pageParam, signal }) => fetchCandidatePage(conditionId, pageParam, signal),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => (last.hasNext ? (last.nextCursor ?? undefined) : undefined),
+    select: mergeCandidatePages,
     enabled,
   });
 }
