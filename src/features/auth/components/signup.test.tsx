@@ -477,6 +477,7 @@ describe("휴대폰 본인확인", () => {
     expect(await screen.findByLabelText(/^인증번호/)).not.toBeNull();
     expect(screen.getByRole("timer").textContent).toBe("5:00");
     expect(screen.getByText(/60초 뒤 재발송/)).not.toBeNull();
+    expect(screen.getByText(/문자가 오지 않으면 번호가 맞는지 확인한 뒤 재발송/)).not.toBeNull();
     expect(screen.getByRole("button", { name: "재발송" }).hasAttribute("disabled")).toBe(true);
   });
 
