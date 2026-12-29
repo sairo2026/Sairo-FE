@@ -76,6 +76,29 @@ describe("카드 등록 전 안내", () => {
     },
   );
 
+  it("출시 프로모션을 신청할 수 있으면 요금제 화면에서 정상 요금 계약 대신 신청 화면으로 보낸다", async () => {
+    const contractRead = vi.fn();
+    server.use(
+      http.get("/api/subscriptions/launch-paid-promotion", () =>
+        HttpResponse.json({
+          enabled: true,
+          state: "ELIGIBLE",
+          cardReady: false,
+          reconsentRequired: false,
+          firstPaymentRequiresExplicitAction: true,
+        }),
+      ),
+      http.get(/flat-rate/, () => {
+        contractRead();
+        return undefined;
+      }),
+    );
+    renderOffice(<BillingPlansScreen />, { role: "OWNER" });
+    const link = await screen.findByRole("link", { name: "구독·결제에서 신청하기" });
+    expect(link.getAttribute("href")).toBe("/billing");
+    expect(contractRead).not.toHaveBeenCalled();
+  });
+
   it("가격이 확정돼도 일반 구매가 닫혀 있으면 안내를 유지한다", async () => {
     server.use(
       http.get("/api/public/pricing", () =>
@@ -383,6 +406,27 @@ describe("카드 등록", () => {
     await user.click(register);
     expect(requested).toHaveBeenCalledTimes(1);
     expect(launcher.requestBillingAuth).not.toHaveBeenCalled();
+    // 다시 확인하는 조회가 실패하면 닫힌 상태를 유지한다.
+    let failing = true;
+    server.use(
+      http.get("/api/subscriptions/current", () =>
+        failing ? mockErrors.maintenance() : undefined,
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: "카드 등록 가능 여부 다시 확인" }));
+    await waitFor(() => expect(screen.getAllByRole("alert").length).toBeGreaterThan(1), {
+      timeout: 5000,
+    });
+    expect(screen.getByRole("button", { name: "카드 등록" })).toHaveProperty("disabled", true);
+    expect(requested).toHaveBeenCalledTimes(1);
+    failing = false;
+    // 운영자가 개방한 뒤에는 화면을 나갔다 오지 않고 다시 시도할 수 있다. 확인과 동의는 새로 받는다.
+    await user.click(screen.getByRole("button", { name: "카드 등록 가능 여부 다시 확인" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(screen.getByRole("checkbox")).toHaveProperty("checked", false);
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "카드 등록" }));
+    await waitFor(() => expect(requested).toHaveBeenCalledTimes(2));
   });
 
   it("안내를 확인하면 세션을 발급받아 등록창을 연다", async () => {
