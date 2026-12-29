@@ -71,7 +71,12 @@ function applyStoredRole(): void {
       setMockAuthContext({ ...MOCK_ACTIVE_CONTEXT, role });
       setMyMembership(2, role);
     } else if (role !== null && role in ACCESS_STATE_ROLES) {
-      setMockAuthContext({ ...MOCK_ACTIVE_CONTEXT, ...ACCESS_STATE_ROLES[role] });
+      const state = ACCESS_STATE_ROLES[role];
+      setMockAuthContext({ ...MOCK_ACTIVE_CONTEXT, ...state });
+      // 이용료가 밀려 읽기 전용이 되어도 승인된 구성원이라 내 소속은 그대로 온다.
+      if (state?.role && state.accessCondition === "PAYMENT_OVERDUE") {
+        setMyMembership(2, state.role);
+      }
     }
   } catch {
     return;
