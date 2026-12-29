@@ -80,11 +80,20 @@ for (const [name, open] of [
   ["재위탁 동의", openConsent],
   ["공개 처리위탁 안내", (page: Page) => page.goto("/legal/processing-outsourcing")],
 ] as const) {
-  for (const scale of [100, 200]) {
-    test(`${name}: 320px 화면과 글자 ${scale}%에서 본문이 잘리지 않는다`, async ({ page }) => {
-      await page.setViewportSize({ width: 320, height: 720 });
+  // 글자 두 배는 1280px 화면을 200%로 키운 것과 같은 640px 폭에서 본다.
+  for (const [condition, width, times] of [
+    ["320px 화면", 320, 1],
+    ["글자 200%", 640, 2],
+  ] as const) {
+    test(`${name}: ${condition}에서 본문이 잘리지 않는다`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 720 });
       await open(page);
-      await page.addStyleTag({ content: `html { font-size: ${scale}% !important; }` });
+      // 화면의 보안 정책이 새 <style>을 막으므로 요소에 직접 글자 크기를 준다. 기본값(125%)을 기준으로 곱한다.
+      await page.evaluate((ratio) => {
+        const root = document.documentElement;
+        const size = parseFloat(getComputedStyle(root).fontSize) * ratio;
+        root.style.setProperty("font-size", `${size}px`, "important");
+      }, times);
       await settle(page);
       await expect(page.getByText("쉽게 보는 요약")).toBeVisible();
       await expect(page.locator("main")).toContainText("대한민국 밖에서 처리될 수 있습니다");
