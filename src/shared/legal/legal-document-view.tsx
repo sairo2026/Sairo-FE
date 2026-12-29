@@ -13,7 +13,7 @@ import {
   previousLegalDocumentPath,
 } from "./registry";
 import type { LegalDocument } from "./registry";
-import { buildLegalValues, needsCompanyInfo, useLegalCompanyInfo } from "./use-legal-values";
+import { buildLegalValues, isMissingCompanyValue, useLegalCompanyInfo } from "./use-legal-values";
 import type { LegalCompanyInfo } from "./use-legal-values";
 
 function useDocumentBlocks(
@@ -34,7 +34,7 @@ function useDocumentBlocks(
       ),
     [document, company.data, effectiveDate],
   );
-  const isIncomplete = company.data === undefined && needsCompanyInfo(document.body);
+  const isIncomplete = isMissingCompanyValue(document.body, company.data);
   return { blocks, isIncomplete, company };
 }
 
@@ -49,7 +49,11 @@ function IncompleteNotice({ company }: { company: ReturnType<typeof useLegalComp
   }
   return (
     <div role="alert" className="mb-4 flex flex-col items-start gap-2 text-caption text-danger">
-      <p>회사 정보를 불러오지 못해 상호나 연락처가 일부 표시되지 않습니다.</p>
+      <p>
+        {company.data === undefined
+          ? "회사 정보를 불러오지 못해 상호나 연락처가 일부 표시되지 않습니다."
+          : "회사 정보에 비어 있는 값이 있어 상호나 연락처가 일부 표시되지 않습니다."}
+      </p>
       <Button variant="outlined" size="sm" onClick={() => void company.refetch()}>
         회사 정보 다시 불러오기
       </Button>

@@ -71,7 +71,10 @@ const COMPANY_VALUE_NAMES: ReadonlySet<string> = new Set([
   "신고번호",
 ]);
 
-/** 본문에 회사 정보에서 가져와야 하는 자리가 있는지. */
-export function needsCompanyInfo(body: string): boolean {
-  return unresolvedPlaceholders(body).some((name) => COMPANY_VALUE_NAMES.has(name));
+/** 본문에 필요한 회사 정보 가운데 아직 모르는 값이 있는지. 응답을 받았어도 값이 비어 있으면 모르는 것으로 본다. */
+export function isMissingCompanyValue(body: string, info: LegalCompanyInfo | undefined): boolean {
+  const values = buildLegalValues("", info);
+  return unresolvedPlaceholders(body).some(
+    (name) => COMPANY_VALUE_NAMES.has(name) && !values[name],
+  );
 }

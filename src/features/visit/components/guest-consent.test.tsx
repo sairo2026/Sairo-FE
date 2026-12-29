@@ -117,6 +117,7 @@ describe("선택 동의 화면", () => {
 
   it.each([
     ["문구에 채우지 않은 자리가 남으면", { text: "{수탁사}로 인증번호를 받는 데 동의합니다" }, {}],
+    ["문구에 ### 자리가 남으면", { text: "###로 인증번호를 받는 데 동의합니다" }, {}],
     ["문구가 비면", { text: " " }, {}],
     ["문구 버전이 비면", { version: "" }, {}],
     ["안내 버전이 비면", {}, { noticeVersion: "" }],
@@ -778,6 +779,19 @@ describe("방문 선호 저장 동의 문구 버전", () => {
     await user.click(screen.getByRole("button", { name: "선호 저장" }));
     expect(await screen.findByText("기본 선호를 저장했습니다.")).not.toBeNull();
     expect(bodies[0]).toMatchObject({ acknowledgedConsentCopyVersion: "GUEST-PREF-COPY-C1" });
+  });
+
+  it("선호 저장 동의 문구에 채우지 않은 자리가 남으면 저장하지 않는다", async () => {
+    const bodies: unknown[] = [];
+    serveSavedPreference(bodies, { ...sessionConsent, text: "### 저장에 동의합니다" });
+    const user = userEvent.setup();
+    renderPreferences();
+    await fillPreference(user);
+    const consent = screen.getByRole("checkbox", { name: /저장에 동의합니다/ }) as HTMLInputElement;
+    expect(consent.disabled).toBe(true);
+    await user.click(screen.getByRole("button", { name: "선호 저장" }));
+    expect(await screen.findByText(/동의 안내를 모두 확인하지 못해/)).not.toBeNull();
+    expect(bodies).toHaveLength(0);
   });
 
   it("문구 버전이 바뀌면 최신 세션 문구를 읽고 이전 확인을 지우면서 입력을 보존한다", async () => {

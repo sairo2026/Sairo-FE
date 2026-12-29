@@ -15,6 +15,11 @@ export function unresolvedPlaceholders(text: string): string[] {
   return Array.from(new Set(Array.from(text.matchAll(/\{([^{}]*)\}/g), (match) => match[1] ?? "")));
 }
 
+/** 동의 항목의 짧은 문구가 비었거나 채우지 않은 자리(`{...}`, `###`)가 남았는지. 이런 문구로는 동의를 받지 않는다. */
+export function isIncompleteCopy(text: string): boolean {
+  return text.trim() === "" || unresolvedPlaceholders(text).length > 0 || /#{3,}/.test(text);
+}
+
 function hasUnresolved(text: string, values: LegalValues): boolean {
   return Array.from(text.matchAll(TOKEN)).some((match) => !values[match[1] ?? ""]);
 }

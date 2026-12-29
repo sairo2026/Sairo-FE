@@ -110,10 +110,10 @@ export function SubprocessingConsentForm({
     <Card title={COPY.consentCard} description={COPY.consentIntro}>
       <div className="flex flex-col gap-4">
         <ul className="flex flex-col gap-2">
-          {pending.map((purpose) => {
+          {pending.map((purpose, index) => {
             const isOptional = purpose.requirement === REQUIREMENT.optional;
             return (
-              <li key={purpose.purposeCode} className="flex flex-col gap-1">
+              <li key={`${purpose.purposeCode}-${index}`} className="flex flex-col gap-1">
                 <Checkbox
                   label={purpose.label}
                   checked={isChecked(purpose.purposeCode, purpose.requirement)}

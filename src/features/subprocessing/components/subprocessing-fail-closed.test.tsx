@@ -137,11 +137,31 @@ describe("동의할 내용이 온전하지 않으면 동의할 수 없다", () =
     ["문구 버전이 빔", { copy: { version: "", status: "INTERNAL_CONFIRMED" } }],
     ["필수 문구가 빔", { purposes: [purpose("REQUIRED", " "), purpose("OPTIONAL", OPTIONAL)] }],
     ["문구에 자리가 남음", { purposes: [purpose("REQUIRED", "{업무}에 동의합니다")] }],
+    ["문구에 ### 자리가 남음", { purposes: [purpose("REQUIRED", "### 재위탁에 동의합니다")] }],
+    ["항목 코드가 빔", { purposes: [{ ...purpose("REQUIRED", REQUIRED), purposeCode: " " }] }],
+    [
+      "필수와 선택의 항목 코드가 겹침",
+      {
+        purposes: [
+          purpose("REQUIRED", REQUIRED),
+          { ...purpose("OPTIONAL", OPTIONAL), purposeCode: "SERVICE_INFRA" },
+        ],
+      },
+    ],
     ["필수 항목을 받지 못함", { purposes: [purpose("OPTIONAL", OPTIONAL)] }],
   ])("%s", async (_name, patch) => {
     serve(status(patch));
     renderScreen();
     expect(await screen.findByText(COPY.documentsIncomplete)).not.toBeNull();
+    await expectConsentBlocked();
+  });
+
+  it("체크 문구에 운영사 상호 자리가 남으면 회사 정보를 다시 받게 하지 않고 불완전한 문구로 알린다", async () => {
+    serve(status({ purposes: [purpose("REQUIRED", "{운영사 상호}의 재위탁에 동의합니다")] }));
+    server.use(http.get(COMPANY_URL, () => HttpResponse.json(COMPANY)));
+    renderScreen();
+    expect(await screen.findByText(COPY.documentsIncomplete)).not.toBeNull();
+    expect(screen.queryByText(COPY.companyFailed)).toBeNull();
     await expectConsentBlocked();
   });
 
@@ -375,6 +395,31 @@ describe("조회 실패는 동의한 상태나 빈 목록으로 보이지 않는
     renderScreen();
     expect(await screen.findByText(COPY.historyError)).not.toBeNull();
     expect(screen.queryByText(COPY.historyEmpty)).toBeNull();
+  });
+});
+
+describe("요약은 지금 막혀 있는지를 서버 값대로 적는다", () => {
+  const BLOCKED = /지금 새 고객 정보 저장과 새 방문 링크 발송을 할 수 없습니다/;
+  const NOT_BLOCKED = /지금은 필수 동의가 없어도 .* 막혀 있지 않습니다/;
+
+  it.each([
+    ["막혀 있으면 막혔다고", { restricted: true }, BLOCKED, NOT_BLOCKED],
+    ["막혀 있지 않으면 막히지 않았다고", { restricted: false }, NOT_BLOCKED, BLOCKED],
+  ])("%s 적는다", async (_name, patch, shown, hidden) => {
+    serve(status(patch));
+    renderScreen();
+    const summary = await screen.findByRole("region", { name: "쉽게 보는 요약" });
+    expect(summary.textContent).toMatch(shown);
+    expect(summary.textContent).not.toMatch(hidden);
+    expect(summary.textContent).toContain("아래 문서는 대표가 동의하지 않거나 철회하면");
+  });
+
+  it("이미 동의한 사무소에는 문서가 정한 내용만 적는다", async () => {
+    serve(status({ purposes: [purpose("REQUIRED", REQUIRED, "CONSENTED")] }));
+    renderScreen();
+    const summary = await screen.findByRole("region", { name: "쉽게 보는 요약" });
+    expect(summary.textContent).not.toMatch(BLOCKED);
+    expect(summary.textContent).not.toMatch(NOT_BLOCKED);
   });
 });
 

@@ -48,7 +48,7 @@ export const SUBPROCESSING_COPY = {
   withdrawOptionalTitle: "선택 재위탁 동의를 철회하시겠습니까?",
   withdrawOptionalConfirm: "선택 동의 철회",
   withdrawOptionalEffect:
-    "철회하면 사무소 고객에게 인증번호 이메일을 보내지 않습니다. 다른 기능은 그대로 쓸 수 있습니다.",
+    "처리위탁 안내는 선택 동의를 철회하면 사무소 고객에게 인증번호 이메일을 보내지 않는다고 정하고 있습니다. 다른 기능은 그대로 쓸 수 있습니다.",
   exportLink: "자료 내보내기",
   cancelLink: "구독 해지",
   conflict: "동의 문서나 문구가 바뀌었습니다. 새로 불러온 내용을 확인한 뒤 다시 선택해 주세요.",

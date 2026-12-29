@@ -97,7 +97,14 @@ for (const [name, open] of [
       await settle(page);
       await expect(page.getByText("쉽게 보는 요약")).toBeVisible();
       await expect(page.locator("main")).toContainText("대한민국 밖에서 처리될 수 있습니다");
-      await expect(page.locator("main")).not.toContainText(/\{[^}]*\}/);
+      // 빈 자리 표시로 바뀐 미완성 고지도 잡도록 실제로 채워진 상호와 목록 주소까지 본다.
+      await expect(page.locator("main")).toContainText(
+        "개인정보 처리 업무를 사이로(SAIRO)에 위탁합니다.",
+      );
+      await expect(page.locator("main")).toContainText("/legal/processing-outsourcing");
+      await expect(page.locator("main")).not.toContainText(
+        /\{[^}]*\}|확인 필요\]|현재 표시할 수 없음|시행일 미정/,
+      );
       expect(await overflowing(page)).toEqual([]);
     });
   }

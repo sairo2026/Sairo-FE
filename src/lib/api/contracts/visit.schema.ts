@@ -1292,7 +1292,7 @@ export const GuestConsentPurposeStateSchema = z.object({
     version: z.string(),
     status: z.string().optional(),
     text: z.string(),
-    sha256: z.string().optional(),
+    sha256: z.string().nullish(),
   }),
   providerListVersion: z.string().nullable().optional(),
   providerScope: z.string().optional(),

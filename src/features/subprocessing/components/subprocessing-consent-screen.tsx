@@ -11,6 +11,7 @@ import type { SubprocessingStatus } from "../api/subprocessing-consent.api";
 import { isUnavailableError, useSubprocessingStatus } from "../hooks/subprocessing-queries";
 import { SUBPROCESSING_COPY as COPY } from "../model/copy";
 import { isRequiredEffective, notOpenState } from "../model/consent-model";
+import { isRestricted } from "../model/restriction";
 import { NotOpenNotice } from "./not-open-notice";
 import { SubprocessingConsentForm } from "./subprocessing-consent-form";
 import { SubprocessingDocuments } from "./subprocessing-documents";
@@ -27,7 +28,15 @@ function OwnerBody({
   const company = useLegalCompanyInfo();
   return (
     <>
-      <SubprocessingSummary />
+      <SubprocessingSummary
+        requiredEffect={
+          isRestricted(status)
+            ? "BLOCKED"
+            : isRequiredEffective(status)
+              ? "DOCUMENT"
+              : "NOT_BLOCKED"
+        }
+      />
       <SubprocessingStatusCard status={status} />
       <SubprocessingDocuments status={status} businessName={company.data?.businessName} />
       <SubprocessingConsentForm

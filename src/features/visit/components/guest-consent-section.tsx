@@ -11,7 +11,7 @@ import { ApiError } from "@/shared/api/client";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { Button } from "@/shared/components/ui/button";
 import { Checkbox } from "@/shared/components/ui/select-field";
-import { unresolvedPlaceholders } from "@/shared/legal/placeholders";
+import { isIncompleteCopy } from "@/shared/legal/placeholders";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import { recordGuestConsent, withdrawGuestConsents } from "../api/guest-privacy.api";
 import { logoutCustomerPortal } from "../api/follow.api";
@@ -163,8 +163,8 @@ export function GuestConsentSection({
   const isEmailCopyReady =
     email !== undefined &&
     !status.isError &&
-    [data.noticeVersion, email.copy.version, email.copy.text].every((text) => text.trim()) &&
-    unresolvedPlaceholders(email.copy.text).length === 0;
+    [data.noticeVersion, email.copy.version].every((text) => text.trim()) &&
+    !isIncompleteCopy(email.copy.text);
   const isEmailChecked = emailCheckId !== null && checkedFor === emailCheckId;
   const preferenceWithdrawable = preference !== undefined && isWithdrawable(preference);
 

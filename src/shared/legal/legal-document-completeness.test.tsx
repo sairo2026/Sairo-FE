@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -79,11 +79,13 @@ describe("회사 정보가 빠진 약관 화면", () => {
   function show(slug: string) {
     const document = findLegalDocument(slug);
     if (!document) throw new Error("문서가 없습니다");
+    const client = createQueryClient();
     render(
-      <QueryClientProvider client={createQueryClient()}>
+      <QueryClientProvider client={client}>
         <LegalDocumentView document={document} />
       </QueryClientProvider>,
     );
+    return client;
   }
 
   it("불러오지 못했다고 알리고, 다시 불러오면 안내가 사라진다", async () => {
@@ -99,9 +101,24 @@ describe("회사 정보가 빠진 약관 화면", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("회사 정보가 필요 없는 문서에는 안내를 붙이지 않는다", () => {
+  it("회사 정보를 받았어도 본문에 필요한 값이 비어 있으면 알린다", async () => {
+    server.use(
+      http.get("/api/public/company-info", () =>
+        HttpResponse.json({ ...COMPANY, privacyContact: null }),
+      ),
+    );
+    show("privacy");
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "회사 정보에 비어 있는 값이 있어 상호나 연락처가 일부 표시되지 않습니다.",
+    );
+  });
+
+  it("회사 정보가 필요 없는 문서에는 조회가 실패한 뒤에도 안내를 붙이지 않는다", async () => {
     server.use(http.get("/api/public/company-info", () => mockErrors.server()));
-    show("subscription-terms");
+    const client = show("subscription-terms");
+    await waitFor(() =>
+      expect(client.getQueryState(["billing", "company-info"])?.status).toBe("error"),
+    );
     expect(screen.queryByText(/회사 정보를 불러오/)).toBeNull();
   });
 });

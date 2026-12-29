@@ -8,12 +8,14 @@ import { isWithinServerWait } from "@/shared/api/error-kind";
 import { FormAlert } from "@/shared/components/feedback/form-frame";
 import { Button } from "@/shared/components/ui/button";
 import { Checkbox } from "@/shared/components/ui/select-field";
+import { isIncompleteCopy } from "@/shared/legal/placeholders";
 import {
   deleteCustomerPreference,
   fetchCustomerPreference,
   saveCustomerPreference,
 } from "../api/follow.api";
 import type { CustomerPreference, CustomerPreferenceInput } from "../api/follow.api";
+import { GUEST_CONSENT_COPY } from "../model/legal-copy";
 import { isApiCode } from "../model/messages";
 
 export const CUSTOMER_PREFERENCE_QUERY_KEY = ["customer-visit-preference"] as const;
@@ -57,8 +59,12 @@ function PreferenceForm({
     preference.preferenceDisclosureText,
   ]);
   const consentKey = consentCopy
-    ? JSON.stringify([consentCopy.version, consentCopy.sha256, consentCopy.text])
+    ? JSON.stringify([consentCopy.version, consentCopy.text])
     : undefined;
+  // 문구나 버전이 온전하지 않으면 그 문구로 동의를 받지 않는다.
+  const isConsentCopyIncomplete =
+    Boolean(consentCopy) &&
+    (consentCopy?.version.trim() === "" || isIncompleteCopy(consentCopy?.text ?? ""));
   const save = useMutation({
     mutationFn: saveCustomerPreference,
     onSuccess: onSaved,
@@ -88,6 +94,10 @@ function PreferenceForm({
     }
     if (checkedNotice !== noticeKey) {
       setError("기본 방문 선호 저장 안내를 확인해 주세요.");
+      return;
+    }
+    if (isConsentCopyIncomplete) {
+      setError(GUEST_CONSENT_COPY.errors.copyUnavailable);
       return;
     }
     if (consentCopy && checkedConsent !== consentKey) {
@@ -160,7 +170,7 @@ function PreferenceForm({
           label={consentCopy.text}
           checked={checkedConsent === consentKey}
           onCheckedChange={(checked) => setCheckedConsent(checked ? consentKey : undefined)}
-          disabled={save.isPending || remove.isPending || checkingNotice}
+          disabled={isConsentCopyIncomplete || save.isPending || remove.isPending || checkingNotice}
           className="items-start"
         />
       ) : null}

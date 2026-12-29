@@ -1,4 +1,4 @@
-import { unresolvedPlaceholders } from "@/shared/legal/placeholders";
+import { isIncompleteCopy, unresolvedPlaceholders } from "@/shared/legal/placeholders";
 import { formatSeoulDate } from "@/shared/lib/format";
 import type { SubprocessingStatus } from "../api/subprocessing-consent.api";
 import { requiredPurposes } from "./consent-model";
@@ -52,6 +52,12 @@ export function shownDocuments(
   };
 }
 
+/** 목적 코드가 비었거나 겹치면 한 번 체크한 것이 다른 항목의 동의로도 처리될 수 있다. */
+function hasAmbiguousCodes(status: SubprocessingStatus): boolean {
+  const codes = status.purposes.map((purpose) => purpose.purposeCode.trim());
+  return codes.some((code) => code === "") || new Set(codes).size !== codes.length;
+}
+
 /** 제목으로 쓰인 `#`은 빼고, 채우지 않은 자리로 남은 `###`이 있는지 본다. */
 function hasBlankMark(text: string): boolean {
   return /#{3,}/.test(text.replace(/^[ \t]*#{1,6}[ \t]+(?=[^\s#])/gm, ""));
@@ -60,7 +66,8 @@ function hasBlankMark(text: string): boolean {
 /**
  * 동의를 받을 수 없는 이유.
  * - NOT_OPEN: 서버가 동의를 받지 않거나 기준 문서가 없다.
- * - INCOMPLETE: 본문·버전·시행 날짜·동의 문구가 비었거나 채우지 않은 자리가 남았다.
+ * - INCOMPLETE: 본문·버전·시행 날짜·동의 문구가 비었거나 채우지 않은 자리가 남았거나, 항목 코드가 비었거나 겹친다.
+ *   체크 문구에는 화면이 값을 채워 넣지 않으므로 운영사 상호 자리가 남아도 회사 정보를 다시 받아서 풀리지 않는다.
  * - COMPANY_INFO: 본문에 넣을 운영사 상호를 아직 받지 못했다. 다시 받으면 풀린다.
  */
 export type ConsentBlock = "NOT_OPEN" | "INCOMPLETE" | "COMPANY_INFO";
@@ -72,12 +79,13 @@ export function consentBlock(
   if (!status.open || !status.current) return "NOT_OPEN";
   const { notice, providerList } = shownDocuments(status.current, businessName);
   const documents = [notice, providerList];
-  const labels = status.purposes.map((purpose) => purpose.label);
-  const tokens = [...documents.map((item) => item.text), ...labels].flatMap(unresolvedPlaceholders);
+  const tokens = documents.flatMap((item) => unresolvedPlaceholders(item.text));
   const isIncomplete =
     requiredPurposes(status).length === 0 ||
-    [status.copy.version, ...labels].some((text) => text.trim() === "") ||
-    [...documents.map((item) => item.text), ...labels].some(hasBlankMark) ||
+    hasAmbiguousCodes(status) ||
+    status.copy.version.trim() === "" ||
+    status.purposes.some((purpose) => isIncompleteCopy(purpose.label)) ||
+    documents.some((item) => hasBlankMark(item.text)) ||
     documents.some(
       (item) =>
         item.version.trim() === "" || item.text.trim() === "" || item.effectiveDate === null,

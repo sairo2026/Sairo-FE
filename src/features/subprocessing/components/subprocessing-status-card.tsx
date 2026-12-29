@@ -128,9 +128,9 @@ export function SubprocessingStatusCard({ status }: { status: SubprocessingStatu
     <Card title={COPY.statusCard}>
       <div className="flex flex-col gap-4">
         <ul className="flex flex-col gap-3">
-          {status.purposes.map((purpose) => (
+          {status.purposes.map((purpose, index) => (
             <PurposeRow
-              key={purpose.purposeCode}
+              key={`${purpose.purposeCode}-${index}`}
               purpose={purpose}
               status={status}
               onWithdraw={(next) => {
