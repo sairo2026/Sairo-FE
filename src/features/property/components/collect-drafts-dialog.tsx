@@ -15,11 +15,14 @@ import { describePropertyError } from "../model/messages";
 export function CollectDraftsDialog({
   criteria,
   sort,
+  tried,
   onCollected,
   onClose,
 }: {
   criteria: PropertyCountParams;
   sort?: string;
+  /** 앞서 등록하지 못한 매물. 오래전에 시도한 순서다. */
+  tried: readonly number[];
   onCollected: (result: CollectedDrafts) => void;
   onClose: () => void;
 }) {
@@ -27,10 +30,10 @@ export function CollectDraftsDialog({
   const [count, setCount] = useState(0);
   const [failure, setFailure] = useState<{ error: unknown } | null>(null);
   const [isEmpty, setIsEmpty] = useState(false);
-  const latest = useRef({ criteria, sort, onCollected });
+  const latest = useRef({ criteria, sort, tried, onCollected });
 
   useEffect(() => {
-    latest.current = { criteria, sort, onCollected };
+    latest.current = { criteria, sort, tried, onCollected };
   });
 
   useEffect(() => {
@@ -38,6 +41,7 @@ export function CollectDraftsDialog({
     const { signal } = controller;
     collectDraftProperties(latest.current.criteria, latest.current.sort, {
       signal,
+      tried: latest.current.tried,
       onProgress: (next) => {
         if (!signal.aborted) setCount(next);
       },

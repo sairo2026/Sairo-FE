@@ -311,6 +311,8 @@ export function PropertyListScreen({
     null,
   );
   const [collecting, setCollecting] = useState<CollectRequest | null>(null);
+  // 등록하지 못한 매물은 목록의 같은 자리에 남는다. 다음 전체 등록이 같은 매물만 되풀이하지 않게 기억한다.
+  const [triedIds, setTriedIds] = useState<readonly number[]>([]);
   const [archiving, setArchiving] = useState<Row[] | null>(null);
   // 목록 조회가 거부된 동안에는 열려 있는 확인 창에서 새 처리를 시작하지 못하게 한다.
   const [blocked, setBlocked] = useState<BlockedList | null>(null);
@@ -321,6 +323,7 @@ export function PropertyListScreen({
         setSelectedIds(new Set());
         setCollecting(null);
         setActivating(null);
+        setTriedIds([]);
         setArchiving(null);
       }),
     [],
@@ -348,12 +351,13 @@ export function PropertyListScreen({
         <CollectDraftsDialog
           criteria={collecting.criteria}
           sort={collecting.sort}
+          tried={triedIds}
           onClose={() => setCollecting(null)}
-          onCollected={({ targets, truncated }) => {
+          onCollected={({ targets, leftover }) => {
             setCollecting(null);
             setActivating({
               targets,
-              scope: { kind: "all", conditions: collecting.conditions, truncated },
+              scope: { kind: "all", conditions: collecting.conditions, leftover },
             });
           }}
         />
@@ -364,8 +368,12 @@ export function PropertyListScreen({
           scope={activating.scope}
           blocked={blocked}
           onClose={() => setActivating(null)}
-          onFinished={(activatedIds) => {
+          onFinished={(activatedIds, failedIds) => {
             setActivating(null);
+            setTriedIds((current) => {
+              const settled = new Set([...activatedIds, ...failedIds]);
+              return [...current.filter((id) => !settled.has(id)), ...failedIds];
+            });
             deselect(activatedIds);
           }}
         />
