@@ -9,6 +9,7 @@ import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { useRefreshOfficeState } from "../hooks/office-queries";
 import { createRegistration, lookupOffice } from "../api/office.api";
 import { ENTITY_TYPE_LABEL, APPLICANT_RELATION_OPTIONS } from "../model/labels";
+import { LICENSE_FORMAT_NOTICE } from "../model/labels";
 import { describeOfficeError, fieldErrorMap, isApiCode } from "../model/messages";
 import {
   formatBusinessNumber,
@@ -62,6 +63,7 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
   const [existingOffice, setExistingOffice] = useState(false);
   const [conflictLink, setConflictLink] = useState<string>();
   const [lookupFailed, setLookupFailed] = useState(false);
+  const [licenseNotice, setLicenseNotice] = useState(false);
   // ② 사무소 대표 안내 확인. 등록 신청을 제출하기 전에 필요하다.
   const noticeGate = useLegalNoticeGate(OFFICE_REGISTER_NOTICE);
 
@@ -72,6 +74,7 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
         setExistingOffice(true);
         return;
       }
+      setLicenseNotice(result.licenseNumberNotice === "CHECK_FORMAT");
       setStep("details");
     },
     onError: (caught) => {
@@ -93,6 +96,7 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
         entity: entityType,
       });
       if (result.warning) params.set("warning", result.warning);
+      if (result.licenseNumberNotice) params.set("licenseNotice", result.licenseNumberNotice);
       router.push(`/office/register/evidence?${params.toString()}`);
     },
     onError: (caught) => {
@@ -121,6 +125,7 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
   function lookup() {
     setFormError(undefined);
     setLookupFailed(false);
+    setLicenseNotice(false);
     setExistingOffice(false);
     const problems = numberProblems();
     setErrors(problems);
@@ -301,6 +306,16 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
         }}
       >
         <div className="flex flex-col gap-8">
+          {licenseNotice ? (
+            <div className="flex flex-col items-start gap-2">
+              <FormNotice>
+                개설등록번호 {license.trim()}: {LICENSE_FORMAT_NOTICE}
+              </FormNotice>
+              <Button variant="neutral" size="sm" onClick={() => setStep("lookup")}>
+                번호 다시 입력
+              </Button>
+            </div>
+          ) : null}
           <TextField
             label="사무소명"
             value={officeName}

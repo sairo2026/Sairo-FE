@@ -62,6 +62,19 @@ export async function useMockOfficeRole(page: Page, role: MockOfficeRole | null)
 }
 
 /** 화면이 자료를 다 불러올 때까지 기다린다. 로딩 표시가 남아 있으면 시간 안에 포기한다. */
+export const MOCK_OFFICE_EXTRA_STORAGE_KEY = "sairo-mock-office-extra";
+
+/** 모의 서버가 아직 켜지 않은 사무소 기능을 제공하는 것처럼 응답하게 한다. 첫 화면이 열리기 전에 적용한다. */
+export async function useMockOfficeExtra(
+  page: Page,
+  features: ReadonlyArray<"notifications" | "contact" | "invitations" | "coowners" | "deletion">,
+): Promise<void> {
+  await page.addInitScript(([key, value]) => window.localStorage.setItem(key, value), [
+    MOCK_OFFICE_EXTRA_STORAGE_KEY,
+    features.join(","),
+  ] as const);
+}
+
 export async function settle(page: Page): Promise<void> {
   await page.waitForLoadState("networkidle").catch(() => undefined);
   await page

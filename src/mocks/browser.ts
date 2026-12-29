@@ -5,10 +5,16 @@ import { handlers } from "./handlers";
 import { setMockPhoneVerificationRequired } from "./handlers/account";
 import { MOCK_ACTIVE_CONTEXT, setMockAuthContext } from "./handlers/auth";
 import { legalReviewHandlers } from "./handlers/legal-review";
+import {
+  buildMockAccountNotification,
+  buildMockInvitation,
+  setMockOfficeExtra,
+} from "./handlers/office-extra";
 import { setMockOperatorRepresentative } from "./handlers/ops-operators";
 import { setMockOperatorRoles, setMockTrustedDevices } from "./handlers/ops-session";
 import { buildMockProperty, getMockPropertyState, setMockPropertyState } from "./handlers/property";
 
+const OFFICE_EXTRA_STORAGE_KEY = "sairo-mock-office-extra";
 const ROLE_STORAGE_KEY = "sairo-mock-office-role";
 const OPS_ROLES_STORAGE_KEY = "sairo-mock-ops-roles";
 const TRUSTED_DEVICE_STORAGE_KEY = "sairo-mock-trusted-device";
@@ -51,6 +57,29 @@ function applyStoredRole(): void {
     } else if (role !== null && role in ACCESS_STATE_ROLES) {
       setMockAuthContext({ ...MOCK_ACTIVE_CONTEXT, ...ACCESS_STATE_ROLES[role] });
     }
+  } catch {
+    return;
+  }
+}
+
+/**
+ * 아직 켜지 않은 사무소 기능을 점검할 때 쓴다. 쉼표로 나눈 이름(notifications, contact, invitations, coowners, deletion)의
+ * 기능이 있는 서버처럼 응답한다. 기본은 모두 없다.
+ */
+function applyStoredOfficeExtra(): void {
+  try {
+    const names = window.localStorage.getItem(OFFICE_EXTRA_STORAGE_KEY)?.split(",") ?? [];
+    if (names.includes("notifications")) {
+      setMockOfficeExtra({ notifications: [buildMockAccountNotification()] });
+    }
+    if (names.includes("contact")) setMockOfficeExtra({ businessContactPhone: null });
+    if (names.includes("invitations")) {
+      setMockOfficeExtra({ invitationsEnabled: true, invitations: [buildMockInvitation()] });
+    }
+    if (names.includes("coowners")) {
+      setMockOfficeExtra({ coOwners: { enabled: true, myPermissions: ["STAFF"], items: [] } });
+    }
+    if (names.includes("deletion")) setMockOfficeExtra({ deletionEffectsEnabled: true });
   } catch {
     return;
   }
@@ -113,6 +142,7 @@ function applyStoredPhoneVerification(): void {
 }
 
 applyStoredRole();
+applyStoredOfficeExtra();
 applyStoredOpsRoles();
 applyStoredTrustedDevice();
 applyStoredBulkProperties();

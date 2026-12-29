@@ -18,6 +18,7 @@ import { PageHeader } from "@/shared/components/ui/page-header";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import { reinstateMembership, revokeMembership, suspendMembership } from "../api/office.api";
 import { officeKeys, useMembershipDetail } from "../hooks/office-queries";
+import { useOfficeAuthority } from "../hooks/use-co-owners";
 import {
   MEMBERSHIP_STATUS_LABEL,
   MEMBERSHIP_STATUS_TONE,
@@ -236,8 +237,8 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
 }
 
 export function MemberDetailScreen({ membershipId }: { membershipId: number }) {
-  const { role } = useOfficeAccess();
-  if (role !== "OWNER") return <ErrorScreen kind="forbidden" />;
+  const { canManageStaff } = useOfficeAuthority();
+  if (!canManageStaff) return <ErrorScreen kind="forbidden" />;
   return <MemberDetailLoader membershipId={membershipId} />;
 }
 

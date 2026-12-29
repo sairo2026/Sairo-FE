@@ -22,6 +22,7 @@ import {
   MutedNote,
   StatusBadge,
 } from "@/shared/components/feedback/page-parts";
+import { AccountNotifications } from "./account-notifications";
 
 const REVIEW_TARGET_NOTE = REVIEW_STATUS_COPY.pending;
 /** 가장 많이 묻는 예상 소요 시간까지 두 문장을 보이고 나머지는 자세히 보기로 접는다. */
@@ -270,6 +271,7 @@ export function OfficeReviewScreen() {
           )
         }
       </QueryGate>
+      <AccountNotifications />
     </FlowFrame>
   );
 }
