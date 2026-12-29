@@ -84,10 +84,11 @@ export function useFileRetentionActions() {
       onSettled: refresh,
     }),
     release: useMutation({
-      mutationFn: ({ item, reason }: { item: FileRetentionItem; reason: string }) =>
+      // 서버가 해제 사유를 저장하지 않으므로 받지도 보내지도 않는다.
+      mutationFn: ({ item }: { item: FileRetentionItem }) =>
         apiFetch(`${BASE}/${item.id}/release`, {
           method: "POST",
-          body: { reason, ...seenVersion(item) },
+          body: seenVersion(item),
           schema: FileRetentionItemSchema,
           skipStepUp: true,
         }),

@@ -212,8 +212,6 @@ describe("원본 파일 보관 화면", () => {
     const user = await openScreen();
     await user.click(rowOf("사무소 인증 증빙 103").getByRole("button", { name: "해제" }));
     const dialog = screen.getByRole("dialog", { name: "보류 해제" });
-    const reason = within(dialog).getByLabelText<HTMLTextAreaElement>(/^해제 사유/);
-    await user.type(reason, "확인 완료");
     patchMockFileRetention(3, { holdReason: "새 분쟁 확인 중" });
     await user.click(within(dialog).getByRole("button", { name: "보류 해제" }));
     await passStepUp(user);
@@ -221,7 +219,6 @@ describe("원본 파일 보관 화면", () => {
       "보류나 기한이 바뀌어 아직 처리하지 않았습니다",
     );
     expect(within(dialog).getByText("새 분쟁 확인 중")).toBeTruthy();
-    expect(reason.value).toBe("확인 완료");
     expect(posts).toBe(0);
     await user.click(within(dialog).getByRole("button", { name: "보류 해제" }));
     expect(await screen.findByText(/103의 보류를 풀었습니다/)).toBeTruthy();
@@ -236,7 +233,6 @@ describe("원본 파일 보관 화면", () => {
     const user = await openScreen();
     await user.click(rowOf("사무소 인증 증빙 103").getByRole("button", { name: "해제" }));
     const dialog = screen.getByRole("dialog", { name: "보류 해제" });
-    await user.type(within(dialog).getByLabelText(/^해제 사유/), "확인 완료");
     if (situation === "released") patchMockFileRetention(3, { holdUntil: null, holdReason: null });
     server.use(
       http.post("/api/ops/file-retention/:id/release", () => {
@@ -255,7 +251,7 @@ describe("원본 파일 보관 화면", () => {
 
   it.each([
     ["보류", "기간 변경", "보류 기간 변경", "보류 기간 변경", /^보류 사유/, "hold"],
-    ["해제", "해제", "보류 해제", "보류 해제", /^해제 사유/, "release"],
+    ["해제", "해제", "보류 해제", "보류 해제", null, "release"],
   ] as const)(
     "%s 중 서버가 409로 바뀐 보류를 알리면 자동으로 다시 보내지 않고 새 값으로 다시 확인받는다",
     async (_name, open, title, submit, label, action) => {
@@ -270,8 +266,8 @@ describe("원본 파일 보관 화면", () => {
       const user = await openScreen();
       await user.click(rowOf("사무소 인증 증빙 103").getByRole("button", { name: open }));
       const dialog = screen.getByRole("dialog", { name: title });
-      const reason = within(dialog).getByLabelText<HTMLTextAreaElement>(label);
-      await user.type(reason, "확인 완료");
+      const reason = label ? within(dialog).getByLabelText<HTMLTextAreaElement>(label) : null;
+      if (reason) await user.type(reason, "확인 완료");
       // 같은 기한과 사유로 풀었다 다시 걸어도 서버의 비교 값은 달라진다.
       patchMockFileRetention(3, { holdVersion: 43 });
       await user.click(within(dialog).getByRole("button", { name: submit }));
@@ -279,7 +275,7 @@ describe("원본 파일 보관 화면", () => {
       expect((await within(dialog).findByRole("alert")).textContent).toContain(
         "보류나 기한이 바뀌어 아직 처리하지 않았습니다",
       );
-      expect(reason.value).toBe("확인 완료");
+      if (reason) expect(reason.value).toBe("확인 완료");
       expect(bodies.map((body) => body.holdVersion)).toEqual([41]);
       await user.click(within(dialog).getByRole("button", { name: submit }));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -292,7 +288,6 @@ describe("원본 파일 보관 화면", () => {
     const user = await openScreen();
     await user.click(rowOf("사무소 인증 증빙 103").getByRole("button", { name: "해제" }));
     const dialog = screen.getByRole("dialog", { name: "보류 해제" });
-    await user.type(within(dialog).getByLabelText(/^해제 사유/), "확인 완료");
     patchMockFileRetention(3, { status: "DELETED", holdUntil: null, holdVersion: 42 });
     await user.click(within(dialog).getByRole("button", { name: "보류 해제" }));
     await passStepUp(user);
@@ -320,14 +315,12 @@ describe("원본 파일 보관 화면", () => {
     const dialog = screen.getByRole("dialog", { name: "보류 해제" });
     expect(within(dialog).getByText("인증 결과 이의 확인 중")).toBeTruthy();
     expect(within(dialog).getByText(/되돌릴 수 없습니다/)).toBeTruthy();
-    expect(within(dialog).getByText(/이름, 연락처, 파일 이름은 적지 마세요\./)).toBeTruthy();
-    await user.type(within(dialog).getByLabelText(/^해제 사유/), "확인 완료");
     await user.click(within(dialog).getByRole("button", { name: "보류 해제" }));
     await passStepUp(user);
     expect(await screen.findByText("사무소 인증 증빙 103의 보류를 풀었습니다.")).toBeTruthy();
   });
 
-  it("해제 사유가 비었거나 공백뿐이면 보내지 않고, 적으면 앞뒤 공백을 빼고 보낸다", async () => {
+  it("저장되지 않는 해제 사유는 받지도 보내지도 않는다", async () => {
     const bodies: unknown[] = [];
     server.use(
       http.post("/api/ops/file-retention/:id/release", async ({ request }) => {
@@ -338,30 +331,35 @@ describe("원본 파일 보관 화면", () => {
     const user = await openScreen();
     await user.click(rowOf("사무소 인증 증빙 103").getByRole("button", { name: "해제" }));
     const dialog = screen.getByRole("dialog", { name: "보류 해제" });
-    const submit = within(dialog).getByRole("button", { name: "보류 해제" });
-    const reason = within(dialog).getByLabelText(/^해제 사유/);
-    expect(submit.getAttribute("aria-disabled")).toBe("true");
-    await user.type(reason, "   ");
-    expect(submit.getAttribute("aria-disabled")).toBe("true");
-    await user.type(reason, "정산 확인을 마침 ");
-    await user.click(submit);
+    expect(within(dialog).queryByRole("textbox")).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: "보류 해제" }));
     await passStepUp(user);
     expect(await screen.findByText(/103의 보류를 풀었습니다/)).toBeTruthy();
-    expect(bodies).toEqual([{ reason: "정산 확인을 마침" }]);
+    expect(bodies).toEqual([{}]);
   });
 
-  it("해제 사유가 길다고 서버가 거절하면 입력란에 알리고 입력을 남긴다", async () => {
+  it("보류 사유는 비었거나 공백뿐이면 보낼 수 없고, 개인정보를 적지 말라고 알린다", async () => {
+    const user = await openScreen();
+    await user.click(rowOf("사무소 인증 증빙 102").getByRole("button", { name: "보류" }));
+    const dialog = screen.getByRole("dialog", { name: "삭제 보류" });
+    const submit = within(dialog).getByRole("button", { name: "보류" });
+    expect(within(dialog).getByText(/이름, 연락처, 파일 이름은 적지 마세요\./)).toBeTruthy();
+    await user.type(within(dialog).getByLabelText(/^보류 사유/), "   ");
+    expect(submit.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("보류 사유가 길다고 서버가 거절하면 입력란에 알리고 입력을 남긴다", async () => {
     server.use(
-      http.post("/api/ops/file-retention/:id/release", () =>
+      http.post("/api/ops/file-retention/:id/hold", () =>
         mockErrors.validation([{ field: "reason", code: "TOO_LONG", message: "길이" }]),
       ),
     );
     const user = await openScreen();
-    await user.click(rowOf("사무소 인증 증빙 103").getByRole("button", { name: "해제" }));
-    const dialog = screen.getByRole("dialog", { name: "보류 해제" });
-    const reason = within(dialog).getByLabelText<HTMLTextAreaElement>(/^해제 사유/);
+    await user.click(rowOf("사무소 인증 증빙 102").getByRole("button", { name: "보류" }));
+    const dialog = screen.getByRole("dialog", { name: "삭제 보류" });
+    const reason = within(dialog).getByLabelText<HTMLTextAreaElement>(/^보류 사유/);
     await user.type(reason, "확인 완료");
-    await user.click(within(dialog).getByRole("button", { name: "보류 해제" }));
+    await user.click(within(dialog).getByRole("button", { name: "보류" }));
     await passStepUp(user);
     await waitFor(() => expect(reason.getAttribute("aria-invalid")).toBe("true"));
     expect(within(dialog).getAllByRole("alert")).toHaveLength(1);
@@ -370,7 +368,7 @@ describe("원본 파일 보관 화면", () => {
 
   it.each([
     ["보류", "102", "보류", "삭제 보류", /^보류 사유/, "hold", /보류했습니다/],
-    ["해제", "103", "해제", "보류 해제", /^해제 사유/, "release", /보류를 풀었습니다/],
+    ["해제", "103", "해제", "보류 해제", null, "release", /보류를 풀었습니다/],
   ] as const)(
     "%s 중 서버가 401로 재인증을 요구하면 입력을 남긴 채 재인증하고 이어서 보낸다",
     async (_name, targetId, open, title, label, action, done) => {
@@ -385,7 +383,8 @@ describe("원본 파일 보관 화면", () => {
       const user = await openScreen();
       await user.click(rowOf(`사무소 인증 증빙 ${targetId}`).getByRole("button", { name: open }));
       const dialog = screen.getByRole("dialog", { name: title });
-      await user.type(within(dialog).getByLabelText(label), "확인 완료");
+      const reason = label ? within(dialog).getByLabelText<HTMLTextAreaElement>(label) : null;
+      if (reason) await user.type(reason, "확인 완료");
       await user.click(
         within(dialog).getByRole("button", { name: title === "삭제 보류" ? "보류" : title }),
       );
@@ -396,7 +395,7 @@ describe("원본 파일 보관 화면", () => {
         const again = screen.getByRole("dialog", { name: "운영자 재인증" });
         expect(within(again).getByLabelText<HTMLInputElement>("확인 코드").value).toBe("");
       });
-      expect(within(dialog).getByLabelText<HTMLTextAreaElement>(label).value).toBe("확인 완료");
+      if (reason) expect(reason.value).toBe("확인 완료");
       await passStepUp(user);
       expect(await screen.findByText(done)).toBeTruthy();
       expect(bodies).toHaveLength(2);

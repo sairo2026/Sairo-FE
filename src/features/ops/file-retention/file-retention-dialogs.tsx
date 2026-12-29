@@ -144,12 +144,11 @@ export function ReleaseDialog({
   item: FileRetentionItem;
   isChanged: boolean;
   deleteEnabled: boolean | undefined;
-  /** false면 보내지 않은 것이므로 입력을 남긴 채 창을 유지한다. */
-  onConfirm: (reason: string) => Promise<boolean>;
+  /** false면 보내지 않은 것이므로 창을 유지한다. */
+  onConfirm: () => Promise<boolean>;
   onClose: () => void;
 }) {
   const [openedAt] = useState(() => new Date().getTime());
-  const reason = useReason();
   const deletesSoon = isOverdue(item, openedAt) && deleteEnabled !== false;
   return (
     <ActionDialog
@@ -157,9 +156,8 @@ export function ReleaseDialog({
       size="wide"
       title="보류 해제"
       confirmLabel="보류 해제"
-      isReady={reason.text.length > 0}
       describeError={describeRetentionError}
-      onConfirm={() => reason.submit(() => onConfirm(reason.text))}
+      onConfirm={onConfirm}
       onClose={onClose}
     >
       {isChanged ? <ChangedNotice /> : null}
@@ -184,16 +182,6 @@ export function ReleaseDialog({
       <p className="text-caption">
         해제하면 이 보류 사유는 목록에서 사라집니다. 필요하면 먼저 따로 남겨 두세요.
       </p>
-      <TextAreaField
-        label="해제 사유"
-        required
-        value={reason.value}
-        onValueChange={reason.change}
-        maxLength={REASON_MAX_LENGTH}
-        rows={4}
-        error={reason.error}
-        hint={`더 보존하지 않아도 되는 이유를 적어 주세요. ${REASON_PRIVACY_HINT}`}
-      />
     </ActionDialog>
   );
 }

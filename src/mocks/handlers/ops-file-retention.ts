@@ -180,7 +180,7 @@ export const opsFileRetentionHandlers: RequestHandler[] = [
   http.post(`${BASE}/:id/release`, async ({ params, request }) => {
     const rejected = requireMockOps(PRIVACY) ?? requireMockStepUp();
     if (rejected) return rejected;
-    // 서버는 처음에 해제 사유를 선택으로 받는다. 길이만 검사한다.
+    // 서버는 해제 사유를 선택으로 받아 길이만 검사하고 저장하지 않는다.
     const body = (await request.json().catch(() => null)) as {
       reason?: string;
       holdVersion?: number;

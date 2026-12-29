@@ -121,7 +121,7 @@ export function failureLabel(code: string): string {
   return FAILURE_LABELS[code] ?? "파일 저장소에서 오류가 났습니다.";
 }
 
-/** 보류 사유와 해제 사유의 최대 길이. */
+/** 보류 사유의 최대 길이. */
 export const REASON_MAX_LENGTH = 500;
 export const HOLD_DAYS_MAX = 90;
 

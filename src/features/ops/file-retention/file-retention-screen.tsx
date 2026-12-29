@@ -247,9 +247,9 @@ function RetentionBoard() {
     return true;
   }
 
-  async function runRelease(target: Pending, reason: string) {
+  async function runRelease(target: Pending) {
     const saved = await sendVerified(() =>
-      sendIfUnchanged(target, () => release.mutateAsync({ item: target.item, reason })),
+      sendIfUnchanged(target, () => release.mutateAsync({ item: target.item })),
     );
     if (!saved) return false;
     setNotice(`${retentionTargetLabel(saved.targetType)} ${saved.targetId}의 보류를 풀었습니다.`);
@@ -348,7 +348,7 @@ function RetentionBoard() {
           item={pending.item}
           deleteEnabled={summary.data?.deleteEnabled}
           isChanged={pending.isChanged}
-          onConfirm={(reason) => runRelease(pending, reason)}
+          onConfirm={() => runRelease(pending)}
           onClose={() => setPending(null)}
         />
       ) : null}
