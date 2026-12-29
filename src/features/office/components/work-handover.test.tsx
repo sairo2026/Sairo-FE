@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { onlineManager } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getResponse, http, HttpResponse } from "msw";
@@ -17,6 +19,7 @@ import {
   setMockWorkState,
 } from "@/mocks/handlers/work";
 import { server, startMockServer } from "@/mocks/server";
+import { createQueryClient } from "@/shared/api/query-client";
 import { allApprovedMembershipsKey } from "@/shared/session/assignable-members";
 import {
   confirmSessionPrincipalInTab,
@@ -49,6 +52,7 @@ beforeEach(() => confirmSessionPrincipalInTab("member", OWNER));
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  onlineManager.setOnline(true);
   vi.restoreAllMocks();
   clearUnconfirmedHandovers();
   server.resetHandlers();
@@ -58,9 +62,23 @@ afterEach(() => {
 
 afterAll(() => stopServer());
 
-async function chooseReceiver() {
+/** 오프라인이면 변경 요청을 붙잡아 두었다가 다시 연결될 때 보내는 클라이언트. 앱 기본값은 붙잡아 두지 않는다. */
+function holdingClient() {
+  const queryClient = createQueryClient();
+  const defaults = queryClient.getDefaultOptions();
+  queryClient.setDefaultOptions({
+    ...defaults,
+    mutations: { ...defaults.mutations, networkMode: "online" },
+  });
+  return queryClient;
+}
+
+async function chooseReceiver(queryClient?: QueryClient) {
   const user = userEvent.setup();
-  const view = renderOffice(<MemberDetailScreen membershipId={2} />, { role: "OWNER" });
+  const view = renderOffice(<MemberDetailScreen membershipId={2} />, {
+    role: "OWNER",
+    queryClient,
+  });
   const receiver = await screen.findByLabelText(/받을 사람/);
   await within(receiver).findByRole("option", { name: "김대표" });
   await waitFor(() => expect(receiver.matches(":disabled")).toBe(false));
@@ -374,6 +392,55 @@ describe("퇴사·휴직 전 업무 인계", () => {
     await user.click(screen.getByRole("button", { name: "직접 확인했습니다" }));
     await waitFor(() => expect(isDisabled("접근 정지")).toBe(false));
     expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("오프라인으로 보류된 재확인은 기간이 지난 뒤 연결되면 보내지 않고 직접 확인하게 한다", async () => {
+    const sentAt = new Date().getTime();
+    rememberUnconfirmedHandover(OWNER, 2, {
+      request: { toMembershipId: 1, kinds: ["CUSTOMER"] },
+      key: "handover-key",
+      sentAt,
+    });
+    const sent = vi.fn();
+    server.use(
+      http.post(HANDOVER_PATH, () => {
+        sent();
+        return HttpResponse.error();
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<MemberDetailScreen membershipId={2} />, {
+      role: "OWNER",
+      queryClient: holdingClient(),
+    });
+    const recheck = await recheckButton();
+    act(() => onlineManager.setOnline(false));
+    await user.click(recheck);
+    await waitFor(() => expect(recheck.getAttribute("aria-busy")).toBe("true"));
+    vi.useFakeTimers({ toFake: ["Date"], now: sentAt + HANDOVER_KEY_TTL_MS });
+    act(() => onlineManager.setOnline(true));
+    expect(await screen.findByRole("button", { name: "직접 확인했습니다" })).not.toBeNull();
+    expect(sent).not.toHaveBeenCalled();
+    expect(isDisabled("접근 정지")).toBe(true);
+  });
+
+  it("오프라인으로 보류된 첫 인계도 기간이 지난 뒤에는 보내지 않는다", async () => {
+    const sent = vi.fn();
+    server.use(
+      http.post(HANDOVER_PATH, () => {
+        sent();
+        return HttpResponse.error();
+      }),
+    );
+    const { user } = await chooseReceiver(holdingClient());
+    act(() => onlineManager.setOnline(false));
+    await confirmHandover(user);
+    await waitFor(() => expect(window.sessionStorage.length).toBe(1));
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date().getTime() + HANDOVER_KEY_TTL_MS });
+    act(() => onlineManager.setOnline(true));
+    expect(await screen.findByText(/시간이 오래 지나 업무를 넘기지 않았습니다/)).not.toBeNull();
+    expect(sent).not.toHaveBeenCalled();
+    expect(window.sessionStorage.length).toBe(0);
   });
 
   it("자동 업무만 남으면 넘길 업무가 없다고 알린다", async () => {
