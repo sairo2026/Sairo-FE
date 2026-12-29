@@ -314,7 +314,7 @@ describe("홈 한눈에 보기", () => {
     expect(within(card).getAllByRole("button")).toHaveLength(3);
   });
 
-  it.each([
+  it.each<[string, boolean, string, string]>([
     ["한 건 조회가 있는 서버에서는 그 업무만 받아", true, "GET /api/tasks/6001", "GET /api/tasks"],
     ["한 건 조회가 없는 서버에서는 목록에서 찾아", false, "GET /api/tasks", "GET /api/tasks/6001"],
   ])("%s 창을 연다", async (_name, taskDetail, used, unused) => {
