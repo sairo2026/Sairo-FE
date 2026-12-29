@@ -26,11 +26,15 @@ type Row = {
   registrationStage: "ACTIVE" | "DRAFT";
   reason: string | null;
 };
-type Body = { confirm: boolean; items: { propertyId: number; version: number }[] };
+type Body = {
+  confirm: boolean;
+  items: { propertyId: number; version: number; managingMembershipId?: number }[];
+};
 
 let rows: Row[];
 let sent: Body[];
 let listFails: boolean;
+let beforeRead: (page: number) => Response | Promise<void> | null;
 let respond: (body: Body, attempt: number) => Response | Promise<Response> | null;
 
 function activate(body: Body) {
@@ -68,11 +72,14 @@ beforeEach(() => {
   sent = [];
   listFails = false;
   respond = () => null;
+  beforeRead = () => null;
   server.use(
-    http.get(path, ({ request }) => {
+    http.get(path, async ({ request }) => {
       if (listFails) return HttpResponse.error();
       const params = new URL(request.url).searchParams;
       const page = Number(params.get("page"));
+      const early = await beforeRead(page);
+      if (early) return early;
       const size = Number(params.get("size"));
       const active = rows.filter((row) => row.registrationStage === "ACTIVE").length;
       return HttpResponse.json({
@@ -176,13 +183,19 @@ it("응답이 끊기면 실패라고 하지 않고, 목록을 다시 읽지 못�
   );
   await screen.findByText(/매물 상태를 확인하지 못했습니다/);
   expect(screen.getByText(/결과 확인 필요 100건/)).not.toBeNull();
-  // 목록을 읽지 못하는 동안의 재시도는 아무것도 보내지 않고 앞의 결과를 지키며, 회복되면 남은 매물만 보낸다.
-  await user.click(screen.getByRole("button", { name: "끝나지 않은 150건만 다시 시도" }));
-  await screen.findByText(/앞의 결과는 그대로입니다/);
+  // 목록을 읽지 못하는 동안에는 이유를 알리고 다시 시도를 막으며, 회복되면 남은 매물만 보낸다.
+  const retry = screen.getByRole("button", { name: "끝나지 않은 150건만 다시 시도" });
+  expect(retry.getAttribute("aria-disabled")).toBe("true");
+  expect(
+    screen.getByText(/매물 상태를 불러오지 못해 지금은 이어서 등록할 수 없습니다/),
+  ).not.toBeNull();
+  await user.click(retry);
   expect(sent).toHaveLength(2);
-  expect(screen.getByText(/결과 확인 필요 100건/)).not.toBeNull();
   listFails = false;
-  await user.click(screen.getByRole("button", { name: "끝나지 않은 150건만 다시 시도" }));
+  await user.click(screen.getByRole("button", { name: "매물 상태 다시 확인" }));
+  await waitFor(() => expect(retry.getAttribute("aria-disabled")).not.toBe("true"));
+  expect(screen.getByText(/결과 확인 필요 100건/)).not.toBeNull();
+  await user.click(retry);
   await screen.findByText(/활성 등록 150건 · 이미 활성 100건 .* 남은 매물 0건/);
   expect(sent.at(-1)?.items).toHaveLength(50);
 });
@@ -202,4 +215,121 @@ it("처리하는 사이 계정이 바뀌면 남은 매물을 보내지 않고 �
   expect(sent).toHaveLength(1);
   const section = screen.getByRole("region", { name: "임시저장 매물 전체 활성 등록" });
   expect(within(section).queryByText(/최종 결과/)).toBeNull();
+});
+
+const limited = () =>
+  HttpResponse.json(
+    { code: "RATE_LIMITED", message: "요청 제한", retryable: true, traceId: "t" },
+    { status: 429 },
+  );
+
+it("다시 시도할 때 쪽별 등록에서 바꾼 담당자가 아니라 처음 확인한 담당자를 쓴다", async () => {
+  // 담당자가 없는 매물이 쪽별 등록의 첫 쪽과 아직 보내지 않은 둘째 묶음에 하나씩 있다.
+  (rows[150] as Row).managingMembershipId = null;
+  (rows[150] as Row).reason = "MANAGER_UNAVAILABLE";
+  (rows[1] as Row).managingMembershipId = null;
+  const user = await openPlan();
+  const planned = screen.getByLabelText<HTMLSelectElement>("담당자가 없는 2건에 지정할 담당자");
+  await waitFor(() => expect(planned.value).toBe("1"));
+  respond = (_body, attempt) => (attempt === 2 ? limited() : null);
+  await user.click(screen.getByRole("button", { name: "대상 250건 활성 등록" }));
+  await screen.findByText(/남은 매물 150건/);
+
+  const paged =
+    await screen.findByLabelText<HTMLSelectElement>("담당자가 없는 매물에 지정할 담당자");
+  await waitFor(() => expect(paged.disabled).toBe(false));
+  await user.selectOptions(paged, "2");
+  expect(paged.value).toBe("2");
+  expect(screen.getByText(/처음 확인한 담당자를 지정합니다/)).not.toBeNull();
+
+  await user.click(screen.getByRole("button", { name: "끝나지 않은 150건만 다시 시도" }));
+  await screen.findByText(/최종 결과 · 활성 등록 250건/);
+  const assigned = sent
+    .flatMap((body) => body.items)
+    .filter((item) => item.managingMembershipId !== undefined);
+  expect(assigned.filter((item) => item.propertyId === 151)).toEqual([
+    { propertyId: 151, version: 3, managingMembershipId: 1 },
+    { propertyId: 151, version: 3, managingMembershipId: 1 },
+  ]);
+  expect(assigned.every((item) => item.managingMembershipId === 1)).toBe(true);
+});
+
+it("다시 시도하려고 최신 상태를 읽는 사이 멈추면 아무것도 보내지 않고 앞의 결과를 지킨다", async () => {
+  const user = await openPlan();
+  respond = (_body, attempt) => (attempt === 2 ? limited() : null);
+  await user.click(screen.getByRole("button", { name: "대상 250건 활성 등록" }));
+  const retry = await screen.findByRole("button", { name: "끝나지 않은 150건만 다시 시도" });
+  const release = Promise.withResolvers<void>();
+  const reading = Promise.withResolvers<void>();
+  beforeRead = (page) => {
+    if (page !== 2) return null;
+    reading.resolve();
+    return release.promise;
+  };
+  await user.click(retry);
+  await reading.promise;
+  await user.click(screen.getByRole("button", { name: "확인 멈추기" }));
+  await act(async () => release.resolve());
+  await screen.findByText(/확인을 멈췄습니다. 다시 보낸 매물은 없으며 앞의 결과는 그대로입니다/);
+  expect(sent).toHaveLength(2);
+  expect(screen.getByText(/활성 등록 100건 .* 남은 매물 150건/)).not.toBeNull();
+});
+
+it("다시 시도하려고 최신 상태를 읽는 사이 계정이 바뀌면 보내지 않는다", async () => {
+  const user = await openPlan();
+  respond = (_body, attempt) => (attempt === 2 ? limited() : null);
+  await user.click(screen.getByRole("button", { name: "대상 250건 활성 등록" }));
+  const retry = await screen.findByRole("button", { name: "끝나지 않은 150건만 다시 시도" });
+  const release = Promise.withResolvers<void>();
+  const reading = Promise.withResolvers<void>();
+  beforeRead = (page) => {
+    if (page !== 2) return null;
+    reading.resolve();
+    return release.promise;
+  };
+  await user.click(retry);
+  await reading.promise;
+  act(() => announceSessionChange({ type: "signed-in", scope: "member" }));
+  await act(async () => release.resolve());
+  await waitFor(() => expect(screen.queryByText(/최종 결과/)).toBeNull());
+  await waitFor(() => expect(screen.queryByText(/확인하고 있습니다/)).toBeNull());
+  expect(screen.queryByText(/앞의 결과는 그대로입니다/)).toBeNull();
+  expect(sent).toHaveLength(2);
+});
+
+it("결과를 모르는 매물은 다시 시도가 막히거나 버전이 달라도 실패나 남은 매물로 바꾸지 않는다", async () => {
+  const user = await openPlan();
+  respond = (_body, attempt) => {
+    if (attempt === 1) return HttpResponse.error();
+    if (attempt === 2) return limited();
+    return null;
+  };
+  await user.click(screen.getByRole("button", { name: "대상 250건 활성 등록" }));
+  await screen.findByText(/결과 확인 필요 100건 · 남은 매물 150건/);
+  await user.click(screen.getByRole("button", { name: "끝나지 않은 250건만 다시 시도" }));
+  await waitFor(() => expect(sent).toHaveLength(2));
+  await screen.findByText(/처리하지 못함 0건 · 결과 확인 필요 100건 · 남은 매물 150건/);
+
+  // 최신 상태를 읽은 뒤 앞선 요청이 뒤늦게 처리돼 버전이 바뀐 경우다.
+  respond = (body, attempt) => {
+    if (attempt === 3) (rows[2] as Row).version = 9;
+    return activate(body);
+  };
+  await user.click(screen.getByRole("button", { name: "끝나지 않은 250건만 다시 시도" }));
+  await screen.findByText(
+    /활성 등록 249건 · 이미 활성 0건 · 처리하지 못함 0건 · 결과 확인 필요 1건/,
+  );
+});
+
+it("처리하지 못한 매물이 50건을 넘어도 모든 매물의 이유를 볼 수 있다", async () => {
+  const user = await openPlan();
+  for (const row of rows.slice(2, 72)) row.version = 8;
+  await user.click(screen.getByRole("button", { name: "대상 250건 활성 등록" }));
+  await screen.findByText(/처리하지 못함 70건/);
+  const section = screen.getByRole("region", { name: "임시저장 매물 전체 활성 등록" });
+  await user.click(within(section).getByText("처리하지 못한 매물 70건"));
+  expect(within(section).getAllByText(/다른 사용자가 수정했습니다/)).toHaveLength(50);
+  await user.click(within(section).getByRole("button", { name: /20건 더 보기/ }));
+  expect(within(section).getAllByText(/다른 사용자가 수정했습니다/)).toHaveLength(70);
+  expect(within(section).queryByRole("button", { name: /더 보기/ })).toBeNull();
 });

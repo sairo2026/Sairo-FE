@@ -142,8 +142,7 @@ function Activation({
             draftCount={data?.draftCount ?? 0}
             isOffered={!locked && !!data && data.draftCount > 0 && data.totalElements > data.size}
             isBlocked={locked}
-            manager={manager}
-            onManagerChange={setManager}
+            isListFailed={query.isError}
           />
           {body}
         </div>
@@ -152,7 +151,9 @@ function Activation({
   }
 
   if (data === null)
-    return <FormNotice>매물 목록에서 가져온 매물의 주소와 담당자를 확인해 주세요.</FormNotice>;
+    return frame(
+      <FormNotice>매물 목록에서 가져온 매물의 주소와 담당자를 확인해 주세요.</FormNotice>,
+    );
   if (query.isError)
     return frame(
       <FormAlert>
