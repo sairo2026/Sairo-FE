@@ -381,6 +381,30 @@ describe("재인증(STEP_UP_REQUIRED) 처리", () => {
     expect(calls).toBe(2);
   });
 
+  it("재인증 뒤 다시 보낼 때 본문과 If-Match, 요청 ID를 그대로 유지한다", async () => {
+    const sent: { body: unknown; ifMatch: string | null; requestId: string | null }[] = [];
+    server.use(
+      http.post("/api/ops/import-support-requests/7/execute", async ({ request }) => {
+        sent.push({
+          body: await request.json(),
+          ifMatch: request.headers.get("If-Match"),
+          requestId: request.headers.get("X-Request-Id"),
+        });
+        return sent.length === 1 ? mockErrors.stepUpRequired() : HttpResponse.json({ ok: true });
+      }),
+    );
+    setStepUpHandler(vi.fn().mockResolvedValue(true));
+    await apiFetch("/api/ops/import-support-requests/7/execute", {
+      method: "POST",
+      body: { reason: "확인" },
+      headers: { "If-Match": "3" },
+    });
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).toMatchObject({ body: { reason: "확인" }, ifMatch: "3" });
+    expect(sent[0]?.requestId).toMatch(/^[\w-]{8,}$/);
+    expect(sent[1]).toEqual(sent[0]);
+  });
+
   it("재인증을 취소하면 원래 오류를 던진다", async () => {
     server.use(http.post("/api/payment-method", () => mockErrors.stepUpRequired()));
     setStepUpHandler(vi.fn().mockResolvedValue(false));
