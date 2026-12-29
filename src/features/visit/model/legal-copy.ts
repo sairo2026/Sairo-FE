@@ -201,6 +201,8 @@ export const GUEST_CONSENT_COPY = {
     noticeChanged:
       "안내가 바뀌어 최신 내용을 다시 불러왔습니다. 내용을 확인한 뒤 다시 동의해 주세요.",
     notOpen: "지금은 선택 동의를 받지 않습니다.",
+    copyUnavailable:
+      "동의 안내를 모두 확인하지 못해 지금은 동의할 수 없습니다. 화면을 새로 고쳐 주세요.",
     linkUnusable:
       "링크가 만료되었거나 사용할 수 없어 동의를 기록하지 못했습니다. 사무소에 문의해 주세요.",
     rateLimited: "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
