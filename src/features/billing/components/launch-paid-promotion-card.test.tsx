@@ -378,6 +378,25 @@ describe("출시 유료 프로모션 카드", () => {
     }
   });
 
+  it("신청 화면을 열어 둔 채 마감이 지나면 신청 단추가 새로고침 없이 사라진다", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      prePayment(false);
+      openMockPaidPromotion(Date.now(), { applicationEndsAtMs: Date.now() + 40_000 });
+      show();
+      await promotionCard();
+      setMockPaidPromotion({ policyStatus: "CLOSED" });
+      await act(() => vi.advanceTimersByTimeAsync(20_000));
+      expect(screen.queryByRole("heading", { name: "출시 프로모션" })).not.toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(23_000));
+      await waitFor(() =>
+        expect(screen.queryByRole("heading", { name: "출시 프로모션" })).toBeNull(),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("신청을 마친 뒤 프로모션 재조회가 실패해도 다시 확인해 결제 단계로 돌아올 수 있다", async () => {
     const user = userEvent.setup();
     prePayment(true);

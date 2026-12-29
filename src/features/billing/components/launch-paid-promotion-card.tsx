@@ -51,12 +51,20 @@ import {
   promotionErrorCopy,
   promotionUnavailableCopy,
 } from "../model/launch-paid-promotion-copy";
+import { promotionBoundaryDelay, refetchAfterBoundary } from "../model/launch-offer-state";
 import { amountWithSplitText, resolveAmountSplit, serverSplitOf } from "../model/amount-breakdown";
 import { promotionDate, promotionLastDay } from "./paid-promotion-summary";
 import { PurchasePolicyLinks } from "./purchase-policy-links";
 
 const VERIFYING_POLL_MS = 10_000;
 const OPENING_POLL_MS = 30_000;
+
+/** 신청 전에는 신청 기간, 신청을 확정한 뒤에는 첫 결제 기한이 화면을 바꾸는 시각이다. */
+function promotionDeadlines(data: LaunchPaidPromotion | null | undefined) {
+  return data?.contract
+    ? [data.contract.firstPaymentDeadlineAt]
+    : [data?.policy?.applicationStartsAt, data?.policy?.applicationEndsAt];
+}
 
 export function useLaunchPaidPromotion(
   plan: PromotionPlanCode | null = null,
@@ -74,8 +82,12 @@ export function useLaunchPaidPromotion(
       if (data?.state === "PAYMENT_VERIFYING") return VERIFYING_POLL_MS;
       // 한 번 읽은 뒤의 일시적인 실패로 멈추지 않는다. 처음부터 읽지 못했으면 data가 없어 되풀이하지 않는다.
       const closed = data === null || (data?.state === "NOT_AVAILABLE" && !data.contract);
-      return awaitOpening && closed ? OPENING_POLL_MS : false;
+      if (awaitOpening && closed) return OPENING_POLL_MS;
+      // 신청 마감이나 첫 결제 기한을 넘겨 열어 둔 화면에 끝난 조건의 신청·결제 단추가 남지 않게 한다.
+      return promotionBoundaryDelay(promotionDeadlines(data), new Date().getTime());
     },
+    refetchOnWindowFocus: ({ state: { data, dataUpdatedAt } }) =>
+      refetchAfterBoundary(promotionDeadlines(data), dataUpdatedAt, new Date().getTime()),
   });
 }
 

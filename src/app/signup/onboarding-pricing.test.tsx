@@ -68,7 +68,7 @@ it("가입 접수가 닫히면 기존 로그인과 출시 혜택 예정 안내�
   renderWithQuery(<SignupPage />);
 
   expect(
-    await screen.findByText(/출시 혜택의 상세 조건은 공개되는 대로 안내합니다/),
+    await screen.findByText(/지금 신청할 수 있는 혜택이 있으면 여기에 표시합니다/),
   ).not.toBeNull();
   expect(screen.queryByText(/3개월 무료/)).toBeNull();
   expect(screen.queryByText(/2027년 3월 31일/)).toBeNull();
@@ -97,7 +97,7 @@ it("신규 접수 상태를 조회하지 못해도 오류 안내를 유지하고
   renderWithQuery(<SignupPage />);
 
   expect(await screen.findByText(/이용 가능 범위를 확인하지 못했습니다/)).not.toBeNull();
-  expect(screen.getByText(/출시 혜택의 상세 조건은 공개되는 대로/)).not.toBeNull();
+  expect(screen.getByText(/지금 신청할 수 있는 혜택이 있으면/)).not.toBeNull();
   expect(screen.queryByRole("link", { name: "이메일로 회원가입하기" })).toBeNull();
   expect(requests).toBe(1);
 

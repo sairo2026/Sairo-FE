@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import type { ReactNode } from "react";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { mockErrors } from "@/mocks/error-responses";
 import {
   EMPTY_COMPANY_INFO,
@@ -70,7 +70,7 @@ describe("공개 요금 페이지", () => {
     );
     renderPublic(<PublicPricingScreen />);
     expect(
-      await screen.findByText("출시 혜택의 상세 조건은 공개되는 대로 안내합니다."),
+      await screen.findByText("지금 신청할 수 있는 혜택이 있으면 여기에 표시합니다."),
     ).not.toBeNull();
     expect(screen.queryByText(/2027년 3월 31일|3개월 무료/)).toBeNull();
     expect(screen.queryByRole("list", { name: "정액 요금제" })).toBeNull();
@@ -127,7 +127,9 @@ describe("공개 요금 페이지", () => {
     await within(promotion).findByText("정식 출시 기념 무료 이용");
     expect(promotion.textContent).toContain("가입한 사무소에 무료 이용 기간을 드립니다.");
     expect(promotion.textContent).toContain("현재 남은 혜택 정원은 37곳입니다.");
-    expect(promotion.textContent).not.toContain("공개되는 대로 안내합니다");
+    expect(promotion.textContent).not.toContain(
+      "지금 신청할 수 있는 혜택이 있으면 여기에 표시합니다",
+    );
   });
 
   it("정원이 모두 찼으면 혜택을 약속하는 설명을 숨기고 정원이 찼다고만 알린다", async () => {
@@ -204,7 +206,7 @@ describe("공개 요금 페이지", () => {
     await waitFor(() =>
       expect(client.getQueryData(["billing", "public-promotion-policy"])).toBeDefined(),
     );
-    expect(promotion.textContent).toContain("공개되는 대로 안내합니다");
+    expect(promotion.textContent).toContain("지금 신청할 수 있는 혜택이 있으면 여기에 표시합니다");
     expect(promotion.textContent).not.toMatch(/중지된 혜택|보이면 안 되는 설명|남은 혜택 정원/);
   });
 
@@ -221,7 +223,7 @@ describe("공개 요금 페이지", () => {
       expect(client.getQueryState(["billing", "public-promotion-policy"])?.status).toBe("success"),
     );
     expect(client.getQueryData(["billing", "public-promotion-policy"])).toBeNull();
-    expect(promotion.textContent).toContain("공개되는 대로 안내합니다");
+    expect(promotion.textContent).toContain("지금 신청할 수 있는 혜택이 있으면 여기에 표시합니다");
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -239,7 +241,7 @@ describe("공개 요금 페이지", () => {
         status: "NOT_SCHEDULED",
       }),
     );
-    expect(promotion.textContent).toContain("공개되는 대로 안내합니다");
+    expect(promotion.textContent).toContain("지금 신청할 수 있는 혜택이 있으면 여기에 표시합니다");
     expect(promotion.textContent).not.toMatch(/남은 혜택 정원/);
   });
 
@@ -248,7 +250,7 @@ describe("공개 요금 페이지", () => {
     renderPublic(<PublicPricingScreen />);
     expect(await screen.findByText("새 요금제 안내")).not.toBeNull();
     const promotion = screen.getByRole("region", { name: "출시 프로모션 안내" });
-    expect(promotion.textContent).toContain("공개되는 대로 안내합니다");
+    expect(promotion.textContent).toContain("지금 신청할 수 있는 혜택이 있으면 여기에 표시합니다");
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -283,7 +285,7 @@ describe("공개 요금 페이지", () => {
     expect(await screen.findByText(/현재 실청구 시작 전입니다/)).not.toBeNull();
     expect(screen.getByText("결제 준비 중")).not.toBeNull();
     const promotion = screen.getByRole("region", { name: "출시 프로모션 안내" });
-    expect(promotion.textContent).toContain("상세 조건은 공개되는 대로 안내합니다");
+    expect(promotion.textContent).toContain("지금 신청할 수 있는 혜택이 있으면 여기에 표시합니다");
     expect(promotion.textContent).not.toMatch(/2027년 3월 31일|3개월 무료/);
     expect(screen.queryByText(/60일 동안 무료/)).toBeNull();
     expect(screen.getByText("새 요금제 안내")).not.toBeNull();
@@ -344,7 +346,7 @@ describe("공개 요금 페이지", () => {
     );
     renderPublic(<PublicPricingScreen />);
     const promotion = await screen.findByRole("region", { name: "출시 프로모션 안내" });
-    expect(promotion.textContent).toContain("상세 조건은 공개되는 대로 안내합니다");
+    expect(promotion.textContent).toContain("지금 신청할 수 있는 혜택이 있으면 여기에 표시합니다");
     expect(promotion.textContent).not.toContain("3개월 무료");
     expect(screen.queryByText(/2027-04-01까지 무료/)).toBeNull();
   });
@@ -357,7 +359,7 @@ describe("공개 요금 페이지", () => {
     );
     renderPublic(<PublicPricingScreen />);
     expect(await screen.findByText("새 요금제 안내")).not.toBeNull();
-    expect(screen.getByText("출시 혜택의 상세 조건은 공개되는 대로 안내합니다.")).not.toBeNull();
+    expect(screen.getByText("지금 신청할 수 있는 혜택이 있으면 여기에 표시합니다.")).not.toBeNull();
     expect(screen.queryByText("무료 이용 기간")).toBeNull();
     expect(screen.queryByText(/고객지원으로 문의/)).toBeNull();
     expect(screen.queryByText(/무료로 사용합니다/)).toBeNull();
@@ -445,9 +447,37 @@ describe("출시 유료 프로모션 공개 안내", () => {
     expect(promotion.textContent).toContain("2031년 3월 2일부터 2031년 3월 31일까지");
     expect(promotion.textContent).toContain("별도 가입비는 없습니다");
     expect(promotion.textContent).toContain("신청이나 동의만으로는 결제되지 않습니다");
-    expect(promotion.textContent).not.toContain("공개되는 대로 안내합니다");
+    expect(promotion.textContent).not.toContain(
+      "지금 신청할 수 있는 혜택이 있으면 여기에 표시합니다",
+    );
     expect(screen.getByText(/지금은 아래 출시 프로모션으로 시작할 수 있습니다/)).not.toBeNull();
     expect(screen.queryByText("신규 요금제 구매를 준비 중입니다.")).toBeNull();
+  });
+
+  it("신청 마감을 넘겨 열어 둔 화면은 새로고침 없이 끝난 프로모션을 내린다", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      vi.setSystemTime("2031-03-31T23:59:30+09:00");
+      server.use(
+        http.get("/api/public/launch-offer", () =>
+          HttpResponse.json({
+            ...MOCK_LAUNCH_OFFER,
+            plannedGeneralPromotion: null,
+            launchPaidPromotion: Date.now() < Date.parse(paid.applicationEndsAt) ? paid : null,
+          }),
+        ),
+      );
+      renderPublic(<PublicPricingScreen />);
+      const promotion = await screen.findByRole("region", { name: "출시 프로모션 안내" });
+      expect(within(promotion).getByText("신청 가능")).not.toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(32_000));
+      await screen.findByText("지금 신청할 수 있는 혜택이 있으면 여기에 표시합니다.");
+      expect(screen.queryByText("신청 가능")).toBeNull();
+      expect(screen.queryByText(/첫 달 36,600원/)).toBeNull();
+      expect(screen.queryByText(/지금은 아래 출시 프로모션으로 시작할 수 있습니다/)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("정책은 진행 중이어도 접수 스위치가 꺼져 있으면 신청할 수 있다고 보이지 않는다", async () => {
@@ -583,7 +613,7 @@ describe("출시 유료 프로모션 공개 안내", () => {
     renderPublic(<PublicPricingScreen />);
     expect(await screen.findByRole("list", { name: "정액 요금제" })).not.toBeNull();
     const promotion = screen.getByRole("region", { name: "출시 프로모션 안내" });
-    expect(promotion.textContent).toContain("공개되는 대로 안내합니다");
+    expect(promotion.textContent).toContain("지금 신청할 수 있는 혜택이 있으면 여기에 표시합니다");
     expect(promotion.textContent).not.toContain("36,600원");
   });
 

@@ -30,7 +30,11 @@ import {
   fetchPublicLaunchOffer,
   fetchPublicPromotionPolicy,
 } from "../api/launch-promotion.api";
-import type { PublicLaunchOffer } from "@/lib/api/contracts/billing.schema";
+import type {
+  PublicLaunchOffer,
+  PublicLaunchPaidPromotion,
+} from "@/lib/api/contracts/billing.schema";
+import { promotionBoundaryDelay, refetchAfterBoundary } from "../model/launch-offer-state";
 import type { PageParams } from "../api/billing.api";
 import type { PublicCompanyInfoResponse } from "@/lib/api/contracts/public-site.schema";
 import type { PublicPricing, SubscriptionCurrent } from "../api/wire";
@@ -80,12 +84,25 @@ export function usePublicPricing(initialData?: PublicPricing) {
   });
 }
 
+function applicationPeriod(promotion: PublicLaunchPaidPromotion | null | undefined) {
+  return [promotion?.applicationStartsAt, promotion?.applicationEndsAt];
+}
+
 export function usePublicLaunchOffer(initialData?: PublicLaunchOffer) {
   return useQuery({
     queryKey: billingKeys.publicLaunchOffer,
     queryFn: fetchPublicLaunchOffer,
     initialData,
     retry: false,
+    // 신청 마감을 넘겨 열어 둔 화면이 끝난 프로모션을 계속 '신청 가능'으로 보이지 않게 한다.
+    refetchInterval: ({ state: { data } }) =>
+      promotionBoundaryDelay(applicationPeriod(data?.launchPaidPromotion), new Date().getTime()),
+    refetchOnWindowFocus: ({ state: { data, dataUpdatedAt } }) =>
+      refetchAfterBoundary(
+        applicationPeriod(data?.launchPaidPromotion),
+        dataUpdatedAt,
+        new Date().getTime(),
+      ),
   });
 }
 
@@ -96,6 +113,15 @@ export function usePublicPromotionPolicy() {
     queryFn: fetchPublicPromotionPolicy,
     retry: false,
     staleTime: 60_000,
+    // 공개 요금 응답이 비면 이 응답의 프로모션이 대신 보이므로 같은 시각에 함께 다시 읽는다.
+    refetchInterval: ({ state: { data } }) =>
+      promotionBoundaryDelay(applicationPeriod(data?.launchPaidPromotion), new Date().getTime()),
+    refetchOnWindowFocus: ({ state: { data, dataUpdatedAt } }) =>
+      refetchAfterBoundary(
+        applicationPeriod(data?.launchPaidPromotion),
+        dataUpdatedAt,
+        new Date().getTime(),
+      ),
   });
 }
 
