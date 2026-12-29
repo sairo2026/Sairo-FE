@@ -33,6 +33,7 @@ import type {
 import { apiFetch } from "@/shared/api/client";
 import { buildSliceBody, SliceMoveFieldsSchema } from "@/shared/api/slice";
 import { z } from "zod";
+import { CoverPhotoSchema } from "./cover-photo";
 
 export type PropertyListParams = {
   keyword?: string;
@@ -68,11 +69,24 @@ export type PropertyCountParams = Omit<
   "page" | "size" | "sort" | "cursor" | "edge"
 >;
 
-const PropertySliceSchema = PropertyListResponseSchema.pick({
-  items: true,
-  page: true,
-  size: true,
-}).extend({ hasNext: z.boolean(), ...SliceMoveFieldsSchema.shape });
+const OptionalAreaSchema = z.number().nullish().catch(undefined);
+
+/** 면적과 대표 사진은 이 항목을 보내지 않는 서버에서도 목록이 열리도록 선택 값으로 읽는다. */
+const PropertyListItemSchema = PropertyListResponseSchema.shape.items.element.extend({
+  exclusiveAreaSqm: OptionalAreaSchema,
+  commonAreaSqm: OptionalAreaSchema,
+  supplyAreaSqm: OptionalAreaSchema,
+  landAreaSqm: OptionalAreaSchema,
+  grossFloorAreaSqm: OptionalAreaSchema,
+  coverPhoto: CoverPhotoSchema.nullish().catch(undefined),
+});
+export type PropertyListItem = z.infer<typeof PropertyListItemSchema>;
+
+const PropertySliceSchema = PropertyListResponseSchema.pick({ page: true, size: true }).extend({
+  items: z.array(PropertyListItemSchema),
+  hasNext: z.boolean(),
+  ...SliceMoveFieldsSchema.shape,
+});
 const PropertyCountSchema = z.object({
   totalElements: z.number().int().nonnegative(),
   // 상한(limit)을 보냈고 실제 일치가 상한을 넘으면 totalElements는 상한값이고 capped가 true다.

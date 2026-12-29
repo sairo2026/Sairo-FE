@@ -5,6 +5,7 @@ import type {
   PropertyFieldDefinitionListResponse,
   PropertyListResponse,
 } from "@/lib/api/contracts/property.schema";
+import type { PropertyListItem } from "@/features/property/api/property.api";
 import { errorResponse, mockErrors } from "../error-responses";
 import { mockCountJobHandlers, resetMockCountJobs } from "../count-jobs";
 import { mockSliceResponse } from "../slice-cursor";
@@ -180,9 +181,20 @@ function initialState(): PropertyMockState {
 }
 
 let state = initialState();
+let groupsEnabled = false;
+
+/** 목록의 면적·대표 사진과 건물 묶음이 있는 서버를 흉내 낼지 정한다. 꺼져 있으면 그 항목과 경로가 없다. */
+export function setMockPropertyGroupsEnabled(value: boolean): void {
+  groupsEnabled = value;
+}
+
+export function isMockPropertyGroupsEnabled(): boolean {
+  return groupsEnabled;
+}
 
 export function resetMockPropertyState(): void {
   state = initialState();
+  groupsEnabled = false;
   resetMockIdempotency();
   resetMockCountJobs();
   resetMockAddressSearch();
@@ -210,8 +222,33 @@ export function mockPropertyListItems(): PropertyListResponse["items"] {
   return state.properties.map(toListItem);
 }
 
+export function mockCoverPhoto(detail: PropertyDetailResponse) {
+  const [first] = [...detail.photos].sort(
+    (a, b) => a.sortOrder - b.sortOrder || a.photoId - b.photoId,
+  );
+  return first
+    ? {
+        photoId: first.photoId,
+        thumbnailUrl: `/api/properties/${detail.propertyId}/photos/${first.photoId}/thumbnail`,
+      }
+    : null;
+}
+
+function groupFields(detail: PropertyDetailResponse): Partial<PropertyListItem> {
+  if (!groupsEnabled) return {};
+  return {
+    exclusiveAreaSqm: detail.exclusiveAreaSqm ?? null,
+    commonAreaSqm: detail.commonAreaSqm ?? null,
+    supplyAreaSqm: detail.supplyAreaSqm ?? null,
+    landAreaSqm: detail.landAreaSqm ?? null,
+    grossFloorAreaSqm: detail.grossFloorAreaSqm ?? null,
+    coverPhoto: mockCoverPhoto(detail),
+  };
+}
+
 function toListItem(detail: PropertyDetailResponse): PropertyListResponse["items"][number] {
   return {
+    ...groupFields(detail),
     activeOfferSummary: detail.offers
       .filter((offer) => offer.status === "AVAILABLE" || offer.status === "NEGOTIATING")
       .map((offer) => ({

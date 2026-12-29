@@ -10,6 +10,7 @@ import { officeHandlers } from "./office";
 import { addressHandlers } from "./address";
 import { bulkJobHandlers } from "./bulk-jobs";
 import { propertyHandlers } from "./property";
+import { propertyBuildingHandlers } from "./property-buildings";
 import { settingsHandlers } from "./settings";
 import { subprocessingConsentHandlers } from "./subprocessing-consent";
 import { supportHandlers } from "./support";
@@ -62,6 +63,7 @@ export const handlers = [
   ...supportHandlers,
   ...addressHandlers,
   ...propertyHandlers,
+  ...propertyBuildingHandlers,
   ...customerHandlers,
   ...bulkJobHandlers,
   ...visitHandlers,

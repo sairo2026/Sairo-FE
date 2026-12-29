@@ -1,6 +1,6 @@
 import type { PropertyListResponse } from "@/lib/api/contracts/property.schema";
 import { DEAL_TYPE_LABEL, isDealType } from "./labels";
-import { formatCount } from "@/shared/lib/format";
+import { formatArea, formatCount } from "@/shared/lib/format";
 
 /** 원 단위 금액을 "1억 2,000만원"처럼 읽기 쉽게 표시한다. */
 export function formatWonCompact(amount: number | null | undefined): string {
@@ -67,4 +67,26 @@ export function daysUntil(date: string | null | undefined, now: Date): number | 
 
 export function joinNames(names: readonly string[]): string {
   return names.length === 0 ? "-" : names.join(", ");
+}
+
+const AREA_FIELDS = [
+  ["전용", "exclusiveAreaSqm"],
+  ["공용", "commonAreaSqm"],
+  ["공급", "supplyAreaSqm"],
+  ["대지", "landAreaSqm"],
+  ["연면적", "grossFloorAreaSqm"],
+] as const;
+
+export type AreaValues = {
+  [Key in (typeof AREA_FIELDS)[number][1]]?: number | null | undefined;
+};
+
+/** 목록에 보일 면적. 전용면적이 비어 있으면 그 사실을 먼저 알리고, 모두 비어 있으면 "미입력" 하나만 둔다. */
+export function summarizeAreas(item: AreaValues): string[] {
+  const known = AREA_FIELDS.flatMap(([label, key]) => {
+    const value = item[key];
+    return typeof value === "number" ? [`${label} ${formatArea(value)}`] : [];
+  });
+  if (known.length === 0) return ["미입력"];
+  return typeof item.exclusiveAreaSqm === "number" ? known : ["전용 미입력", ...known];
 }

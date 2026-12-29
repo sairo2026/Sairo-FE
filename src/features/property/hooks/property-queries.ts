@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import {
   countProperties,
@@ -10,6 +10,7 @@ import {
   listOffers,
   listPropertySlice,
 } from "../api/property.api";
+import { fetchBuildingUnits, listBuildings } from "../api/property-buildings.api";
 import type { PropertyCountParams, PropertyListParams } from "../api/property.api";
 
 export const propertyKeys = {
@@ -21,6 +22,10 @@ export const propertyKeys = {
   offers: (propertyId: number) => ["property", "offers", propertyId] as const,
   categories: ["property", "categories"] as const,
   fields: (categoryId: number) => ["property", "fields", categoryId] as const,
+  buildings: ["property", "buildings"] as const,
+  buildingList: ["property", "buildings", "list"] as const,
+  buildingUnits: (address: string, dong: string | null) =>
+    ["property", "buildings", "units", address, dong] as const,
 };
 
 /**
@@ -74,4 +79,39 @@ export function useFieldDefinitions(categoryId: number | null) {
     queryFn: () => listFieldDefinitions(categoryId ?? 0),
     enabled: categoryId !== null,
   });
+}
+
+const UNSUPPORTED_STALE_MS = 5 * 60_000;
+
+/** 건물 목록. 자료가 null이면 건물 묶음이 없는 서버다. */
+export function useBuildingList() {
+  return useInfiniteQuery({
+    queryKey: propertyKeys.buildingList,
+    queryFn: ({ pageParam, signal }) => listBuildings(pageParam, signal),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last?.nextCursor ?? undefined,
+  });
+}
+
+/**
+ * 한 건물의 호실. 자료가 null이면 건물 묶음이 없는 서버다.
+ * 동을 바꾸는 동안에는 같은 건물의 이전 결과를 두어 동 선택 단추가 사라지지 않게 한다.
+ */
+export function useBuildingUnits(address: string, dong: string | null, enabled = true) {
+  return useQuery({
+    queryKey: propertyKeys.buildingUnits(address, dong),
+    queryFn: ({ signal }) => fetchBuildingUnits(address, dong, signal),
+    enabled: enabled && address.trim() !== "",
+    staleTime: ({ state }) => (state.data === null ? UNSUPPORTED_STALE_MS : 30_000),
+    placeholderData: (previous, query) => (query?.queryKey[3] === address ? previous : undefined),
+  });
+}
+
+/** 어떤 매물의 주소도 아닌 값. 서버가 묶음과 대표 사진을 제공하는지만 가볍게 묻는다. */
+const SUPPORT_PROBE_ADDRESS = "-";
+
+/** 목록 대표 사진과 건물 묶음을 제공하는 서버인지. 둘은 함께 제공된다. */
+export function usePropertyGroupsSupported(enabled: boolean): boolean {
+  const query = useBuildingUnits(SUPPORT_PROBE_ADDRESS, null, enabled);
+  return enabled && !!query.data;
 }
