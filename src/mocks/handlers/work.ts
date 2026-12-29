@@ -11,10 +11,11 @@ import { errorResponse, mockErrors } from "../error-responses";
 import { getMockCustomerState, setMockCustomerState } from "./customer";
 import { getMockOfficeState } from "./office";
 import { getMockPropertyState } from "./property";
+import { hasMockWorkFeature } from "./work-features";
 
 const NOW = "2026-11-10T09:00:00+09:00";
 
-export type MockTask = TaskListResponse["items"][number];
+export type MockTask = TaskListResponse["items"][number] & { taskKind?: string | null };
 export type MockNotification = NotificationListResponse["items"][number];
 export type MockWorkRole = "OWNER" | "AGENT" | "DEPUTY";
 type StatusCount = HomeSummaryResponse["coordinationStatusCounts"][number];
@@ -512,6 +513,7 @@ export const workHandlers = [
       "relatedCustomerId",
       "relatedPropertyId",
       "memo",
+      ...(hasMockWorkFeature("contactDetails") ? ["taskKind"] : []),
     ];
     const extra = Object.keys(body).find((key) => !allowedKeys.includes(key));
     if (extra)
@@ -533,6 +535,7 @@ export const workHandlers = [
       dueDate: body.dueDate ?? todayKst(),
       dueTime: body.dueTime ?? null,
       memo: body.memo ?? null,
+      ...(body.taskKind ? { taskKind: body.taskKind } : {}),
     });
     state.tasks = [...state.tasks, created];
     linkTaskToCustomer(body.relatedCustomerId, created);

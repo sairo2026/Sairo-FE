@@ -11,6 +11,7 @@ const InquirySchema = z.object({
   propertyName: z.string().nullish(),
   status: z.string(),
   statusNote: z.string().nullish(),
+  visitMethod: z.string().nullish(),
   statusChangedAt: z.iso.datetime({ offset: true }),
   version: z.number(),
 });
@@ -27,6 +28,8 @@ const InquiryHistorySchema = z.object({
       at: z.iso.datetime({ offset: true }),
     }),
   ),
+  // 더 오래된 기록이 남았는지. 없으면 남았는지 알 수 없다.
+  hasMore: z.boolean().nullish(),
 });
 
 const ContactHoursSchema = z.object({
@@ -45,6 +48,8 @@ export type InquiryFields = {
   propertyId: number | null;
   status: string;
   statusNote: string | null;
+  /** 방문 방법을 받는 서버에만 보낸다. 이전 서버는 모르는 항목이 있으면 null이어도 거절한다. */
+  visitMethod?: string | null;
 };
 export type InquiryCreateRequest = InquiryFields & { role: string };
 export type InquiryUpdateRequest = Partial<InquiryFields>;

@@ -17,6 +17,8 @@ import {
 import { splitReasons } from "./match-reasons";
 import { describeTimelineItem } from "./timeline";
 
+const NOW = Date.parse("2026-11-10T12:00:00+09:00");
+
 const inquiry: Inquiry = {
   inquiryId: 4,
   role: "DEMAND",
@@ -34,8 +36,8 @@ const inquiry: Inquiry = {
 describe("문의 입력", () => {
   it("고친 항목만 보내고 고친 것이 없으면 보내지 않는다", () => {
     const values = inquiryFormValues(inquiry);
-    expect(toInquiryUpdate(values, inquiry)).toBeNull();
-    expect(toInquiryUpdate({ ...values, status: "VISITED", title: " " }, inquiry)).toEqual({
+    expect(toInquiryUpdate(values, inquiry, true)).toBeNull();
+    expect(toInquiryUpdate({ ...values, status: "VISITED", title: " " }, inquiry, true)).toEqual({
       status: "VISITED",
       title: null,
     });
@@ -43,7 +45,16 @@ describe("문의 입력", () => {
 
   it("집주인·세입자 문의에는 희망조건을 보내지 않는다", () => {
     const values = { ...inquiryFormValues(inquiry), role: "OWNER" };
-    expect(toInquiryCreate(values)).toMatchObject({ role: "OWNER", demandConditionId: null });
+    expect(toInquiryCreate(values, true)).toMatchObject({ role: "OWNER", demandConditionId: null });
+  });
+
+  it("방문 방법은 받는 서버에만 넣고, 지우면 null을 보낸다", () => {
+    const base = { ...inquiry, visitMethod: "ANYTIME" };
+    const values = { ...inquiryFormValues(base), visitMethod: "" };
+    expect(toInquiryUpdate(values, base, true)).toEqual({ visitMethod: null });
+    expect(toInquiryUpdate(values, base, false)).toBeNull();
+    expect(toInquiryCreate(values, true)).toHaveProperty("visitMethod", null);
+    expect(toInquiryCreate(values, false)).not.toHaveProperty("visitMethod");
   });
 
   it("길이를 넘으면 저장 전에 알려 준다", () => {
@@ -96,16 +107,53 @@ describe("이력과 이유 문구", () => {
   it("처음 만든 상태에는 화살표를 붙이지 않고 모르는 상태는 확인 필요로 보인다", () => {
     const at = "2026-11-10T09:00:00+09:00";
     expect(
-      describeTimelineItem({ kind: "CONTRACT_STATUS", at, sourceId: 7, toStatus: "SIGNED" }),
+      describeTimelineItem({ kind: "CONTRACT_STATUS", at, sourceId: 7, toStatus: "SIGNED" }, NOW),
     ).toMatchObject({ text: "체결", href: "/contracts/7" });
     expect(
-      describeTimelineItem({
-        kind: "VISIT_STATUS",
-        at,
-        fromStatus: "CONFIRMED",
-        toStatus: "SOMETHING",
-      }).text,
+      describeTimelineItem(
+        {
+          kind: "VISIT_STATUS",
+          at,
+          fromStatus: "CONFIRMED",
+          toStatus: "SOMETHING",
+        },
+        NOW,
+      ).text,
     ).toBe("확정 완료 → 확인 필요");
+  });
+
+  it("재연락은 서버가 업무 종류를 알려 줄 때만 구분하고 제목으로 짐작하지 않는다", () => {
+    const task = { kind: "TASK_CREATED", at: "2026-11-10T09:00:00+09:00", title: "다음 연락: 김" };
+    expect(describeTimelineItem(task, NOW).label).toBe("업무 추가");
+    expect(describeTimelineItem({ ...task, taskKind: "RECONTACT" }, NOW).label).toBe("재연락 추가");
+  });
+
+  it("이미 일어난 종류는 시계가 조금 어긋나도 예정으로 보이지 않는다", () => {
+    const at = "2026-11-10T12:01:00+09:00";
+    expect(describeTimelineItem({ kind: "TASK_CREATED", at }, NOW).isUpcoming).toBeFalsy();
+    expect(describeTimelineItem({ kind: "SOMETHING_NEW", at }, NOW).isUpcoming).toBe(true);
+    expect(describeTimelineItem({ kind: "SOMETHING_NEW", at }, NOW + 60_000).isUpcoming).toBe(
+      false,
+    );
+  });
+
+  it("방문 약속은 앞날에 잡혀 있을 때만 예정이고, 지났거나 취소되면 결과를 보인다", () => {
+    const visit = {
+      kind: "VISIT_APPOINTMENT",
+      at: "2026-11-12T14:00:00+09:00",
+      sourceId: 9,
+      title: "국민대 앞 아파트",
+      toStatus: "SCHEDULED",
+    };
+    expect(describeTimelineItem(visit, NOW)).toMatchObject({
+      isUpcoming: true,
+      text: "국민대 앞 아파트",
+      href: "/coordinations/9",
+    });
+    const cancelled = describeTimelineItem({ ...visit, toStatus: "CANCELLED" }, NOW);
+    expect(cancelled).toMatchObject({ isUpcoming: false, detail: "약속을 취소했습니다" });
+    const past = describeTimelineItem(visit, Date.parse("2026-11-13T09:00:00+09:00"));
+    expect(past).toMatchObject({ isUpcoming: false, detail: "방문 결과를 아직 적지 않았습니다" });
   });
 
   it("모르는 조건이나 결과는 맞는 조건에 넣지 않는다", () => {

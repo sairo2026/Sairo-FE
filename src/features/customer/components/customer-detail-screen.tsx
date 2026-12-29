@@ -321,6 +321,11 @@ function DetailBody({ customer }: { customer: CustomerDetail }) {
   const isArchived = Boolean(customer.deletedAt) || customer.status === "ARCHIVED";
   const intake = useCustomerIntake();
   const canEdit = intake.allowed && !isReadOnly && !isArchived;
+  function openConsultations() {
+    setTab("consultations");
+    // 누른 버튼이 이력과 함께 사라지므로 포커스를 열린 탭에 둔다.
+    document.getElementById("tab-consultations")?.focus();
+  }
   const hasTimeline = useWorkFeature("customerTimeline").status === "on";
   const hasInquiries = useWorkFeature("inquiryStatus").status === "on";
 
@@ -421,8 +426,14 @@ function DetailBody({ customer }: { customer: CustomerDetail }) {
               ? [
                   {
                     key: "timeline",
-                    label: "전체 이력",
-                    panel: <CustomerTimelinePanel customer={customer} canEdit={canEdit} />,
+                    label: "이력 모아보기",
+                    panel: (
+                      <CustomerTimelinePanel
+                        customer={customer}
+                        canEdit={canEdit}
+                        onOpenConsultations={openConsultations}
+                      />
+                    ),
                   },
                 ]
               : []),

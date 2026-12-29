@@ -2,7 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { CustomerDetail } from "../api/wire";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { DetailList } from "@/shared/components/feedback/page-parts";
@@ -26,8 +26,10 @@ import {
   CandidateMore,
   CandidateReasons,
 } from "./candidate-reasons";
+import { ExcludeCandidate, ExcludedCandidates } from "./candidate-exclusions";
 import { htmlMarkupError } from "@/shared/lib/html-markup";
 import { topicParticle } from "@/shared/lib/korean";
+import { useOfficeAccess } from "@/shared/session/office-access-context";
 
 type Condition = CustomerDetail["demandConditions"][number];
 
@@ -279,8 +281,28 @@ function DemandForm({
   );
 }
 
-function CandidateList({ conditionId }: { conditionId: number }) {
+function CandidateList({
+  customer,
+  conditionId,
+}: {
+  customer: CustomerDetail;
+  conditionId: number;
+}) {
   const query = useCandidateProperties(conditionId, true);
+  const queryClient = useQueryClient();
+  const { isReadOnly } = useOfficeAccess();
+  const [exclusionNotice, setExclusionNotice] = useState<string>();
+  const listRef = useRef<HTMLDivElement>(null);
+  // 추천에서 빼고 되돌리는 일은 고객 자료를 고치지 않으므로 고객 접수가 닫혀 있어도 할 수 있다.
+  const canExclude = !isReadOnly && !customer.deletedAt && customer.status !== "ARCHIVED";
+
+  async function refreshAfterExclusion(message: string) {
+    setExclusionNotice(message);
+    await queryClient.invalidateQueries({ queryKey: customerKeys.candidates(conditionId) });
+    // 누른 버튼이 목록과 함께 사라지므로 포커스를 후보 영역에 둔다.
+    listRef.current?.focus();
+  }
+
   if (query.isPending) {
     return (
       <p role="status" className="text-caption text-ink-2">
@@ -296,8 +318,13 @@ function CandidateList({ conditionId }: { conditionId: number }) {
     );
   }
   return (
-    <div className="flex flex-col gap-2 rounded-card-flat bg-surface p-4">
+    <div
+      ref={listRef}
+      tabIndex={-1}
+      className="flex flex-col gap-2 rounded-card-flat bg-surface p-4 outline-none"
+    >
       <CandidateGuide hasReasons={query.data.hasReasons} />
+      {exclusionNotice ? <FormNotice>{exclusionNotice}</FormNotice> : null}
       {query.data.items.length === 0 ? (
         <CandidateEmpty hasNext={query.hasNextPage} />
       ) : (
@@ -312,11 +339,27 @@ function CandidateList({ conditionId }: { conditionId: number }) {
               </Link>{" "}
               · {isDealType(item.dealType) ? DEAL_TYPE_LABEL[item.dealType] : item.dealType}
               <CandidateReasons reasons={item.reasons} />
+              {canExclude && item.excluded === false ? (
+                <ExcludeCandidate
+                  conditionId={conditionId}
+                  candidate={item}
+                  onExcluded={refreshAfterExclusion}
+                />
+              ) : null}
             </li>
           ))}
         </ul>
       )}
       <CandidateMore query={query} />
+      {query.data.hasReasons ? (
+        <ExcludedCandidates
+          conditionId={conditionId}
+          isSupported={query.data.items.some((item) => item.excluded !== undefined)}
+          isListEmpty={query.data.items.length === 0}
+          canRestore={canExclude}
+          onRestored={refreshAfterExclusion}
+        />
+      ) : null}
     </div>
   );
 }
@@ -383,7 +426,9 @@ function ConditionCard({
           {showCandidates ? "후보 매물 닫기" : "후보 매물 보기"}
         </Button>
       </div>
-      {showCandidates ? <CandidateList conditionId={condition.conditionId} /> : null}
+      {showCandidates ? (
+        <CandidateList customer={customer} conditionId={condition.conditionId} />
+      ) : null}
     </li>
   );
 }

@@ -11,6 +11,7 @@ import {
   listPropertyCategories,
 } from "../api/customer.api";
 import type { CustomerCountParams, CustomerListParams } from "../api/customer.api";
+import { useWorkFeature } from "@/shared/session/work-features";
 import { fetchCandidatePage } from "../api/matching.api";
 import type { CandidatePage } from "../api/matching.api";
 
@@ -71,15 +72,18 @@ function mergeCandidatePages(data: InfiniteData<CandidatePage>) {
   };
 }
 
-/** 후보 매물. 서버가 나눠 찾아 주면 hasNextPage가 참인 동안 fetchNextPage로 이어서 찾는다. */
+/** 후보 매물. 맞는 이유를 주는 서버인지 확인한 뒤 찾고, 확인하지 못하면 기존 조회를 쓴다. 서버가 나눠 찾아 주면 hasNextPage가 참인 동안 fetchNextPage로 이어서 찾는다. */
 export function useCandidateProperties(conditionId: number, enabled: boolean) {
+  const { status } = useWorkFeature("recommendationReasons");
+  const withReasons = status === "on";
   return useInfiniteQuery({
-    queryKey: customerKeys.candidates(conditionId),
-    queryFn: ({ pageParam, signal }) => fetchCandidatePage(conditionId, pageParam, signal),
+    queryKey: [...customerKeys.candidates(conditionId), withReasons ? "reasons" : "plain"],
+    queryFn: ({ pageParam, signal }) =>
+      fetchCandidatePage(conditionId, withReasons, pageParam, signal),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => (last.hasNext ? (last.nextCursor ?? undefined) : undefined),
     select: mergeCandidatePages,
-    enabled,
+    enabled: enabled && status !== "checking",
   });
 }
 

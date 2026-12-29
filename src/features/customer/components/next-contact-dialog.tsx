@@ -3,9 +3,10 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { createTask } from "@/features/home/api/home.api";
+import type { TaskCreateBody } from "@/features/home/api/home.api";
 import { homeKeys } from "@/features/home/hooks/home-queries";
 import { seoulToday } from "@/features/property/model/format";
-import type { TaskCreateRequest } from "@/lib/api/contracts/work.schema";
+import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { Button } from "@/shared/components/ui/button";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
@@ -20,6 +21,7 @@ import {
   withWriteReference,
 } from "@/shared/lib/write-outcome";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
+import { useWorkFeature } from "@/shared/session/work-features";
 import { fetchCustomer } from "../api/customer.api";
 import type { CustomerDetail } from "../api/wire";
 import { customerKeys } from "../hooks/customer-queries";
@@ -35,7 +37,7 @@ function contactTitle(name: string): string {
 type Errors = Partial<Record<"dueDate" | "assigneeMembershipId" | "memo", string>>;
 
 /**
- * 다음 연락일을 이 고객의 업무로 저장한다. 업무 등록은 같은 요청을 알아보는 키가 없어, 결과를 모르면
+ * 다음 연락일을 이 고객의 업무로 저장한다. 같은 요청을 알아보지 못하는 서버도 있어, 결과를 모르면
  * 그대로 다시 보내지 않고 고객의 할 일을 새로 읽어 저장되었는지 먼저 확인한다.
  */
 export function NextContactDialog({
@@ -57,8 +59,10 @@ export function NextContactDialog({
   const [memo, setMemo] = useState("");
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string>();
-  const [unresolved, setUnresolved] = useState<TaskCreateRequest | null>(null);
+  const [unresolved, setUnresolved] = useState<TaskCreateBody | null>(null);
   const [isNotFound, setIsNotFound] = useState(false);
+  const hasTaskKind = useWorkFeature("contactDetails").status === "on";
+  const keys = useIdempotencyKeyHolder();
   const write = useMemberWrite(onClose);
 
   const options = (members.data ?? []).map((item) => ({
@@ -90,7 +94,7 @@ export function NextContactDialog({
     setErrors(next);
     setFormError(undefined);
     if (Object.keys(next).length > 0) return;
-    const request: TaskCreateRequest = {
+    const request: TaskCreateBody = {
       title: contactTitle(customer.name),
       assigneeMembershipId: Number(assignee),
       dueDate,
@@ -98,8 +102,10 @@ export function NextContactDialog({
       relatedCustomerId: customer.customerId,
       relatedPropertyId: null,
       memo: memo.trim() === "" ? null : memo.trim(),
+      ...(hasTaskKind ? { taskKind: "RECONTACT" as const } : {}),
     };
-    const result = await write.run(() => createTask(request));
+    const key = keys.keyFor(request);
+    const result = await write.run(() => createTask(request, key));
     if (result.status === "done") {
       await finish();
     } else if (result.status === "failed") {
@@ -119,7 +125,7 @@ export function NextContactDialog({
     }
   }
 
-  async function checkSaved(sent: TaskCreateRequest) {
+  async function checkSaved(sent: TaskCreateBody) {
     setFormError(undefined);
     const result = await write.run(() => fetchCustomer(customer.customerId));
     if (result.status === "ignored") return;

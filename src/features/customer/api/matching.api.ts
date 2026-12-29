@@ -5,6 +5,12 @@ import { fetchCandidateProperties } from "./customer.api";
 const MatchReasonSchema = z.object({ criterion: z.string(), result: z.string() });
 export type MatchReason = z.infer<typeof MatchReasonSchema>;
 
+const ExclusionSchema = z.object({
+  reason: z.string().nullish(),
+  excludedAt: z.iso.datetime({ offset: true }),
+  excludedByName: z.string().nullish(),
+});
+
 const MatchingPropertyPageSchema = z.object({
   items: z.array(
     z.object({
@@ -12,6 +18,7 @@ const MatchingPropertyPageSchema = z.object({
       name: z.string(),
       dealType: z.string(),
       reasons: z.array(MatchReasonSchema),
+      excluded: z.boolean().optional(),
     }),
   ),
   hasNext: z.boolean(),
@@ -24,6 +31,8 @@ export type Candidate = {
   dealType: string;
   /** 맞는 이유를 알려 주지 않는 서버의 후보에는 없다. */
   reasons?: MatchReason[];
+  /** 추천에서 뺄 수 있는 서버만 보낸다. 없으면 빼기를 보이지 않는다. */
+  excluded?: boolean;
 };
 export type CandidatePage = {
   items: Candidate[];
@@ -37,26 +46,86 @@ function isMissingRoute(error: unknown): boolean {
   return error instanceof ApiError && (error.status === 404 || error.status === 405);
 }
 
-/**
- * 희망조건의 후보 매물. 맞는 이유를 함께 주는 조회를 먼저 부르고, 그 경로가 없는 서버에서는 지금까지의 조회를 쓴다.
- * 희망조건 자체가 없어 404인 경우에도 기존 조회가 같은 404로 답하므로 오류가 가려지지 않는다.
- */
+/** 희망조건의 후보 매물. 맞는 이유를 주는 서버(withReasons)가 아니면 지금까지의 조회를 쓴다. */
 export async function fetchCandidatePage(
   conditionId: number,
+  withReasons: boolean,
   cursor: string | undefined,
   signal?: AbortSignal,
 ): Promise<CandidatePage> {
-  try {
-    const page = await apiFetch(
-      withQuery(`/api/demand-conditions/${conditionId}/matching-properties`, { size: 25, cursor }),
-      { schema: MatchingPropertyPageSchema, signal },
-    );
-    return { ...page, hasReasons: true };
-  } catch (error) {
-    if (cursor !== undefined || !isMissingRoute(error)) throw error;
+  if (!withReasons) {
     const { items } = await fetchCandidateProperties(conditionId);
     return { items, hasNext: false, hasReasons: false };
   }
+  const page = await apiFetch(
+    withQuery(`/api/demand-conditions/${conditionId}/matching-properties`, { size: 25, cursor }),
+    { schema: MatchingPropertyPageSchema, signal },
+  );
+  return { ...page, hasReasons: true };
+}
+
+const ExcludedPageSchema = z.object({
+  items: z.array(
+    ExclusionSchema.extend({
+      propertyId: z.number(),
+      propertyName: z.string(),
+      // null이면 지금 추천에서 빠져 있다.
+      restoredAt: z.iso.datetime({ offset: true }).nullish(),
+      restoredByName: z.string().nullish(),
+    }),
+  ),
+  page: z.number(),
+  hasNext: z.boolean(),
+});
+export type ExcludedPage = z.infer<typeof ExcludedPageSchema>;
+export type ExcludedCandidate = ExcludedPage["items"][number];
+
+function exclusionPath(conditionId: number, propertyId: number): string {
+  return `/api/demand-conditions/${conditionId}/excluded-properties/${propertyId}`;
+}
+
+/** 추천에서 뺀 기록을 최근에 뺀 것부터 받는다. 빼기가 없는 서버면 null이다. */
+export async function fetchExcludedPage(
+  conditionId: number,
+  page: number,
+  signal?: AbortSignal,
+): Promise<ExcludedPage | null> {
+  try {
+    return await apiFetch(
+      withQuery(`/api/demand-conditions/${conditionId}/excluded-properties`, { page, size: 25 }),
+      { schema: ExcludedPageSchema, signal },
+    );
+  } catch (error) {
+    if (isMissingRoute(error)) return null;
+    throw error;
+  }
+}
+
+const ExcludeResultSchema = z.object({ excluded: z.boolean() });
+
+/** 이미 뺀 매물이면 서버가 처음 기록을 그대로 돌려준다. */
+export function excludeCandidate(
+  conditionId: number,
+  propertyId: number,
+  reason: string | null,
+  signal?: AbortSignal,
+) {
+  return apiFetch(exclusionPath(conditionId, propertyId), {
+    method: "PUT",
+    body: { reason },
+    retry: false,
+    signal,
+    schema: ExcludeResultSchema,
+  });
+}
+
+export function restoreCandidate(conditionId: number, propertyId: number, signal?: AbortSignal) {
+  return apiFetch(exclusionPath(conditionId, propertyId), {
+    method: "DELETE",
+    retry: false,
+    signal,
+    schema: ExcludeResultSchema,
+  });
 }
 
 const FieldSearchSchema = z.object({
@@ -81,22 +150,17 @@ const FieldSearchSchema = z.object({
 });
 export type PropertySearchResult = z.infer<typeof FieldSearchSchema>;
 
-/** 매물명·주소로 매물과 지금 연결된 소유자·점유자를 찾는다. 이 검색이 없는 서버면 null이다. */
-export async function searchPropertyPeople(
+/** 매물명·주소로 매물과 지금 연결된 소유자·점유자를 찾는다. */
+export function searchPropertyPeople(
   query: string,
   signal?: AbortSignal,
-): Promise<PropertySearchResult | null> {
-  try {
-    return await apiFetch("/api/field-search", {
-      method: "POST",
-      body: { query },
-      cache: "no-store",
-      retry: false,
-      schema: FieldSearchSchema,
-      signal,
-    });
-  } catch (error) {
-    if (isMissingRoute(error)) return null;
-    throw error;
-  }
+): Promise<PropertySearchResult> {
+  return apiFetch("/api/field-search", {
+    method: "POST",
+    body: { query },
+    cache: "no-store",
+    retry: false,
+    schema: FieldSearchSchema,
+    signal,
+  });
 }

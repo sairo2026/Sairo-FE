@@ -49,6 +49,17 @@ export const INQUIRY_STATUS_TONE: Record<string, BadgeTone> = {
   FAILED: "gray",
 };
 
+export const VISIT_METHODS = [
+  { value: "CONTACT_FIRST", label: "연락하고 방문" },
+  { value: "OCCUPANT_PRESENT", label: "거주자가 있을 때 방문" },
+  { value: "STAFF_ACCOMPANIED", label: "직원이 동행해 방문" },
+  { value: "ANYTIME", label: "약속 없이 방문 가능" },
+] as const;
+
+export function visitMethodLabel(value: string): string {
+  return VISIT_METHODS.find((item) => item.value === value)?.label ?? "확인 필요";
+}
+
 const TITLE_MAX = 100;
 const STATUS_NOTE_MAX = 200;
 const HOURS_NOTE_MAX = 100;
@@ -61,6 +72,7 @@ export type InquiryFormValues = {
   propertyId: string;
   status: string;
   statusNote: string;
+  visitMethod: string;
 };
 export type InquiryFormErrors = Partial<Record<"title" | "statusNote", string>>;
 
@@ -72,6 +84,7 @@ export function inquiryFormValues(inquiry: Inquiry | null): InquiryFormValues {
     propertyId: inquiry?.propertyId ? String(inquiry.propertyId) : "",
     status: inquiry?.status ?? "INQUIRY",
     statusNote: inquiry?.statusNote ?? "",
+    visitMethod: inquiry?.visitMethod ?? "",
   };
 }
 
@@ -90,7 +103,7 @@ function optionalText(value: string): string | null {
   return value.trim() === "" ? null : value.trim();
 }
 
-function toFields(values: InquiryFormValues): InquiryFields {
+function toFields(values: InquiryFormValues, hasVisitMethod: boolean): InquiryFields {
   return {
     title: optionalText(values.title),
     demandConditionId:
@@ -100,19 +113,24 @@ function toFields(values: InquiryFormValues): InquiryFields {
     propertyId: values.propertyId === "" ? null : Number(values.propertyId),
     status: values.status,
     statusNote: optionalText(values.statusNote),
+    ...(hasVisitMethod ? { visitMethod: optionalText(values.visitMethod) } : {}),
   };
 }
 
-export function toInquiryCreate(values: InquiryFormValues): InquiryCreateRequest {
-  return { role: values.role, ...toFields(values) };
+export function toInquiryCreate(
+  values: InquiryFormValues,
+  hasVisitMethod: boolean,
+): InquiryCreateRequest {
+  return { role: values.role, ...toFields(values, hasVisitMethod) };
 }
 
 /** 고친 항목만 보낸다. 고친 것이 없으면 null이다. */
 export function toInquiryUpdate(
   values: InquiryFormValues,
   base: Inquiry,
+  hasVisitMethod: boolean,
 ): InquiryUpdateRequest | null {
-  const next = toFields(values);
+  const next = toFields(values, hasVisitMethod);
   const changed = Object.fromEntries(
     Object.entries(next).filter(
       ([key, value]) => value !== (base[key as keyof InquiryFields] ?? null),

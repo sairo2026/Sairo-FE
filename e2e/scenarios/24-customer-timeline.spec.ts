@@ -5,8 +5,10 @@ import { fixMockClock } from "../support/scenario";
 const FEATURES = [
   "customerTimeline",
   "inquiryStatus",
-  "matchingProperties",
-  "fieldSearch",
+  "recommendationReasons",
+  "propertyFieldSearch",
+  "contactDetails",
+  "matchExclusion",
 ] as const;
 
 test.beforeEach(async ({ page }) => {
@@ -26,7 +28,7 @@ test("기능이 없는 서버에서는 고객 상세가 지금 모습 그대로�
   await page.goto("/customers/301");
   await settle(page);
   await expect(page.getByRole("tab")).toHaveCount(6);
-  await expect(page.getByRole("tab", { name: "전체 이력" })).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "이력 모아보기" })).toHaveCount(0);
   await expect(page.getByText("연락 가능 시간")).toHaveCount(0);
 });
 
@@ -50,9 +52,9 @@ for (const width of [390, 1440]) {
       await expect(page.getByText("월·수 10:00~18:00")).toBeVisible();
     });
 
-    await test.step("전체 이력에서 다음 연락일을 정한다", async () => {
-      await page.getByRole("tab", { name: "전체 이력" }).click();
-      await expect(page.getByRole("list", { name: "지난 기록" })).toBeVisible();
+    await test.step("이력 모아보기에서 다음 연락일을 정한다", async () => {
+      await page.getByRole("tab", { name: "이력 모아보기" }).click();
+      await expect(page.getByRole("list", { name: "활동 기록" })).toBeVisible();
       await expectNoOverflow(page);
       await page.getByRole("button", { name: "다음 연락일 정하기" }).click();
       const dialog = page.getByRole("dialog");
@@ -64,6 +66,7 @@ for (const width of [390, 1440]) {
           .getByRole("list", { name: "다음 연락과 할 일" })
           .getByText("다음 연락: 김수요", { exact: true }),
       ).toBeVisible();
+      await expect(page.getByText("재연락 추가", { exact: true })).toBeVisible();
     });
 
     await test.step("문의를 추가한다", async () => {
@@ -72,6 +75,7 @@ for (const width of [390, 1440]) {
       const dialog = page.getByRole("dialog");
       await dialog.getByLabel(/^문의 이름/).fill("정릉 월세");
       await dialog.getByLabel(/^진행 상태/).selectOption("CONTACTED");
+      await dialog.getByLabel(/^방문 방법/).selectOption("STAFF_ACCOMPANIED");
       await expectNoOverflow(page);
       await dialog.getByRole("button", { name: "저장", exact: true }).click();
       await expect(page.getByRole("heading", { name: "정릉 월세" })).toBeVisible();
@@ -83,6 +87,20 @@ for (const width of [390, 1440]) {
       await page.getByRole("button", { name: "후보 매물 보기" }).click();
       await expect(page.getByText(/맞는 조건: 거래유형/)).toBeVisible();
       await expectNoOverflow(page);
+    });
+
+    await test.step("후보를 추천에서 빼고 되돌린다", async () => {
+      await page.getByRole("button", { name: "국민대 앞 아파트 추천에서 빼기" }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByLabel(/^빼는 이유/).selectOption("ALREADY_SHOWN");
+      await expectNoOverflow(page);
+      await dialog.getByRole("button", { name: "빼기", exact: true }).click();
+      await expect(page.getByText(/맞는 조건: 거래유형/)).toHaveCount(0);
+      await page.getByRole("button", { name: "뺀 후보 보기" }).click();
+      await expect(page.getByText(/이미 안내함/)).toBeVisible();
+      await expectNoOverflow(page);
+      await page.getByRole("button", { name: "국민대 앞 아파트 되돌리기" }).click();
+      await expect(page.getByText(/맞는 조건: 거래유형/)).toBeVisible();
     });
   });
 

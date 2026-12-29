@@ -2,8 +2,9 @@
 
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { fetchContactHours, fetchInquiryHistory, listInquiries } from "../api/inquiry.api";
-import { searchPropertyPeople } from "../api/matching.api";
+import { fetchExcludedPage, searchPropertyPeople } from "../api/matching.api";
 import { fetchTimeline } from "../api/timeline.api";
+import { customerKeys } from "./customer-queries";
 
 // 모두 "customer"로 시작해 상담·업무·희망조건을 저장한 뒤의 customerKeys.all 갱신에 함께 새로 받는다.
 export const activityKeys = {
@@ -13,6 +14,8 @@ export const activityKeys = {
   inquiryHistory: (customerId: number, inquiryId: number) =>
     ["customer", "inquiries", customerId, "history", inquiryId] as const,
   contactHours: (customerId: number) => ["customer", "contact-hours", customerId] as const,
+  // 후보 조회 키 아래에 두어 빼거나 되돌린 뒤 후보와 함께 새로 받는다.
+  excluded: (conditionId: number) => [...customerKeys.candidates(conditionId), "excluded"] as const,
   propertyPeople: (keyword: string) => ["customer", "property-people", keyword] as const,
 };
 
@@ -46,6 +49,16 @@ export function useContactHours(customerId: number) {
   return useQuery({
     queryKey: activityKeys.contactHours(customerId),
     queryFn: ({ signal }) => fetchContactHours(customerId, signal),
+  });
+}
+
+export function useExcludedCandidates(conditionId: number, enabled: boolean) {
+  return useInfiniteQuery({
+    queryKey: activityKeys.excluded(conditionId),
+    queryFn: ({ pageParam, signal }) => fetchExcludedPage(conditionId, pageParam, signal),
+    initialPageParam: 0,
+    getNextPageParam: (last) => (last?.hasNext ? last.page + 1 : undefined),
+    enabled,
   });
 }
 

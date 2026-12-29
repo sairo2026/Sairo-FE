@@ -12,7 +12,12 @@ import { formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/format";
 import type { Inquiry } from "../api/inquiry.api";
 import type { CustomerDetail } from "../api/wire";
 import { useInquiries, useInquiryHistory } from "../hooks/customer-activity-queries";
-import { INQUIRY_ROLE_LABEL, INQUIRY_STATUS_LABEL, INQUIRY_STATUS_TONE } from "../model/inquiry";
+import {
+  INQUIRY_ROLE_LABEL,
+  INQUIRY_STATUS_LABEL,
+  INQUIRY_STATUS_TONE,
+  visitMethodLabel,
+} from "../model/inquiry";
 import { DEAL_TYPE_LABEL, isDealType } from "../model/labels";
 import { InquiryDialog } from "./inquiry-dialog";
 
@@ -135,6 +140,11 @@ function InquiryCard({
       ) : inquiry.propertyName ? (
         <p className="break-words text-body text-ink-2">{inquiry.propertyName}</p>
       ) : null}
+      {inquiry.visitMethod ? (
+        <p className="break-words text-body text-ink">
+          방문 방법: {visitMethodLabel(inquiry.visitMethod)}
+        </p>
+      ) : null}
       {inquiry.statusNote ? (
         <p className="whitespace-pre-line break-words text-body text-ink">{inquiry.statusNote}</p>
       ) : null}
@@ -169,19 +179,21 @@ function InquiryHistory({ customerId, inquiryId }: { customerId: number; inquiry
         data.items.length === 0 ? (
           <MutedNote>상태를 바꾼 기록이 없습니다.</MutedNote>
         ) : (
-          <ol
-            aria-label="상태 기록"
-            className="flex flex-col gap-2 rounded-card-flat bg-surface p-4"
-          >
-            {data.items.map((item, index) => (
-              <li key={`${item.at}-${index}`} className="break-words text-caption text-ink">
-                {formatSeoulDateTime(item.at)} ·{" "}
-                {item.fromStatus ? `${INQUIRY_STATUS_LABEL[item.fromStatus] ?? UNKNOWN} → ` : ""}
-                {INQUIRY_STATUS_LABEL[item.toStatus] ?? UNKNOWN}
-                {item.changedByName ? ` · ${item.changedByName}` : ""}
-              </li>
-            ))}
-          </ol>
+          <div className="flex flex-col gap-2 rounded-card-flat bg-surface p-4">
+            <ol aria-label="상태 기록" className="flex flex-col gap-2">
+              {data.items.map((item, index) => (
+                <li key={`${item.at}-${index}`} className="break-words text-caption text-ink">
+                  {formatSeoulDateTime(item.at)} ·{" "}
+                  {item.fromStatus ? `${INQUIRY_STATUS_LABEL[item.fromStatus] ?? UNKNOWN} → ` : ""}
+                  {INQUIRY_STATUS_LABEL[item.toStatus] ?? UNKNOWN}
+                  {item.changedByName ? ` · ${item.changedByName}` : ""}
+                </li>
+              ))}
+            </ol>
+            {data.hasMore ? (
+              <MutedNote>최근에 바꾼 기록만 보여 줍니다. 더 오래된 기록이 있습니다.</MutedNote>
+            ) : null}
+          </div>
         )
       }
     </QueryGate>

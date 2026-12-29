@@ -7,12 +7,14 @@ const DEPLOYED: Record<string, boolean> = {
   calendarRange: true,
   customerTimeline: true,
   inquiryStatus: true,
-  matchingProperties: true,
-  fieldSearch: true,
+  recommendationReasons: true,
+  propertyFieldSearch: true,
+  contactDetails: true,
+  matchExclusion: true,
 };
 
-/** 서버의 기능 목록에는 나오지 않고 경로가 404인지로만 알 수 있는 기능. */
-const PATH_ONLY = new Set(["matchingProperties", "fieldSearch"]);
+/** 서버의 기능 목록에는 나오지 않고 응답에 붙는 값으로만 알 수 있는 기능. */
+const UNLISTED = new Set(["matchExclusion"]);
 
 let features: Record<string, boolean> | null = DEPLOYED;
 
@@ -29,12 +31,19 @@ export function hasMockWorkFeature(name: string): boolean {
   return features?.[name] === true;
 }
 
+/** 연락 정보를 받지 않는 서버는 그 항목이 null로만 와도 모르는 항목으로 거절한다. */
+export function unknownContactDetail(body: object, field: string) {
+  return field in body && !hasMockWorkFeature("contactDetails")
+    ? mockErrors.validation([{ field, message: "허용되지 않은 필드입니다." }])
+    : null;
+}
+
 export const workFeatureHandlers = [
   http.get("/api/work/features", () =>
     features === null
       ? mockErrors.notFound()
       : HttpResponse.json(
-          Object.fromEntries(Object.entries(features).filter(([name]) => !PATH_ONLY.has(name))),
+          Object.fromEntries(Object.entries(features).filter(([name]) => !UNLISTED.has(name))),
         ),
   ),
 ];

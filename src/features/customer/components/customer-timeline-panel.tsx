@@ -25,14 +25,17 @@ import { NextContactDialog } from "./next-contact-dialog";
 export function CustomerTimelinePanel({
   customer,
   canEdit,
+  onOpenConsultations,
 }: {
   customer: CustomerDetail;
   canEdit: boolean;
+  /** 잘린 상담의 원문이 있는 상담 이력을 연다. */
+  onOpenConsultations: () => void;
 }) {
   return (
     <div className="flex flex-col gap-8">
       <UpcomingSection customer={customer} canEdit={canEdit} />
-      <HistorySection customerId={customer.customerId} />
+      <HistorySection customerId={customer.customerId} onOpenConsultations={onOpenConsultations} />
     </div>
   );
 }
@@ -112,7 +115,14 @@ function UpcomingSection({ customer, canEdit }: { customer: CustomerDetail; canE
   );
 }
 
-function HistorySection({ customerId }: { customerId: number }) {
+function HistorySection({
+  customerId,
+  onOpenConsultations,
+}: {
+  customerId: number;
+  onOpenConsultations: () => void;
+}) {
+  const [now] = useState(() => new Date().getTime());
   const [filter, setFilter] = useState<TimelineFilterKey>("all");
   const selected = TIMELINE_FILTERS.find((item) => item.key === filter) ?? TIMELINE_FILTERS[0];
   const query = useCustomerTimeline(customerId, selected.types);
@@ -124,11 +134,11 @@ function HistorySection({ customerId }: { customerId: number }) {
     <section aria-labelledby="customer-history" className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
         <h3 id="customer-history" className="text-body font-semibold text-ink">
-          지난 기록
+          활동 기록
         </h3>
         <MutedNote>
-          최근 기록부터 보여 줍니다. 문자는 자동으로 모이지 않으니 남길 내용은 상담 이력에 등록해
-          주세요.
+          최근 것부터 보여 줍니다. 긴 상담은 앞부분만 보일 수 있으니 상담 이력에서 확인해 주세요.
+          문자는 자동으로 모이지 않으며 직원이 상담 이력에 적은 것만 보입니다.
         </MutedNote>
       </div>
       <div role="group" aria-label="기록 종류" className="flex flex-wrap gap-2">
@@ -138,7 +148,7 @@ function HistorySection({ customerId }: { customerId: number }) {
           </Chip>
         ))}
       </div>
-      {query.isPending ? <PageSkeleton label="지난 기록을 불러오는 중입니다." /> : null}
+      {query.isPending ? <PageSkeleton label="활동 기록을 불러오는 중입니다." /> : null}
       {isBlocked ? (
         <ErrorScreen
           kind={toErrorScreenKind(query.error)}
@@ -148,16 +158,18 @@ function HistorySection({ customerId }: { customerId: number }) {
       ) : null}
       {pages && !query.isError && items.length === 0 && !query.hasNextPage ? (
         <EmptyState
-          title={filter === "all" ? "지난 기록이 없습니다" : `${selected.label} 기록이 없습니다`}
+          title={filter === "all" ? "활동 기록이 없습니다" : `${selected.label} 기록이 없습니다`}
           description="상담을 등록하거나 방문을 조율하면 여기에 모입니다."
         />
       ) : null}
       {items.length > 0 ? (
-        <ol aria-label="지난 기록" className="flex flex-col divide-y divide-line">
+        <ol aria-label="활동 기록" className="flex flex-col divide-y divide-line">
           {items.map((item, index) => (
             <TimelineRow
               key={`${item.kind}-${item.sourceId ?? ""}-${item.at}-${index}`}
               item={item}
+              now={now}
+              onOpenConsultations={onOpenConsultations}
             />
           ))}
         </ol>
@@ -166,7 +178,7 @@ function HistorySection({ customerId }: { customerId: number }) {
         <FormAlert>
           {describeCustomerError(
             query.error,
-            "기록을 새로 불러오지 못했습니다. 지금 보이는 기록이 전부가 아닐 수 있습니다.",
+            "기록을 새로 불러오지 못했습니다. 빠진 기록이 있을 수 있습니다.",
           )}
         </FormAlert>
       ) : null}
@@ -188,11 +200,20 @@ function HistorySection({ customerId }: { customerId: number }) {
   );
 }
 
-function TimelineRow({ item }: { item: TimelineItem }) {
-  const entry = describeTimelineItem(item);
+function TimelineRow({
+  item,
+  now,
+  onOpenConsultations,
+}: {
+  item: TimelineItem;
+  now: number;
+  onOpenConsultations: () => void;
+}) {
+  const entry = describeTimelineItem(item, now);
   return (
     <li className="flex flex-col gap-1 py-4 first:pt-0">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        {entry.isUpcoming ? <Badge tone="blue">예정</Badge> : null}
         <Badge tone={entry.tone}>{entry.label}</Badge>
         <time dateTime={item.at} className="text-caption text-ink-2">
           {formatSeoulDateTime(item.at)}
@@ -202,6 +223,20 @@ function TimelineRow({ item }: { item: TimelineItem }) {
       <p className="break-words text-body font-medium text-ink">{entry.text}</p>
       {entry.detail ? (
         <p className="whitespace-pre-line break-words text-body text-ink-2">{entry.detail}</p>
+      ) : null}
+      {item.detailTruncated ? (
+        <p className="text-caption text-ink-2">
+          내용이 더 있습니다.{" "}
+          {item.kind === "CONSULTATION" ? (
+            <button
+              type="button"
+              className="font-semibold text-primary underline clickable-link"
+              onClick={onOpenConsultations}
+            >
+              상담 이력에서 원문 보기
+            </button>
+          ) : null}
+        </p>
       ) : null}
       {entry.href ? (
         <Link

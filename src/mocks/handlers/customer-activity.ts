@@ -1,13 +1,14 @@
 import { http, HttpResponse } from "msw";
 import type { ContactHours, Inquiry } from "@/features/customer/api/inquiry.api";
-import type { MatchReason } from "@/features/customer/api/matching.api";
+import type { ExcludedCandidate, MatchReason } from "@/features/customer/api/matching.api";
 import type { TimelineItem } from "@/features/customer/api/timeline.api";
 import type { CustomerDetail } from "@/features/customer/api/wire";
 import { errorResponse, mockErrors } from "../error-responses";
 import { withIdempotency } from "../idempotency";
 import { getMockCustomerState } from "./customer";
 import { getMockPropertyState } from "./property";
-import { hasMockWorkFeature } from "./work-features";
+import { getMockWorkState } from "./work";
+import { hasMockWorkFeature, unknownContactDetail } from "./work-features";
 
 const NOW = "2026-11-10T09:00:00+09:00";
 const NO_HOURS: ContactHours = { windows: [], note: null, updatedAt: null, version: 0 };
@@ -15,14 +16,17 @@ const NO_HOURS: ContactHours = { windows: [], note: null, updatedAt: null, versi
 type StatusChange = { fromStatus: string; toStatus: string; changedByName: string; at: string };
 export type MockInquiry = Inquiry & { customerId: number; history: StatusChange[] };
 
+export type MockExclusion = ExcludedCandidate & { conditionId: number };
+
 type ActivityMockState = {
+  exclusions: MockExclusion[];
   inquiries: MockInquiry[];
   hours: Record<number, ContactHours>;
   nextId: number;
 };
 
 function initialState(): ActivityMockState {
-  return { inquiries: [], hours: {}, nextId: 1 };
+  return { exclusions: [], inquiries: [], hours: {}, nextId: 1 };
 }
 
 let state = initialState();
@@ -71,7 +75,7 @@ function toResponse(inquiry: MockInquiry): Inquiry {
 
 const FILTER_KINDS: Record<string, string[]> = {
   CONSULTATION: ["CONSULTATION"],
-  VISIT: ["VISIT_STATUS"],
+  VISIT: ["VISIT_STATUS", "VISIT_APPOINTMENT"],
   CONTRACT: ["CONTRACT_STATUS"],
   TASK: ["TASK_CREATED", "TASK_DONE"],
   ASSIGNMENT: ["ASSIGNMENT"],
@@ -89,7 +93,9 @@ function timelineOf(customer: CustomerDetail): TimelineItem[] {
         kind: "CONSULTATION",
         at: item.occurredAt,
         sourceId: item.consultationId,
-        detail: item.content,
+        detail: [...item.content].slice(0, 200).join(""),
+        detailTruncated: [...item.content].length > 200,
+        contactMethod: item.contactMethod ?? null,
         toStatus: item.consultationType,
         actorName: "이중개",
       })),
@@ -114,6 +120,8 @@ function timelineOf(customer: CustomerDetail): TimelineItem[] {
       at: NOW,
       sourceId: item.taskId,
       title: item.title,
+      taskKind:
+        getMockWorkState().tasks.find((task) => task.taskId === item.taskId)?.taskKind ?? null,
       subjectName: "이중개",
     })),
   ];
@@ -168,6 +176,19 @@ function regionReason(condition: Condition, property: Property): MatchReason | "
 const compact = (value: string | null | undefined) =>
   (value ?? "").replace(/\s/gu, "").toLowerCase();
 
+function activeExclusion(conditionId: unknown, propertyId: unknown): MockExclusion | undefined {
+  return state.exclusions.find(
+    (item) =>
+      String(item.conditionId) === String(conditionId) &&
+      String(item.propertyId) === String(propertyId) &&
+      !item.restoredAt,
+  );
+}
+
+function notOpen() {
+  return errorResponse(403, "FEATURE_NOT_OPEN", "아직 열리지 않은 기능입니다.");
+}
+
 function sentVersion(request: Request): number {
   return Number(request.headers.get("If-Match") ?? 0);
 }
@@ -208,9 +229,12 @@ export const customerActivityHandlers = [
   http.post("/api/customers/:customerId/inquiries", ({ params, request }) =>
     withIdempotency(request, `inquiry-${String(params.customerId)}`, async () => {
       const customer = findCustomer(params.customerId);
+      if (!hasMockWorkFeature("inquiryStatus")) return notOpen();
       if (!customer) return mockErrors.notFound();
       if (customer.deletedAt) return errorResponse(409, "CUSTOMER_ARCHIVED", "보관된 고객입니다.");
       const body = (await request.json()) as Partial<Inquiry>;
+      const unknown = unknownContactDetail(body, "visitMethod");
+      if (unknown) return unknown;
       const created = buildMockInquiry({
         ...body,
         inquiryId: state.nextId,
@@ -234,6 +258,8 @@ export const customerActivityHandlers = [
       return mockErrors.versionConflict(current.version);
     }
     const body = (await request.json()) as Partial<Inquiry>;
+    const unknown = unknownContactDetail(body, "visitMethod");
+    if (unknown) return unknown;
     const merged = { ...current, ...body };
     const isMoved = merged.status !== current.status;
     const updated: MockInquiry = {
@@ -262,7 +288,9 @@ export const customerActivityHandlers = [
 
   http.get("/api/customers/:customerId/inquiries/:inquiryId/history", ({ params }) => {
     const found = state.inquiries.find((item) => String(item.inquiryId) === params.inquiryId);
-    return found ? HttpResponse.json({ items: found.history }) : mockErrors.notFound();
+    return found
+      ? HttpResponse.json({ items: found.history.slice(0, 50), hasMore: found.history.length > 50 })
+      : mockErrors.notFound();
   }),
 
   http.get("/api/customers/:customerId/contact-hours", ({ params }) => {
@@ -276,6 +304,7 @@ export const customerActivityHandlers = [
 
   http.put("/api/customers/:customerId/contact-hours", async ({ params, request }) => {
     const customer = findCustomer(params.customerId);
+    if (!hasMockWorkFeature("inquiryStatus")) return notOpen();
     if (!customer) return mockErrors.notFound();
     const current = state.hours[customer.customerId] ?? NO_HOURS;
     if (sentVersion(request) !== current.version) {
@@ -288,13 +317,14 @@ export const customerActivityHandlers = [
   }),
 
   http.get("/api/demand-conditions/:conditionId/matching-properties", ({ params }) => {
-    if (!hasMockWorkFeature("matchingProperties")) return mockErrors.notFound();
+    if (!hasMockWorkFeature("recommendationReasons")) return mockErrors.notFound();
     const condition = getMockCustomerState()
       .customers.flatMap((customer) => customer.demandConditions)
       .find((item) => String(item.conditionId) === params.conditionId);
     if (!condition) return mockErrors.notFound();
     const items = getMockPropertyState()
       .properties.filter((item) => !item.deletedAt && item.registrationStage === "ACTIVE")
+      .filter((item) => !activeExclusion(condition.conditionId, item.propertyId))
       .flatMap((property) =>
         property.offers
           .filter((offer) => offer.status === "AVAILABLE" || offer.status === "NEGOTIATING")
@@ -307,6 +337,9 @@ export const customerActivityHandlers = [
                     name: property.name,
                     dealType: offer.dealType,
                     reasons,
+                    ...(hasMockWorkFeature("matchExclusion")
+                      ? { excluded: false, exclusion: null }
+                      : {}),
                   },
                 ]
               : [];
@@ -315,8 +348,78 @@ export const customerActivityHandlers = [
     return HttpResponse.json({ items, size: 25, hasNext: false, nextCursor: null });
   }),
 
+  http.get("/api/demand-conditions/:conditionId/excluded-properties", ({ params, request }) => {
+    if (!hasMockWorkFeature("matchExclusion")) return mockErrors.notFound();
+    const query = new URL(request.url).searchParams;
+    const page = Number(query.get("page") ?? 0);
+    const size = Number(query.get("size") ?? 25);
+    const rows = state.exclusions.filter((item) => String(item.conditionId) === params.conditionId);
+    return HttpResponse.json({
+      items: rows.slice(page * size, (page + 1) * size),
+      page,
+      size,
+      hasNext: rows.length > (page + 1) * size,
+    });
+  }),
+
+  http.put(
+    "/api/demand-conditions/:conditionId/excluded-properties/:propertyId",
+    async ({ params, request }) => {
+      if (!hasMockWorkFeature("matchExclusion")) return mockErrors.notFound();
+      const { reason = null } = (await request.json()) as { reason?: string | null };
+      const property = getMockPropertyState().properties.find(
+        (item) => String(item.propertyId) === params.propertyId,
+      );
+      if (!property) return mockErrors.notFound();
+      let exclusion = activeExclusion(params.conditionId, params.propertyId);
+      if (!exclusion) {
+        exclusion = {
+          conditionId: Number(params.conditionId),
+          propertyId: property.propertyId,
+          propertyName: property.name,
+          reason,
+          excludedAt: NOW,
+          excludedByName: "이중개",
+          restoredAt: null,
+          restoredByName: null,
+        };
+        state = { ...state, exclusions: [exclusion, ...state.exclusions] };
+      }
+      return HttpResponse.json({
+        conditionId: exclusion.conditionId,
+        propertyId: exclusion.propertyId,
+        excluded: true,
+        exclusion: {
+          reason: exclusion.reason,
+          excludedAt: exclusion.excludedAt,
+          excludedByName: exclusion.excludedByName,
+        },
+      });
+    },
+  ),
+
+  http.delete(
+    "/api/demand-conditions/:conditionId/excluded-properties/:propertyId",
+    ({ params }) => {
+      if (!hasMockWorkFeature("matchExclusion")) return mockErrors.notFound();
+      const current = activeExclusion(params.conditionId, params.propertyId);
+      state = {
+        ...state,
+        exclusions: state.exclusions.map((item) =>
+          item === current ? { ...item, restoredAt: NOW, restoredByName: "김대표" } : item,
+        ),
+      };
+      return HttpResponse.json({
+        conditionId: Number(params.conditionId),
+        propertyId: Number(params.propertyId),
+        excluded: false,
+        exclusion: null,
+      });
+    },
+  ),
+
   http.post("/api/field-search", async ({ request }) => {
-    if (!hasMockWorkFeature("fieldSearch")) return mockErrors.notFound();
+    if (!hasMockWorkFeature("propertyFieldSearch")) return mockErrors.notFound();
     const { query } = (await request.json()) as { query: string };
     const text = compact(query);
     if (text.length < 2) {

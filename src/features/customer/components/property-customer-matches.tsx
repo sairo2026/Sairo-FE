@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Button } from "@/shared/components/ui/button";
 import { Badge } from "@/shared/components/ui/badge";
 import { CallLink } from "@/shared/components/ui/call-link";
+import { useWorkFeature } from "@/shared/session/work-features";
 import type { PropertySearchResult } from "../api/matching.api";
 import { usePropertyPeople } from "../hooks/customer-activity-queries";
 import { CUSTOMER_ROLE_LABEL, CUSTOMER_ROLE_TONE, isCustomerRole } from "../model/labels";
@@ -36,8 +37,10 @@ export function PropertyCustomerMatches({
   /** 아래 목록에 이미 나온 고객은 되풀이하지 않는다. */
   shownIds: ReadonlySet<number>;
 }) {
+  const { status } = useWorkFeature("propertyFieldSearch");
   const text = keyword.trim();
   const isSearchable =
+    status === "on" &&
     [...text.replace(/\s/gu, "")].length >= QUERY_MIN &&
     [...text].length <= QUERY_MAX &&
     (role === "" || role === "OWNER" || role === "OCCUPANT");

@@ -17,6 +17,7 @@ import {
   isWriteOutcomeUnknown,
   withWriteReference,
 } from "@/shared/lib/write-outcome";
+import { useWorkFeature } from "@/shared/session/work-features";
 import { createInquiry, listInquiries, updateInquiry } from "../api/inquiry.api";
 import type { Inquiry, InquiryCreateRequest, InquiryUpdateRequest } from "../api/inquiry.api";
 import type { CustomerDetail } from "../api/wire";
@@ -27,11 +28,13 @@ import {
   INQUIRY_ROLE_LABEL,
   INQUIRY_STATUSES,
   INQUIRY_STATUS_LABEL,
+  VISIT_METHODS,
   hasInquiryValues,
   inquiryFormValues,
   toInquiryCreate,
   toInquiryUpdate,
   validateInquiry,
+  visitMethodLabel,
 } from "../model/inquiry";
 import type { InquiryFormErrors, InquiryFormValues } from "../model/inquiry";
 import { DEAL_TYPE_LABEL } from "../model/labels";
@@ -74,6 +77,7 @@ export function InquiryDialog({
   const [formError, setFormError] = useState<string>();
   const [unresolved, setUnresolved] = useState<Unresolved | null>(null);
   const [isConflict, setIsConflict] = useState(false);
+  const hasVisitMethod = useWorkFeature("contactDetails").status === "on";
   const write = useMemberWrite(onClose);
   const { customerId } = customer;
 
@@ -183,8 +187,8 @@ export function InquiryDialog({
     setErrors(nextErrors);
     setFormError(undefined);
     if (Object.keys(nextErrors).length > 0) return;
-    if (!base) return void create(toInquiryCreate(values));
-    const body = toInquiryUpdate(values, base);
+    if (!base) return void create(toInquiryCreate(values, hasVisitMethod));
+    const body = toInquiryUpdate(values, base, hasVisitMethod);
     if (body) void update(base, body);
     else setFormError("바꾼 내용이 없습니다.");
   }
@@ -202,6 +206,13 @@ export function InquiryDialog({
     !conditions.some((item) => item.value === values.demandConditionId)
   ) {
     conditions.push({ value: values.demandConditionId, label: "연결한 희망조건" });
+  }
+  const visitMethods: Array<{ value: string; label: string }> = [
+    { value: "", label: "정하지 않음" },
+    ...VISIT_METHODS,
+  ];
+  if (!visitMethods.some((item) => item.value === values.visitMethod)) {
+    visitMethods.push({ value: values.visitMethod, label: visitMethodLabel(values.visitMethod) });
   }
 
   return (
@@ -248,6 +259,15 @@ export function InquiryDialog({
             }))}
             onValueChange={(value) => set("status", value)}
           />
+          {hasVisitMethod ? (
+            <SelectField
+              label="방문 방법 (선택)"
+              layout="block"
+              value={values.visitMethod}
+              options={visitMethods}
+              onValueChange={(value) => set("visitMethod", value)}
+            />
+          ) : null}
           <TextAreaField
             label="상태 메모 (선택)"
             rows={2}

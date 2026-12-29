@@ -6,8 +6,13 @@ const TimelineItemSchema = z.object({
   kind: z.string(),
   at: z.iso.datetime({ offset: true }),
   sourceId: z.number().nullish(),
+  // 업무의 종류와 상담 방법. 직원이 적은 값만 오며, 없으면 짐작하지 않고 보통 업무·상담으로 보인다.
+  taskKind: z.string().nullish(),
+  contactMethod: z.string().nullish(),
   title: z.string().nullish(),
   detail: z.string().nullish(),
+  // detail의 뒤가 잘렸는지. 없으면 잘렸는지 알 수 없다.
+  detailTruncated: z.boolean().nullish(),
   fromStatus: z.string().nullish(),
   toStatus: z.string().nullish(),
   actorName: z.string().nullish(),

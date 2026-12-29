@@ -2,10 +2,10 @@ import { CONTRACT_STATUS_LABEL } from "@/features/contract/model/labels";
 import { COORDINATION_STATUS_LABEL } from "@/features/visit/model/labels";
 import type { BadgeTone } from "@/shared/components/ui/badge";
 import type { TimelineItem } from "../api/timeline.api";
-import { CONSULTATION_TYPE_LABEL } from "./labels";
+import { CONSULTATION_TYPE_LABEL, contactMethodLabel } from "./labels";
 
 export const TIMELINE_FILTERS = [
-  { key: "all", label: "전체", types: [] },
+  { key: "all", label: "모든 종류", types: [] },
   { key: "consultation", label: "상담", types: ["CONSULTATION"] },
   { key: "visit", label: "방문", types: ["VISIT"] },
   { key: "contract", label: "계약", types: ["CONTRACT"] },
@@ -23,6 +23,13 @@ const ASSIGNMENT_LABEL: Record<string, string> = {
   SHARE: "함께 볼 구성원을 더했습니다",
   UNSHARE: "함께 보기를 끝냈습니다",
 };
+
+/** 업무 이력의 앞말. 서버가 업무 종류를 알려 주는 것만 따로 부르고, 제목으로 짐작하지 않는다. */
+const TASK_KIND_LABEL: Record<string, string> = { RECONTACT: "재연락" };
+
+function taskNoun(item: TimelineItem): string {
+  return (item.taskKind && TASK_KIND_LABEL[item.taskKind]) || "업무";
+}
 
 const UNKNOWN = "확인 필요";
 
@@ -43,6 +50,8 @@ export type TimelineEntry = {
   tone: BadgeTone;
   text: string;
   detail?: string;
+  /** 아직 오지 않은 일. */
+  isUpcoming?: boolean;
   /** 원본을 볼 수 있는 화면. 없으면 이 고객 화면 안에서 본다. */
   href?: string;
   linkLabel?: string;
@@ -52,17 +61,48 @@ function sourceLink(path: string, id: number | null | undefined, linkLabel: stri
   return id ? { href: `${path}/${id}`, linkLabel } : {};
 }
 
-/** 이력 한 건을 화면 문구로 바꾼다. 서버의 영어 상태값은 그대로 내보내지 않는다. */
-export function describeTimelineItem(item: TimelineItem): TimelineEntry {
+/** 방문 약속의 결과. 앞날의 약속은 결과 대신 '예정'으로 보인다. */
+const APPOINTMENT_LABEL: Record<string, string> = {
+  SCHEDULED: "방문 결과를 아직 적지 않았습니다",
+  COMPLETED: "방문했습니다",
+  NO_SHOW: "불참했습니다",
+  CANCELLED: "약속을 취소했습니다",
+};
+
+function describeAppointment(item: TimelineItem, now: number): TimelineEntry {
+  const isUpcoming = item.toStatus === "SCHEDULED" && Date.parse(item.at) > now;
+  return {
+    label: "방문 약속",
+    tone: "teal",
+    text: item.title ?? "매물 확인 필요",
+    detail: isUpcoming ? undefined : known(APPOINTMENT_LABEL, item.toStatus),
+    isUpcoming,
+    ...sourceLink("/coordinations", item.sourceId, "방문 조율 보기"),
+  };
+}
+
+function describeConsultation(item: TimelineItem): TimelineEntry {
+  const type = known(CONSULTATION_TYPE_LABEL, item.toStatus);
+  const detail = item.detail ?? undefined;
+  // 문자를 자동으로 모은 것으로 읽히지 않도록 직원이 적은 기록임을 함께 보인다.
+  if (item.contactMethod === "SMS") {
+    return { label: "문자", tone: "blue", text: `${type} · 직원이 직접 적은 기록`, detail };
+  }
+  const method = item.contactMethod ? ` · ${contactMethodLabel(item.contactMethod)}` : "";
+  return { label: "상담", tone: "blue", text: `${type}${method}`, detail };
+}
+
+/**
+ * 이력 한 건을 화면 문구로 바꾼다. 서버의 영어 상태값은 그대로 내보내지 않는다.
+ * 방문 약속과 처음 보는 종류만 now보다 뒤인지 보고 예정으로 구분한다. 나머지는 이미 일어난 일이다.
+ */
+export function describeTimelineItem(item: TimelineItem, now: number): TimelineEntry {
   const subject = item.subjectName ? `담당 ${item.subjectName}` : undefined;
   switch (item.kind) {
     case "CONSULTATION":
-      return {
-        label: "상담",
-        tone: "blue",
-        text: known(CONSULTATION_TYPE_LABEL, item.toStatus),
-        detail: item.detail ?? undefined,
-      };
+      return describeConsultation(item);
+    case "VISIT_APPOINTMENT":
+      return describeAppointment(item, now);
     case "VISIT_STATUS":
       return {
         label: "방문",
@@ -79,9 +119,19 @@ export function describeTimelineItem(item: TimelineItem): TimelineEntry {
         ...sourceLink("/contracts", item.sourceId, "계약 보기"),
       };
     case "TASK_CREATED":
-      return { label: "업무 추가", tone: "amber", text: item.title ?? "업무", detail: subject };
+      return {
+        label: `${taskNoun(item)} 추가`,
+        tone: "amber",
+        text: item.title ?? "업무",
+        detail: subject,
+      };
     case "TASK_DONE":
-      return { label: "업무 완료", tone: "gray", text: item.title ?? "업무", detail: subject };
+      return {
+        label: `${taskNoun(item)} 완료`,
+        tone: "gray",
+        text: item.title ?? "업무",
+        detail: subject,
+      };
     case "ASSIGNMENT":
       return {
         label: "담당 변경",
@@ -98,6 +148,7 @@ export function describeTimelineItem(item: TimelineItem): TimelineEntry {
         label: "기록",
         tone: "gray",
         text: item.title ?? "이 화면에서 아직 보여 줄 수 없는 종류의 기록입니다",
+        isUpcoming: Date.parse(item.at) > now,
       };
   }
 }
