@@ -73,7 +73,7 @@ import { useFlatRateContract } from "../hooks/use-flat-rate-contract";
 import { describeGeneralFirstPaid, needsPaidConversion } from "../model/general-first-paid";
 import { amountWithSplitText, serverSplitOf, type AmountSplit } from "../model/amount-breakdown";
 import { isGeneralPurchaseOpen } from "../model/launch-offer-state";
-import { SUBSCRIPTION_STATUS, labelOf, PLAN_LABEL } from "../model/labels";
+import { SUBSCRIPTION_STATUS, labelOf, MEMBER_BAND_LABEL, PLAN_LABEL } from "../model/labels";
 import { cardLabel } from "../model/card-issuer";
 import { isNewConsentClosed, retryBlockedReasonOf } from "../model/retry-blocked";
 import { COPY, describeBillingError } from "../model/messages";
@@ -921,7 +921,11 @@ function SubscriptionActions({
       {purchase && retryBlocked && !verifying && !paymentOutcomeUncertain ? (
         <RetryBlockedNote reason={retryBlocked} consentPath={consentPath} />
       ) : null}
-      {canRetry && subscription.canRetryPayment && subscription.retryPeriod && !verifying ? (
+      {canRetry &&
+      subscription.canRetryPayment &&
+      subscription.retryPeriod &&
+      !verifying &&
+      !paymentOutcomeUncertain ? (
         <MutedNote>
           지금 결제하면 {formatSeoulDate(subscription.retryPeriod.startsAt)}부터{" "}
           {formatSeoulDate(subscription.retryPeriod.endsAt)}까지 이용하며, 다음 결제일은{" "}
@@ -1508,7 +1512,10 @@ function SubscriptionView({
                   ? noContract && promotionCheck === null
                     ? "요금제 선택 전 · "
                     : null
-                  : `${PLAN_LABEL[subscription.plan] ?? subscription.plan} · `}
+                  : Object.hasOwn(MEMBER_BAND_LABEL, subscription.plan)
+                    ? // 서버가 현재 이용 인원으로 계산한 구간이라 고른 요금제 이름으로 적지 않는다.
+                      null
+                    : `${PLAN_LABEL[subscription.plan] ?? subscription.plan} · `}
                 현재 이용 인원 {subscription.memberCount}명
                 {subscription.priceVersion ? ` · 가격 버전 ${subscription.priceVersion}` : null}
               </>

@@ -11,7 +11,9 @@ test.describe.configure({ mode: "serial", timeout: 300_000 });
 test.use({ actionTimeout: 45_000, navigationTimeout: 60_000 });
 
 const RUN = Date.now().toString(36).slice(-5);
-const NETWORK_ERROR = /서버에 연결하지 못했습니다|인터넷 연결을 확인해 주세요/;
+// 화면 위 단절 안내와 구분되도록 저장 실패 안내에만 있는 말을 함께 본다.
+const NETWORK_ERROR =
+  /(서버에 연결하지 못했습니다|인터넷 연결이 끊긴 것으로 보입니다).*저장되었는지 확인해 주세요/;
 let world: JourneyWorld;
 let serial = 0;
 

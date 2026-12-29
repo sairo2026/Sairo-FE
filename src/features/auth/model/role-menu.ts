@@ -156,6 +156,10 @@ export const OFFICE_MENU_CONFIG: readonly MenuSectionConfig[] = [
   },
 ];
 
+/** 개인 메뉴 설정을 저장하는 이름과 숨기거나 옮길 수 없는 메뉴. */
+export const MENU_VIEW_KEY = "menu";
+export const MENU_FIXED_KEYS: readonly string[] = ["home"];
+
 export type MenuTab = { key: string; label: string; href: string };
 export type MenuItem = { key: string; label: string; href: string; tabs?: MenuTab[] };
 

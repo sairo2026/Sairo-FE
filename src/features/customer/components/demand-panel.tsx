@@ -30,6 +30,7 @@ import {
 import { ExcludeCandidate, ExcludedCandidates } from "./candidate-exclusions";
 import { htmlMarkupError } from "@/shared/lib/html-markup";
 import { topicParticle } from "@/shared/lib/korean";
+import { useCustomerIntake } from "@/shared/components/feedback/launch-availability";
 import { isTemporaryFailure } from "@/shared/api/error-kind";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { useWorkFeature } from "@/shared/session/work-features";
@@ -294,11 +295,13 @@ function CandidateList({
   const query = useCandidateProperties(conditionId, true);
   const queryClient = useQueryClient();
   const { isReadOnly } = useOfficeAccess();
+  const intake = useCustomerIntake();
   const [exclusionNotice, setExclusionNotice] = useState<string>();
   const listRef = useRef<HTMLDivElement>(null);
   const hasExclusion = useWorkFeature("matchExclusion").status === "on";
-  // 추천에서 빼고 되돌리는 일은 고객 자료를 고치지 않으므로 고객 접수가 닫혀 있어도 할 수 있다.
-  const canExclude = !isReadOnly && !customer.deletedAt && customer.status !== "ARCHIVED";
+  // 추천에서 빼고 되돌리는 일도 고객 접수가 닫혀 있으면 서버가 거절한다.
+  const canExclude =
+    intake.allowed && !isReadOnly && !customer.deletedAt && customer.status !== "ARCHIVED";
 
   async function refreshAfterExclusion(message: string) {
     setExclusionNotice(message);

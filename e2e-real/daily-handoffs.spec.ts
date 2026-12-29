@@ -5,6 +5,7 @@ import { pageApi } from "./support/flows";
 import { createCustomer, createProperty } from "./support/followup";
 import { ensureWorld, loginAs, type JourneyWorld } from "./support/journey-world";
 import { prepareOperator } from "./support/operator-setup";
+import { addMember } from "./support/office-setup";
 import { operatorStepUp, storedOperatorLogin } from "./support/ops";
 
 // 한 사람이 남긴 일이 다른 사람과 다른 화면 폭에 그대로 이어지는지 본다.
@@ -31,12 +32,20 @@ function answered(page: Page, method: string, path: string | RegExp) {
   });
 }
 
-test("대표가 만든 업무가 맡은 직원에게만 보이고 직원의 완료가 대표에게 보인다", async ({
+test("대표가 만든 업무가 맡은 직원에게 이어지고 직원의 완료가 대표에게 보인다", async ({
   browser,
+  request,
 }) => {
   const title = `이어달리기 업무 ${RUN}`;
   const owner = await loginAs(browser, world.a.owner.email);
-  const assistant = await loginAs(browser, world.deputy.email);
+  // 중개보조원은 업무 담당자로 지정할 수 없으므로 소속공인중개사에게 맡긴다.
+  let worker = world.agentConsumed ? undefined : world.agent;
+  if (!worker) {
+    const added = await addMember(owner.page, browser, request, "AGENT", `이어달리기직원${RUN}`);
+    worker = added.member;
+    await added.close();
+  }
+  const assistant = await loginAs(browser, worker.email);
   const stranger = await loginAs(browser, world.b.owner.email);
   try {
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(
@@ -47,7 +56,8 @@ test("대표가 만든 업무가 맡은 직원에게만 보이고 직원의 완�
     const dialog = owner.page.getByRole("dialog", { name: "오늘의 업무 생성" });
     await dialog.getByLabel("할 일 제목").fill(title);
     const assignee = dialog.getByLabel(/^담당자/);
-    const choice = assignee.locator("option").filter({ hasText: world.deputy.name });
+    await expect(assignee.locator("option").filter({ hasText: world.deputy.name })).toHaveCount(0);
+    const choice = assignee.locator("option").filter({ hasText: worker.name });
     await assignee.selectOption((await choice.first().getAttribute("value")) ?? "");
     await dialog.getByLabel("예정일").fill(today);
     const created = answered(owner.page, "POST", "/api/tasks");
@@ -59,7 +69,6 @@ test("대표가 만든 업무가 맡은 직원에게만 보이고 직원의 완�
     await assistant.page.goto("/tasks");
     await assistant.page.getByRole("button", { name: `업무 ${title} 열기` }).click();
     const opened = assistant.page.getByRole("dialog", { name: "업무 수정" });
-    await expect(opened.getByLabel(/^담당자/)).toBeDisabled();
     const finished = answered(assistant.page, "PATCH", new RegExp(`^/api/tasks/${taskId}(/|$)`));
     await opened.getByRole("button", { name: "완료 처리" }).click();
     expect((await finished).ok()).toBe(true);

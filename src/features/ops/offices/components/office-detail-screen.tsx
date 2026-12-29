@@ -5,7 +5,7 @@ import { OfficeBillingAccess } from "./office-billing-access";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
-import { PLAN_LABEL } from "@/features/billing/model/labels";
+import { MEMBER_BAND_LABEL, PLAN_LABEL } from "@/features/billing/model/labels";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
@@ -290,7 +290,10 @@ function SubscriptionInfo({ detail }: { detail: Detail }) {
   const planLabel =
     subscription?.status === "PRE_PAYMENT"
       ? "결제 전이라 확정되지 않음"
-      : plan && (Object.hasOwn(PLAN_LABEL, plan) ? PLAN_LABEL[plan] : "확인 필요");
+      : plan && Object.hasOwn(MEMBER_BAND_LABEL, plan)
+        ? // 서버가 현재 이용 인원으로 계산한 구간이라 계약한 요금제 이름으로 적지 않는다.
+          `${MEMBER_BAND_LABEL[plan]} 구간(현재 이용 인원 기준)`
+        : plan && (Object.hasOwn(PLAN_LABEL, plan) ? PLAN_LABEL[plan] : "확인 필요");
   return (
     <Card title="구독과 반환·보관" tone="flat">
       <OpsDetailList

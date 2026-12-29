@@ -21,11 +21,8 @@ import {
   exactTotalCount,
   SEARCH_COUNT_LIMIT,
 } from "@/shared/components/ui/bounded-count";
-<<<<<<< HEAD
-import { DataTable, readPageSize } from "@/shared/components/ui/data-table";
-=======
+import { readPageSize } from "@/shared/components/ui/data-table";
 import { ArrangedTable } from "@/shared/view-preferences/arranged-table";
->>>>>>> 640563af (feat: 목록에서 볼 열과 순서를 구성원마다 저장)
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
 import type { DataTableColumn, PageSize } from "@/shared/components/ui/data-table";
 import { SecondaryLink } from "@/shared/components/ui/secondary-link";
@@ -1132,18 +1129,14 @@ function PropertyListBody({
         onDismiss={slice.dismissNotice}
         approximate={sliceApproximate(slice.nav)}
       />
-<<<<<<< HEAD
       {isNarrowed && canSelect ? (
         <p className="text-caption text-ink-2">
           공유받은 매물은 보관하거나 활성 등록할 수 없습니다. 담당하는 매물만 선택해 주세요.
         </p>
       ) : null}
-      <DataTable
-=======
       <ArrangedTable
         viewKey="properties.table"
         fixedKeys={["name"]}
->>>>>>> 640563af (feat: 목록에서 볼 열과 순서를 구성원마다 저장)
         caption="매물 목록"
         columns={columns}
         rows={rows}

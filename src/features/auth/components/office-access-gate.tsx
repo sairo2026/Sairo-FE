@@ -25,7 +25,15 @@ import { landingPathFor } from "../model/landing";
 import { consumeReturnPath } from "../model/return-path";
 import { decideAccess, isOfficeRole, isStaffImportPath } from "../model/access-policy";
 import { getMobileMenu } from "../model/mobile-menu";
-import { getOfficeMenu, hideNarrowedMenu, resolveActiveMenu } from "../model/role-menu";
+import {
+  getOfficeMenu,
+  hideNarrowedMenu,
+  MENU_FIXED_KEYS,
+  MENU_VIEW_KEY,
+  resolveActiveMenu,
+} from "../model/role-menu";
+import { visibleItems } from "@/shared/view-preferences/item-layout";
+import { useItemLayout } from "@/shared/view-preferences/use-item-layout";
 import { LinkTabs } from "@/shared/components/ui/link-tabs";
 import { RoleChangeNoticeHost } from "@/shared/legal-notices/role-change-notice-dialog";
 import { OfficeHeaderActions } from "./office-header-actions";
@@ -318,9 +326,11 @@ function OfficeShellFrame({ children, activeKey }: { children: ReactNode; active
   const { isNarrowed } = useRecordScope();
   const roleMenu = role ? getOfficeMenu(role, canOpen, canImport) : undefined;
   const menu = roleMenu && isNarrowed ? hideNarrowedMenu(roleMenu) : roleMenu;
+  const { layout } = useItemLayout(MENU_VIEW_KEY);
   const active = resolveActiveMenu(pathname, activeKey);
   const mobileMenu =
     role && menu ? getMobileMenu(role, menu, pathname, active, canOpen) : undefined;
+  // 숨긴 메뉴의 화면을 주소로 열어도 그 안의 탭은 그대로 보이도록 전체 메뉴에서 찾는다.
   const activeSection = menu?.find((item) => item.key === active?.sectionKey);
   const tabs = activeSection?.tabs ?? [];
   const officeName = context.officeName ?? undefined;
@@ -341,7 +351,7 @@ function OfficeShellFrame({ children, activeKey }: { children: ReactNode; active
           <OfficeHeaderActions />
         </>
       }
-      navItems={menu}
+      navItems={menu && visibleItems(menu, layout, MENU_FIXED_KEYS)}
       mobileNav={
         mobileMenu && {
           ...mobileMenu,

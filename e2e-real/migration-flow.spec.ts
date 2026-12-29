@@ -52,7 +52,7 @@ const EXTENSION_MESSAGE = "엑셀(XLS, XLSX) 또는 CSV 파일만 올릴 수 있
 const EMPTY_FILE_MESSAGE =
   "내용이 없는 파일입니다. 고객 또는 매물 자료가 들어 있는 파일을 올려 주세요.";
 const TOO_LARGE_MESSAGE =
-  "이 화면은 4MB 이하 파일만 올릴 수 있습니다. 더 큰 파일은 원본을 보관하고 이전 지원을 요청해 주세요.";
+  "이 화면은 4MB 이하 파일만 올릴 수 있습니다. 더 큰 파일은 줄을 나누어 여러 파일로 저장해 올리거나, 원본을 보관하고 이전 지원을 요청해 주세요.";
 const hasLimitField = process.env.E2E_IMPORT_LIMIT_FIELD === "1";
 const withoutMonthlyLimit = process.env.E2E_UNLIMITED_MONTH === "1";
 const afterRun = (before: number) => (withoutMonthlyLimit ? before : before - 1);

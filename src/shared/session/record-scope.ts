@@ -51,6 +51,10 @@ export function useRecordScope(): {
   const access = useOptionalOfficeAccess();
   const feature = useWorkFeature("recordScope");
   const staff = access?.role === "AGENT" || access?.role === "DEPUTY";
+  // 서버가 범위 제한 기능 자체가 없다고 답했으면 좁혀질 수 없다. 그 뒤의 재조회나 재조회 실패로 저장을 막지 않는다.
+  const unlimited =
+    feature.status === "off" &&
+    (feature.myRecordScope === undefined || feature.myRecordScope === "ALL");
   const supplied = feature.myRecordScope;
   const enabled = feature.status === "on" && access?.role === "AGENT" && supplied === undefined;
   const query = useQuery({
@@ -65,10 +69,12 @@ export function useRecordScope(): {
     staleTime: FRESH_MS,
   });
   const isChecking =
-    (staff && (feature.status === "checking" || feature.refreshing)) ||
+    (staff && !unlimited && (feature.status === "checking" || feature.refreshing)) ||
     (enabled && (query.isPending || query.isFetching));
   const unavailable =
-    staff && (feature.status === "failed" || Boolean(feature.error) || supplied === "UNKNOWN");
+    staff &&
+    !unlimited &&
+    (feature.status === "failed" || Boolean(feature.error) || supplied === "UNKNOWN");
   const failed = !isChecking && (unavailable || (enabled && query.isError));
   return {
     isNarrowed: (staff && supplied === "ASSIGNED_AND_SHARED") || (enabled && query.data === true),

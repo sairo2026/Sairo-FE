@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { apiFetch, withQuery } from "@/shared/api/client";
+import { ApiError, apiFetch, withQuery } from "@/shared/api/client";
 import { fetchCandidateProperties } from "./customer.api";
 
 const MatchReasonSchema = z.object({ criterion: z.string(), result: z.string() });
@@ -38,22 +38,30 @@ export type CandidatePage = {
   hasReasons: boolean;
 };
 
-/** 희망조건의 후보 매물. 맞는 이유를 주는 서버(withReasons)가 아니면 지금까지의 조회를 쓴다. */
+/** 희망조건의 후보 매물. 맞는 이유를 받을 수 없으면 지금까지의 조회를 쓴다. */
 export async function fetchCandidatePage(
   conditionId: number,
   withReasons: boolean,
   cursor: string | undefined,
   signal?: AbortSignal,
 ): Promise<CandidatePage> {
-  if (!withReasons) {
+  async function plain(): Promise<CandidatePage> {
     const { items } = await fetchCandidateProperties(conditionId);
     return { items, hasNext: false, hasReasons: false };
   }
-  const page = await apiFetch(
-    withQuery(`/api/demand-conditions/${conditionId}/matching-properties`, { size: 25, cursor }),
-    { schema: MatchingPropertyPageSchema, signal },
-  );
-  return { ...page, hasReasons: true };
+  if (!withReasons) return plain();
+  try {
+    const page = await apiFetch(
+      withQuery(`/api/demand-conditions/${conditionId}/matching-properties`, { size: 25, cursor }),
+      { schema: MatchingPropertyPageSchema, signal },
+    );
+    return { ...page, hasReasons: true };
+  } catch (error) {
+    // 맞는 이유는 대표와 고객 담당자에게만 준다. 다른 직원에게는 404이므로 지금까지의 후보를 보인다.
+    // 고객이나 조건이 정말 없으면 이 조회도 404로 끝난다.
+    if (cursor === undefined && error instanceof ApiError && error.status === 404) return plain();
+    throw error;
+  }
 }
 
 const ExcludedPageSchema = z.object({

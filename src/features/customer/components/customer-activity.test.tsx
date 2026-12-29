@@ -820,6 +820,19 @@ describe("후보 매물의 이유", () => {
     expect(screen.getByRole("button", { name: "후보 다시 불러오기" })).not.toBeNull();
   });
 
+  it("고객 담당자가 아니라 맞는 이유를 받지 못하면 지금까지의 후보를 보인다", async () => {
+    server.use(
+      http.get("/api/demand-conditions/81/matching-properties", () => mockErrors.notFound()),
+    );
+    const user = userEvent.setup();
+    renderDetail();
+    await openTab(user, "희망조건");
+    await user.click(screen.getByRole("button", { name: "후보 매물 보기" }));
+    expect(await screen.findByRole("link", { name: "국민대 앞 아파트" })).not.toBeNull();
+    expect(screen.queryByText(/맞는 조건:/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /추천에서 빼기/ })).toBeNull();
+  });
+
   it("첫 묶음이 비어도 더 살펴볼 매물이 있으면 없다고 하지 않고 이어서 찾는다", async () => {
     server.use(
       http.get("/api/demand-conditions/81/matching-properties", ({ request }) =>

@@ -19,6 +19,7 @@ export const WORK_FEATURES = [
   "openTasks",
   "inquiryStatus",
   "recordScope",
+  "assignedEditOnly",
   "recommendationReasons",
   "propertyFieldSearch",
   "contactDetails",

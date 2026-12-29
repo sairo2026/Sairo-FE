@@ -101,11 +101,13 @@ export function useRecordPermission(
       level,
       canEdit: level === "full" || level === "edit",
       canManage: level === "full",
-      isSettled: scope.isSettled && level !== "checking",
+      isSettled: targetId === null || (scope.isSettled && level !== "checking"),
       retry,
     };
   }
 
+  // 새로 만들 때는 지킬 기존 기록이 없다. 범위를 확인하지 못해도 막지 않고 서버 판단에 맡긴다.
+  if (targetId === null) return result("full");
   if (scope.isChecking) return result("checking");
   if (scope.failed) return result("failed");
   if (!enabled) return result("full");
