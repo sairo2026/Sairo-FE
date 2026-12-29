@@ -12,7 +12,7 @@ import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
 import { fetchProperty, updateProperty } from "../api/property.api";
 import { propertyKeys } from "../hooks/property-queries";
-import { describePropertyError } from "../model/messages";
+import { LIST_BLOCKED, describePropertyError } from "../model/messages";
 
 export type ActivateTarget = {
   propertyId: number;
@@ -56,10 +56,13 @@ const ADDRESS_REQUIRED = "주소가 없습니다. 매물 수정에서 주소를 
  */
 export function BulkActivateDialog({
   targets,
+  isBlocked,
   onClose,
   onFinished,
 }: {
   targets: ActivateTarget[];
+  /** 매물 목록 조회가 거부된 동안에는 새로 시작하지 않는다. */
+  isBlocked: boolean;
   onClose: () => void;
   /** 결과 안내의 확인을 누를 때 활성 등록한 매물 번호를 넘긴다. */
   onFinished: (activatedIds: number[]) => void;
@@ -84,6 +87,7 @@ export function BulkActivateDialog({
   const manager = picked ?? only;
   const canStart =
     !isReadOnly &&
+    !isBlocked &&
     members.isSuccess &&
     sendable.length > 0 &&
     (unassigned.length === 0 || manager !== "");
@@ -118,7 +122,10 @@ export function BulkActivateDialog({
       return readTabPrincipalEpoch("member") === epoch ? results : null;
     },
     onSuccess: async (results) => {
-      if (!results) return;
+      if (!results) {
+        onClose();
+        return;
+      }
       setOutcomes(results);
       await client.invalidateQueries({ queryKey: propertyKeys.all });
     },
@@ -188,6 +195,7 @@ export function BulkActivateDialog({
       }
     >
       <div className="flex flex-col gap-3">
+        {isBlocked && !activate.isPending ? <FormAlert>{LIST_BLOCKED}</FormAlert> : null}
         {withoutAddress.length > 0 ? (
           <OutcomeList
             label="주소가 없는 매물"
