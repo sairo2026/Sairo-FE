@@ -147,8 +147,13 @@ function ResolveDialog({
 }
 
 export function ReconciliationScreen() {
-  const empty: Filter = { businessDate: yesterday(), status: "", assigned: "", unresolved: false };
   const linkedDate = linkedBusinessDate(useSearchParams().get("businessDate"));
+  // 화면을 연 채 다른 영업일의 바로 가기로 옮기면 조회 조건, 쪽, 열린 대화상자까지 새 날짜로 다시 시작한다.
+  return <ReconciliationView key={linkedDate ?? ""} linkedDate={linkedDate} />;
+}
+
+function ReconciliationView({ linkedDate }: { linkedDate: string | null }) {
+  const empty: Filter = { businessDate: yesterday(), status: "", assigned: "", unresolved: false };
   const initial: Filter = linkedDate ? { ...empty, businessDate: linkedDate } : empty;
   const [draft, setDraft] = useState<Filter>(initial);
   const [applied, setApplied] = useState<Filter>(initial);

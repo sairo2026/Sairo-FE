@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
@@ -70,6 +71,41 @@ describe("대사 결과 목록", () => {
     await user.click(screen.getByRole("button", { name: "초기화" }));
     const expected = formatSeoulDate(new Date(Date.now() - 86_400_000));
     await waitFor(() => expect(requested.at(-1)).toBe(expected));
+  });
+
+  it("화면을 연 채 다른 영업일의 바로 가기로 옮기면 조건과 대화상자를 새 날짜로 다시 시작한다", async () => {
+    const user = userEvent.setup();
+    const requested: (string | null)[] = [];
+    server.use(
+      http.get("/api/ops/billing/reconciliation", ({ request }) => {
+        requested.push(new URL(request.url).searchParams.get("businessDate"));
+        return undefined;
+      }),
+    );
+    function Host() {
+      const [, setDate] = useState("");
+      return (
+        <>
+          <button
+            type="button"
+            onClick={() => {
+              search.value = "businessDate=2026-12-24";
+              setDate(search.value);
+            }}
+          >
+            다른 경보 열기
+          </button>
+          <ReconciliationScreen />
+        </>
+      );
+    }
+    setMockOperatorRoles(["BILLING"]);
+    renderOpsScreen(<Host />, ["BILLING"]);
+    await openResolve(user, 2);
+    fireEvent.click(screen.getByText("다른 경보 열기"));
+    expect((screen.getByLabelText("영업일") as HTMLInputElement).value).toBe("2026-12-24");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(requested.at(-1)).toBe("2026-12-24"));
   });
 
   it.each(["2026-02-31", "2026-1-1", "어제"])(
