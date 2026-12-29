@@ -77,6 +77,8 @@ export const ERROR_CODE_COPY: Record<string, string> = {
 
   // 403
   FORBIDDEN: "이 작업을 할 권한이 없습니다. 사무소 대표에게 권한을 문의해 주세요.",
+  RECORD_SCOPE_RESTRICTED:
+    "사무소가 정한 업무 범위에서는 쓸 수 없는 기능입니다. 대표에게 확인해 주세요.",
   STEP_UP_ACCOUNT_MISMATCH:
     "현재 로그인한 계정과 다른 카카오 계정입니다. 로그인한 계정과 같은 카카오 계정으로 다시 확인해 주세요.",
   SYSTEM_CATEGORY_IMMUTABLE: "기본 카테고리는 수정하거나 사용 중지할 수 없습니다.",

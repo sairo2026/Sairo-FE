@@ -17,6 +17,8 @@ import { Checkbox, RadioGroup } from "@/shared/components/ui/select-field";
 import { DataExportNotice } from "@/shared/legal/data-rights-notices";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { isRecordScopeRestricted, useRecordScope } from "@/shared/session/record-scope";
+import { ERROR_CODE_COPY } from "@/shared/lib/error-copy";
 import { createExport, updateExportPolicy } from "../api/export.api";
 import type { ExportAllowedTablesResponse } from "@/lib/api/contracts/migration.schema";
 import {
@@ -343,10 +345,14 @@ function History({ onSelect }: { onSelect: (exportId: number) => void }) {
 
 export function ExportsScreen() {
   const { role } = useOfficeAccess();
+  const { isNarrowed } = useRecordScope();
   const tables = useAllowedExportTables();
   const queryClient = useQueryClient();
   const [exportId, setExportId] = useState<number | null>(null);
   if (role !== "OWNER" && role !== "AGENT") return <ErrorScreen kind="forbidden" />;
+  if (isNarrowed || isRecordScopeRestricted(tables.error)) {
+    return <ErrorScreen kind="forbidden" description={ERROR_CODE_COPY.RECORD_SCOPE_RESTRICTED} />;
+  }
   const isOwner = role === "OWNER";
 
   function selectExport(selectedId: number) {

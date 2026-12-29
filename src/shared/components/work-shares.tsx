@@ -12,9 +12,15 @@ import { subscribeApiAuthEvents } from "@/shared/api/auth-events";
 import { subscribeSessionChanges } from "@/shared/session/session-broadcast";
 import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { useWorkFeature } from "@/shared/session/work-features";
 
 type Target = { targetType: "CUSTOMER" | "PROPERTY" | "TASK"; targetId: number };
-const member = z.object({ membershipId: z.number().int().positive(), name: z.string() });
+const member = z.object({
+  membershipId: z.number().int().positive(),
+  name: z.string(),
+  /** 수정까지 허락한 사람인지. 업무 범위 기능이 없는 서버는 보내지 않는다. */
+  canEdit: z.boolean().optional(),
+});
 const members = z
   .array(member)
   .refine((list) => new Set(list.map((m) => m.membershipId)).size === list.length);
@@ -46,22 +52,38 @@ export async function readShares({ targetType, targetId }: Target, signal?: Abor
   return response.items[0].sharedMembers;
 }
 
+function editorIds(list: Member[]) {
+  return list.filter((m) => m.canEdit === true).map((m) => m.membershipId);
+}
+
+/** editable을 주면 수정까지 허락할 사람을 함께 보낸다. 주지 않으면 요청에 넣지 않는다. */
 export async function replaceShares(
   { targetType, targetId }: Target,
   previous: Member[],
   desired: number[],
+  editable?: number[],
 ) {
   const response = await apiFetch(`/api/work/shares/${targetType}/${targetId}`, {
     method: "PUT",
-    body: { expectedMembershipIds: previous.map((m) => m.membershipId), membershipIds: desired },
-    schema: z.object({ targetType: z.literal(targetType), targetId: z.literal(targetId), members }),
+    body: {
+      expectedMembershipIds: previous.map((m) => m.membershipId),
+      membershipIds: desired,
+      ...(editable ? { editableMembershipIds: editable } : {}),
+    },
+    schema: z.object({
+      targetType: z.literal(targetType),
+      targetId: z.literal(targetId),
+      members,
+      editableMembershipIds: z.array(z.number()).optional(),
+    }),
     retry: false,
   });
   if (
     !sameIds(
       response.members.map((m) => m.membershipId),
       desired,
-    )
+    ) ||
+    (editable && !sameIds(response.editableMembershipIds ?? [], editable))
   )
     throw new Error("unconfirmed");
   return response.members;
@@ -149,6 +171,7 @@ function ShareEditor({
     };
   }, []);
   const roster = useAllApprovedMemberships();
+  const splitsEdit = useWorkFeature("recordScope").status === "on";
   const query = useQuery({
     queryKey: ["work-shares", epoch, office, target.targetType, target.targetId],
     queryFn: ({ signal }) => readShares(target, signal),
@@ -157,7 +180,11 @@ function ShareEditor({
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
-  const [draft, setDraft] = useState<{ base: Member[]; ids: number[] } | null>(null);
+  const [draft, setDraft] = useState<{
+    base: Member[];
+    ids: number[];
+    editable: number[];
+  } | null>(null);
   const [search, setSearch] = useState("");
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState(false);
@@ -166,13 +193,17 @@ function ShareEditor({
   const current = query.data ?? [];
   const selected = draft?.ids ?? current.map((m) => m.membershipId);
   const currentIds = current.map((m) => m.membershipId);
-  const changed = !sameIds(selected, currentIds);
+  const currentEditors = editorIds(current);
+  const editable = draft?.editable ?? currentEditors;
+  const changed =
+    !sameIds(selected, currentIds) || (splitsEdit && !sameIds(editable, currentEditors));
   const stale =
     draft !== null &&
-    !sameIds(
+    (!sameIds(
       draft.base.map((m) => m.membershipId),
       currentIds,
-    );
+    ) ||
+      (splitsEdit && !sameIds(editorIds(draft.base), currentEditors)));
   const people = new Map<number, string>();
   for (const person of roster.data?.items ?? []) {
     if (person.role === "AGENT" || person.role === "OWNER")
@@ -180,6 +211,12 @@ function ShareEditor({
   }
   for (const person of [...(draft?.base ?? []), ...current])
     if (!people.has(person.membershipId)) people.set(person.membershipId, person.name);
+  const describeShare = (m: Member) =>
+    splitsEdit ? `${m.name}(${m.canEdit ? "수정 가능" : "보기만"})` : m.name;
+  function choose(ids: number[], editors: number[]) {
+    setMessage("");
+    setDraft({ base: draft?.base ?? current, ids, editable: editors });
+  }
   const term = normalizeName(search);
   const options = [...people].filter(([, name]) => normalizeName(name).includes(term));
   const disabled =
@@ -204,7 +241,7 @@ function ShareEditor({
     setPending(true);
     setMessage("");
     try {
-      await replaceShares(target, draft.base, selected);
+      await replaceShares(target, draft.base, selected, splitsEdit ? editable : undefined);
       setMessage("공동 담당자를 저장했습니다.");
       setDraft(null);
     } catch (error) {
@@ -256,7 +293,7 @@ function ShareEditor({
     return <p role="status">공동 담당자를 확인하고 있습니다.</p>;
   return (
     <div className="flex w-full flex-col gap-3">
-      <p>현재 공동 담당자 · {current.map((m) => m.name).join(", ") || "없음"}</p>
+      <p>현재 공동 담당자 · {current.map(describeShare).join(", ") || "없음"}</p>
       {message ? <p role="status">{message}</p> : null}
       {roster.data.truncated ? (
         <p role="alert">구성원 전체를 확인할 수 없어 변경할 수 없습니다.</p>
@@ -264,8 +301,10 @@ function ShareEditor({
       {locked ? null : (
         <>
           <p className="text-caption text-ink-2">
-            대표와 승인된 중개사를 최대 20명까지 지정할 수 있습니다. 기존 접근 권한은 바뀌지
-            않습니다.
+            대표와 승인된 중개사를 최대 20명까지 지정할 수 있습니다.{" "}
+            {splitsEdit
+              ? "직원 업무 범위를 담당·공유 기록으로 좁힌 사무소에서는 지정한 사람만 이 기록을 볼 수 있고, '수정 허용'을 켠 사람만 고칠 수 있습니다. 사무소 전체를 보는 사무소에서는 지금과 같습니다."
+              : "기존 접근 권한은 바뀌지 않습니다."}
           </p>
           <label>
             담당자 검색
@@ -281,21 +320,38 @@ function ShareEditor({
             <legend>내 선택 {selected.length}명</legend>
             {options.length === 0 ? <p role="status">일치하는 담당자가 없습니다.</p> : null}
             {options.map(([id, name]) => (
-              <label key={id} className="flex min-h-11 items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={selected.includes(id)}
-                  disabled={!selected.includes(id) && selected.length >= 20}
-                  onChange={(e) => {
-                    setMessage("");
-                    setDraft({
-                      base: draft?.base ?? current,
-                      ids: e.target.checked ? [...selected, id] : selected.filter((v) => v !== id),
-                    });
-                  }}
-                />
-                {name} · 구성원 {id}
-              </label>
+              <div key={id} className="flex flex-wrap items-center gap-x-6">
+                <label className="flex min-h-11 items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={selected.includes(id)}
+                    disabled={!selected.includes(id) && selected.length >= 20}
+                    onChange={(e) =>
+                      choose(
+                        e.target.checked ? [...selected, id] : selected.filter((v) => v !== id),
+                        editable.filter((v) => v !== id),
+                      )
+                    }
+                  />
+                  {name} · 구성원 {id}
+                </label>
+                {splitsEdit && selected.includes(id) ? (
+                  <label className="flex min-h-11 items-center gap-2">
+                    <input
+                      type="checkbox"
+                      aria-label={`${name} 수정 허용`}
+                      checked={editable.includes(id)}
+                      onChange={(e) =>
+                        choose(
+                          selected,
+                          e.target.checked ? [...editable, id] : editable.filter((v) => v !== id),
+                        )
+                      }
+                    />
+                    수정 허용
+                  </label>
+                ) : null}
+              </div>
             ))}
           </fieldset>
           {review || stale ? (

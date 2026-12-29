@@ -16,6 +16,9 @@ import { daysUntil } from "@/features/property/model/format";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { formatKrw, formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { useRecordScope } from "@/shared/session/record-scope";
+import { HIDDEN_PROPERTY_NAME } from "@/shared/lib/hidden-record";
+import { isApiStatus } from "@/shared/lib/api-messages";
 import { useContract, useContractProperty, useRevisions } from "../hooks/contract-queries";
 import {
   CONTRACT_STATUS_LABEL,
@@ -244,6 +247,7 @@ function DetailBody({ detail }: { detail: ContractDetailResponse }) {
   const intake = useCustomerIntake();
   const [dialog, setDialog] = useState<Dialog>(null);
   const property = useContractProperty(detail.propertyId);
+  const isPropertyHidden = useRecordScope().isNarrowed && isApiStatus(property.error, 404);
   const revisions = useRevisions(detail.contractId, detail.contractStatus !== "DRAFT");
   const revisionNumbers = revisionNumberMap(revisions.data?.items ?? []);
   const isDraft = detail.contractStatus === "DRAFT";
@@ -349,13 +353,18 @@ function DetailBody({ detail }: { detail: ContractDetailResponse }) {
       <PageHeader
         layout="detail"
         breadcrumb={[{ label: "계약 관리", href: "/contracts" }, { label: "계약 상세" }]}
-        title={property.data?.name ?? `계약 ${detail.contractId}`}
+        title={
+          property.data?.name ??
+          `계약 ${detail.contractId}${isPropertyHidden ? ` · ${HIDDEN_PROPERTY_NAME}` : ""}`
+        }
         description={`${labelOf(DEAL_TYPE_LABEL, detail.dealType)} 계약${property.data?.address ? ` · ${property.data.address}` : ""}`}
         actions={
           <>
-            <ButtonLink href={`/properties/${detail.propertyId}`} variant="neutral" size="action">
-              매물 보기
-            </ButtonLink>
+            {isPropertyHidden ? null : (
+              <ButtonLink href={`/properties/${detail.propertyId}`} variant="neutral" size="action">
+                매물 보기
+              </ButtonLink>
+            )}
             {isDraft && intake.allowed ? (
               <ButtonLink href={`${base}/edit`} variant="submit" size="action">
                 초안 수정

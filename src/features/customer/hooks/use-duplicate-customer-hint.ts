@@ -129,5 +129,6 @@ export function useDuplicateCustomerHint(
   }
 
   const items = isCurrent && query.data ? query.data.items : [];
-  return { items, lookupForSubmit };
+  const isOverlapped = isCurrent && query.data?.otherManagerOverlap === true;
+  return { items, isOverlapped, lookupForSubmit };
 }

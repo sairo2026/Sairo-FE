@@ -19,6 +19,7 @@ import { useUnsavedChangesGuard } from "@/shared/hooks/use-unsaved-changes-guard
 import { isWriteOutcomeUnknown } from "@/shared/lib/write-outcome";
 import { cn } from "@/shared/lib/cn";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
+import { RecordEditGate } from "@/shared/components/feedback/record-permission";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { ManagerInviteAdd } from "@/shared/components/manager-invite-add";
 import { Button } from "@/shared/components/ui/button";
@@ -41,6 +42,9 @@ import { usePropertyBuildingLookup } from "./property-building-lookup";
 import { usePropertyAddressInput } from "./property-address-field";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { useRecordPermission } from "@/shared/session/record-permission";
+import { useRecordScope } from "@/shared/session/record-scope";
+import { OVERLAP_NOTICE, describeScopeDenied } from "@/shared/lib/record-scope-copy";
 import {
   changePropertyCategory,
   checkDuplicateProperty,
@@ -232,6 +236,7 @@ function InputScopeToggle({
 
 function DuplicateDialog({
   matches,
+  isOverlapped,
   reason,
   error,
   isPending,
@@ -240,6 +245,7 @@ function DuplicateDialog({
   onClose,
 }: {
   matches: DuplicateMatch[];
+  isOverlapped: boolean;
   reason: string;
   error?: string;
   isPending: boolean;
@@ -251,7 +257,11 @@ function DuplicateDialog({
     <Modal
       size="notice"
       isOpen
-      title="중복된 주소와 유형의 매물이 이미 등록되어 있습니다."
+      title={
+        matches.length > 0
+          ? "중복된 주소와 유형의 매물이 이미 등록되어 있습니다."
+          : "다른 담당자의 기록과 겹칩니다"
+      }
       onClose={onClose}
       footer={
         <>
@@ -265,6 +275,7 @@ function DuplicateDialog({
       }
     >
       <div className="flex flex-col gap-4">
+        {isOverlapped ? <p>{OVERLAP_NOTICE}</p> : null}
         <ul className="flex flex-col gap-2">
           {matches.map((match) => (
             <li key={match.propertyId} className="flex items-center justify-between gap-3">
@@ -392,6 +403,12 @@ export function PropertyForm(props: FormProps) {
   const { isReadOnly, role } = useOfficeAccess();
   const isEdit = props.mode === "edit";
   const detail = props.mode === "edit" ? props.detail : null;
+  const { isNarrowed } = useRecordScope();
+  const permission = useRecordPermission(
+    "PROPERTY",
+    detail?.propertyId ?? null,
+    detail?.managingMembershipId,
+  );
 
   const [values, setValues] = useState<PropertyFormValues>(() =>
     detail ? formFromDetail(detail) : EMPTY_PROPERTY_FORM,
@@ -407,6 +424,7 @@ export function PropertyForm(props: FormProps) {
   );
   const [isConflict, setIsConflict] = useState(false);
   const [duplicates, setDuplicates] = useState<DuplicateMatch[] | null>(null);
+  const [isOverlapped, setIsOverlapped] = useState(false);
   const [duplicateError, setDuplicateError] = useState<string>();
   const [isCategoryDialogOpen, setIsCategoryDialogOpen] = useState(false);
   const [isCategoryEntryOpen, setIsCategoryEntryOpen] = useState(false);
@@ -678,7 +696,8 @@ export function PropertyForm(props: FormProps) {
         if (Object.keys(mapped).some((key) => !REQUIRED_SCOPE_FIELDS.has(key))) setScope("all");
       }
       setFormError(
-        describePropertyError(caught, "매물을 저장하지 못했습니다. 다시 시도해 주세요."),
+        (isEdit ? describeScopeDenied(caught, isNarrowed) : undefined) ??
+          describePropertyError(caught, "매물을 저장하지 못했습니다. 다시 시도해 주세요."),
       );
     },
   });
@@ -783,7 +802,9 @@ export function PropertyForm(props: FormProps) {
             values.address.trim(),
             values.addressDetail.trim(),
           );
-          if (result.matches.length > 0) {
+          const overlapped = result.otherManagerOverlap === true;
+          if (result.matches.length > 0 || overlapped) {
+            setIsOverlapped(overlapped);
             setDuplicates(result.matches);
             return;
           }
@@ -1137,6 +1158,7 @@ export function PropertyForm(props: FormProps) {
                       if (value !== DIRECT_ENTRY) setField("managingMembershipId", value);
                     }}
                     error={errors.managingMembershipId}
+                    disabled={!permission.canManage}
                   />
                   {canInviteManager ? (
                     <p className="text-caption text-ink-2">{DIRECT_ENTRY_HINT}</p>
@@ -1529,6 +1551,7 @@ export function PropertyForm(props: FormProps) {
         {duplicates ? (
           <DuplicateDialog
             matches={duplicates}
+            isOverlapped={isOverlapped}
             reason={values.duplicateOverrideReason}
             error={duplicateError}
             isPending={saveMutation.isPending}
@@ -1605,6 +1628,11 @@ export function PropertyCreateScreen() {
 
 export function PropertyEditScreen({ propertyId }: { propertyId: number }) {
   const query = usePropertyDetail(propertyId);
+  const permission = useRecordPermission(
+    "PROPERTY",
+    query.data ? propertyId : null,
+    query.data?.managingMembershipId,
+  );
   const [resetKey, setResetKey] = useState(0);
   const [reloadNotice, setReloadNotice] = useState<string>();
   const [reloading, setReloading] = useState(false);
@@ -1619,24 +1647,26 @@ export function PropertyEditScreen({ propertyId }: { propertyId: number }) {
             </Link>
           </FormAlert>
         ) : (
-          <PropertyForm
-            key={`${propertyId}-${resetKey}`}
-            mode="edit"
-            detail={detail}
-            initialNotice={reloadNotice}
-            onReload={async (notice) => {
-              if (reloading) return;
-              setReloading(true);
-              try {
-                const result = await query.refetch();
-                if (!result.isSuccess || result.isFetching || result.isPaused) return;
-                setReloadNotice(notice);
-                setResetKey((value) => value + 1);
-              } finally {
-                setReloading(false);
-              }
-            }}
-          />
+          <RecordEditGate permission={permission} backHref={`/properties/${propertyId}`}>
+            <PropertyForm
+              key={`${propertyId}-${resetKey}`}
+              mode="edit"
+              detail={detail}
+              initialNotice={reloadNotice}
+              onReload={async (notice) => {
+                if (reloading) return;
+                setReloading(true);
+                try {
+                  const result = await query.refetch();
+                  if (!result.isSuccess || result.isFetching || result.isPaused) return;
+                  setReloadNotice(notice);
+                  setResetKey((value) => value + 1);
+                } finally {
+                  setReloading(false);
+                }
+              }}
+            />
+          </RecordEditGate>
         )
       }
     </QueryGate>

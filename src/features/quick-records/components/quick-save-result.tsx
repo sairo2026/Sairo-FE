@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { FormNotice } from "@/shared/components/feedback/form-frame";
 import type { QuickCustomer, QuickProperty } from "../api/wire";
 
 export type QuickSaved =
@@ -38,6 +39,11 @@ export function QuickSaveResult({
               : "매물을 임시저장했습니다."}
         </p>
       </div>
+      {saved.target === "customer" && saved.record.otherManagerOverlap ? (
+        <FormNotice>
+          저장한 고객이 다른 담당자의 기록과 겹칩니다. 이어서 쓰기 전에 대표에게 확인해 주세요.
+        </FormNotice>
+      ) : null}
       {samePhone.length > 0 ? (
         <section
           aria-label="같은 연락처의 기존 고객"

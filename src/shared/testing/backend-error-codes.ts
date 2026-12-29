@@ -25,6 +25,7 @@ export const BACKEND_ERROR_CODES: ReadonlyArray<readonly [code: string, status: 
   ["BILLING_KEY_ISSUE_FAILED", 402],
   ["CARD_ISSUER_NOT_SUPPORTED", 422],
   ["FORBIDDEN", 403],
+  ["RECORD_SCOPE_RESTRICTED", 403], // 업무 범위를 좁힌 사무소의 직원에게 막힌 기능
   ["STEP_UP_ACCOUNT_MISMATCH", 403],
   ["SYSTEM_CATEGORY_IMMUTABLE", 403],
   ["AUTO_TASK_IMMUTABLE", 403],

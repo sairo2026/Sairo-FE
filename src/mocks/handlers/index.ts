@@ -10,6 +10,7 @@ import { legalNoticeHandlers } from "./legal-notices";
 import { officeHandlers } from "./office";
 import { addressHandlers } from "./address";
 import { propertyHandlers } from "./property";
+import { recordScopeHandlers } from "./record-scope";
 import { settingsHandlers } from "./settings";
 import { workFeatureHandlers } from "./work-features";
 import { subprocessingConsentHandlers } from "./subprocessing-consent";
@@ -51,6 +52,7 @@ export const handlers = [
     HttpResponse.json(launchAvailabilityFixture, { headers: { "Cache-Control": "no-store" } }),
   ),
 
+  ...recordScopeHandlers,
   ...billingHandlers,
   ...authHandlers,
   ...accountHandlers,
