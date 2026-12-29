@@ -2,7 +2,6 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import type { ExportListResponse } from "@/lib/api/contracts/migration.schema";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
@@ -17,7 +16,10 @@ import { Checkbox, RadioGroup } from "@/shared/components/ui/select-field";
 import { DataExportNotice } from "@/shared/legal/data-rights-notices";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { fieldErrorMap } from "@/shared/lib/api-messages";
+import { isWriteOutcomeUnknown, withWriteReference } from "@/shared/lib/write-outcome";
 import { createExport, updateExportPolicy } from "../api/export.api";
+import type { ExportListWire } from "../api/export-options.api";
 import type { ExportAllowedTablesResponse } from "@/lib/api/contracts/migration.schema";
 import {
   exportKeys,
@@ -25,12 +27,21 @@ import {
   useExportStatus,
   useExports,
 } from "../hooks/support-queries";
+import { useExportOptions, useExportRestricted } from "../hooks/export-options";
+import {
+  ALL_PERIOD,
+  EXPORT_OPTION_COPY as OPTION_COPY,
+  exportPeriodText,
+  exportTablesText,
+  isPeriodReversed,
+} from "../model/export-options";
 import { EXPORT_STATUS, EXPORT_TABLES } from "../model/labels";
 import { describeMigrationError } from "../model/messages";
 import { EXPORT_COPY as COPY } from "../model/support-copy";
 import { ApiError } from "@/shared/api/client";
+import { ExportActions, ExportEvents, ExportOverview, ExportPeriodFields } from "./export-options";
 
-type Row = ExportListResponse["items"][number];
+type Row = ExportListWire["items"][number];
 
 function ExportStatusBadge({ status }: { status: string }) {
   const item = EXPORT_STATUS[status];
@@ -38,39 +49,67 @@ function ExportStatusBadge({ status }: { status: string }) {
 }
 
 const RUNNING_EXPORT_STATUSES = ["PENDING", "PROCESSING"];
+const OPTIONS_POLL_INTERVAL_MS = 3000;
 
-function ExportStatusPanel({ exportId }: { exportId: number }) {
+function ExportStatusPanel({
+  exportId,
+  hasOptions,
+  isOwner,
+  onRetried,
+}: {
+  exportId: number;
+  hasOptions: boolean;
+  isOwner: boolean;
+  onRetried: (exportId: number) => void;
+}) {
   const queryClient = useQueryClient();
-  const query = useExportStatus(exportId);
+  const query = useExportStatus(exportId, hasOptions ? OPTIONS_POLL_INTERVAL_MS : undefined);
   const status = query.data?.status;
   const previousStatus = useRef<string | undefined>(undefined);
   useEffect(() => {
     const wasRunning = RUNNING_EXPORT_STATUSES.includes(previousStatus.current ?? "");
     if (wasRunning && status !== undefined && !RUNNING_EXPORT_STATUSES.includes(status)) {
       void queryClient.invalidateQueries({ queryKey: exportKeys.lists });
+      if (hasOptions) {
+        void queryClient.invalidateQueries({ queryKey: exportKeys.summary });
+        void queryClient.invalidateQueries({ queryKey: exportKeys.events(exportId) });
+      }
     }
     previousStatus.current = status;
-  }, [status, queryClient]);
+  }, [status, queryClient, hasOptions, exportId]);
   if (query.isPending) return <p role="status">내보내기 상태를 확인하는 중입니다.</p>;
   if (query.isError) {
     const isExpired = query.error instanceof ApiError && query.error.code === "EXPORT_EXPIRED";
-    return (
+    const alert = (
       <FormAlert>
         {isExpired
           ? COPY.expired
           : describeMigrationError(query.error, "내보내기 상태를 확인하지 못했습니다.")}
       </FormAlert>
     );
+    if (!hasOptions || !isOwner || !isExpired) return alert;
+    return (
+      <div className="flex flex-col gap-3">
+        {alert}
+        <ExportEvents exportId={exportId} />
+      </div>
+    );
   }
   const data = query.data;
-  return (
+  const conditions = hasOptions
+    ? [exportTablesText(data), exportPeriodText(data)].filter(Boolean).join(" · ")
+    : "";
+  const statusSection = (
     <section aria-label="내보내기 상태" className="flex flex-col gap-3" aria-live="polite">
       <div className="flex items-center gap-3">
         <ExportStatusBadge status={data.status} />
         <span className="text-caption text-ink-2">
-          {data.fileExpiresAt ? COPY.fileExpires(formatSeoulDateTime(data.fileExpiresAt)) : null}
+          {data.fileExpiresAt && data.status !== "CANCELLED"
+            ? COPY.fileExpires(formatSeoulDateTime(data.fileExpiresAt))
+            : null}
         </span>
       </div>
+      {conditions ? <p className="text-caption text-ink-2">{conditions}</p> : null}
       {data.status === "PENDING" || data.status === "PROCESSING" ? (
         <p className="text-caption text-ink-2">{COPY.creating}</p>
       ) : null}
@@ -86,27 +125,44 @@ function ExportStatusPanel({ exportId }: { exportId: number }) {
           <p className="text-caption text-ink-2">{COPY.downloadNote}</p>
         </div>
       ) : null}
-      {data.status === "FAILED" ? <FormAlert>{COPY.failed(data.failureReason)}</FormAlert> : null}
+      {data.status === "FAILED" ? (
+        <FormAlert>
+          {hasOptions ? OPTION_COPY.failed(data.failureReason) : COPY.failed(data.failureReason)}
+        </FormAlert>
+      ) : null}
+      {data.status === "CANCELLED" ? <FormNotice>{OPTION_COPY.cancelled}</FormNotice> : null}
     </section>
+  );
+  if (!hasOptions) return statusSection;
+  return (
+    <div className="flex flex-col gap-3">
+      {statusSection}
+      <ExportActions item={data} onRetried={onRetried} />
+      {isOwner ? <ExportEvents exportId={exportId} /> : null}
+    </div>
   );
 }
 
 function CreateForm({
   tables,
   isOwner,
+  hasOptions,
   onCreated,
 }: {
   tables: Array<{ code: string; label: string }>;
   isOwner: boolean;
+  hasOptions: boolean;
   onCreated: (exportId: number) => void;
 }) {
   const queryClient = useQueryClient();
   const { context, isReadOnly } = useOfficeAccess();
   const canExportDuringRestriction = context.accessCondition === "PAYMENT_OVERDUE";
-  const exportRestricted = isReadOnly && !canExportDuringRestriction;
+  const exportRestricted = useExportRestricted();
   const [scope, setScope] = useState(isOwner ? "FULL" : "TABLES");
   const [selected, setSelected] = useState<string[]>([]);
   const [tableError, setTableError] = useState<string>();
+  const [period, setPeriod] = useState(ALL_PERIOD);
+  const [periodError, setPeriodError] = useState<string>();
   const [error, setError] = useState<string>();
 
   const mutation = useMutation({
@@ -116,7 +172,19 @@ function CreateForm({
       await queryClient.invalidateQueries({ queryKey: exportKeys.all });
       onCreated(created.exportId);
     },
-    onError: (caught) => setError(describeMigrationError(caught, "내보내기를 만들지 못했습니다.")),
+    onError: (caught) => {
+      if (hasOptions && isWriteOutcomeUnknown(caught)) {
+        setError(withWriteReference(OPTION_COPY.createUnknown, caught));
+        void queryClient.invalidateQueries({ queryKey: exportKeys.lists });
+        return;
+      }
+      const fields = fieldErrorMap(caught);
+      if (fields.from || fields.to) {
+        setPeriodError(OPTION_COPY.periodOrder);
+        return;
+      }
+      setError(describeMigrationError(caught, "내보내기를 만들지 못했습니다."));
+    },
   });
 
   function toggle(code: string, checked: boolean) {
@@ -136,7 +204,20 @@ function CreateForm({
       setTableError(COPY.tablesRequired);
       return;
     }
-    mutation.mutate({ scope: "TABLES", tables: selected });
+    if (!hasOptions) {
+      mutation.mutate({ scope: "TABLES", tables: selected });
+      return;
+    }
+    if (isPeriodReversed(period)) {
+      setPeriodError(OPTION_COPY.periodOrder);
+      return;
+    }
+    mutation.mutate({
+      scope: "TABLES",
+      tables: selected,
+      ...(period.from ? { from: period.from } : {}),
+      ...(period.to ? { to: period.to } : {}),
+    });
   }
 
   const noTables = tables.length === 0;
@@ -186,6 +267,16 @@ function CreateForm({
               ) : null}
             </fieldset>
           )
+        ) : null}
+        {hasOptions && scope === "TABLES" && !noTables ? (
+          <ExportPeriodFields
+            period={period}
+            onChange={(next) => {
+              setPeriodError(undefined);
+              setPeriod(next);
+            }}
+            error={periodError}
+          />
         ) : null}
         {error ? <FormAlert>{error}</FormAlert> : null}
         <div>
@@ -275,7 +366,13 @@ function PolicyPanel({ tables }: { tables: ExportAllowedTablesResponse["tables"]
   );
 }
 
-function History({ onSelect }: { onSelect: (exportId: number) => void }) {
+function History({
+  hasOptions,
+  onSelect,
+}: {
+  hasOptions: boolean;
+  onSelect: (exportId: number) => void;
+}) {
   const [page, setPage] = useState(1);
   const [size, setSize] = useState<PageSize>(25);
   const query = useExports({ page: page - 1, size });
@@ -309,12 +406,34 @@ function History({ onSelect }: { onSelect: (exportId: number) => void }) {
           {
             key: "scope",
             header: "범위",
-            render: (row) => (row.scope === "FULL" ? COPY.scopeFullLabel : COPY.scopeTablesLabel),
+            render: (row) => {
+              const label = row.scope === "FULL" ? COPY.scopeFullLabel : COPY.scopeTablesLabel;
+              if (!hasOptions) return label;
+              const periodText = exportPeriodText(row);
+              return (
+                <span className="flex flex-col gap-1">
+                  <span>{(row.scope === "FULL" ? null : exportTablesText(row)) ?? label}</span>
+                  {periodText ? (
+                    <span className="text-caption text-ink-2">{periodText}</span>
+                  ) : null}
+                </span>
+              );
+            },
           },
           {
             key: "status",
             header: "상태",
-            render: (row) => <ExportStatusBadge status={row.status} />,
+            render: (row) =>
+              hasOptions && row.status === "FAILED" ? (
+                <span className="flex flex-col items-start gap-1">
+                  <ExportStatusBadge status={row.status} />
+                  <span className="text-caption text-ink-2">
+                    {OPTION_COPY.failed(row.failureReason)}
+                  </span>
+                </span>
+              ) : (
+                <ExportStatusBadge status={row.status} />
+              ),
           },
           {
             key: "created",
@@ -331,7 +450,7 @@ function History({ onSelect }: { onSelect: (exportId: number) => void }) {
             header: "받기",
             render: (row) => (
               <Button variant="ghost" size="sm" onClick={() => onSelect(row.exportId)}>
-                {COPY.openLink}
+                {hasOptions && row.status !== "COMPLETED" ? OPTION_COPY.openStatus : COPY.openLink}
               </Button>
             ),
           },
@@ -344,14 +463,23 @@ function History({ onSelect }: { onSelect: (exportId: number) => void }) {
 export function ExportsScreen() {
   const { role } = useOfficeAccess();
   const tables = useAllowedExportTables();
+  const options = useExportOptions();
+  const progressTitleRef = useRef<HTMLHeadingElement>(null);
   const queryClient = useQueryClient();
   const [exportId, setExportId] = useState<number | null>(null);
   if (role !== "OWNER" && role !== "AGENT") return <ErrorScreen kind="forbidden" />;
   const isOwner = role === "OWNER";
+  const hasOptions = options.summary !== null;
 
   function selectExport(selectedId: number) {
     void queryClient.invalidateQueries({ queryKey: exportKeys.detail(selectedId) });
     setExportId(selectedId);
+    if (hasOptions) focusProgress();
+  }
+
+  /** 이력 아래에서 눌러도 위에 열린 결과로 바로 이어지게 한다. */
+  function focusProgress() {
+    setTimeout(() => progressTitleRef.current?.focus(), 0);
   }
 
   return (
@@ -362,19 +490,49 @@ export function ExportsScreen() {
         actions={<SecondaryLink href="/billing/return-guide">자료 반환 안내</SecondaryLink>}
       />
       <DataExportNotice />
+      {options.summary ? <ExportOverview summary={options.summary} isOwner={isOwner} /> : null}
+      {options.hasFailed ? (
+        <div className="flex flex-col items-start gap-2">
+          <FormNotice>{OPTION_COPY.checkFailed}</FormNotice>
+          <Button variant="outlined" size="sm" onClick={options.retry}>
+            {OPTION_COPY.checkAgain}
+          </Button>
+        </div>
+      ) : null}
       <QueryGate query={tables} loadingLabel="내보낼 수 있는 표를 불러오는 중입니다.">
-        {(data) => <CreateForm tables={data.tables} isOwner={isOwner} onCreated={setExportId} />}
+        {(data) => (
+          <CreateForm
+            tables={data.tables}
+            isOwner={isOwner}
+            hasOptions={hasOptions}
+            onCreated={setExportId}
+          />
+        )}
       </QueryGate>
       {exportId !== null ? (
         <section aria-labelledby="export-section-4" className="flex flex-col gap-4">
-          <h2 id="export-section-4" className="text-h3 font-semibold text-ink">
+          <h2
+            id="export-section-4"
+            ref={progressTitleRef}
+            tabIndex={-1}
+            className="text-h3 font-semibold text-ink outline-none"
+          >
             {"내보내기 진행"}
           </h2>
-          <ExportStatusPanel exportId={exportId} />
+          <ExportStatusPanel
+            key={exportId}
+            exportId={exportId}
+            hasOptions={hasOptions}
+            isOwner={isOwner}
+            onRetried={(createdId) => {
+              setExportId(createdId);
+              focusProgress();
+            }}
+          />
         </section>
       ) : null}
       {isOwner && tables.data ? <PolicyPanel tables={tables.data.tables} /> : null}
-      <History onSelect={selectExport} />
+      <History hasOptions={hasOptions} onSelect={selectExport} />
       <p className="text-caption text-ink-2">{COPY.returnGuide}</p>
     </div>
   );

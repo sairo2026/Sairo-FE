@@ -8,6 +8,7 @@ import { legalReviewHandlers } from "./handlers/legal-review";
 import { setMockOperatorRepresentative } from "./handlers/ops-operators";
 import { setMockOperatorRoles, setMockTrustedDevices } from "./handlers/ops-session";
 import { setMockWorkFeatures } from "./handlers/work-features";
+import { supportState } from "./handlers/migration-support";
 import { buildMockProperty, getMockPropertyState, setMockPropertyState } from "./handlers/property";
 
 const ROLE_STORAGE_KEY = "sairo-mock-office-role";
@@ -117,6 +118,17 @@ function applyStoredWorkFeatures(): void {
   }
 }
 
+/** none이면 기간·취소·다시 만들기가 없는 이전 서버처럼 답한다. */
+function applyStoredExportOptions(): void {
+  try {
+    if (window.localStorage.getItem("sairo-mock-export-options") === "none") {
+      supportState.exportOptions = false;
+    }
+  } catch {
+    return;
+  }
+}
+
 /** 화면 대조용 캡처에서만 쓴다. 휴대폰 인증을 요구하는 가입 화면을 열 때 저장소 값으로 켠다. */
 function applyStoredPhoneVerification(): void {
   try {
@@ -133,6 +145,7 @@ applyStoredOpsRoles();
 applyStoredTrustedDevice();
 applyStoredBulkProperties();
 applyStoredWorkFeatures();
+applyStoredExportOptions();
 applyStoredPhoneVerification();
 
 export const worker = setupWorker(...legalReviewHandlers, ...handlers);

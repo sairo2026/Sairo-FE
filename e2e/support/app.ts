@@ -84,3 +84,13 @@ export async function useMockWorkFeatures(
     features === null ? "none" : features.join(","),
   ] as const);
 }
+
+export const MOCK_EXPORT_OPTIONS_STORAGE_KEY = "sairo-mock-export-options";
+
+/** 모의 서버가 기간·취소·다시 만들기가 없는 이전 서버처럼 답하게 한다. */
+export async function useMockExportOptionsOff(page: Page): Promise<void> {
+  await page.addInitScript(
+    (key) => window.localStorage.setItem(key, "none"),
+    MOCK_EXPORT_OPTIONS_STORAGE_KEY,
+  );
+}

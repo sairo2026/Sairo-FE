@@ -76,6 +76,7 @@ export const EXPORT_STATUS: Record<string, Labeled> = {
   COMPLETED: { label: "완료", tone: "green" },
   FAILED: { label: "실패", tone: "red" },
   EXPIRED: { label: "만료", tone: "gray" },
+  CANCELLED: { label: "취소", tone: "gray" },
 };
 
 export const EXPORT_TABLES: ReadonlyArray<{ code: string; label: string }> = [

@@ -1715,6 +1715,10 @@ describe("구독 흐름 보완", () => {
     expect(dialog.textContent).toContain("구독이 지금 바로 종료됩니다");
     expect(dialog.textContent).toContain("아직 결제되지 않은 청구서는 취소 처리");
     expect(within(dialog).queryByRole("link", { name: "지금 바로 종료" })).toBeNull();
+    expect(within(dialog).getByRole("link", { name: "자료 내보내기" }).getAttribute("href")).toBe(
+      "/exports",
+    );
+    expect(dialog.textContent).toContain("지금 받지 않아도 해지할 수 있습니다");
     await user.click(within(dialog).getByRole("button", { name: "지금 해지" }));
     expect(await screen.findByText(/구독이 종료됐습니다. 종료 후 30일 동안/)).not.toBeNull();
   });

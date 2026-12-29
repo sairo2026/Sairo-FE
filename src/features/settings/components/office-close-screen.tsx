@@ -4,7 +4,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { FormAlert } from "@/shared/components/feedback/form-frame";
-import { DetailList } from "@/shared/components/feedback/page-parts";
+import { DetailList, TextLink } from "@/shared/components/feedback/page-parts";
 import { Button, ButtonLink } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
 import { PageHeader } from "@/shared/components/ui/page-header";
@@ -107,6 +107,10 @@ export function OfficeCloseScreen() {
           </ul>
           <Summary />
           <p className="text-caption text-ink-2">{COPY.closeReturn}</p>
+          <p className="text-caption text-ink-2">
+            종료하기 전에 자료를 받아 두려면 <TextLink href="/exports">자료 내보내기</TextLink>를
+            이용해 주세요. 지금 받지 않아도 종료할 수 있습니다.
+          </p>
         </div>
       </Card>
       <Card>

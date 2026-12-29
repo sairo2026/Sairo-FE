@@ -9,6 +9,8 @@ export const exportKeys = {
   list: (params: object) => ["migration", "exports", "list", params] as const,
   detail: (exportId: number) => ["migration", "exports", "detail", exportId] as const,
   allowedTables: ["migration", "exports", "allowed-tables"] as const,
+  summary: ["migration", "exports", "summary"] as const,
+  events: (exportId: number) => ["migration", "exports", "events", exportId] as const,
 };
 
 export function useExports(params: { page: number; size: number }) {
@@ -21,14 +23,14 @@ export function useAllowedExportTables() {
 
 const POLL_INTERVAL_MS = 2000;
 
-export function useExportStatus(exportId: number | null) {
+export function useExportStatus(exportId: number | null, pollIntervalMs = POLL_INTERVAL_MS) {
   return useQuery({
     queryKey: exportKeys.detail(exportId ?? 0),
     queryFn: () => fetchExport(exportId ?? 0),
     enabled: exportId !== null,
     refetchInterval: (query) =>
       query.state.data?.status === "PENDING" || query.state.data?.status === "PROCESSING"
-        ? POLL_INTERVAL_MS
+        ? pollIntervalMs
         : false,
   });
 }
