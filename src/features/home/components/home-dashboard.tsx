@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useNeedsCardNotice } from "@/features/billing/hooks/billing-queries";
+import { QuickRecordsLink } from "@/features/quick-records/components/quick-records-link";
 import { SubprocessingBanner } from "@/features/subprocessing/components/subprocessing-banner";
 import { CoordinationStatusTiles } from "@/features/visit/components/coordination-status-tiles";
 import { ENDED_REQUEST_LABEL } from "@/features/visit/model/request-labels";
@@ -448,6 +449,7 @@ function HomeBody({ summary }: { summary: HomeSummary }) {
             업무 전체 보기
             <span aria-hidden="true">›</span>
           </Link>
+          <QuickRecordsLink />
         </section>
         <div className="flex min-w-0 flex-col gap-4">
           <section
