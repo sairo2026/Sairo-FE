@@ -239,7 +239,6 @@ type OfficeConsent = {
   customerEmailGateEnforced: boolean;
   graceEndsOn: string | null;
   graceActive: boolean;
-  postGracePolicy: string | null;
   restricted: boolean;
   effectiveOn: string | null;
   canManage: boolean;
@@ -376,7 +375,6 @@ test("재위탁 동의: 대표가 문서를 보고 필수 → 선택 동의, 이
       customerEmailGateEnforced: true,
       graceEndsOn: "2099-12-31",
       graceActive: true,
-      postGracePolicy: "UNDECIDED",
       restricted: false,
       effectiveOn: null,
       canManage: true,
