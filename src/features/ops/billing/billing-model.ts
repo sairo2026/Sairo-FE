@@ -105,6 +105,10 @@ const HELD_PAYMENT_REASON_COPY: Record<string, string> = {
     "결제사에서 결제 결과를 확인하지 못해 해결로 기록하지 않았습니다. 잠시 뒤 다시 시도해 주세요.",
   SENDING:
     "결제 요청을 보내는 중이라 해결로 기록하지 않았습니다. 전송이 끝난 뒤 다시 확인해 주세요.",
+  ENTRIES_CHANGED:
+    "그사이 대사 기록이 바뀌어 해결로 기록하지 않았습니다. 창을 닫고 새로 불러온 목록에서 바뀐 내용을 확인한 뒤 다시 처리해 주세요.",
+  RELEASE_DISABLED:
+    "결과를 모르는 결제를 푸는 기능이 꺼져 있어 해결로 기록하지 않았습니다. 다시 청구하지 말고 기능이 켜진 뒤 처리해 주세요.",
 };
 
 export function describeResolveError(error: unknown): string {

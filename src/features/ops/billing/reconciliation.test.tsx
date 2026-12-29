@@ -336,6 +336,8 @@ describe("대사 차이 해결", () => {
     ["APPROVAL_FOUND", /승인된 결제로 확인되어/],
     ["LOOKUP_UNDETERMINED", /결제 결과를 확인하지 못해/],
     ["SENDING", /결제 요청을 보내는 중/],
+    ["ENTRIES_CHANGED", /새로 불러온 목록에서 바뀐 내용을 확인/],
+    ["RELEASE_DISABLED", /기능이 꺼져 있어/],
     ["NEW_REASON", /아직 확정되지 않아/],
     ["constructor", /아직 확정되지 않아/],
     [undefined, /아직 확정되지 않아/],
@@ -360,6 +362,30 @@ describe("대사 차이 해결", () => {
       expect(screen.getByRole("button", { name: "항목 2 해결 기록", hidden: true })).toBeTruthy();
     },
   );
+
+  it("그사이 기록이 바뀌어 거절되면 목록을 새로 읽어 최신 내용을 보인다", async () => {
+    const user = userEvent.setup();
+    let reads = 0;
+    server.use(
+      http.get("/api/ops/billing/reconciliation", () => {
+        reads += 1;
+        return undefined;
+      }),
+      http.post("/api/ops/billing/reconciliation/2/resolve", () =>
+        errorResponse(409, "PAYMENT_VERIFYING", "확인 중", { reason: "ENTRIES_CHANGED" }),
+      ),
+    );
+    renderScreen();
+    const dialog = await openResolve(user, 2);
+    await user.type(within(dialog).getByLabelText("차이 원인"), "a");
+    await user.type(within(dialog).getByLabelText("해결 근거"), "b");
+    const before = reads;
+    await user.click(within(dialog).getByRole("button", { name: "해결 기록" }));
+    expect((await within(dialog).findByRole("alert")).textContent).toContain(
+      "새로 불러온 목록에서",
+    );
+    await waitFor(() => expect(reads).toBeGreaterThan(before));
+  });
 
   it("없는 항목은 404로 안내한다", async () => {
     const user = userEvent.setup();
