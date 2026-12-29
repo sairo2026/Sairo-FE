@@ -22,8 +22,6 @@ const StoredSchema = z.object({
 
 export type UnconfirmedHandover = z.infer<typeof StoredSchema>;
 
-// 저장소에 쓰지 못한 값만 둔다. 이때는 새로고침하면 사라지지만 같은 탭에서 화면을 오가는 동안은 이어진다.
-const memory = new Map<string, string>();
 const listeners = new Set<() => void>();
 
 function emit(): void {
@@ -46,23 +44,22 @@ function storageKey(principal: SessionPrincipal, membershipId: number): string {
 }
 
 function storedKeys(): string[] {
-  const keys = new Set(memory.keys());
+  const keys: string[] = [];
   try {
     const storage = window.sessionStorage;
     for (let index = 0; index < storage.length; index += 1) {
       const key = storage.key(index);
-      if (key?.startsWith(STORAGE_PREFIX)) keys.add(key);
+      if (key?.startsWith(STORAGE_PREFIX)) keys.push(key);
     }
   } catch {
-    // 저장소를 쓸 수 없으면 메모리에 둔 값만 본다.
+    // 저장소를 쓸 수 없으면 보낸 인계도 없다.
   }
-  return [...keys];
+  return keys;
 }
 
 function remove(keys: string[]): void {
   if (keys.length === 0) return;
   for (const key of keys) {
-    memory.delete(key);
     try {
       window.sessionStorage.removeItem(key);
     } catch {
@@ -77,11 +74,8 @@ export function readUnconfirmedHandoverRaw(
   principal: SessionPrincipal,
   membershipId: number,
 ): string | null {
-  const key = storageKey(principal, membershipId);
-  const kept = memory.get(key);
-  if (kept !== undefined) return kept;
   try {
-    return window.sessionStorage.getItem(key);
+    return window.sessionStorage.getItem(storageKey(principal, membershipId));
   } catch {
     return null;
   }
@@ -98,12 +92,15 @@ export function parseUnconfirmedHandover(raw: string | null): UnconfirmedHandove
   }
 }
 
-/** 요청을 보내기 직전에 기억한다. 응답을 기다리는 사이 새로고침해도 결과를 확인할 수 있어야 한다. */
+/**
+ * 요청을 보내기 직전에 기억한다. 응답을 기다리는 사이 새로고침해도 결과를 확인할 수 있어야 한다.
+ * 저장하지 못하면 false이고, 결과를 되찾을 길이 없으므로 부르는 쪽은 요청을 보내지 않아야 한다.
+ */
 export function rememberUnconfirmedHandover(
   principal: SessionPrincipal,
   membershipId: number,
   handover: UnconfirmedHandover,
-): void {
+): boolean {
   const key = storageKey(principal, membershipId);
   const { toMembershipId, kinds } = handover.request;
   const raw = JSON.stringify({
@@ -113,11 +110,12 @@ export function rememberUnconfirmedHandover(
   });
   try {
     window.sessionStorage.setItem(key, raw);
-    memory.delete(key);
+    if (window.sessionStorage.getItem(key) !== raw) return false;
   } catch {
-    memory.set(key, raw);
+    return false;
   }
   emit();
+  return true;
 }
 
 /** 결과가 확정된 요청을 지운다. 그사이 다른 요청으로 바뀌었으면 그대로 둔다. */

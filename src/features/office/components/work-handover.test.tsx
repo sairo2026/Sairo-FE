@@ -48,6 +48,7 @@ beforeEach(() => confirmSessionPrincipalInTab("member", OWNER));
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   clearUnconfirmedHandovers();
   server.resetHandlers();
@@ -304,20 +305,27 @@ describe("퇴사·휴직 전 업무 인계", () => {
     expect(screen.queryByRole("button", { name: "인계 결과 다시 확인" })).toBeNull();
   });
 
-  it("저장소를 쓸 수 없어도 화면이 열리고 같은 탭에서는 잠금이 이어진다", async () => {
+  it("저장소를 쓸 수 없으면 화면은 열리지만 인계를 보내지 않고 할 일을 알린다", async () => {
     // 저장소가 막힌 브라우저는 sessionStorage를 읽는 순간 오류를 낸다.
     vi.spyOn(window, "sessionStorage", "get").mockImplementation(() => {
       throw new DOMException("막힘", "SecurityError");
     });
-    const keys = loseFirstResponse();
+    const sent = vi.fn();
+    server.use(
+      http.post(HANDOVER_PATH, () => {
+        sent();
+        return undefined;
+      }),
+    );
     const { user } = await chooseReceiver();
     await confirmHandover(user);
-    await screen.findByText(/넘어갔는지 확인하지 못했습니다/);
-    await reopen();
-    expect(isDisabled("접근 정지")).toBe(true);
-    await user.click(await recheckButton());
-    expect(await screen.findByText(/을 넘겼습니다/)).not.toBeNull();
-    expect(keys[0]).toBe(keys[1]);
+    expect(
+      await screen.findByText(/데이터 저장을 허용하거나 다른 브라우저에서 다시 넘겨 주세요/),
+    ).not.toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(sent).not.toHaveBeenCalled();
+    expect(getMockOfficeState().detail.assignedCounts.customers).toBe(4);
+    expect(isDisabled("접근 정지")).toBe(false);
   });
 
   it("서버가 키를 보관하는 기간이 지나면 다시 보내지 않고 직접 확인하게 한다", async () => {
@@ -335,6 +343,33 @@ describe("퇴사·휴직 전 업무 인계", () => {
     );
     const user = userEvent.setup();
     await reopen();
+    expect(isDisabled("접근 정지")).toBe(true);
+    await user.click(screen.getByRole("button", { name: "직접 확인했습니다" }));
+    await waitFor(() => expect(isDisabled("접근 정지")).toBe(false));
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("화면을 열어 둔 채 기간이 지나면 안내만 하고, 직접 확인했다고 눌러야 잠금을 푼다", async () => {
+    const sentAt = new Date().getTime();
+    rememberUnconfirmedHandover(OWNER, 2, {
+      request: { toMembershipId: 1, kinds: ["CUSTOMER"] },
+      key: "handover-key",
+      sentAt,
+    });
+    const sent = vi.fn();
+    server.use(
+      http.post(HANDOVER_PATH, () => {
+        sent();
+        return HttpResponse.error();
+      }),
+    );
+    const user = userEvent.setup();
+    await reopen();
+    const recheck = await recheckButton();
+    vi.useFakeTimers({ toFake: ["Date"], now: sentAt + HANDOVER_KEY_TTL_MS });
+    // 빠르게 두 번 눌러도 안내에서 멈춘다.
+    await user.dblClick(recheck);
+    expect(screen.getByText(/자동으로 확인할 수 없습니다/)).not.toBeNull();
     expect(isDisabled("접근 정지")).toBe(true);
     await user.click(screen.getByRole("button", { name: "직접 확인했습니다" }));
     await waitFor(() => expect(isDisabled("접근 정지")).toBe(false));

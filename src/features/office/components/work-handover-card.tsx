@@ -61,6 +61,9 @@ type Attempt = {
 const UNCONFIRMED_MESSAGE =
   "넘어갔는지 확인하지 못했습니다. ‘인계 결과 다시 확인’을 누르면 같은 인계가 두 번 처리되지 않습니다.";
 
+const STORAGE_BLOCKED_MESSAGE =
+  "브라우저가 이 사이트의 저장을 막고 있어 업무를 넘기지 않았습니다. 저장하지 못하면 중간에 연결이 끊겼을 때 넘어갔는지 확인할 수 없습니다. 브라우저 설정에서 이 사이트의 데이터 저장을 허용하거나 다른 브라우저에서 다시 넘겨 주세요.";
+
 function isExpired(handover: UnconfirmedHandover): boolean {
   return new Date().getTime() - handover.sentAt >= HANDOVER_KEY_TTL_MS;
 }
@@ -123,6 +126,8 @@ export function WorkHandoverCard({
   const [receiverError, setReceiverError] = useState<string>();
   const [kindError, setKindError] = useState<string>();
   const [error, setError] = useState<string>();
+  // 화면을 열어 둔 채 기간이 지난 것을 누른 순간 알게 된 요청의 키. 이때는 안내만 하고 잠금은 그대로 둔다.
+  const [expiredKey, setExpiredKey] = useState<string>();
   const [result, setResult] = useState<string>();
   const [confirming, setConfirming] = useState<WorkHandoverRequest | null>(null);
   const [epoch] = useState(() => readTabPrincipalEpoch("member"));
@@ -228,9 +233,13 @@ export function WorkHandoverCard({
       void queryClient.invalidateQueries({ queryKey: authContextQueryKey });
       return;
     }
+    if (!isRecheck && !rememberUnconfirmedHandover(principal, detail.membershipId, sent)) {
+      setConfirming(null);
+      setError(STORAGE_BLOCKED_MESSAGE);
+      return;
+    }
     sending.current = true;
     onPhaseChange(isRecheck ? "rechecking" : "sending");
-    if (!isRecheck) rememberUnconfirmedHandover(principal, detail.membershipId, sent);
     handover.mutate({ handover: sent, principal, membershipId: detail.membershipId, isRecheck });
   }
 
@@ -251,7 +260,10 @@ export function WorkHandoverCard({
   }
 
   const locked = handover.isPending;
-  const expired = unconfirmed !== null && !handover.isPending && isExpired(unconfirmed);
+  const expired =
+    unconfirmed !== null &&
+    !handover.isPending &&
+    (unconfirmed.key === expiredKey || isExpired(unconfirmed));
   // 새로고침한 뒤에는 오류가 남아 있지 않으므로 왜 확인이 필요한지 다시 알린다.
   const alert = expired
     ? "보낸 지 하루 가까이 지나 인계 결과를 자동으로 확인할 수 없습니다. 위의 담당 건수와 받을 사람의 업무를 직접 확인해 주세요."
@@ -278,9 +290,15 @@ export function WorkHandoverCard({
             </p>
             <Button
               size="form"
-              onClick={() => {
-                if (isExpired(unconfirmed)) closeExpired(unconfirmed);
-                else send(unconfirmed, true);
+              onClick={(event) => {
+                if (expired) {
+                  // 두 번 누르기로 안내를 읽기 전에 잠금이 풀리지 않게 한다.
+                  if (event.detail <= 1) closeExpired(unconfirmed);
+                } else if (isExpired(unconfirmed)) {
+                  setExpiredKey(unconfirmed.key);
+                } else {
+                  send(unconfirmed, true);
+                }
               }}
               onKeyDown={blockHeldKeyRepeat}
               isLoading={handover.isPending}
