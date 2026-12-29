@@ -110,7 +110,9 @@ describe("사용법 화면", () => {
     renderOffice(<HelpScreen />, { role: "OWNER" });
     const region = screen.getByRole("region", { name: /쓰던 엑셀 자료 옮기기/ });
     const text = region.textContent ?? "";
-    expect(text).toContain("사무소 대표만 할 수 있습니다");
+    expect(text).toContain("가져오기 메뉴가 보이는 직원이 할 수 있습니다");
+    expect(text).toContain("'직원 가져오기 권한'에서 허용하거나 회수합니다");
+    expect(text).not.toContain("사무소 대표만 할 수 있습니다");
     expect(text).toContain("XLS, XLSX, CSV");
     expect(text).toContain("최대 4MB");
     expect(text).toContain("미리보기");
