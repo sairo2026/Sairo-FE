@@ -31,12 +31,7 @@ import {
   isActiveSupportLink,
   targetTypeLabel,
 } from "../model/labels";
-import {
-  IMPORT_COPY,
-  IMPORT_QUOTA_NOTICE_AT,
-  describeMigrationError,
-  remainingRuns,
-} from "../model/messages";
+import { IMPORT_COPY, describeMigrationError, remainingRuns } from "../model/messages";
 import { MappingPanel } from "./mapping-panel";
 import { PreviewPanel } from "./preview-panel";
 import {
@@ -97,7 +92,7 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
   const { isReadOnly, role } = useOfficeAccess();
   const intake = useCustomerIntake();
   const list = useImportBatches();
-  const remaining = list.data ? remainingRuns(list.data) : null;
+  const remaining = remainingRuns(list);
   const linked = list.data?.items.find((item) => item.batchId === batch.batchId);
   const isManaged = isActiveSupportLink(linked?.supportRequestStatus);
   const isLocked = isReadOnly || isManaged;
@@ -194,7 +189,7 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
         {`가져오기 상태: ${status?.label ?? batch.status}${notice ? `. ${notice}` : ""}`}
       </h2>
       {list.isSuccess ? (
-        remaining !== null && remaining <= IMPORT_QUOTA_NOTICE_AT ? (
+        typeof remaining === "number" ? (
           <p className="text-caption text-ink-2">{IMPORT_COPY.quota(remaining)}</p>
         ) : null
       ) : list.isError ? (
@@ -203,10 +198,10 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
           variant="outlined"
           onClick={() => void list.refetch({ cancelRefetch: false })}
         >
-          남은 실행 횟수 다시 확인
+          실행 가능 여부 다시 확인
         </Button>
       ) : null}
-      <DataMigrationUploadNotice isUnlimited={list.data?.monthlyLimitUnlimited === true} />
+      <DataMigrationUploadNotice hasMonthlyLimit={typeof remaining === "number"} />
       {/* 보존 조회의 모든 안내(확인 중·실패·원본 보관 기간 경과·재확인 중)는 처음부터 마운트해 둔 이 하나의 상태 영역의
           글만 바꿔 전달한다. 안내가 있을 때 새로 끼워 넣으면 보조 기기가 읽지 못할 수 있다. 비어 있으면 자리를 차지하지 않는다.
           '다시 확인' 버튼은 다시 읽는 동안에도 같은 자리에 둬 키보드 초점을 잃지 않고, 다시 실패해도 같은 버튼으로 돌아온다. */}

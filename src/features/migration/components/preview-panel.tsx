@@ -300,7 +300,7 @@ function PreviewBody({
           newCount,
           data.summary.errorRowCount,
           data.summary.duplicateCount,
-          execution.isUnlimited,
+          execution.hasMonthlyLimit,
         )}
         confirmLabel="실행"
         isPending={mutation.isPending}

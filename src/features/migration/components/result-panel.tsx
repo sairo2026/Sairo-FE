@@ -22,6 +22,7 @@ import {
   describeExecutionError,
   describeMigrationError,
   isOutcomeUncertain,
+  remainingRuns,
 } from "../model/messages";
 
 type Props = { batch: ImportBatchDetail; isLocked: boolean; isInputLocked: boolean };
@@ -118,7 +119,7 @@ function Progress({ batch }: { batch: ImportBatchDetail }) {
 
 export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
   const queryClient = useQueryClient();
-  const isUnlimited = useImportBatches().data?.monthlyLimitUnlimited === true;
+  const hasMonthlyLimit = typeof remainingRuns(useImportBatches()) === "number";
   // 확인 창을 연 시점의 배치 버전. 열어 둔 사이 결과가 바뀌면 서버가 취소를 거절한다.
   const [cancelVersion, setCancelVersion] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -190,7 +191,7 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
     onMutate: (variables) => lock.markPending("실패한 줄 다시 처리", variables.stateKey),
     onSuccess: async (_result, variables) => {
       setError(undefined);
-      setMessage(IMPORT_COPY.retryDone(isUnlimited));
+      setMessage(IMPORT_COPY.retryDone(hasMonthlyLimit));
       await lock.settle("실패한 줄 다시 처리", variables.stateKey, refresh);
     },
     onError: async (caught, variables) => {

@@ -82,12 +82,41 @@ describe("데이터 가져오기 업로드 화면", () => {
     expect(screen.queryByText(/매월 5회|월 5회/)).toBeNull();
   });
 
-  it.each([21, 1000])("남은 횟수가 %i회면 숫자는 숨기고 차감 규칙은 알린다", async (remaining) => {
-    migrationState.remainingThisMonth = remaining;
+  it.each([
+    [21, undefined],
+    [1000, undefined],
+    [1000, false],
+    [1000, null],
+  ])(
+    "월 제한이 없다는 답이 아니면 남은 횟수 %i회를 그대로 표시한다 (필드 %s)",
+    async (remainingThisMonth, monthlyLimitUnlimited) => {
+      server.use(
+        http.get("/api/import-batches", () =>
+          HttpResponse.json({ items: [], remainingThisMonth, monthlyLimitUnlimited }),
+        ),
+      );
+      renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+      expect(
+        await screen.findByText(`이번 달 직접 실행 ${remainingThisMonth}회 남음`),
+      ).not.toBeNull();
+      expect(screen.getByText(/실행할 때마다 1회씩 사용합니다/)).not.toBeNull();
+    },
+  );
+
+  it("이력을 불러오는 중이거나 불러오지 못하면 횟수 제한이 있는지 단정하지 않는다", async () => {
+    const release = Promise.withResolvers<void>();
+    server.use(
+      http.get("/api/import-batches", async () => {
+        await release.promise;
+        return errorResponse(403, "FORBIDDEN", "권한이 없습니다.");
+      }),
+    );
     renderOffice(<ImportUploadScreen />, { role: "OWNER" });
-    expect(await screen.findByRole("link", { name: "고객목록.xlsx" })).not.toBeNull();
-    expect(screen.queryByText(/직접 실행 .*회 남음/)).toBeNull();
-    expect(screen.getByText(/실행할 때마다 1회씩 사용합니다/)).not.toBeNull();
+    expect(await screen.findByText("데이터 가져오기 업로드 안내")).not.toBeNull();
+    expect(document.body.textContent).not.toMatch(/회 남음|1회씩|횟수|이번 달/);
+    await act(async () => release.resolve());
+    await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull());
+    expect(document.body.textContent).not.toMatch(/회 남음|1회씩|횟수|이번 달/);
   });
 
   it("서버가 월 제한이 없다고 알리면 횟수 문구를 모두 숨기고 파일 한도 안내는 유지한다", async () => {

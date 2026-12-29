@@ -117,7 +117,9 @@ describe("사용법 화면", () => {
     expect(text).toContain("최대 4MB");
     expect(text).toContain("미리보기");
     expect(text).toContain("옮길 수 있는 자료는 고객과 매물뿐입니다");
-    expect(text).toContain("횟수가 얼마 남지 않으면 가져오기 화면에 표시됩니다");
+    expect(text).toContain(
+      "월 실행 횟수에 제한이 있으면 이번 달 남은 횟수가 파일 올리기 화면에 표시됩니다",
+    );
     expect(text).not.toContain("한 달에 5회");
     expect(text).toContain("취소할 수 있는 기간");
     expect(text).toContain(

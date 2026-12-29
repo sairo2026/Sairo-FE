@@ -130,8 +130,8 @@ function ScanReview({
   const queryClient = useQueryClient();
   const intake = useCustomerIntake();
   const batches = useImportBatches();
-  const remaining = batches.data ? remainingRuns(batches.data) : null;
-  const quotaOut = remaining !== null && remaining <= 0;
+  const remaining = remainingRuns(batches);
+  const quotaOut = typeof remaining === "number" && remaining <= 0;
   const folderInput = useRef<HTMLInputElement>(null);
   const pauseRef = useRef(false);
   const runningBatchRef = useRef<number | null>(null);
@@ -618,7 +618,7 @@ function ScanReview({
         title="종이 장부 자료 준비"
         description="스캔 원본을 이 기기에서 대조하고 직접 확정한 정형 필드만 기존 가져오기로 연결합니다."
       />
-      <DataMigrationUploadNotice isUnlimited={batches.data?.monthlyLimitUnlimited === true} />
+      <DataMigrationUploadNotice hasMonthlyLimit={typeof remaining === "number"} />
       <div
         role="status"
         className="rounded-control border border-line bg-primary-soft p-4 text-body text-ink"

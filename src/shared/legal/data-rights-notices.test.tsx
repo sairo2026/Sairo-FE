@@ -13,7 +13,7 @@ afterEach(cleanup);
 
 describe("데이터 이전과 내보내기 안내", () => {
   it("업로드 안내는 책임과 보관과 실행 횟수를 알린다", () => {
-    render(<DataMigrationUploadNotice />);
+    const { rerender } = render(<DataMigrationUploadNotice hasMonthlyLimit />);
     expect(screen.getByText(/기존 프로그램의 고객과 매물 자료/)).not.toBeNull();
     expect(screen.getByText(/개인정보를 올리고 처리하는 책임은 사무소에 있습니다/)).not.toBeNull();
     expect(
@@ -22,13 +22,16 @@ describe("데이터 이전과 내보내기 안내", () => {
       ),
     ).not.toBeNull();
     expect(
-      screen.getByText(/이번 달 실행할 수 있는 횟수가 얼마 남지 않으면 가져오기 화면에 표시/),
+      screen.getByText(/이번 달 남은 직접 실행 횟수는 파일 올리기 화면에서 확인/),
     ).not.toBeNull();
     expect(
       screen.getByText(
         /직원도 직접 실행할 수 있으며, 대표는 직원별로 가져오기 권한을 끌 수 있습니다/,
       ),
     ).not.toBeNull();
+    rerender(<DataMigrationUploadNotice hasMonthlyLimit={false} />);
+    expect(document.body.textContent).not.toMatch(/이번 달|횟수/);
+    expect(screen.getByText(/매핑을 확인한 뒤 실행하며/)).not.toBeNull();
   });
 
   it("내보내기 안내는 만료 시간과 탈퇴한 구성원 표시를 알린다", () => {

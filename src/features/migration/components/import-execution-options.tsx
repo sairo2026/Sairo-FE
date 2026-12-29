@@ -47,8 +47,8 @@ export function useImportExecutionOptions(
   const selected = picked?.batchId === batchId ? picked.id : owner;
   const historyOk = batches.isSuccess && !batches.isFetching;
   const executing = batches.data?.items.some((item) => item.status === "EXECUTING");
-  const remaining = batches.data ? remainingRuns(batches.data) : 0;
-  const quotaOut = !retry && remaining !== null && remaining <= 0;
+  const remaining = remainingRuns(batches);
+  const quotaOut = !retry && typeof remaining === "number" && remaining <= 0;
   const canRun =
     enabled &&
     (role === "OWNER" || (role === "AGENT" && canImport === true)) &&
@@ -111,7 +111,7 @@ export function useImportExecutionOptions(
       ) : null}
     </>
   ) : null;
-  return { options, canRun, managingMembershipId, isUnlimited: remaining === null };
+  return { options, canRun, managingMembershipId, hasMonthlyLimit: typeof remaining === "number" };
 }
 
 function ManagerPicker({

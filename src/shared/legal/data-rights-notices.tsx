@@ -15,7 +15,7 @@ function NoticeBlock({ title, children }: { title?: string; children: ReactNode 
   );
 }
 
-export function DataMigrationUploadNotice({ isUnlimited = false }: { isUnlimited?: boolean }) {
+export function DataMigrationUploadNotice({ hasMonthlyLimit }: { hasMonthlyLimit: boolean }) {
   return (
     <NoticeBlock title={DATA_MIGRATION_COPY.uploadTitle}>
       <p className="font-semibold text-ink">{DATA_MIGRATION_COPY.required}</p>
@@ -27,7 +27,7 @@ export function DataMigrationUploadNotice({ isUnlimited = false }: { isUnlimited
         <div className="mt-2 flex flex-col gap-2">
           <p>{DATA_MIGRATION_COPY.upload}</p>
           <p>
-            {isUnlimited ? null : `${DATA_MIGRATION_COPY.quota} `}
+            {hasMonthlyLimit ? `${DATA_MIGRATION_COPY.quota} ` : null}
             {DATA_MIGRATION_COPY.run}
           </p>
         </div>

@@ -1738,6 +1738,17 @@ describe("실행 결과", () => {
     expect(migrationState.remainingThisMonth).toBe(3);
   });
 
+  it("월 제한이 없으면 실패한 줄을 다시 처리할 때도 횟수를 말하지 않는다", async () => {
+    migrationState.monthlyLimitUnlimited = true;
+    const user = userEvent.setup();
+    openBatch(301);
+    const retry = await screen.findByRole("button", { name: "실패한 줄만 다시 처리" });
+    await waitFor(() => expect(retry.hasAttribute("disabled")).toBe(false));
+    await user.click(retry);
+    expect(await screen.findByText(/실패한 줄을 다시 처리하고 있습니다/)).not.toBeNull();
+    expect(document.body.textContent).not.toMatch(/회 남음|횟수|이번 달/);
+  });
+
   it("취소하면 취소되지 않은 항목과 사유를 함께 보여준다", async () => {
     const user = userEvent.setup();
     openBatch(301);
