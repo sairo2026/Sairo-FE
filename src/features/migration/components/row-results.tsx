@@ -389,7 +389,7 @@ function FailedRowsDownload({ batchId }: { batchId: number }) {
           </Button>
           <p className="text-caption text-ink-2">
             재업로드용 파일에는 실패한 줄의 원래 열만 담깁니다. 가려진 값과 전화번호 앞자리 0을
-            확인하세요. 새 파일로 이전한 줄은 여기서 다시 처리하지 마세요.
+            확인하세요. 새 파일로 가져온 줄은 여기서 다시 처리하지 마세요.
           </p>
         </>
       ) : null}

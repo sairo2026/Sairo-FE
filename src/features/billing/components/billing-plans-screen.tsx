@@ -4,11 +4,13 @@ import { SeatPlanPreview, UserSeatCapacity } from "./user-seat-capacity";
 import { CardRegistrationNotice } from "./card-registration-notice";
 import { FlatRateContractCard } from "./flat-rate-contract-card";
 import { FlatRateQuoteCard } from "./flat-rate-quote-card";
+import { useLaunchPaidPromotion } from "./launch-paid-promotion-card";
 import { useCallback, useState } from "react";
 import type { BillingPlanListResponse } from "@/lib/api/contracts/billing.schema";
 import { readAcceptedQuoteId, writeAcceptedQuoteId } from "../api/flat-rate-contract.api";
 import { MutedNote, StatusBadge, TextLink } from "@/shared/components/feedback/page-parts";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
+import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { TextField } from "@/shared/components/ui/text-field";
@@ -113,6 +115,55 @@ function LegacyPlans() {
   );
 }
 
+/**
+ * 출시 프로모션을 신청할 수 있는 사무소가 여기서 정상 요금 계약을 먼저 확정하면 할인 자격을 잃는다.
+ * 신청할 수 있는 동안에는 정액 견적·계약 대신 신청 화면으로 보낸다.
+ */
+function PlanContract({
+  quoteId,
+  onAccepted,
+}: {
+  quoteId: string | undefined;
+  onAccepted: (quoteId: string) => void;
+}) {
+  const promotion = useLaunchPaidPromotion();
+  if (promotion.isPending) return null;
+  if (promotion.isError) {
+    return (
+      <Card title="출시 프로모션 확인">
+        <p role="alert" className="mb-3 text-caption text-ink-2">
+          출시 프로모션 신청 가능 여부를 확인하지 못했습니다. 할인 자격을 잃지 않도록 확인한 뒤에
+          요금제 계약을 보여 드립니다.
+        </p>
+        <Button
+          variant="outlined"
+          size="sm"
+          isLoading={promotion.isFetching}
+          onClick={() => void promotion.refetch()}
+        >
+          다시 확인
+        </Button>
+      </Card>
+    );
+  }
+  if (promotion.data?.enabled && promotion.data.state === "ELIGIBLE") {
+    return (
+      <Card title="출시 프로모션을 신청할 수 있습니다">
+        <p className="mb-3 text-body text-ink">
+          할인된 첫 결제 금액으로 시작하려면 구독·결제 화면에서 출시 프로모션을 신청해 주세요.
+        </p>
+        <TextLink href="/billing">구독·결제에서 신청하기</TextLink>
+      </Card>
+    );
+  }
+  return (
+    <>
+      <FlatRateQuoteCard onAccepted={onAccepted} />
+      <FlatRateContractCard quoteId={quoteId} />
+    </>
+  );
+}
+
 export function BillingPlansScreen() {
   const subscription = useSubscription();
   const legacyOpen =
@@ -133,8 +184,7 @@ export function BillingPlansScreen() {
         actions={<TextLink href="/billing">구독 현황으로</TextLink>}
       />
       <UserSeatCapacity />
-      <FlatRateQuoteCard onAccepted={rememberAcceptedQuote} />
-      <FlatRateContractCard quoteId={acceptedQuoteId} />
+      <PlanContract quoteId={acceptedQuoteId} onAccepted={rememberAcceptedQuote} />
       <SeatPlanPreview />
       {legacyOpen ? <LegacyPlans /> : null}
       <Card title="결제 준비">

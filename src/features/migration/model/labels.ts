@@ -44,7 +44,7 @@ export const ENDED_SUPPORT_STATUSES: readonly string[] = ["CANCELLED", "REJECTED
 
 export const NOT_CANCELLED_REASONS: Record<string, string> = {
   EXTERNAL_LINK: "외부 연결이 생긴 항목",
-  FOLLOW_UP_EDIT: "이전 후 수정된 항목",
+  FOLLOW_UP_EDIT: "가져온 뒤 수정된 항목",
   LEGAL_RETENTION: "법정 보존 서류가 생긴 항목",
 };
 
@@ -120,19 +120,19 @@ export function targetFieldLabel(field: string): string {
 
 export const DUPLICATE_JUDGEMENT: Record<string, Labeled> = {
   NEW: { label: "새로 만듦", tone: "green" },
-  ALREADY_IMPORTED: { label: "이미 이전됨", tone: "gray" },
+  ALREADY_IMPORTED: { label: "이미 가져옴", tone: "gray" },
   DUPLICATE_IN_FILE: { label: "파일 안 중복", tone: "amber" },
   DUPLICATE_EXISTING: { label: "기존 자료와 중복", tone: "amber" },
 };
 
 export const SKIP_REASON_LABEL = {
-  alreadyImported: "이미 이전된 자료",
+  alreadyImported: "이미 가져온 자료",
   duplicateInFile: "파일 안에서 겹침",
   duplicateExisting: "기존 고객과 겹침",
 } as const;
 
 export const ROW_SKIP_REASON_LABEL: Record<string, string> = {
-  ALREADY_IMPORTED: "이미 이전된 자료라 건너뜀",
+  ALREADY_IMPORTED: "이미 가져온 자료라 건너뜀",
   DUPLICATE_IN_FILE: "파일 안에서 같은 번호가 먼저 나와 건너뜀",
   DUPLICATE_EXISTING: "사이로에 이미 있는 자료와 겹쳐 건너뜀",
 };

@@ -19,6 +19,8 @@ import {
 import { serverSplitOf } from "../model/amount-breakdown";
 import { describeBillingError } from "../model/messages";
 import { PLAN_LABEL } from "../model/labels";
+import { flatRatePaidConversionKey } from "../api/flat-rate-paid-conversion.api";
+import { launchPaidPromotionKeys } from "../api/launch-paid-promotion.api";
 import { quoteTermsPath } from "./flat-rate-quote-card";
 import type { FlatRateAcknowledgement } from "../api/flat-rate-check-items";
 import { FlatRateConsentChecks } from "./flat-rate-consent-checks";
@@ -130,6 +132,9 @@ export function FlatRateContractCard({ quoteId }: { quoteId?: string }) {
         chargeEnabled: false,
       };
       client.setQueryData(queryKey, next);
+      // 정액 계약을 확정하면 서버가 출시 프로모션 신청 자격을 거둔다. 남은 신청 가능 상태가 결제 단추를 가리지 않게 다시 읽는다.
+      void client.invalidateQueries({ queryKey: launchPaidPromotionKeys.all });
+      void client.invalidateQueries({ queryKey: flatRatePaidConversionKey });
     },
     onError: (error) => {
       // 견적 만료, 약관·요금표 변경, 정원 초과처럼 보인 내용이 최신과 달라졌을 수 있는 거절이면 다시 읽고 처음부터 다시 확인하게 한다.

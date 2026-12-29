@@ -41,13 +41,13 @@ afterAll(() => stopServer());
 
 const NAME_LINE = "성명: 고객명 항목에 연결";
 const UNMIGRATED_NOTICE =
-  "아직 이전되지 않은 정보가 남아 있어 전체 이전이 끝난 것이 아닙니다. 실패한 줄은 아래에서 고친 뒤 '실패한 줄만 다시 처리'로 이어서 가져올 수 있습니다.";
+  "아직 가져오지 않은 정보가 남아 있어 전체 가져오기가 끝난 것이 아닙니다. 실패한 줄은 아래에서 고친 뒤 '실패한 줄만 다시 처리'로 이어서 가져올 수 있습니다.";
 const CHECK_FAILED_NOTICE =
-  "가져오기 결과를 확인하지 못했습니다. 모든 값이 이전됐다고 확인된 것은 아닙니다. '다시 확인'을 눌러 주세요.";
+  "가져오기 결과를 확인하지 못했습니다. 모든 값을 가져왔다고 확인된 것은 아닙니다. '다시 확인'을 눌러 주세요.";
 const FILE_DELETED_NOTICE =
-  "원본 파일 보관 기간이 지나 보존 여부를 확인할 수 없습니다. 모든 값이 이전됐다고 확인된 것은 아닙니다.";
+  "원본 파일 보관 기간이 지나 보존 여부를 확인할 수 없습니다. 모든 값을 가져왔다고 확인된 것은 아닙니다.";
 const notPreservedNotice = (count: number) =>
-  `제외한 열을 뺀 열 중 ${count}건의 값이 아직 보존되지 않아 전체 이전이 끝난 것이 아닙니다. 중복으로 건너뛴 줄 등이 원인일 수 있으니 열별 현황을 확인해 주세요.`;
+  `제외한 열을 뺀 열 중 ${count}건의 값이 아직 보존되지 않아 전체 가져오기가 끝난 것이 아닙니다. 중복으로 건너뛴 줄 등이 원인일 수 있으니 열별 현황을 확인해 주세요.`;
 
 function batchWith(
   counts: { succeeded: number; failed: number; skippedDuplicate: number; unprocessed: number },
@@ -204,7 +204,7 @@ describe("COMPLETE_WITH_SKIPPED_DUPLICATES", () => {
     expect(await screen.findByText("완료(중복 2줄은 건너뜀)")).not.toBeNull();
     expect(
       screen.getByText(
-        "건너뛴 줄을 뺀 원본의 업무정보를 모두 이전했습니다. 중복으로 확인된 2줄은 새로 만들지 않고 건너뛰었습니다.",
+        "건너뛴 줄을 뺀 원본의 업무정보를 모두 가져왔습니다. 중복으로 확인된 2줄은 새로 만들지 않고 건너뛰었습니다.",
       ),
     ).not.toBeNull();
     expect(screen.queryByText(UNMIGRATED_NOTICE)).toBeNull();
@@ -291,7 +291,7 @@ describe("COMPLETE_WITH_EXCLUDED_COLUMNS와 중복 건너뜀이 함께 있을 �
     open();
     expect(
       await screen.findByText(
-        "제외한 열과 중복으로 건너뛴 2줄을 뺀 나머지 업무정보는 모두 이전했습니다. 제외한 열의 내용은 이전되지 않았고, 건너뛴 줄은 새로 만들지 않았습니다.",
+        "제외한 열과 중복으로 건너뛴 2줄을 뺀 나머지 업무정보는 모두 가져왔습니다. 제외한 열의 내용은 가져오지 않았고, 건너뛴 줄은 새로 만들지 않았습니다.",
       ),
     ).not.toBeNull();
     expect(screen.getByText("완료(중복 2줄은 건너뜀)")).not.toBeNull();
@@ -309,7 +309,7 @@ describe("COMPLETE_WITH_EXCLUDED_COLUMNS와 중복 건너뜀이 함께 있을 �
     open();
     expect(
       await screen.findByText(
-        "제외한 열을 뺀 나머지 업무정보는 모두 이전했습니다. 제외한 열의 내용은 이전되지 않았습니다.",
+        "제외한 열을 뺀 나머지 업무정보는 모두 가져왔습니다. 제외한 열의 내용은 가져오지 않았습니다.",
       ),
     ).not.toBeNull();
     expect(screen.getByText("완료")).not.toBeNull();
@@ -350,7 +350,7 @@ describe("INCOMPLETE_LEGACY_UNVERIFIED", () => {
     open();
     expect(
       await screen.findByText(
-        "원본과 대조하는 기능이 생기기 전에 만든 이전이라 원본의 값이 모두 옮겨졌는지 확인할 수 없습니다. 모두 이전됐다고 확인된 것은 아니니, 중요한 값은 원본 파일과 비교해 주세요.",
+        "원본과 대조하는 기능이 생기기 전에 가져온 자료라 원본의 값이 모두 옮겨졌는지 확인할 수 없습니다. 모두 가져왔다고 확인된 것은 아니니, 중요한 값은 원본 파일과 비교해 주세요.",
       ),
     ).not.toBeNull();
     expect(screen.getByText("보존 여부 확인 불가")).not.toBeNull();
@@ -419,17 +419,17 @@ describe("이미 확인한 결과를 다시 읽는 동안", () => {
       HttpResponse.json({ completeness: "COMPLETE", columns: [column()] }),
     );
     const { queryClient } = open();
-    expect(await screen.findByText("원본의 업무정보를 모두 이전했습니다.")).not.toBeNull();
+    expect(await screen.findByText("원본의 업무정보를 모두 가져왔습니다.")).not.toBeNull();
     expect(screen.getByText("완료")).not.toBeNull();
 
     void queryClient.invalidateQueries({ queryKey: migrationKeys.preservation(301) });
     expect(await screen.findByText("결과 확인 중")).not.toBeNull();
     expect(screen.queryByText("완료")).toBeNull();
-    expect(screen.queryByText("원본의 업무정보를 모두 이전했습니다.")).toBeNull();
-    expect(screen.queryByText(/원본 열별 이전 현황입니다/)).toBeNull();
+    expect(screen.queryByText("원본의 업무정보를 모두 가져왔습니다.")).toBeNull();
+    expect(screen.queryByText(/원본 열별 가져오기 현황입니다/)).toBeNull();
 
     slow.release();
-    expect(await screen.findByText("원본의 업무정보를 모두 이전했습니다.")).not.toBeNull();
+    expect(await screen.findByText("원본의 업무정보를 모두 가져왔습니다.")).not.toBeNull();
     expect(screen.getByText("완료")).not.toBeNull();
     expect(slow.calls()).toBe(2);
   });
@@ -440,7 +440,7 @@ describe("이미 확인한 결과를 다시 읽는 동안", () => {
       HttpResponse.json({ code: "INTERNAL_ERROR", message: "x", traceId: "t" }, { status: 500 }),
     );
     const { queryClient } = open();
-    expect(await screen.findByText("원본의 업무정보를 모두 이전했습니다.")).not.toBeNull();
+    expect(await screen.findByText("원본의 업무정보를 모두 가져왔습니다.")).not.toBeNull();
 
     void queryClient.invalidateQueries({ queryKey: migrationKeys.preservation(301) });
     expect(await screen.findByText("결과 확인 중")).not.toBeNull();
@@ -448,7 +448,7 @@ describe("이미 확인한 결과를 다시 읽는 동안", () => {
     expect(await screen.findByText("결과 확인 실패")).not.toBeNull();
     expect(screen.getByText(CHECK_FAILED_NOTICE)).not.toBeNull();
     expect(screen.queryByText("완료")).toBeNull();
-    expect(screen.queryByText("원본의 업무정보를 모두 이전했습니다.")).toBeNull();
+    expect(screen.queryByText("원본의 업무정보를 모두 가져왔습니다.")).toBeNull();
   });
 });
 
@@ -506,7 +506,7 @@ describe("모의 서버가 BE 계산대로 만든 판정과 열별 건수", () =
     expect(await screen.findByText("일부 확인 필요")).not.toBeNull();
     expect(
       screen.getByText(
-        "일부 값이 비워져 보존되지 않았습니다. 해당 줄을 확인해 주세요. 전체 이전이 끝난 것이 아닙니다.",
+        "일부 값이 비워져 보존되지 않았습니다. 해당 줄을 확인해 주세요. 전체 가져오기가 끝난 것이 아닙니다.",
       ),
     ).not.toBeNull();
   });
@@ -553,9 +553,9 @@ describe("배치 상세에 completeness가 있어도 보존 조회 상태가 우
     open();
     expect(await screen.findByText("결과 확인 중")).not.toBeNull();
     expect(screen.queryByText("완료")).toBeNull();
-    expect(screen.queryByText("원본의 업무정보를 모두 이전했습니다.")).toBeNull();
+    expect(screen.queryByText("원본의 업무정보를 모두 가져왔습니다.")).toBeNull();
     release();
-    expect(await screen.findByText("원본의 업무정보를 모두 이전했습니다.")).not.toBeNull();
+    expect(await screen.findByText("원본의 업무정보를 모두 가져왔습니다.")).not.toBeNull();
     expect(screen.getByText("완료")).not.toBeNull();
   });
 
@@ -583,13 +583,13 @@ describe("배치 상세에 completeness가 있어도 보존 조회 상태가 우
     expect(await screen.findByText("결과 확인 실패")).not.toBeNull();
     expect(screen.getByText(CHECK_FAILED_NOTICE)).not.toBeNull();
     expect(screen.queryByText("완료")).toBeNull();
-    expect(screen.queryByText("원본의 업무정보를 모두 이전했습니다.")).toBeNull();
+    expect(screen.queryByText("원본의 업무정보를 모두 가져왔습니다.")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "다시 확인" }));
     expect(await screen.findByText("결과 확인 중")).not.toBeNull();
     expect(screen.queryByText("완료")).toBeNull();
-    expect(screen.queryByText("원본의 업무정보를 모두 이전했습니다.")).toBeNull();
+    expect(screen.queryByText("원본의 업무정보를 모두 가져왔습니다.")).toBeNull();
     release();
-    expect(await screen.findByText("원본의 업무정보를 모두 이전했습니다.")).not.toBeNull();
+    expect(await screen.findByText("원본의 업무정보를 모두 가져왔습니다.")).not.toBeNull();
   });
 });
 
@@ -644,7 +644,7 @@ describe("다시 확인 버튼의 키보드 초점", () => {
     // 2차 재확인(키보드): 이번에는 성공해 결과가 나온다.
     gate = Promise.resolve();
     await userEvent.keyboard("{Enter}");
-    expect(await screen.findByText("원본의 업무정보를 모두 이전했습니다.")).not.toBeNull();
+    expect(await screen.findByText("원본의 업무정보를 모두 가져왔습니다.")).not.toBeNull();
     expect(calls).toBe(3);
     // 버튼이 사라지는 성공 전환 뒤에는 초점이 문서로 떨어지지 않고 결과 상태 제목으로 옮겨진다.
     expect(button.isConnected).toBe(false);
@@ -708,7 +708,7 @@ describe("다시 확인 버튼의 키보드 초점", () => {
     const history = screen.getByRole("link", { name: "가져오기 이력" });
     history.focus();
     release();
-    expect(await screen.findByText("원본의 업무정보를 모두 이전했습니다.")).not.toBeNull();
+    expect(await screen.findByText("원본의 업무정보를 모두 가져왔습니다.")).not.toBeNull();
     expect(document.activeElement).toBe(history);
   });
 
@@ -741,7 +741,7 @@ describe("다시 확인 버튼의 키보드 초점", () => {
     button.blur();
     await new Promise((resolve) => setTimeout(resolve, 20));
     release();
-    expect(await screen.findByText("원본의 업무정보를 모두 이전했습니다.")).not.toBeNull();
+    expect(await screen.findByText("원본의 업무정보를 모두 가져왔습니다.")).not.toBeNull();
     expect(document.activeElement).toBe(document.body);
   });
 });
@@ -805,7 +805,7 @@ describe("배치 상태 x 보존 조회 상태 조합", () => {
   const FAILED_CHECKING =
     "일부만 옮겨졌을 수 있어 가져오기 결과를 확인하고 있습니다. 잠시만 기다려 주세요.";
   const FAILED_FILE_DELETED =
-    "원본 파일 보관 기간이 지나 어디까지 옮겨졌는지 확인할 수 없습니다. 이전된 항목은 고객·매물 목록에서 직접 확인해 주세요.";
+    "원본 파일 보관 기간이 지나 어디까지 옮겨졌는지 확인할 수 없습니다. 가져온 항목은 고객·매물 목록에서 직접 확인해 주세요.";
   const failedBatch = () =>
     batchWith({ succeeded: 50, failed: 10, skippedDuplicate: 0, unprocessed: 0 }, "FAILED");
   const fileDeleted = () =>
@@ -1030,7 +1030,7 @@ describe("배치 상태 x 보존 조회 상태 조합", () => {
 
   it.each([
     ["FAILED", FAILED_CHECKING, UNMIGRATED_NOTICE],
-    ["COMPLETED", "", "원본의 업무정보를 모두 이전했습니다."],
+    ["COMPLETED", "", "원본의 업무정보를 모두 가져왔습니다."],
   ] as const)(
     "%s: 조회 중 -> 성공에서 같은 상태 영역이 유지되고 안내가 비어 자리를 차지하지 않는다",
     async (status, pendingText, finalNotice) => {
@@ -1066,7 +1066,7 @@ describe("배치 상태 x 보존 조회 상태 조합", () => {
     expect(liveRegion()).toBe(region);
     expect(screen.getByRole("button", { name: "다시 확인" })).toBe(button);
     gate.release(1);
-    await screen.findByText("원본의 업무정보를 모두 이전했습니다.");
+    await screen.findByText("원본의 업무정보를 모두 가져왔습니다.");
     expect(liveRegion()).toBe(region);
     expect(regionText(region)).toBe("");
   });
@@ -1131,17 +1131,17 @@ describe("보존 현황 조회 실패", () => {
     expect(await screen.findByText("결과 확인 실패")).not.toBeNull();
     expect(
       screen.getByText(
-        "가져오기 결과를 확인하지 못했습니다. 모든 값이 이전됐다고 확인된 것은 아닙니다. '다시 확인'을 눌러 주세요.",
+        "가져오기 결과를 확인하지 못했습니다. 모든 값을 가져왔다고 확인된 것은 아닙니다. '다시 확인'을 눌러 주세요.",
       ),
     ).not.toBeNull();
     expect(screen.queryByText("완료")).toBeNull();
-    expect(screen.queryByText("원본의 업무정보를 모두 이전했습니다.")).toBeNull();
+    expect(screen.queryByText("원본의 업무정보를 모두 가져왔습니다.")).toBeNull();
     // 배지는 조회 상태를 보조 기기에 알리는 상태 영역 안에 있다.
     expect(screen.getByText("결과 확인 실패").closest('[role="status"]')).not.toBeNull();
 
     failing = false;
     await userEvent.click(screen.getByRole("button", { name: "다시 확인" }));
-    expect(await screen.findByText("원본의 업무정보를 모두 이전했습니다.")).not.toBeNull();
+    expect(await screen.findByText("원본의 업무정보를 모두 가져왔습니다.")).not.toBeNull();
     await waitFor(() => expect(screen.queryByText("결과 확인 실패")).toBeNull());
     expect(screen.getByText("완료")).not.toBeNull();
     expect(screen.queryByRole("button", { name: "다시 확인" })).toBeNull();
@@ -1185,7 +1185,7 @@ describe("보존 현황 조회 실패", () => {
       ),
     ).not.toBeNull();
     release();
-    expect(await screen.findByText("원본의 업무정보를 모두 이전했습니다.")).not.toBeNull();
+    expect(await screen.findByText("원본의 업무정보를 모두 가져왔습니다.")).not.toBeNull();
     expect(screen.getByText("완료")).not.toBeNull();
     expect(calls).toBe(2);
   });
@@ -1206,7 +1206,7 @@ describe("보존 현황 조회 실패", () => {
     expect(await screen.findByText("결과 확인 중")).not.toBeNull();
     expect(screen.queryByText("완료")).toBeNull();
     release();
-    expect(await screen.findByText("원본의 업무정보를 모두 이전했습니다.")).not.toBeNull();
+    expect(await screen.findByText("원본의 업무정보를 모두 가져왔습니다.")).not.toBeNull();
     expect(screen.getByText("완료")).not.toBeNull();
     expect(screen.queryByText("결과 확인 중")).toBeNull();
   });

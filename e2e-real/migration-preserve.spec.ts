@@ -183,7 +183,7 @@ test("연결하지 않은 열은 추가 정보로 보존되고 결과·매물 �
         result.locator("li").filter({ hasText: new RegExp(`^${column}:`) }),
       ).toContainText("값이 있는 1행 중 1행 보존");
     }
-    await expect(result).toContainText("원본의 업무정보를 모두 이전했습니다");
+    await expect(result).toContainText("원본의 업무정보를 모두 가져왔습니다");
     evidence("결과 화면", { complete: true });
 
     created.propertyId = await openDetail(page);
@@ -200,7 +200,7 @@ test("연결하지 않은 열은 추가 정보로 보존되고 결과·매물 �
   }
 });
 
-test("같은 파일을 같은 원본 시스템 이름으로 다시 이전하면 이미 이전됨으로 제외되고 기존 메모는 그대로다", async ({
+test("같은 파일을 같은 원본 시스템 이름으로 다시 가져오면 이미 가져옴으로 제외되고 기존 메모는 그대로다", async ({
   browser,
   request,
 }) => {
@@ -214,8 +214,8 @@ test("같은 파일을 같은 원본 시스템 이름으로 다시 이전하면 
     await page.getByLabel("비고 열에 연결할 사이로 항목").selectOption("EXTRA_INFO");
     const row = await confirmMapping(page, batchId);
 
-    // 원본 ID가 이미 이전된 매물과 같으므로 서버가 '이미 이전됨'으로 판정해야 한다.
-    await expect(row).toContainText("이미 이전됨");
+    // 원본 ID가 이미 가져온 매물과 같으므로 서버가 '이미 가져옴'으로 판정해야 한다.
+    await expect(row).toContainText("이미 가져옴");
     expect(await summaryCount(page, "행 수")).toBe(1);
     expect(await summaryCount(page, "오류 행")).toBe(0);
     expect(await summaryCount(page, "새로 만들 행")).toBe(0);

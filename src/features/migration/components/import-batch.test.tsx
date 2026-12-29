@@ -92,9 +92,9 @@ describe("매핑 검토", () => {
     expect((screen.getByLabelText("급매 열에 연결할 사이로 항목") as HTMLSelectElement).value).toBe(
       "EXTRA_INFO",
     );
-    expect(screen.queryByText("연결되지 않은 열은 이전되지 않습니다.")).toBeNull();
+    expect(screen.queryByText("연결되지 않은 열은 가져오지 않습니다.")).toBeNull();
     expect(
-      screen.getByText(/AI가 맞다고 보증하는 것도, 이전이 성공할 확률도 아니니/),
+      screen.getByText(/AI가 맞다고 보증하는 것도, 가져오기가 성공할 확률도 아니니/),
     ).not.toBeNull();
   });
 
@@ -180,7 +180,7 @@ describe("매핑 검토", () => {
     expect(screen.getByText("이 단계에서는 아무 데이터도 만들어지지 않습니다.")).not.toBeNull();
     expect(screen.getAllByText(/\[오류\] 고객명이 비어 있습니다./).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/\[경고\]/).length).toBeGreaterThan(0);
-    expect(screen.getByText(/오류가 있는 행은 실행할 때 이전되지 않고/)).not.toBeNull();
+    expect(screen.getByText(/오류가 있는 행은 실행할 때 가져오지 않고/)).not.toBeNull();
     expect(screen.getByText(/양셀-2026 C-11/)).not.toBeNull();
   });
 
@@ -1405,7 +1405,7 @@ describe("미리보기와 실행", () => {
     await user.click(execute);
     expect(
       screen.getByText(
-        /51개 행을 새로 이전합니다. 오류 행 8개와 중복으로 제외되는 행 1개는 이전되지 않습니다/,
+        /51개 행을 새로 가져옵니다. 오류 행 8개와 중복으로 제외되는 행 1개는 가져오지 않습니다/,
       ),
     ).not.toBeNull();
     await user.click(screen.getByRole("button", { name: "실행" }));
@@ -1613,7 +1613,7 @@ describe("실행 결과", () => {
     );
     openBatch(303);
     const reasons = await screen.findByRole("region", { name: "제외된 건수의 사유" });
-    expect(within(reasons).getByText("이미 이전된 자료")).not.toBeNull();
+    expect(within(reasons).getByText("이미 가져온 자료")).not.toBeNull();
     expect(within(reasons).getByText("20건")).not.toBeNull();
     expect(within(reasons).getByText("기존 고객과 겹침")).not.toBeNull();
     expect(screen.getByText("30건")).not.toBeNull();

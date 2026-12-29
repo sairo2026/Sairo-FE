@@ -210,6 +210,25 @@ describe("사무소 등록 신청", () => {
     ).not.toBeNull();
   });
 
+  it("조회 실패 뒤 두 번호를 같게 고치면 직접 입력으로 넘어가지 않고 그 칸에 알린다", async () => {
+    server.use(http.get("/api/offices/lookup", () => mockErrors.server()));
+    const user = userEvent.setup();
+    renderOffice(<OfficeRegistrationForm />);
+    await fillLookup(user);
+    await screen.findByRole("alert");
+    const license = screen.getByLabelText("중개사무소 개설등록번호");
+    const business = screen.getByLabelText("중개사무소 사업자등록번호") as HTMLInputElement;
+    await user.clear(license);
+    await user.type(license, business.value);
+    await user.click(screen.getByRole("button", { name: "정보 직접 입력" }));
+    expect(await screen.findByText(/사업자등록번호와 같은 번호입니다/)).not.toBeNull();
+    expect(screen.queryByLabelText("사무소명")).toBeNull();
+    await user.clear(license);
+    await user.type(license, "11110-2026-00001");
+    await user.click(screen.getByRole("button", { name: "정보 직접 입력" }));
+    expect(await screen.findByLabelText("사무소명")).not.toBeNull();
+  });
+
   it("기본 정보가 비어 있으면 필드별 오류를 보여준다", async () => {
     const user = userEvent.setup();
     renderOffice(<OfficeRegistrationForm />);

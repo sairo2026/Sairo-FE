@@ -76,6 +76,29 @@ describe("카드 등록 전 안내", () => {
     },
   );
 
+  it("출시 프로모션을 신청할 수 있으면 요금제 화면에서 정상 요금 계약 대신 신청 화면으로 보낸다", async () => {
+    const contractRead = vi.fn();
+    server.use(
+      http.get("/api/subscriptions/launch-paid-promotion", () =>
+        HttpResponse.json({
+          enabled: true,
+          state: "ELIGIBLE",
+          cardReady: false,
+          reconsentRequired: false,
+          firstPaymentRequiresExplicitAction: true,
+        }),
+      ),
+      http.get(/flat-rate/, () => {
+        contractRead();
+        return undefined;
+      }),
+    );
+    renderOffice(<BillingPlansScreen />, { role: "OWNER" });
+    const link = await screen.findByRole("link", { name: "구독·결제에서 신청하기" });
+    expect(link.getAttribute("href")).toBe("/billing");
+    expect(contractRead).not.toHaveBeenCalled();
+  });
+
   it("가격이 확정돼도 일반 구매가 닫혀 있으면 안내를 유지한다", async () => {
     server.use(
       http.get("/api/public/pricing", () =>

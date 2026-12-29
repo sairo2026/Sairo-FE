@@ -306,7 +306,7 @@ describe("보존 판정을 얻지 못한 완료 배치", () => {
     expect(await screen.findByText("보존 여부 확인 불가")).not.toBeNull();
     expect(
       screen.getByText(
-        "원본 파일 보관 기간이 지나 보존 여부를 확인할 수 없습니다. 모든 값이 이전됐다고 확인된 것은 아닙니다.",
+        "원본 파일 보관 기간이 지나 보존 여부를 확인할 수 없습니다. 모든 값을 가져왔다고 확인된 것은 아닙니다.",
       ),
     ).not.toBeNull();
     expect(screen.queryByText("완료")).toBeNull();
@@ -330,7 +330,7 @@ describe("보존 판정을 얻지 못한 완료 배치", () => {
     expect(await screen.findByText("결과 확인 실패")).not.toBeNull();
     expect(
       screen.getByText(
-        "가져오기 결과를 확인하지 못했습니다. 모든 값이 이전됐다고 확인된 것은 아닙니다. '다시 확인'을 눌러 주세요.",
+        "가져오기 결과를 확인하지 못했습니다. 모든 값을 가져왔다고 확인된 것은 아닙니다. '다시 확인'을 눌러 주세요.",
       ),
     ).not.toBeNull();
     expect(screen.getByRole("button", { name: "다시 확인" })).not.toBeNull();
@@ -344,7 +344,7 @@ describe("보존 판정을 얻지 못한 완료 배치", () => {
     open();
     expect(await screen.findByText("결과 확인 실패")).not.toBeNull();
     expect(screen.queryByText("완료")).toBeNull();
-    expect(screen.queryByText("원본의 업무정보를 모두 이전했습니다.")).toBeNull();
+    expect(screen.queryByText("원본의 업무정보를 모두 가져왔습니다.")).toBeNull();
   });
 });
 
@@ -363,8 +363,8 @@ describe("값이 비워져 보존되지 않은 이전 결과", () => {
     batch.mapping = { mappings: [{ sourceColumn: "성명", targetField: "customerName" }] };
     open();
     expect(await screen.findByText(/일부 값이 비워져 보존되지 않았습니다/)).not.toBeNull();
-    expect(screen.queryByText("원본의 업무정보를 모두 이전했습니다.")).toBeNull();
-    expect(screen.queryByText(/나머지 업무정보는 모두 이전했습니다/)).toBeNull();
+    expect(screen.queryByText("원본의 업무정보를 모두 가져왔습니다.")).toBeNull();
+    expect(screen.queryByText(/나머지 업무정보는 모두 가져왔습니다/)).toBeNull();
     // 상단 배지도 녹색 '완료'가 아니라 중립 '일부 확인 필요'여야 한다.
     expect(screen.getByText("일부 확인 필요")).not.toBeNull();
     expect(screen.queryByText("완료")).toBeNull();
@@ -382,7 +382,7 @@ describe("값이 비워져 보존되지 않은 이전 결과", () => {
     };
     batch.mapping = { mappings: [{ sourceColumn: "성명", targetField: "customerName" }] };
     open();
-    expect(await screen.findByText("원본의 업무정보를 모두 이전했습니다.")).not.toBeNull();
+    expect(await screen.findByText("원본의 업무정보를 모두 가져왔습니다.")).not.toBeNull();
     expect(screen.getByText("완료")).not.toBeNull();
     expect(screen.queryByText("일부 확인 필요")).toBeNull();
   });

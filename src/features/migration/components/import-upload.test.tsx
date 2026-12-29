@@ -60,7 +60,7 @@ async function choose(user: ReturnType<typeof userEvent.setup>, file: File, type
   await user.upload(screen.getByLabelText(/파일 \(XLS/), file);
 }
 
-describe("데이터 이전 업로드 화면", () => {
+describe("데이터 가져오기 업로드 화면", () => {
   it("불러오는 동안 로딩을 보여주고 이력과 남은 횟수를 보여준다", async () => {
     renderOffice(<ImportUploadScreen />, { role: "OWNER" });
     expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();

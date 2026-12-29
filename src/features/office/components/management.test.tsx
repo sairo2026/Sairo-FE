@@ -56,7 +56,7 @@ describe("사무소 정보", () => {
     expect(await screen.findByText("낸 변경 신청이 없습니다.")).not.toBeNull();
   });
 
-  it("대표에게 구독, 내보내기, 데이터 이전, 사무소 종료로 가는 링크를 보여준다", async () => {
+  it("대표에게 구독, 내보내기, 데이터 가져오기, 사무소 종료로 가는 링크를 보여준다", async () => {
     renderOffice(<OfficeInfoScreen />, { role: "OWNER" });
     const expected = {
       "구독·결제": "/billing",

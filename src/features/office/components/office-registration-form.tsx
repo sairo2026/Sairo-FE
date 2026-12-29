@@ -105,10 +105,7 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
     },
   });
 
-  function lookup() {
-    setFormError(undefined);
-    setLookupFailed(false);
-    setExistingOffice(false);
+  function numberProblems() {
     const problems: FieldErrors<RegistrationField | LookupField> = validateLookup({
       registrationAuthority: authority,
       realEstateLicenseNumber: license,
@@ -118,6 +115,14 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
     } else if (isBusinessNumberAsLicense(license, businessNumber)) {
       problems.realEstateLicenseNumber = LICENSE_IS_BUSINESS_NUMBER;
     }
+    return problems;
+  }
+
+  function lookup() {
+    setFormError(undefined);
+    setLookupFailed(false);
+    setExistingOffice(false);
+    const problems = numberProblems();
     setErrors(problems);
     if (Object.keys(problems).length > 0) return;
     lookupMutation.mutate({
@@ -144,7 +149,11 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
     };
     const problems = validateRegistration(values);
     setErrors(problems);
-    if (Object.keys(problems).length > 0) return;
+    if (Object.keys(problems).length > 0) {
+      // 번호 칸은 앞 단계에만 있다. 오류를 볼 수 없는 화면에 머물지 않게 그 칸으로 돌려보낸다.
+      if (Object.keys(numberProblems()).length > 0) setStep("lookup");
+      return;
+    }
     createMutation.mutate({
       ...values,
       registrationAuthority: authority.trim(),
@@ -237,8 +246,10 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
                   <Button
                     variant="cancel"
                     onClick={() => {
+                      const problems = numberProblems();
+                      setErrors(problems);
+                      if (Object.keys(problems).length > 0) return;
                       setFormError(undefined);
-                      setErrors({});
                       setStep("details");
                     }}
                   >

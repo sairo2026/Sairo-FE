@@ -92,7 +92,7 @@ export function useImportExecutionOptions(
             </Button>
           </FormAlert>
         ) : query.isPending ? (
-          <p role="status">매물 이전 방식을 확인하고 있습니다.</p>
+          <p role="status">매물 가져오기 방식을 확인하고 있습니다.</p>
         ) : query.data || finishedOnly ? (
           <ManagerPicker
             owner={owner}
@@ -103,7 +103,7 @@ export function useImportExecutionOptions(
           />
         ) : (
           <FormNotice>
-            이전한 매물은 임시저장됩니다. 매물 상세에서 주소와 담당자를 확인한 뒤 활성 등록해
+            가져온 매물은 임시저장됩니다. 매물 상세에서 주소와 담당자를 확인한 뒤 활성 등록해
             주세요.
           </FormNotice>
         )
@@ -169,8 +169,8 @@ function ManagerPicker({
         </FormNotice>
       ) : null}
       <p className="text-caption text-ink-2">
-        주소와 유효한 담당자가 있는 매물은 사무소 안에서 활성 등록됩니다. 나머지는 임시저장되어 이전
-        결과에서 보완할 수 있습니다. 외부에 공개되지 않습니다.
+        주소와 유효한 담당자가 있는 매물은 사무소 안에서 활성 등록됩니다. 나머지는 임시저장되어
+        가져오기 결과에서 보완할 수 있습니다. 외부에 공개되지 않습니다.
       </p>
     </div>
   );

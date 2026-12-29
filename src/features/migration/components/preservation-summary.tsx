@@ -174,13 +174,13 @@ export function PreservationSummary({
           <FormNotice>{IMPORT_COPY.legacyUnverified}</FormNotice>
         ) : unmigrated ? (
           <FormNotice>
-            아직 이전되지 않은 정보가 남아 있어 전체 이전이 끝난 것이 아닙니다. 실패한 줄은 아래에서
-            고친 뒤 &apos;실패한 줄만 다시 처리&apos;로 이어서 가져올 수 있습니다.
+            아직 가져오지 않은 정보가 남아 있어 전체 가져오기가 끝난 것이 아닙니다. 실패한 줄은
+            아래에서 고친 뒤 &apos;실패한 줄만 다시 처리&apos;로 이어서 가져올 수 있습니다.
           </FormNotice>
         ) : notPreserved > 0 ? (
           <FormNotice>
-            제외한 열을 뺀 열 중 {notPreserved}건의 값이 아직 보존되지 않아 전체 이전이 끝난 것이
-            아닙니다. 중복으로 건너뛴 줄 등이 원인일 수 있으니 열별 현황을 확인해 주세요.
+            제외한 열을 뺀 열 중 {notPreserved}건의 값이 아직 보존되지 않아 전체 가져오기가 끝난
+            것이 아닙니다. 중복으로 건너뛴 줄 등이 원인일 수 있으니 열별 현황을 확인해 주세요.
           </FormNotice>
         ) : completeness === SKIPPED_DUPLICATES_COMPLETE ? (
           <p role="status" className="text-caption font-semibold text-primary">
@@ -188,21 +188,21 @@ export function PreservationSummary({
           </p>
         ) : completeness === "COMPLETE" ? (
           <p role="status" className="text-caption font-semibold text-primary">
-            원본의 업무정보를 모두 이전했습니다.
+            원본의 업무정보를 모두 가져왔습니다.
           </p>
         ) : completeness === "COMPLETE_WITH_EXCLUDED_COLUMNS" ? (
           <p role="status" className="text-caption font-semibold text-primary">
             {skipped && skipped > 0
               ? IMPORT_COPY.excludedAndSkippedComplete(skipped)
-              : "제외한 열을 뺀 나머지 업무정보는 모두 이전했습니다. 제외한 열의 내용은 이전되지 않았습니다."}
+              : "제외한 열을 뺀 나머지 업무정보는 모두 가져왔습니다. 제외한 열의 내용은 가져오지 않았습니다."}
           </p>
         ) : null
       ) : null}
       {columns.length > 0 ? (
         <>
           <p className="text-caption text-ink-2">
-            원본 열별 이전 현황입니다. 추가 정보로 보존한 열은 원본 열 이름과 함께 고객·매물 상세의
-            메모에서 볼 수 있습니다.
+            원본 열별 가져오기 현황입니다. 추가 정보로 보존한 열은 원본 열 이름과 함께 고객·매물
+            상세의 메모에서 볼 수 있습니다.
           </p>
           <ul className="flex flex-col gap-1 text-caption text-ink">
             {columns.map((column) => {

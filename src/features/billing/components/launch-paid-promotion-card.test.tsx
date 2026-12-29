@@ -424,6 +424,72 @@ describe("출시 유료 프로모션 카드", () => {
     ).not.toBeNull();
   });
 
+  it("결제 확인창을 연 뒤 카드가 바뀌거나 확인하지 못하면 결제를 보내지 않는다", async () => {
+    const user = userEvent.setup();
+    prePayment(true);
+    openMockPaidPromotion();
+    const posted = vi.fn();
+    let unavailable = false;
+    server.use(
+      http.post("/api/subscriptions/first-payment", () => {
+        posted();
+        return undefined;
+      }),
+      http.get("/api/subscriptions/current", () =>
+        unavailable ? mockErrors.maintenance() : undefined,
+      ),
+    );
+    show();
+    const card = await promotionCard();
+    await confirmPlan(user, "프로");
+    await user.click(
+      await within(card).findByRole("checkbox", { name: /동의 문구를 확인했고 동의합니다/ }),
+    );
+    await user.click(within(card).getByRole("button", { name: "결제 조건 동의 기록" }));
+    const pay = { name: "첫 결제 29,500원 결제하기" };
+    const openDialog = async () => {
+      await waitFor(() =>
+        expect(within(card).getByRole("button", pay)).toHaveProperty("disabled", false),
+      );
+      await user.click(within(card).getByRole("button", pay));
+      return screen.findByRole("dialog", { name: "첫 결제를 진행할까요?" });
+    };
+
+    // 확인창을 연 뒤 다른 탭에서 카드를 바꾼다.
+    const first = await openDialog();
+    const method = must(billingState.subscription.paymentMethod);
+    billingState.subscription.paymentMethod = {
+      ...method,
+      cardLast4: "9876",
+      registeredAt: new Date().toISOString(),
+    };
+    await user.click(within(first).getByRole("button", { name: "결제하기" }));
+    expect(
+      await within(card).findByText(/등록된 카드가 바뀌어 결제를 보내지 않았습니다/),
+    ).not.toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(within(card).getByText(/결제 카드 .*9876/)).not.toBeNull();
+    expect(posted).not.toHaveBeenCalled();
+
+    // 카드를 확인하지 못해도 보내지 않는다.
+    const second = await openDialog();
+    expect(second.textContent).toContain("9876");
+    unavailable = true;
+    await user.click(within(second).getByRole("button", { name: "결제하기" }));
+    expect(
+      await within(card).findByText(/카드를 확인하지 못해 결제를 보내지 않았습니다/, undefined, {
+        timeout: 5000,
+      }),
+    ).not.toBeNull();
+    expect(posted).not.toHaveBeenCalled();
+
+    // 다시 확인되면 바뀐 카드로 한 번만 보낸다.
+    unavailable = false;
+    const third = await openDialog();
+    await user.click(within(third).getByRole("button", { name: "결제하기" }));
+    await waitFor(() => expect(posted).toHaveBeenCalledTimes(1));
+  });
+
   it("카카오로만 가입한 대표에게 신청 전에 이메일 인증을 안내하고 인증하면 안내를 없앤다", async () => {
     prePayment(false);
     openMockPaidPromotion();
