@@ -25,10 +25,23 @@ export type MockMemo = {
   updatedAt: string | null;
 };
 
+/** 업무 담당을 정한 마지막 동작(백엔드 work_assignment_event의 최신 행). */
+export type MockTaskAssignment = {
+  action: "ASSIGN" | "HANDOVER" | "RECALL" | "CLAIM";
+  actorId: number;
+  fromId: number | null;
+  toId: number;
+  /** 배정이 이어진 업무의 처음 담당자. 이력을 남길 때 정한다. */
+  originId: number | null;
+};
+
 export type WorkMockState = {
   callerRole: MockWorkRole;
   callerMembershipId: number;
   tasks: MockTask[];
+  /** 공유 업무의 참여자 번호. 업무 번호가 있고 참여자가 한 명이라도 있으면 공유 업무다. */
+  taskShares: Record<number, number[]>;
+  taskAssignments: Record<number, MockTaskAssignment>;
   notifications: MockNotification[];
   todayVisits: HomeSummaryResponse["todayScheduledVisits"];
   followupTasks: HomeSummary["openFollowupTasks"];
@@ -124,6 +137,8 @@ function initialState(): WorkMockState {
     callerRole: "OWNER",
     callerMembershipId: 2,
     tasks: [buildMockTask({ taskId: 6001, title: "방문 안내 문자 확인", dueDate: todayKst() })],
+    taskShares: {},
+    taskAssignments: {},
     notifications: [
       buildMockNotification({ notificationId: 9001 }),
       buildMockNotification({
@@ -244,7 +259,7 @@ function isOverdue(task: MockTask): boolean {
  * 백엔드 IfMatchVersion.parse와 같다. 비었으면 REQUIRED, 큰따옴표로 감싼 값은 벗기고,
  * 십진수가 아니면 INVALID_FORMAT, 1 미만이면 OUT_OF_RANGE로 400을 돌려준다.
  */
-function parseIfMatch(header: string | null): number | Response {
+export function parseIfMatch(header: string | null): number | Response {
   const fail = (code: "REQUIRED" | "INVALID_FORMAT" | "OUT_OF_RANGE", message: string) =>
     mockErrors.validation([{ field: "If-Match", code, message }]);
   if (header === null || header.trim() === "") {
@@ -290,6 +305,37 @@ function findForWrite(taskId: string | readonly string[] | undefined) {
   return { found: visible } as const;
 }
 
+/** 업무 목록 한 줄의 배정·공유 정보. 중개보조원에게는 배정자와 원래 담당자를 가린다. */
+function scopeFields(task: MockTask) {
+  const shared = (state.taskShares[task.taskId] ?? []).length > 0;
+  const last = state.taskAssignments[task.taskId];
+  const isCurrent = last !== undefined && last.toId === task.assigneeMembershipId;
+  const isAssigned = isCurrent && last.actorId !== task.assigneeMembershipId;
+  const shown = isCurrent && state.callerRole !== "DEPUTY" ? last : undefined;
+  const origin = shown && shown.originId !== task.assigneeMembershipId ? shown.originId : null;
+  return {
+    scope: shared ? "SHARED" : isAssigned ? "ASSIGNED" : "PERSONAL",
+    shared,
+    claimed: isCurrent && last.action === "CLAIM",
+    assignedByMembershipId: shown?.actorId ?? null,
+    assignedByName: shown ? mockMemberName(shown.actorId, "이전 구성원") : null,
+    assignedAt: shown ? NOW : null,
+    originMembershipId: origin,
+    originName: origin === null ? null : mockMemberName(origin, "이전 구성원"),
+  };
+}
+
+/** 담당이 바뀌면 배정 이력을 남긴다. */
+export function recordMockAssignment(
+  taskId: number,
+  assignment: Omit<MockTaskAssignment, "originId">,
+): void {
+  const before = state.taskAssignments[taskId];
+  const originId =
+    before !== undefined && before.toId === assignment.fromId ? before.originId : assignment.fromId;
+  state.taskAssignments = { ...state.taskAssignments, [taskId]: { ...assignment, originId } };
+}
+
 function visibleTasks(): MockTask[] {
   if (state.callerRole !== "DEPUTY") return state.tasks;
   // 백엔드처럼 중개보조원에게는 계약 자동 업무를 보여주지 않는다(TaskRepository excludeContract).
@@ -301,7 +347,7 @@ function visibleTasks(): MockTask[] {
   );
 }
 
-function paged<T>(items: T[], url: URL) {
+export function paged<T>(items: T[], url: URL) {
   const size = Number(url.searchParams.get("size") ?? 25);
   const page = Number(url.searchParams.get("page") ?? 0);
   return {
@@ -482,9 +528,35 @@ export const workHandlers = [
     ) {
       return mockErrors.forbidden();
     }
+    const view = url.searchParams.get("view");
+    if (view !== null && !["PERSONAL", "ASSIGNED", "SHARED"].includes(view)) {
+      return mockErrors.validation([{ field: "view", message: "업무 구분이 올바르지 않습니다." }]);
+    }
+    const keyword = url.searchParams.get("q")?.trim() ?? "";
+    if (keyword.length > 100) {
+      return mockErrors.validation([{ field: "q", message: "100자까지 입력할 수 있습니다." }]);
+    }
+    const participant = url.searchParams.get("participantMembershipId");
+    if (
+      state.callerRole === "DEPUTY" &&
+      participant !== null &&
+      participant !== String(state.callerMembershipId)
+    ) {
+      return mockErrors.forbidden();
+    }
     const rows = visibleTasks()
       .filter((task) => (status ? status.split(",").includes(task.status) : true))
-      .filter((task) => (assignee ? String(task.assigneeMembershipId) === assignee : true));
+      .filter((task) => (assignee ? String(task.assigneeMembershipId) === assignee : true))
+      .filter((task) => keyword === "" || `${task.title}\n${task.memo ?? ""}`.includes(keyword))
+      .map((task) => ({ ...task, ...scopeFields(task) }))
+      .filter((task) => view === null || task.scope === view)
+      // 백엔드처럼 참여자 조건은 공유 업무에서만 쓴다.
+      .filter(
+        (task) =>
+          view !== "SHARED" ||
+          participant === null ||
+          (state.taskShares[task.taskId] ?? []).includes(Number(participant)),
+      );
     return HttpResponse.json(paged(rows, url));
   }),
 
@@ -521,6 +593,15 @@ export const workHandlers = [
       memo: body.memo ?? null,
     });
     state.tasks = [...state.tasks, created];
+    // 백엔드는 다른 사람에게 맡긴 업무만 배정 이력을 남긴다.
+    if (created.assigneeMembershipId !== state.callerMembershipId) {
+      recordMockAssignment(created.taskId, {
+        action: "ASSIGN",
+        actorId: state.callerMembershipId,
+        fromId: state.callerMembershipId,
+        toId: created.assigneeMembershipId,
+      });
+    }
     return HttpResponse.json({ ...created, sourceId: null }, { status: 201 });
   }),
 
@@ -570,6 +651,14 @@ export const workHandlers = [
       completedAt: body.status === "DONE" ? NOW : body.status === "TODO" ? null : found.completedAt,
     };
     state.tasks = state.tasks.map((task) => (task === found ? next : task));
+    if (next.assigneeMembershipId !== found.assigneeMembershipId) {
+      recordMockAssignment(next.taskId, {
+        action: "ASSIGN",
+        actorId: state.callerMembershipId,
+        fromId: found.assigneeMembershipId,
+        toId: next.assigneeMembershipId,
+      });
+    }
     return HttpResponse.json({ ...next, sourceId: null });
   }),
 

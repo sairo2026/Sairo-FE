@@ -40,14 +40,14 @@ describe("활성 상태의 역할별 메뉴와 탭", () => {
     expect(summary("OWNER")).toEqual([
       { key: "home", href: "/home", tabs: undefined },
       { key: "properties", href: "/properties", tabs: undefined },
-      { key: "customers", href: "/customers", tabs: undefined },
+      { key: "customers", href: "/customers", tabs: ["customer-list", "shared-customers"] },
       { key: "coordinations", href: "/coordinations", tabs: undefined },
       { key: "contracts", href: "/contracts", tabs: undefined },
       { key: "data", href: "/import", tabs: ["import", "exports"] },
       {
         key: "office",
         href: "/settlements",
-        tabs: ["settlements", "members", "office-info", "verification", "billing"],
+        tabs: ["settlements", "members", "work-status", "office-info", "verification", "billing"],
       },
       { key: "help", href: "/help", tabs: undefined },
     ]);
@@ -57,7 +57,7 @@ describe("활성 상태의 역할별 메뉴와 탭", () => {
     expect(summary("AGENT")).toEqual([
       { key: "home", href: "/home", tabs: undefined },
       { key: "properties", href: "/properties", tabs: undefined },
-      { key: "customers", href: "/customers", tabs: undefined },
+      { key: "customers", href: "/customers", tabs: ["customer-list", "shared-customers"] },
       { key: "coordinations", href: "/coordinations", tabs: undefined },
       { key: "contracts", href: "/contracts", tabs: undefined },
       { key: "data", href: "/exports", tabs: ["exports"] },
@@ -81,7 +81,7 @@ describe("이용 상태별 탭", () => {
     [
       "PAYMENT_OVERDUE",
       "OWNER",
-      ["settlements", "members", "office-info", "verification", "billing"],
+      ["settlements", "members", "work-status", "office-info", "verification", "billing"],
     ],
     ["PAYMENT_OVERDUE", "AGENT", ["settlements", "members"]],
     ["PAYMENT_OVERDUE", "DEPUTY", ["members"]],
@@ -172,6 +172,9 @@ describe("메뉴 표시와 접근 정책", () => {
       ["AGENT", "/office"],
       ["AGENT", "/billing"],
       ["DEPUTY", "/billing/auth-suspension"],
+      ["AGENT", "/work-status"],
+      ["DEPUTY", "/work-status"],
+      ["DEPUTY", "/shared-customers"],
     ];
     for (const [role, path] of hidden) {
       expect(decideAccess(context("ACTIVE", role), path).kind).toBe("forbidden");
@@ -194,7 +197,8 @@ describe("선택된 메뉴 판정", () => {
     ["/tasks", "home", null],
     ["/notifications", "home", null],
     ["/properties/12/edit", "properties", null],
-    ["/customers/3", "customers", null],
+    ["/customers/3", "customers", "customer-list"],
+    ["/shared-customers", "customers", "shared-customers"],
     ["/coordinations/5/requests", "coordinations", null],
     ["/granted-properties", "coordinations", null],
     ["/contracts/7/fees", "contracts", null],
@@ -207,6 +211,7 @@ describe("선택된 메뉴 판정", () => {
     ["/members/requests", "office", "members"],
     ["/members/owner-transfer", "office", "members"],
     ["/members/4", "office", "members"],
+    ["/work-status", "office", "work-status"],
     ["/office", "office", "office-info"],
     ["/office/close", "office", "office-info"],
     ["/office/verification", "office", "verification"],

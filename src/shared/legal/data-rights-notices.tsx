@@ -18,9 +18,17 @@ function NoticeBlock({ title, children }: { title?: string; children: ReactNode 
 export function DataMigrationUploadNotice() {
   return (
     <NoticeBlock title={DATA_MIGRATION_COPY.uploadTitle}>
-      <p>{DATA_MIGRATION_COPY.upload}</p>
+      <p className="font-semibold text-ink">{DATA_MIGRATION_COPY.required}</p>
       <p>{DATA_MIGRATION_COPY.retention}</p>
-      <p>{DATA_MIGRATION_COPY.run}</p>
+      <details>
+        <summary className="w-fit cursor-pointer rounded-sm font-semibold text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+          자료 처리와 실행 방법 자세히 보기
+        </summary>
+        <div className="mt-2 flex flex-col gap-2">
+          <p>{DATA_MIGRATION_COPY.upload}</p>
+          <p>{DATA_MIGRATION_COPY.run}</p>
+        </div>
+      </details>
     </NoticeBlock>
   );
 }

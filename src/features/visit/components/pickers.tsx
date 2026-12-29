@@ -1,7 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { CustomerCombobox, customerChoice } from "@/features/customer/components/customer-combobox";
+import {
+  CUSTOMER_SEARCH_AGAIN,
+  CustomerCombobox,
+  customerChoice,
+} from "@/features/customer/components/customer-combobox";
 import { FieldLabel } from "@/shared/components/ui/field-label";
 import { Badge } from "@/shared/components/ui/badge";
 import { EntityMultiCombobox } from "@/shared/components/ui/entity-multi-combobox";
@@ -71,11 +75,19 @@ export function CustomerPicker({
         }
         onClear={onClear}
         error={error}
-        emptyGuide="찾는 고객이 없으면 아래에서 고객을 등록해 주세요."
+        emptyGuide={`${CUSTOMER_SEARCH_AGAIN} 등록한 적이 없는 고객만 새로 등록해 주세요.`}
       />
       {readOnly ? null : (
         <p className="text-caption text-ink-2">
           찾는 고객이 없나요?{" "}
+          <Link
+            href="/customers"
+            className={EMPTY_LINK_CLASS}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            고객 목록에서 확인
+          </Link>{" "}
           <Link href="/customers/new" className={EMPTY_LINK_CLASS}>
             고객 등록하기
           </Link>
@@ -182,7 +194,7 @@ export function CandidatePicker({
           const target = selected.find((item) => String(item.propertyId) === id);
           if (target) onToggle(target);
         }}
-        emptyGuide="임시저장 매물은 후보에서 제외됩니다. 매물 목록에서 주소와 담당자를 확인하고 활성 등록해 주세요."
+        emptyGuide="임시저장 매물은 후보에서 제외됩니다. 매물 목록에서 주소와 담당자를 확인하고 활성 등록해 주세요. 이미 가져왔거나 등록한 매물을 다시 등록하면 중복됩니다."
         listNotice={isFull ? `후보는 최대 ${max}개까지 고를 수 있습니다.` : undefined}
         listPosition={inlineList ? "inline" : "popover"}
         error={error}

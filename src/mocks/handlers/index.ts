@@ -20,6 +20,7 @@ import { visitRequestHandlers } from "./visit-request";
 import { visitApproverHandlers } from "./visit-approver";
 import { visitReviewHandlers } from "./visit-review";
 import { workHandlers } from "./work";
+import { workSharingHandlers } from "./work-sharing";
 import { contractHandlers } from "./contract";
 import { contractExtraHandlers } from "./contract-extra";
 import { opsSessionHandlers } from "./ops-session";
@@ -70,6 +71,7 @@ export const handlers = [
   ...visitContactHandlers,
   ...visitReviewHandlers,
   ...workHandlers,
+  ...workSharingHandlers,
   ...contractHandlers,
   ...contractExtraHandlers,
   ...opsSessionHandlers,

@@ -25,7 +25,7 @@ function History({ items }: { items: ConditionHistory["items"] }) {
     <ul className="flex flex-col gap-2">
       {items.map((item) => (
         <li
-          key={item.conditionId}
+          key={item.versionNo}
           className="flex flex-wrap items-center gap-2 rounded-control bg-surface px-4 py-3 text-caption text-ink-2"
         >
           <span className="font-semibold text-ink">{item.versionNo}번 버전</span>
