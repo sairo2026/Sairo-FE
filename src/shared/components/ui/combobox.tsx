@@ -235,7 +235,11 @@ export function Combobox({
             role="listbox"
             aria-label={listLabel}
             aria-multiselectable={multiple ? true : undefined}
-            className="flex max-h-72 flex-col overflow-y-auto py-1"
+            className={cn(
+              "flex max-h-72 flex-col overflow-y-auto",
+              // 보조 줄이 있으면 두 줄이 한 후보라는 것이 보이도록 후보 사이를 선으로 나눈다.
+              options.some((option) => option.description) ? "divide-y divide-line" : "py-1",
+            )}
           >
             {options.map((option) => {
               const isActive = option.id === activeId;
