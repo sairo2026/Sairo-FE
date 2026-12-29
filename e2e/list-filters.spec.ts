@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { settle, useMockOfficeRole, useMockWorkFeatures } from "./support/app";
+import { settle, urlSearchText, useMockOfficeRole, useMockWorkFeatures } from "./support/app";
 import { fixMockClock } from "./support/scenario";
 
 test.beforeEach(async ({ page }) => {
@@ -56,7 +56,7 @@ for (const width of [390, 1440]) {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
     await hidden.getByRole("button", { name: /병합 선택에서 빼기$/ }).click();
     await expect(hidden).toHaveCount(0);
-    expect(decodeURIComponent(page.url())).not.toContain("성북");
+    expect(urlSearchText(page)).not.toContain("성북");
 
     await rows.first().getByRole("link", { name: "김수요" }).click();
     await expect(page).toHaveURL(/\/customers\/\d+/);
@@ -73,11 +73,16 @@ for (const width of [390, 1440]) {
     await page.goto("/tasks");
     await settle(page);
     await page.getByRole("button", { name: "상세 조건 열기" }).click();
-    await page.getByLabel("업무 검색").fill("없는 업무");
+    await page.getByLabel("순서", { exact: true }).selectOption("dueDate,desc");
     await page.getByRole("button", { name: "조건 적용" }).click();
+    const search = page.getByRole("searchbox", { name: "업무 검색" });
+    await search.fill("없는 업무");
     await expect(page.getByText(/조건에 맞는 업무가 없습니다/)).toBeVisible();
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+    // 상세 조건을 지워도 검색어는 남고, 검색어까지 지우면 처음 목록으로 돌아간다.
     await page.getByRole("button", { name: "상세 조건 지우기" }).click();
+    await expect(page.getByText(/검색어와 맞는 업무가 없습니다/)).toBeVisible();
+    await search.fill("");
     await expect(page.getByRole("button", { name: /업무 방문 안내 문자 확인 열기/ })).toBeVisible();
   });
 }

@@ -1,9 +1,8 @@
 import { TASK_SOURCE_LABEL } from "./labels";
 
-/** 업무 목록의 상세 조건. 빈 값은 조건 없음이다. */
+/** 업무 목록의 상세 조건. 빈 값은 조건 없음이다. 제목·메모 검색은 목록 위의 검색창에서 한다. */
 export type TaskFilterValues = {
   source: string;
-  q: string;
   dueFrom: string;
   dueTo: string;
   sort: string;
@@ -11,7 +10,6 @@ export type TaskFilterValues = {
 
 export const EMPTY_TASK_FILTER: TaskFilterValues = {
   source: "",
-  q: "",
   dueFrom: "",
   dueTo: "",
   sort: "",
@@ -30,15 +28,14 @@ export function readTaskFilter(values: TaskFilterValues): TaskFilterValues {
     DATE_PATTERN.test(value) && !Number.isNaN(Date.parse(value)) ? value : "";
   return {
     source: Object.hasOwn(TASK_SOURCE_LABEL, values.source) ? values.source : "",
-    q: values.q,
     dueFrom: date(values.dueFrom),
     dueTo: date(values.dueTo),
     sort: TASK_SORT_OPTIONS.some((item) => item.value === values.sort) ? values.sort : "",
   };
 }
 
-export function countTaskFilter({ source, q, dueFrom, dueTo, sort }: TaskFilterValues): number {
-  return [source, q, dueFrom || dueTo, sort].filter((value) => value !== "").length;
+export function countTaskFilter({ source, dueFrom, dueTo, sort }: TaskFilterValues): number {
+  return [source, dueFrom || dueTo, sort].filter((value) => value !== "").length;
 }
 
 /** 적용하기 전에 고칠 점. 없으면 undefined. */

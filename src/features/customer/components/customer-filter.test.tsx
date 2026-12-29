@@ -7,7 +7,11 @@ import { mockErrors } from "@/mocks/error-responses";
 import { resetMockCustomerState } from "@/mocks/handlers/customer";
 import { resetMockWorkFeatures, setMockWorkFeatures } from "@/mocks/handlers/work-features";
 import { server, startMockServer } from "@/mocks/server";
-import { trackHistoryReplace, visitTestUrl } from "@/shared/testing/navigation-search";
+import {
+  testUrlSearchText,
+  trackHistoryReplace,
+  visitTestUrl,
+} from "@/shared/testing/navigation-search";
 import { renderOffice } from "@/shared/testing/office-render";
 import type { CustomerFilterParams } from "../api/customer.api";
 import { CustomerListRoute } from "./customer-list-route";
@@ -142,7 +146,7 @@ describe("고객 목록 상세 조건", () => {
     expect(await screen.findByRole("link", { name: "김수요" })).not.toBeNull();
     expect(screen.queryByText(/^총 /)).toBeNull();
     expect(screen.getByLabelText("정렬")).toHaveProperty("disabled", true);
-    expect(decodeURIComponent(window.location.href)).not.toContain("성북");
+    expect(testUrlSearchText()).not.toContain("성북");
 
     await user.click(screen.getByRole("button", { name: "상세 조건 지우기" }));
     expect(await screen.findByRole("button", { name: "상세 조건 닫기" })).not.toBeNull();

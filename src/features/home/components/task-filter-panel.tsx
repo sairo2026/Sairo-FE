@@ -4,7 +4,6 @@ import { useState } from "react";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
 import { FilterPanel } from "@/shared/components/ui/filter-panel";
 import { SelectField } from "@/shared/components/ui/select-field";
-import { TextField } from "@/shared/components/ui/text-field";
 import { TASK_SOURCE_LABEL } from "../model/labels";
 import {
   EMPTY_TASK_FILTER,
@@ -14,7 +13,7 @@ import {
 } from "../model/task-filter";
 import type { TaskFilterValues } from "../model/task-filter";
 
-/** 구분·제목·예정일로 업무를 거르고 예정일 순서를 바꾼다. */
+/** 구분·예정일로 업무를 거르고 예정일 순서를 바꾼다. */
 export function TaskFilterPanel({
   applied,
   hidesContracts,
@@ -36,7 +35,7 @@ export function TaskFilterPanel({
       onApply={() => {
         const problem = taskFilterError(draft);
         setError(problem);
-        if (!problem) onApply({ ...draft, q: draft.q.trim() });
+        if (!problem) onApply(draft);
       }}
       onClear={() => {
         setDraft(EMPTY_TASK_FILTER);
@@ -54,13 +53,6 @@ export function TaskFilterPanel({
             .map(([value, label]) => ({ value, label })),
         ]}
         onValueChange={set("source")}
-      />
-      <TextField
-        label="업무 검색"
-        placeholder="제목 일부"
-        maxLength={100}
-        value={draft.q}
-        onValueChange={set("q")}
       />
       <SelectField
         label="순서"

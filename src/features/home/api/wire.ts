@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { HomeSummaryResponseSchema, TaskListResponseSchema } from "@/lib/api/contracts/work.schema";
+import { HomeSummaryResponseSchema } from "@/lib/api/contracts/work.schema";
+import { TaskListWithScopeResponseSchema } from "@/lib/api/contracts/work-sharing.schema";
 
 /** 후속업무의 contractId는 서버 배포 순서에 따라 빠진 응답이 올 수 있어 선택으로 받는다. */
 const FollowupTaskWireSchema = HomeSummaryResponseSchema.shape.openFollowupTasks.element.extend({
@@ -14,7 +15,7 @@ export const HomeSummaryWireSchema = HomeSummaryResponseSchema.extend({
 export type HomeSummary = z.infer<typeof HomeSummaryWireSchema>;
 
 /** 전체 건수를 세지 않는 업무 목록. 다음 쪽 cursor만 온다. */
-export const TaskSliceWireSchema = TaskListResponseSchema.pick({ items: true }).extend({
+export const TaskSliceWireSchema = TaskListWithScopeResponseSchema.pick({ items: true }).extend({
   nextCursor: z.string().min(1).nullish(),
   hasNext: z.boolean(),
 });

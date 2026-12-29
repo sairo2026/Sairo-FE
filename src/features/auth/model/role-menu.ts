@@ -46,9 +46,22 @@ export const OFFICE_MENU_CONFIG: readonly MenuSectionConfig[] = [
   {
     key: "customers",
     label: "고객 관리",
-    href: "/customers",
-    roles: OWNER_AND_AGENT,
-    matchPrefixes: ["/customers"],
+    tabs: [
+      {
+        key: "customer-list",
+        label: "고객",
+        href: "/customers",
+        roles: OWNER_AND_AGENT,
+        matchPrefixes: ["/customers"],
+      },
+      {
+        key: "shared-customers",
+        label: "공유받은 고객",
+        href: "/shared-customers",
+        roles: OWNER_AND_AGENT,
+        matchPrefixes: ["/shared-customers"],
+      },
+    ],
   },
   {
     key: "coordinations",
@@ -101,6 +114,13 @@ export const OFFICE_MENU_CONFIG: readonly MenuSectionConfig[] = [
         href: "/members",
         roles: ALL_ROLES,
         matchPrefixes: ["/members"],
+      },
+      {
+        key: "work-status",
+        label: "업무 현황",
+        href: "/work-status",
+        roles: OWNER_ONLY,
+        matchPrefixes: ["/work-status"],
       },
       {
         key: "office-info",

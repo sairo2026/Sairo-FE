@@ -3,7 +3,7 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { MembershipStatusResponseSchema } from "@/lib/api/contracts/office.schema";
-import type { TaskListResponse } from "@/lib/api/contracts/work.schema";
+import type { TaskWithScope } from "@/lib/api/contracts/work-sharing.schema";
 import { listCustomerSlice } from "@/features/customer/api/customer.api";
 import { customerKeys } from "@/features/customer/hooks/customer-queries";
 import { usePropertySlice } from "@/features/property/hooks/property-queries";
@@ -136,7 +136,7 @@ export function useTasks(params: TaskListParams, enabled = true) {
 }
 
 type TaskListPage = {
-  items: TaskListResponse["items"];
+  items: TaskWithScope[];
   /** 전체 건수. 상세 조건으로 거른 목록에는 오지 않는다. */
   totalElements?: number;
   hasNext?: boolean;
