@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useFocusTrapDialog } from "@/shared/hooks/use-focus-trap-dialog";
 import { useKeyboardOpen } from "@/shared/hooks/use-keyboard-open";
 import { cn } from "@/shared/lib/cn";
@@ -15,7 +15,12 @@ export type MobileTabBarProps = {
   activeKey: string | null;
   /** 결제 등 관리 화면부터 확인해야 하는 상태면 관리 메뉴를 펼쳐 둔다. */
   opensManage?: boolean;
+  /** 넓은 화면에서 대신 쓰는 메뉴의 id. 더보기를 연 채 화면이 넓어지면 초점을 이곳으로 옮긴다. */
+  wideMenuId?: string;
 };
+
+/** 왼쪽 메뉴로 바뀌는 너비. Tailwind의 lg와 같다. */
+const WIDE_QUERY = "(min-width: 64rem)";
 
 const ICON_PATHS: Record<string, string> = {
   home: "M3 11l9-8 9 8M5 9.5V21h14V9.5M10 21v-6h4v6",
@@ -58,10 +63,37 @@ export function MobileTabBar({
   manage,
   activeKey,
   opensManage = false,
+  wideMenuId,
 }: MobileTabBarProps) {
   const [isMoreOpen, setIsMoreOpen] = useState(false);
   const isKeyboardOpen = useKeyboardOpen();
   const closeMore = useCallback(() => setIsMoreOpen(false), []);
+  const closedByWidening = useRef(false);
+
+  // 넓은 화면에서는 CSS로 숨기기만 하면 보이지 않는 더보기가 키보드 초점을 계속 가둔다.
+  useEffect(() => {
+    if (!isMoreOpen || typeof window.matchMedia !== "function") return;
+    const wide = window.matchMedia(WIDE_QUERY);
+    const closeWhenWide = () => {
+      if (!wide.matches) return;
+      closedByWidening.current = true;
+      setIsMoreOpen(false);
+    };
+    wide.addEventListener("change", closeWhenWide);
+    return () => wide.removeEventListener("change", closeWhenWide);
+  }, [isMoreOpen]);
+
+  // 초점을 돌려받을 더보기 단추도 숨었으므로, 같은 역할을 하는 왼쪽 메뉴의 현재 항목으로 옮긴다.
+  useEffect(() => {
+    if (isMoreOpen || !closedByWidening.current) return;
+    closedByWidening.current = false;
+    const menu = wideMenuId ? document.getElementById(wideMenuId) : null;
+    const target =
+      menu?.querySelector<HTMLElement>('[aria-current="page"]') ??
+      menu?.querySelector<HTMLElement>("a[href]");
+    target?.focus();
+  }, [isMoreOpen, wideMenuId]);
+
   const isInMore = activeKey !== null && !tabs.some((tab) => tab.key === activeKey);
 
   return (

@@ -34,6 +34,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe("하단 탭", () => {
@@ -64,6 +65,48 @@ describe("하단 탭", () => {
     rerender(<MobileTabBar {...PROPS} opensManage />);
     fireEvent.click(screen.getByRole("button", { name: "더보기" }));
     expect(document.querySelector("details")?.open).toBe(true);
+  });
+
+  it("더보기를 연 채 화면이 넓어지면 닫고 초점을 왼쪽 메뉴의 현재 항목으로 옮긴다", () => {
+    const wide = Object.assign(new EventTarget(), { matches: false });
+    const matchMedia = vi.fn(() => wide);
+    vi.stubGlobal("matchMedia", matchMedia);
+    render(
+      <>
+        <nav id="wide-menu">
+          <a href="/home">홈 (오늘 할 일)</a>
+          <a href="/properties" aria-current="page">
+            매물 관리
+          </a>
+        </nav>
+        <MobileTabBar {...PROPS} wideMenuId="wide-menu" />
+      </>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "더보기" }));
+    expect(matchMedia).toHaveBeenCalledWith("(min-width: 64rem)");
+    act(() => {
+      wide.dispatchEvent(new Event("change"));
+    });
+    expect(screen.getByRole("dialog", { name: "더보기" })).toBeTruthy();
+
+    wide.matches = true;
+    act(() => {
+      wide.dispatchEvent(new Event("change"));
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("link", { name: "매물 관리" }));
+    // 초점 가두기가 풀렸으면 Tab과 Escape를 가로채지 않는다.
+    expect(fireEvent.keyDown(document, { key: "Tab" })).toBe(true);
+    expect(fireEvent.keyDown(document, { key: "Escape" })).toBe(true);
+  });
+
+  it("직접 닫으면 초점이 더보기 단추로 돌아간다", () => {
+    render(<MobileTabBar {...PROPS} />);
+    const more = screen.getByRole("button", { name: "더보기" });
+    more.focus();
+    fireEvent.click(more);
+    fireEvent.click(screen.getByRole("button", { name: "닫기" }));
+    expect(document.activeElement).toBe(more);
   });
 
   it("메뉴를 고르면 더보기를 닫는다", () => {
@@ -98,6 +141,28 @@ describe("화면 키보드", () => {
       vi.advanceTimersByTime(300);
     });
     expect(bar()).toBe("shown");
+  });
+
+  it.each([
+    ["가려진", 560, 600, 1],
+    ["이미 보이는", 200, 240, 0],
+  ])("키보드가 올라올 때 %s 입력란은 보이는 곳으로 옮긴다(%i~%i)", (_name, top, bottom, times) => {
+    renderWithField(<input aria-label="매물명" />);
+    const field = screen.getByLabelText("매물명");
+    const scrollIntoView = vi.fn();
+    field.scrollIntoView = scrollIntoView;
+    vi.spyOn(field, "getBoundingClientRect").mockReturnValue({
+      top,
+      bottom,
+      height: bottom - top,
+    } as DOMRect);
+    act(() => field.focus());
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    resizeTo(420);
+    act(() => {
+      vi.advanceTimersByTime(50);
+    });
+    expect(scrollIntoView).toHaveBeenCalledTimes(times);
   });
 
   it("입력란을 옮겨 다니는 동안에는 하단 탭이 깜박이지 않는다", () => {

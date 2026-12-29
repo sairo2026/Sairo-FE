@@ -47,8 +47,10 @@ export function getMobileMenu(
   const manage: MobileMenuItem[] = [];
 
   // 매물·고객 메뉴가 없는 중개보조원은 업무 목록을 하단에서 바로 연다.
-  if (role === "DEPUTY") tabs.splice(1, 0, { ...TASKS, label: "업무" });
-  else if (canOpen(TASKS.href)) work.push(TASKS);
+  if (canOpen(TASKS.href)) {
+    if (role === "DEPUTY") tabs.splice(1, 0, { ...TASKS, label: "업무" });
+    else work.push(TASKS);
+  }
 
   for (const item of menu) {
     if (MANAGE_SECTION_KEYS.has(item.key)) {

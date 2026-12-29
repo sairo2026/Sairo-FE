@@ -71,6 +71,17 @@ describe("좁은 화면의 역할별 메뉴", () => {
     expect(labels(menu.manage)).toEqual(["구성원"]);
   });
 
+  it.each<[AccessCondition, boolean]>([
+    ["ACTIVE", true],
+    ["PAYMENT_OVERDUE", true],
+    ["VERIFIED_UNPAID", false],
+    ["AUTH_REVOKED", false],
+  ])("중개보조원의 업무 탭은 %s에서 열 수 있을 때만 보인다", (condition, isShown) => {
+    const menu = mobileMenu("DEPUTY", "/help", condition);
+    expect(keys(menu.tabs).includes("tasks")).toBe(isShown);
+    expect(keys(menu.work)).not.toContain("tasks");
+  });
+
   it("결제 전 대표의 더보기에는 지금 열 수 있는 화면만 나온다", () => {
     const menu = mobileMenu("OWNER", "/billing", "VERIFIED_UNPAID");
     expect(keys(menu.work)).toEqual(["help"]);

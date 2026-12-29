@@ -25,9 +25,21 @@ function opensKeyboard(element: Element | null): boolean {
   return element instanceof HTMLElement && element.isContentEditable;
 }
 
+/** 키보드가 올라오며 가려진 입력란을 보이는 곳으로 옮긴다. 이미 다 보이면 화면을 움직이지 않는다. */
+function revealFocusedField(viewport: VisualViewport | null) {
+  const field = document.activeElement;
+  if (!field || !opensKeyboard(field)) return;
+  const top = viewport?.offsetTop ?? 0;
+  const height = viewport?.height ?? window.innerHeight;
+  const rect = field.getBoundingClientRect();
+  if (rect.top >= top && rect.bottom <= top + height) return;
+  field.scrollIntoView({ block: rect.height > height ? "start" : "center" });
+}
+
 /**
  * 화면 키보드가 올라와 있는지 알려 준다. 입력란에 초점이 있으면서 보이는 높이가 크게 줄었을 때만 참이다.
  * 브라우저가 화면 위에 키보드를 겹치는 경우와 앱이 웹 화면 자체를 줄이는 경우를 모두 다룬다.
+ * 키보드가 올라오는 동안 입력 중인 칸이 가려지면 보이는 곳으로 옮긴다.
  */
 export function useKeyboardOpen(): boolean {
   const [isOpen, setIsOpen] = useState(false);
@@ -40,6 +52,8 @@ export function useKeyboardOpen(): boolean {
     const fullHeights = new Map<number, number>();
     let closeTimer: number | undefined;
     let isShown = false;
+    let lastHeight = visibleHeight();
+    let revealFrame = 0;
 
     const update = () => {
       const width = window.innerWidth;
@@ -47,8 +61,15 @@ export function useKeyboardOpen(): boolean {
       const full = Math.max(fullHeights.get(width) ?? 0, height, window.innerHeight);
       fullHeights.set(width, full);
       const next = full - height >= KEYBOARD_MIN_HEIGHT && opensKeyboard(document.activeElement);
+      const isShrinking = height < lastHeight - 1;
+      lastHeight = height;
       window.clearTimeout(closeTimer);
       if (next) {
+        // 사용자가 직접 스크롤한 위치는 건드리지 않도록 화면이 줄어드는 순간에만 맞춘다.
+        if (isShrinking) {
+          window.cancelAnimationFrame(revealFrame);
+          revealFrame = window.requestAnimationFrame(() => revealFocusedField(viewport));
+        }
         isShown = true;
         setIsOpen(true);
       } else if (isShown) {
@@ -66,6 +87,7 @@ export function useKeyboardOpen(): boolean {
     document.addEventListener("focusout", update);
     return () => {
       window.clearTimeout(closeTimer);
+      window.cancelAnimationFrame(revealFrame);
       viewport?.removeEventListener("resize", update);
       window.removeEventListener("resize", update);
       document.removeEventListener("focusin", update);

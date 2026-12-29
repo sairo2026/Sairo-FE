@@ -11,6 +11,8 @@ import { MobileTabBar, type MobileTabBarProps } from "./mobile-tab-bar";
 
 type LayoutProps = { children: ReactNode };
 
+const OFFICE_MENU_ID = "office-main-menu";
+
 /** 고객용 사이트: 로그인 없이 링크로 여는 공개 화면. 하단에는 공개 사업자 정보 영역을 둔다. */
 export function CustomerSiteLayout({ children, footer }: LayoutProps & { footer?: ReactNode }) {
   return (
@@ -120,6 +122,7 @@ export function OfficeLayout({
             <BrandLogo className="w-28" />
           </Link>
           <nav
+            id={OFFICE_MENU_ID}
             aria-label="주요 메뉴"
             className={cn(
               "flex gap-5 overflow-x-auto lg:flex-col lg:gap-3",
@@ -153,7 +156,7 @@ export function OfficeLayout({
           </main>
         </div>
         <WindowScrollHint className="lg:left-[220px]" />
-        {mobileNav ? <MobileTabBar {...mobileNav} /> : null}
+        {mobileNav ? <MobileTabBar {...mobileNav} wideMenuId={OFFICE_MENU_ID} /> : null}
       </div>
     </ToastProvider>
   );

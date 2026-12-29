@@ -62,16 +62,41 @@ test("입력 중 키보드가 올라오면 하단 탭이 사라지고 입력란�
   await useMockOfficeRole(page, "OWNER");
   await page.goto("/properties/new");
   await settle(page);
-  const name = page.getByRole("textbox", { name: /^매물명/ });
-  await name.focus();
+  // 키보드에 가려질 자리에 있는 입력란으로 확인한다. 직접 스크롤하지 않아도 화면이 드러내야 한다.
+  const field = page.getByRole("textbox").last();
+  await field.focus();
+  await expect(field).toBeFocused();
+  const fieldBottom = await field.evaluate((element) => {
+    window.scrollBy(0, element.getBoundingClientRect().bottom - 600);
+    return element.getBoundingClientRect().bottom;
+  });
+  expect(fieldBottom).toBeGreaterThan(420);
   await expect(bottomMenu(page)).toBeVisible();
   // 앱과 일부 브라우저는 키보드 높이만큼 웹 화면을 줄인다.
   await page.setViewportSize({ width: 390, height: 420 });
   await expect(bottomMenu(page)).toBeHidden();
-  await name.scrollIntoViewIfNeeded();
-  await expect(name).toBeInViewport({ ratio: 1 });
+  await expect(field).toBeFocused();
+  await expect(field).toBeInViewport({ ratio: 1 });
   await page.setViewportSize({ width: 390, height: 740 });
   await expect(bottomMenu(page)).toBeVisible();
+});
+
+test("더보기를 연 채 화면이 넓어지면 닫히고 왼쪽 메뉴에서 이어서 조작한다", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 740 });
+  await useMockOfficeRole(page, "OWNER");
+  await page.goto("/properties");
+  await settle(page);
+  await bottomMenu(page)
+    .getByRole("button", { name: /더보기/ })
+    .click();
+  await expect(page.getByRole("dialog", { name: "더보기" })).toBeVisible();
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(page.locator('[role="dialog"]')).toHaveCount(0);
+  const mainMenu = page.getByRole("navigation", { name: "주요 메뉴" });
+  await expect(mainMenu.getByRole("link", { name: "매물 관리" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(mainMenu.getByRole("link", { name: "고객 관리" })).toBeFocused();
 });
 
 test("화면 끝의 내용이 하단 탭에 가려지지 않고 넓은 화면에는 하단 탭이 없다", async ({ page }) => {
