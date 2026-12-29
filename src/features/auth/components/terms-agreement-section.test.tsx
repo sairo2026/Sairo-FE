@@ -240,6 +240,25 @@ describe("서버가 처리방침 1.2.1을 고지로 등록한 뒤의 가입 화�
     },
   );
 
+  it.each([
+    ["1.1.3", "/legal/previous/privacy/1.1.3"],
+    ["1.2", "/legal/policies/PRIVACY/1.2"],
+    ["1.2.1", "/legal/policies/PRIVACY/1.2.1"],
+  ])("서버가 %s를 주면 전문도 그 버전으로 연다", async (version, fullPath) => {
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <TermsAgreementSection items={catalog(version)} selection={{}} onChange={() => {}} />
+      </QueryClientProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: /개인정보처리방침 전문 보기/ }));
+    const dialog = await screen.findByRole("dialog");
+    const shown = [...(dialog.textContent ?? "").matchAll(/시행 버전 (\d+(?:\.\d+)*)/g)];
+    expect(shown[0]?.[1]).toBe(version);
+    expect(dialog.querySelector(`a[href="${fullPath}"]`)).not.toBeNull();
+  });
+
   it("이 앱에 본문이 없는 처리방침 버전이면 지금처럼 가입을 막는다", () => {
     expect(areRequiredTermsAgreed(catalog("1.2.2"), { TOS: true })).toBe(false);
   });
