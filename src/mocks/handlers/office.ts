@@ -10,6 +10,7 @@ import type {
   OfficeSearchResponse,
   OwnerTransferCurrentResponse,
 } from "@/lib/api/contracts/office.schema";
+import type { MembershipDetailWithIdentity } from "@/lib/api/contracts/member-legal-identity.schema";
 import { isContactNumber, trimContactNumber } from "@/shared/lib/format";
 import { errorResponse, mockErrors } from "../error-responses";
 import { getMockAuthContext, setMockAuthContext } from "./auth";
@@ -54,7 +55,7 @@ type OfficeMockState = {
   quota: EmploymentRosterListResponse["quota"];
   transfer: OwnerTransferCurrentResponse | null;
   changeRequests: ChangeItem[];
-  detail: MembershipDetailResponse;
+  detail: MembershipDetailWithIdentity;
   /** 임대 만기 알림 시점. null이면 기본값(90·30·7일 전)을 쓴다. */
   expiryNoticeLeadDays: number[] | null;
   /** 시연 데이터 전용. 있으면 구성원마다 자기 상세를 돌려준다. */
@@ -174,6 +175,9 @@ function initialState(): OfficeMockState {
       billable: true,
       approvedAt: NOW,
       assignedCounts: { customers: 4, properties: 7, tasks: 2, contracts: 1, confirmedVisits: 3 },
+      legalIdentity: null,
+      legalIdentityConfirmedAt: null,
+      legalIdentityNeedsConfirmation: true,
       createdAt: NOW,
       updatedAt: NOW,
       version: 5,
