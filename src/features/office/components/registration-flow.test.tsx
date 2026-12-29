@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { mockErrors } from "@/mocks/error-responses";
 import { resetMockOfficeState, setMockOfficeState } from "@/mocks/handlers/office";
 import { server, startMockServer } from "@/mocks/server";
@@ -19,6 +19,8 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: navigation.push, replace: navigation.replace }),
   usePathname: () => "/office/start",
 }));
+
+const REVIEWING = { registrationId: 31, currentRevisionNo: 1, entityType: "INDIVIDUAL" } as const;
 
 let stopServer: () => void;
 
@@ -519,30 +521,93 @@ describe("심사 상태", () => {
     expect(await screen.findByText(/^서류를 확인하고 있습니다\./)).not.toBeNull();
   });
 
-  it("심사 중에는 확인을 먼저 두고, 심사 결과를 화면이 스스로 다시 읽어 보여준다", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      const registration = {
-        registrationId: 31,
-        currentRevisionNo: 1,
-        entityType: "INDIVIDUAL" as const,
-      };
-      setMockOfficeState({ registration: { ...registration, status: "PENDING_REVIEW" } });
-      renderOffice(<OfficeReviewScreen />);
-      const confirm = await screen.findByRole("button", { name: "확인" });
-      const withdraw = screen.getByRole("button", { name: "신청 철회" });
-      expect(
-        confirm.compareDocumentPosition(withdraw) & Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
-      expect(screen.getByText(/심사 결과는 이 화면에 표시됩니다/)).not.toBeNull();
-      setMockOfficeState({ registration: { ...registration, status: "SUPPLEMENT_REQUESTED" } });
-      await vi.advanceTimersByTimeAsync(31_000);
-      await waitFor(() =>
-        expect(screen.queryByText(/심사 결과는 이 화면에 표시됩니다/)).toBeNull(),
-      );
-    } finally {
+  it("심사 중에는 확인을 신청 철회보다 먼저 둔다", async () => {
+    setMockOfficeState({ registration: { ...REVIEWING, status: "PENDING_REVIEW" } });
+    renderOffice(<OfficeReviewScreen />);
+    const confirm = await screen.findByRole("button", { name: "확인" });
+    const withdraw = screen.getByRole("button", { name: "신청 철회" });
+    expect(
+      confirm.compareDocumentPosition(withdraw) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.getByText(/심사 결과는 이 화면에 표시됩니다/)).not.toBeNull();
+  });
+
+  describe("심사 상태 자동 조회", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+    });
+    afterEach(() => {
+      cleanup();
       vi.useRealTimers();
+    });
+
+    async function openPendingReview() {
+      setMockOfficeState({ registration: { ...REVIEWING, status: "PENDING_REVIEW" } });
+      renderOffice(<OfficeReviewScreen />);
+      await screen.findByRole("button", { name: "확인" });
     }
+
+    const advance = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+
+    it("보완 요청으로 바뀌면 새로 고치지 않아도 재제출 화면을 보여준다", async () => {
+      await openPendingReview();
+      setMockOfficeState({ registration: { ...REVIEWING, status: "SUPPLEMENT_REQUESTED" } });
+      await advance(31_000);
+      expect(await screen.findByRole("button", { name: "보완 서류 재제출" })).not.toBeNull();
+    });
+
+    it("조회가 일시적으로 실패해도 멈추지 않고, 복구되면 바뀐 결과를 보여준다", async () => {
+      await openPendingReview();
+      let failed = 0;
+      server.use(
+        http.get("/api/office-registrations/me", () => {
+          failed += 1;
+          return mockErrors.server();
+        }),
+      );
+      await advance(45_000);
+      expect(await screen.findByText(/최신 내용을 불러오지 못했습니다/)).not.toBeNull();
+      expect(failed).toBeGreaterThan(0);
+      server.resetHandlers();
+      setMockOfficeState({ registration: { ...REVIEWING, status: "SUPPLEMENT_REQUESTED" } });
+      await advance(31_000);
+      expect(await screen.findByRole("button", { name: "보완 서류 재제출" })).not.toBeNull();
+    });
+
+    it("서버가 기다리라고 한 시간에는 다시 조회하지 않고, 지나면 이어서 조회한다", async () => {
+      await openPendingReview();
+      let requests = 0;
+      server.use(
+        http.get("/api/office-registrations/me", () => {
+          requests += 1;
+          return mockErrors.rateLimited(120);
+        }),
+      );
+      await advance(31_000);
+      await waitFor(() => expect(requests).toBe(1));
+      expect(await screen.findByText(/최신 내용을 불러오지 못했습니다/)).not.toBeNull();
+      await advance(100_000);
+      expect(requests).toBe(1);
+      server.resetHandlers();
+      setMockOfficeState({ registration: { ...REVIEWING, status: "SUPPLEMENT_REQUESTED" } });
+      await advance(25_000);
+      expect(await screen.findByRole("button", { name: "보완 서류 재제출" })).not.toBeNull();
+    });
+
+    it("권한이 회수되면 자동 조회를 멈춘다", async () => {
+      await openPendingReview();
+      let requests = 0;
+      server.use(
+        http.get("/api/office-registrations/me", () => {
+          requests += 1;
+          return mockErrors.forbidden();
+        }),
+      );
+      await advance(31_000);
+      await waitFor(() => expect(requests).toBe(1));
+      await advance(90_000);
+      expect(requests).toBe(1);
+    });
   });
 
   it("심사 진행 중 설명은 예상 소요 시간까지 보이고 나머지는 자세히 보기에 접는다", async () => {
