@@ -62,6 +62,7 @@ export function MemberLegalIdentityCard({ detail }: { detail: MembershipDetailWi
   const { isReadOnly } = useOfficeAccess();
   const [choice, setChoice] = useState<LegalIdentity | "">("");
   const [isConfirmed, setIsConfirmed] = useState(false);
+  const [seenVersion, setSeenVersion] = useState(detail.version);
   const [notice, setNotice] = useState<string>();
   const saving = useRef(false);
 
@@ -90,6 +91,17 @@ export function MemberLegalIdentityCard({ detail }: { detail: MembershipDetailWi
   const options = CHOICES.filter(
     (value) => value !== recorded && (value !== "UNCONFIRMED" || isRecorded),
   ).map((value) => ({ value, label: IDENTITY_LABEL[value] }));
+
+  // 다시 읽은 정보가 바뀌었으면 앞서 한 확인은 쓰지 않는다. 결과를 모르던 저장이 실제로 됐을 때를 포함한다.
+  if (seenVersion !== detail.version) {
+    setSeenVersion(detail.version);
+    setIsConfirmed(false);
+  }
+  // 선택지에서 사라진 값이 남으면 화면에 보이지 않는 값으로 저장될 수 있다.
+  if (choice !== "" && !options.some((option) => option.value === choice)) {
+    setChoice("");
+    setIsConfirmed(false);
+  }
 
   function submit() {
     if (choice === "" || !isConfirmed || mismatch || !canRecord || saving.current) return;

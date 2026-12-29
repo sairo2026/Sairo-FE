@@ -770,6 +770,54 @@ describe("고객 공개 링크 화면", () => {
     expect(screen.getByRole("button", { name: "10분" }).getAttribute("aria-pressed")).toBe("true");
   });
 
+  it("5분 경계로 제출해 둔 시간은 넓히지 않고 이어서 고쳐 다시 제출한다", async () => {
+    setMockVisitFollowState({
+      customerSubmitted: [
+        { startsAt: "2026-11-19T10:05:00+09:00", endsAt: "2026-11-19T10:50:00+09:00" },
+      ],
+    });
+    const user = userEvent.setup();
+    renderLink();
+    expect(await screen.findByText(/11월 19일 10:05~10:50/)).not.toBeNull();
+    expect(screen.getByRole("button", { name: "10:00" }).getAttribute("aria-pressed")).toBe(
+      "mixed",
+    );
+    await user.click(screen.getByRole("button", { name: "10:50" }));
+    expect(screen.getByText(/11월 19일 10:05~11:00/)).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "가능한 시간 수정 제출" }));
+    expect(await screen.findByText("가능한 시간을 제출했습니다.")).not.toBeNull();
+    const [slot, ...rest] = getMockVisitFollowState().customerSubmitted;
+    expect(rest).toHaveLength(0);
+    expect(Date.parse(slot?.startsAt ?? "")).toBe(Date.parse("2026-11-19T10:05:00+09:00"));
+    expect(Date.parse(slot?.endsAt ?? "")).toBe(Date.parse("2026-11-19T11:00:00+09:00"));
+  });
+
+  it("제출해 둔 시간의 앞부분이 지났으면 지난 칸만 해제하고 나머지를 다시 제출한다", async () => {
+    vi.setSystemTime(new Date("2026-11-19T10:15:00+09:00"));
+    setMockVisitFollowState({
+      customerSubmitted: [
+        { startsAt: "2026-11-19T10:05:00+09:00", endsAt: "2026-11-19T10:50:00+09:00" },
+      ],
+    });
+    const user = userEvent.setup();
+    renderLink();
+    const first = await screen.findByRole<HTMLButtonElement>("button", { name: "10:00" });
+    await user.click(screen.getByRole("button", { name: "가능한 시간 수정 제출" }));
+    expect(await screen.findByText("지난 시간은 보낼 수 없습니다.")).not.toBeNull();
+    // 일부만 고른 지난 칸은 채우지 않고 해제하며, 해제한 뒤에는 다시 고를 수 없다.
+    expect(first.getAttribute("aria-pressed")).toBe("mixed");
+    await user.click(first);
+    expect(first.getAttribute("aria-pressed")).toBe("false");
+    expect(first.disabled).toBe(true);
+    await user.click(screen.getByRole("button", { name: "10:10" }));
+    expect(screen.getByText(/11월 19일 10:20~10:50/)).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "가능한 시간 수정 제출" }));
+    expect(await screen.findByText("가능한 시간을 제출했습니다.")).not.toBeNull();
+    const [slot, ...rest] = getMockVisitFollowState().customerSubmitted;
+    expect(rest).toHaveLength(0);
+    expect(Date.parse(slot?.startsAt ?? "")).toBe(Date.parse("2026-11-19T10:20:00+09:00"));
+  });
+
   it("방문에 짧은 시간대만 고르면 이어서 고르도록 알린다", async () => {
     const user = userEvent.setup();
     renderLink();

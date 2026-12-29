@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http } from "msw";
+import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { MembershipDetailWithIdentity } from "@/lib/api/contracts/member-legal-identity.schema";
 import { errorResponse } from "@/mocks/error-responses";
@@ -117,7 +117,41 @@ describe("구성원 법적 신분 확인", () => {
     );
   });
 
-  it("읽기 전용이거나 정지된 직원이면 기록만 보이고, 기록을 모르는 서버와 대표에게는 숨긴다", async () => {
+  it("저장된 뒤 응답만 잃으면 저장된 기록을 보여 주고 앞선 선택과 확인을 비운다", async () => {
+    let requests = 0;
+    server.use(
+      http.put(RECORD_PATH, () => {
+        requests += 1;
+        setDetail({
+          legalIdentity: "NOT_ASSISTANT",
+          legalIdentityConfirmedAt: "2026-11-10T09:00:00+09:00",
+          legalIdentityNeedsConfirmation: false,
+          version: getMockOfficeState().detail.version + 1,
+        });
+        return HttpResponse.error();
+      }),
+    );
+    const user = userEvent.setup();
+    await openCard();
+    await choose(user, "중개보조원 아님");
+    await user.click(screen.getByLabelText("대표인 제가 직접 확인한 내용입니다."));
+    await user.click(save());
+    await waitFor(() => expect(screen.queryByText("확인 필요")).toBeNull());
+    expect(screen.getByRole("alert")).not.toBeNull();
+    const select = screen.getByLabelText<HTMLSelectElement>("확인한 법적 신분");
+    await waitFor(() => expect(select.disabled).toBe(false));
+    expect(select.value).toBe("");
+    // 보이지 않는 값을 다시 확인해 저장할 길이 없어야 한다.
+    expect(screen.queryByLabelText("대표인 제가 직접 확인한 내용입니다.")).toBeNull();
+    expect((save() as HTMLButtonElement).disabled).toBe(true);
+    await choose(user, "아직 확인하지 못함");
+    expect(
+      screen.getByLabelText<HTMLInputElement>("대표인 제가 직접 확인한 내용입니다.").checked,
+    ).toBe(false);
+    expect(requests).toBe(1);
+  });
+
+  it("읽기 전용이거나 정지된 직원이면 기록만 보이고, 기록을 모르는 서버에서는 숨긴다", async () => {
     await openCard(true);
     expect(screen.queryByRole("button", { name: "확인 내용 저장" })).toBeNull();
     cleanup();
@@ -128,6 +162,15 @@ describe("구성원 법적 신분 확인", () => {
     setDetail({ status: "APPROVED", legalIdentityNeedsConfirmation: undefined });
     renderOffice(<MemberDetailScreen membershipId={2} />, { role: "OWNER" });
     expect(await screen.findByText("구성원 정보")).not.toBeNull();
+    expect(screen.queryByText("법적 신분 확인")).toBeNull();
+  });
+
+  it("대상이 대표이면 서버가 확인이 필요하다고 해도 카드를 숨긴다", async () => {
+    setDetail({ role: "OWNER", status: "APPROVED", legalIdentityNeedsConfirmation: true });
+    renderOffice(<MemberDetailScreen membershipId={2} />, { role: "OWNER" });
+    expect(await screen.findByText("구성원 정보")).not.toBeNull();
+    // 대표 대상에는 담당 업무 인계도 없다. 실제로 대표의 상세를 보고 있는지 함께 확인한다.
+    expect(screen.queryByText("넘어갈 담당 업무")).toBeNull();
     expect(screen.queryByText("법적 신분 확인")).toBeNull();
   });
 });
