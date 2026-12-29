@@ -75,10 +75,9 @@ export function useRegistrationActions(registrationId: number) {
         post("reject", OpsRegistrationRejectResponseSchema, { reason }),
       onSuccess: refresh,
     }),
-    evidenceUrl: useMutation({
-      mutationFn: (evidenceType: string) =>
-        post("evidence/download-url", EvidenceDownloadUrlResponseSchema, { evidenceType }),
-    }),
+    // 서명된 주소가 요청 캐시에 남지 않도록 useMutation을 쓰지 않는다.
+    requestEvidenceUrl: (evidenceType: string) =>
+      post("evidence/download-url", EvidenceDownloadUrlResponseSchema, { evidenceType }),
   };
 }
 

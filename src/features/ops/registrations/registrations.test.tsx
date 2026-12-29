@@ -9,6 +9,7 @@ import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import { resetMockRegistrations } from "@/mocks/handlers/ops-registrations";
 import { resetMockOpsSession } from "@/mocks/handlers/ops-session";
 import { server, startMockServer } from "@/mocks/server";
+import { setStepUpHandler } from "@/shared/api/auth-events";
 import { createQueryClient } from "@/shared/api/query-client";
 import { OpsSessionProvider } from "../model/ops-session";
 import type { OpsRole } from "../model/roles";
@@ -27,6 +28,7 @@ beforeAll(() => {
 });
 afterEach(() => {
   cleanup();
+  setStepUpHandler(null);
   server.resetHandlers();
   resetMockOpsSession();
   resetMockRegistrations();
@@ -302,6 +304,135 @@ describe("증빙 서류 받기", () => {
       "noopener,noreferrer",
     );
     expect(screen.queryByText(/files\.example\.test/)).toBeNull();
+  });
+
+  const EVIDENCE_PATH = "/api/ops/office-registrations/:id/evidence/download-url";
+  const LICENSE_URL = "https://files.example.test/evidence/101/BROKERAGE_LICENSE";
+  const openLink = () => screen.queryByRole("link", { name: /중개사무소 개설등록증 서류 열기/ });
+
+  /** 재인증 전에는 401로 거절하고, 재인증한 뒤에는 기존 모의 서버가 주소를 준다. */
+  function requireStepUp(confirm: () => Promise<boolean>) {
+    const calls = { rejected: 0, issued: 0 };
+    let isVerified = false;
+    server.use(
+      http.post(EVIDENCE_PATH, () => {
+        if (!isVerified) {
+          calls.rejected += 1;
+          return mockErrors.stepUpRequired();
+        }
+        calls.issued += 1;
+        return undefined;
+      }),
+    );
+    setStepUpHandler(async () => {
+      isVerified = await confirm();
+      return isVerified;
+    });
+    return calls;
+  }
+
+  function detailScreen(
+    client: ReturnType<typeof createQueryClient>,
+    registrationId: number,
+    operatorId = 1,
+  ) {
+    return (
+      <QueryClientProvider client={client}>
+        <OpsSessionProvider value={{ operatorId, name: "운영 김사이", roles: ["REVIEW"] }}>
+          <RegistrationDetailScreen registrationId={registrationId} />
+        </OpsSessionProvider>
+      </QueryClientProvider>
+    );
+  }
+
+  it("재인증을 거쳐 새 창이 막혀도 서류 열기 링크로 이어서 연다", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window, "open").mockReturnValue(null);
+    const calls = requireStepUp(async () => true);
+    renderOps(<RegistrationDetailScreen registrationId={101} />);
+    await screen.findByText("한강공인중개사사무소");
+    expect(openLink()).toBeNull();
+    await user.click(screen.getByRole("button", { name: "중개사무소 개설등록증 받기" }));
+    const link = await screen.findByRole("link", { name: /중개사무소 개설등록증 서류 열기/ });
+    expect(link.getAttribute("href")).toBe(LICENSE_URL);
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(screen.getByText(/새 창이 열리지 않았으면/)).toBeTruthy();
+    expect(calls).toEqual({ rejected: 1, issued: 1 });
+  });
+
+  it("재인증을 취소하면 주소를 받지 않고 링크도 만들지 않는다", async () => {
+    const user = userEvent.setup();
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    const calls = requireStepUp(async () => false);
+    renderOps(<RegistrationDetailScreen registrationId={101} />);
+    await screen.findByText("한강공인중개사사무소");
+    await user.click(screen.getByRole("button", { name: "중개사무소 개설등록증 받기" }));
+    expect(await screen.findByText(/본인 확인이 필요합니다/)).toBeTruthy();
+    expect(calls).toEqual({ rejected: 1, issued: 0 });
+    expect(open).not.toHaveBeenCalled();
+    expect(openLink()).toBeNull();
+  });
+
+  it.each([
+    ["다른 신청", 103, 1, "남산공인중개사"],
+    ["다른 운영자", 101, 2, "한강공인중개사사무소"],
+  ])("%s로 바뀌면 받은 링크를 비운다", async (_name, nextId, nextOperator, officeName) => {
+    const user = userEvent.setup();
+    vi.spyOn(window, "open").mockReturnValue(null);
+    const client = createQueryClient();
+    const view = render(detailScreen(client, 103));
+    // 두 신청을 모두 받아 둬, 불러오는 화면 없이 바로 바뀌는 경우를 확인한다.
+    await screen.findByText("남산공인중개사");
+    view.rerender(detailScreen(client, 101));
+    await screen.findByText("한강공인중개사사무소");
+    await user.click(screen.getByRole("button", { name: "중개사무소 개설등록증 받기" }));
+    await waitFor(() => expect(openLink()).not.toBeNull());
+    view.rerender(detailScreen(client, nextId, nextOperator));
+    expect(await screen.findByText(officeName)).toBeTruthy();
+    expect(openLink()).toBeNull();
+  });
+
+  it("재인증을 기다리는 사이 다른 신청으로 바뀌면 받은 주소를 열거나 보이지 않는다", async () => {
+    const user = userEvent.setup();
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    let confirm: (verified: boolean) => void = () => undefined;
+    const waiting = new Promise<boolean>((resolve) => {
+      confirm = resolve;
+    });
+    const calls = requireStepUp(() => waiting);
+    const client = createQueryClient();
+    const view = render(detailScreen(client, 101));
+    await screen.findByText("한강공인중개사사무소");
+    await user.click(screen.getByRole("button", { name: "중개사무소 개설등록증 받기" }));
+    await waitFor(() => expect(calls.rejected).toBe(1));
+    view.rerender(detailScreen(client, 103));
+    await screen.findByText("남산공인중개사");
+    confirm(true);
+    await waitFor(() => expect(calls.issued).toBe(1));
+    // 응답을 받은 뒤의 처리까지 끝나기를 기다린다.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(open).not.toHaveBeenCalled();
+    expect(openLink()).toBeNull();
+  });
+
+  it("주소의 유효 시간이 지나면 링크를 지운다", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window, "open").mockReturnValue(null);
+    server.use(
+      http.post(EVIDENCE_PATH, () =>
+        HttpResponse.json({
+          downloadUrl: LICENSE_URL,
+          expiresAt: new Date(Date.now() + 700).toISOString(),
+        }),
+      ),
+    );
+    renderOps(<RegistrationDetailScreen registrationId={101} />);
+    await screen.findByText("한강공인중개사사무소");
+    await user.click(screen.getByRole("button", { name: "중개사무소 개설등록증 받기" }));
+    await waitFor(() => expect(openLink()).not.toBeNull());
+    await waitFor(() => expect(openLink()).toBeNull(), { timeout: 3000 });
+    expect(screen.queryByText(/새 창이 열리지 않았으면/)).toBeNull();
   });
 
   it("보완 요청 상태에서도 받을 수 있다", async () => {
