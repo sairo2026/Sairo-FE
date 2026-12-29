@@ -229,7 +229,7 @@ export const ContractRevisionResponseSchema = z.object({
   reason: z.string(),
   effectiveAt: z.iso.datetime({ offset: true }),
   recordedAt: z.iso.datetime({ offset: true }),
-  recordedByMembershipId: z.number(),
+  recordedByMembershipId: z.number().nullish(),
   supersedesRevisionId: z.number(),
   officeId: z.number(),
 });
@@ -514,7 +514,7 @@ export const ContractRevisionListResponseSchema = z.object({
       }),
       effectiveAt: z.string(),
       recordedAt: z.string(),
-      recordedByMembershipId: z.number(),
+      recordedByMembershipId: z.number().nullish(),
       reason: z.string().nullable(),
       supersedesRevisionId: z.number().nullable(),
     }),

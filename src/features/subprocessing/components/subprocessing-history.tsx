@@ -5,7 +5,7 @@ import { TableScroll } from "@/shared/components/ui/table-scroll";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import { useSubprocessingEvents } from "../hooks/subprocessing-queries";
 import { EVENT_TYPE_LABEL, SUBPROCESSING_COPY as COPY } from "../model/copy";
-import { REQUIREMENT } from "../model/consent-model";
+import { requirementLabel } from "../model/consent-model";
 
 const HEADERS = ["일시", "항목", "구분", "처리자", "기준 버전"] as const;
 
@@ -38,14 +38,12 @@ export function SubprocessingHistory() {
               </tr>
             </thead>
             <tbody>
-              {query.data.items.map((event) => (
-                <tr key={event.id} className="border-b border-line text-ink">
+              {query.data.items.map((event, index) => (
+                <tr key={index} className="border-b border-line text-ink">
                   <td className="px-3 py-2 whitespace-nowrap">
                     {formatSeoulDateTime(event.recordedAt)}
                   </td>
-                  <td className="px-3 py-2">
-                    {event.requirementType === REQUIREMENT.required ? "필수" : "선택"}
-                  </td>
+                  <td className="px-3 py-2">{requirementLabel(event.requirementType)}</td>
                   <td className="px-3 py-2 font-semibold">
                     {EVENT_TYPE_LABEL[event.eventType] ?? "기록"}
                   </td>

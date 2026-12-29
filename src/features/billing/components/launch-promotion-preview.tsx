@@ -97,7 +97,7 @@ export function LaunchPromotionPreview({
         </>
       ) : shown ? null : (
         <p className="mt-1 break-keep text-caption text-ink-2">
-          출시 혜택의 상세 조건은 공개되는 대로 안내합니다.
+          지금 신청할 수 있는 혜택이 있으면 여기에 표시합니다.
         </p>
       )}
     </section>

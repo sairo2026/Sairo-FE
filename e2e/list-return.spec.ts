@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { settle, useMockBulkProperties, useMockOfficeRole } from "./support/app";
+import { settle, urlSearchText, useMockBulkProperties, useMockOfficeRole } from "./support/app";
+import { callMockApi, fixMockClock } from "./support/scenario";
 
 // 상세를 보고 뒤로 가면 목록의 조건·검색어·쪽이 그대로인지, 검색어가 주소에 남지 않는지 실제 화면 이동으로 확인한다.
 test("매물 목록: 자동 검색한 결과와 쪽을 뒤로 가기에서 되살리고 메뉴로 오면 처음부터 연다", async ({
@@ -18,7 +19,9 @@ test("매물 목록: 자동 검색한 결과와 쪽을 뒤로 가기에서 되�
   await page.getByRole("button", { name: "2쪽" }).click();
   await expect(page).toHaveURL(/[?&]page=2(&|$)/);
   await expect(page).toHaveURL(/sort=name/);
-  expect(decodeURIComponent(page.url())).not.toContain("검색 후보");
+  expect(urlSearchText(page)).not.toContain("후보");
+  const total = page.getByText(/^총 [\d,]+건$/);
+  await expect(total).toHaveText("총 60건");
   await settle(page);
   const firstName = await rows.first().getByRole("link").first().innerText();
 
@@ -30,16 +33,58 @@ test("매물 목록: 자동 검색한 결과와 쪽을 뒤로 가기에서 되�
   await expect(page.getByLabel("정렬", { exact: true })).toHaveValue("name,asc");
   await expect(rows.first().getByRole("link").first()).toHaveText(firstName);
   await expect(page).toHaveURL(/[?&]page=2(&|$)/);
+
+  // 메뉴로 다시 들어오면 검색어·정렬·쪽이 모두 처음 상태이고, 검색에 걸리지 않던 매물까지 센다.
+  await page
+    .getByRole("navigation", { name: "주요 메뉴" })
+    .getByRole("link", { name: "매물 관리" })
+    .click();
+  await expect(page).toHaveURL(/\/properties$/);
+  await expect(search).toHaveValue("");
+  await expect(page.getByLabel("정렬", { exact: true })).toHaveValue("");
+  await expect(page.getByRole("button", { name: "1쪽", exact: true })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(total).toBeVisible();
+  await expect(total).not.toHaveText("총 60건");
 });
 
 test("방문 조율 목록: 고른 상태를 뒤로 가기에서 되살린다", async ({ page }) => {
+  await fixMockClock(page);
   await useMockOfficeRole(page, "OWNER");
-  await page.goto("/coordinations?status=COORDINATABLE");
+  await page.goto("/properties");
   await settle(page);
+  // 상태가 다른 조율이 함께 있어야 필터가 풀린 것을 알아챈다. 새로고침하면 사라지므로 메뉴로 옮겨 간다.
+  const created = await callMockApi(page, "POST", "/api/visit-coordinations", {
+    customerId: 303,
+    candidatePropertyIds: [501],
+    periodStartDate: "2026-11-11",
+    periodEndDate: "2026-11-20",
+  });
+  expect(created.status).toBe(201);
+  await page
+    .getByRole("navigation", { name: "주요 메뉴" })
+    .getByRole("link", { name: "방문 조율" })
+    .click();
   const rows = page.getByRole("table", { name: "방문 조율 목록" }).locator("tbody tr");
+  const others = rows.filter({ hasNotText: "조율 가능" });
+  await expect(rows).toHaveCount(2);
+  await expect(others).toHaveCount(1);
+
+  const filter = page
+    .getByRole("group", { name: "상태별 건수" })
+    .getByRole("button", { name: /^조율 가능/ });
+  await filter.click();
+  await expect(page).toHaveURL(/\/coordinations\?status=COORDINATABLE$/);
+  await expect(rows).toHaveCount(1);
+  await expect(others).toHaveCount(0);
+
   await rows.first().getByRole("link").first().click();
   await expect(page).toHaveURL(/\/coordinations\/\d+/);
   await page.goBack();
   await expect(page).toHaveURL(/\/coordinations\?status=COORDINATABLE$/);
-  await expect(rows.first()).toBeVisible();
+  await expect(filter).toHaveAttribute("aria-pressed", "true");
+  await expect(rows).toHaveCount(1);
+  await expect(others).toHaveCount(0);
 });

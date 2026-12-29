@@ -81,7 +81,12 @@ export async function readActivation(
   }
 }
 
-export function activateProperties(batchId: number, items: ActivationInput[], confirm: boolean) {
+export function activateProperties(
+  batchId: number,
+  items: ActivationInput[],
+  confirm: boolean,
+  signal?: AbortSignal,
+) {
   const requested = new Map(items.map((item) => [item.propertyId, item.version]));
   if (!items.length || items.length > 100 || requested.size !== items.length) {
     throw new Error("invalid activation selection");
@@ -89,6 +94,7 @@ export function activateProperties(batchId: number, items: ActivationInput[], co
   return apiFetch(path(batchId), {
     method: "POST",
     body: { confirm, items },
+    signal,
     retry: false,
     cache: "no-store",
     schema: result.refine(

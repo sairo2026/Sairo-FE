@@ -110,6 +110,7 @@ export function CustomerListScreen({
   const [sort, setSort] = useState(() => readListSort(restored.sort));
   const [size, setSize] = useState<PageSize>(() => readPageSize(restored.size));
   // 검색을 바꾸거나 쪽을 넘겨도 고른 고객을 유지한다. 다른 쪽의 고객은 고를 때 본 버전을 그대로 쓴다.
+  // 뒤로 가기로 돌아와도 선택은 되살리지 않는다. 그 사이 목록이 바뀌었으면 병합 대상을 잘못 잡을 수 있다.
   const [selected, setSelected] = useState<readonly BulkTarget[]>([]);
   // 담당자를 바꿀 대상은 창을 연 순간의 고객으로 고정한다.
   const [assigning, setAssigning] = useState<readonly BulkTarget[] | null>(null);

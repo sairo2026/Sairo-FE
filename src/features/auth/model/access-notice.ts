@@ -120,8 +120,8 @@ export function describeAccess(context: AuthContextResponse): AccessNotice | nul
       return {
         title: "사무소 인증을 심사하고 있습니다",
         description: isOwner
-          ? "심사가 끝나면 알려 드립니다. 심사 중에는 인증 서류와 심사 상태 확인, 지원 문의, 탈퇴만 할 수 있고 업무 데이터는 사용할 수 없습니다."
-          : "사무소 인증 심사가 끝나면 업무 화면을 사용할 수 있습니다.",
+          ? "접수 후 2영업일 안에 결과를 안내하는 것을 목표로 합니다. 심사가 끝나면 이 화면이 자동으로 바뀝니다. 심사 중에는 인증 서류와 심사 상태 확인, 지원 문의, 탈퇴만 할 수 있고 업무 데이터는 사용할 수 없습니다."
+          : "사무소 인증 심사가 끝나고 대표가 이용을 시작하면 업무 화면을 사용할 수 있습니다.",
         details: describeRejection(context),
         actions: [
           ...(isOwner ? [{ label: "심사 상태 확인", href: AUTH_ROUTES.officeVerification }] : []),
