@@ -205,9 +205,25 @@ describe("일괄 작업이 없는 서버의 고객 담당자 변경", () => {
     renderOffice(<CustomerListScreen />, { role: "AGENT" });
     await pick(user, ["고객 1"]);
     const dialog = await openAssign(user);
-    server.use(http.post("/api/customers/slice", () => mockErrors.forbidden()));
+    let lists = 0;
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    server.use(
+      http.post("/api/customers/slice", async () => {
+        lists += 1;
+        await held;
+        return mockErrors.forbidden();
+      }),
+    );
     const submit = within(dialog).getByRole("button", { name: "담당자 변경" });
     await user.click(submit);
+    // 목록 응답이 늦는 동안에도 다시 보낼 수 없다.
+    await waitFor(() => expect(lists).toBeGreaterThan(0));
+    await delay(50);
+    expect(submit.getAttribute("aria-disabled")).toBe("true");
+    await user.click(submit);
+    expect(sent).toHaveLength(1);
+    answer();
     expect(await within(dialog).findByText(/지금은 처리할 수 없습니다/)).not.toBeNull();
     expect(within(dialog).getByText(/1명은 바뀌었는지 확인하지 못했습니다/)).not.toBeNull();
     expect(submit.getAttribute("aria-disabled")).toBe("true");
