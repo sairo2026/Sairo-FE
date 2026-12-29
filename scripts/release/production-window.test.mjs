@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
-import { checkProductionBuild } from "./production-build-gate.mjs";
+import { CLOCKS, checkProductionBuild } from "./production-build-gate.mjs";
 import {
   SWITCH_REQUIRED_MS,
   agreeOnTime,
@@ -113,7 +113,7 @@ describe("Vercel 운영 빌드 검사", () => {
     const urls = [];
     const fetchImpl = async (url) => {
       urls.push(url);
-      if (url.includes("vercel.com")) throw new Error("offline");
+      if (url === CLOCKS[1]) throw new Error("offline");
       return new Response(null, { headers: { date: new Date(night).toUTCString() } });
     };
     const result = await checkProductionBuild({ env: production, fetchImpl, now: () => night });
