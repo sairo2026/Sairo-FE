@@ -1,6 +1,7 @@
 "use client";
 
 import { WriteReview } from "@/shared/components/feedback/write-review";
+import { WorkHistory } from "@/shared/components/work-history";
 import { WorkShares } from "@/shared/components/work-shares";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -28,6 +29,8 @@ import { listTasks, createTask, deleteTask, updateTask } from "../api/home.api";
 import { homeKeys, useMyMembership } from "../hooks/home-queries";
 import { TASK_SOURCE_LABEL, TASK_STATUS_LABEL, isAutoTask } from "../model/labels";
 import { describeWorkError } from "../model/messages";
+import type { OpenTaskActions } from "../hooks/use-open-tasks";
+import type { OpenTaskAction } from "../model/open-task";
 import type { TaskReload } from "../model/task-reload";
 import {
   TASK_MEMO_LIMIT,
@@ -36,6 +39,7 @@ import {
   validateTaskForm,
 } from "../model/task-form";
 import type { TaskFormValues } from "../model/task-form";
+import { OpenTaskSection } from "./open-task-section";
 
 export type TaskItem = TaskListResponse["items"][number];
 
@@ -94,6 +98,9 @@ export type TaskDialogProps = {
    */
   onReload?: (taskId: number, knownVersion: number) => Promise<TaskReload>;
   onReassigned?: (change: TaskReassignment) => void;
+  /** 나눠 맡는 업무를 쓰는 화면에서만 준다. 동작을 고르면 부르는 쪽이 창을 닫고 처리한다. */
+  openTasks?: Pick<OpenTaskActions, "stateOf" | "actionsOf">;
+  onOpenTaskAction?: (action: OpenTaskAction, task: TaskItem) => void;
 };
 
 export function TaskDialog(props: TaskDialogProps) {
@@ -101,7 +108,14 @@ export function TaskDialog(props: TaskDialogProps) {
   return <TaskDialogBody key={props.task?.taskId ?? "new"} {...props} />;
 }
 
-function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: TaskDialogProps) {
+function TaskDialogBody({
+  task: initialTask,
+  onClose,
+  onReload,
+  onReassigned,
+  openTasks,
+  onOpenTaskAction,
+}: TaskDialogProps) {
   // 창이 열린 뒤에는 이 창이 업무를 쥔다. 밖에서 목록이 다시 받아져도 사용자 동작 없이 입력이 지워지지 않는다.
   const [task, setTask] = useState(initialTask);
   const deleteMessageId = useId();
@@ -394,6 +408,15 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
         {task && !auto && task.status === "TODO" ? (
           <WorkShares targetType="TASK" targetId={task.taskId} disabled={locked} />
         ) : null}
+        {task && openTasks ? (
+          <OpenTaskSection
+            task={task}
+            openTasks={openTasks}
+            isDirty={JSON.stringify(values) !== JSON.stringify(fromTask(task))}
+            disabled={locked}
+            onAction={(action) => onOpenTaskAction?.(action, task)}
+          />
+        ) : null}
         {formError ? <FormAlert>{formError}</FormAlert> : null}
         {isCreateUnconfirmed ? (
           <WriteReview
@@ -536,6 +559,7 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
           error={errors.memo}
           hint={`${TASK_MEMO_LIMIT}자까지 입력할 수 있습니다.`}
         />
+        {task && !auto ? <WorkHistory targetType="TASK" targetId={task.taskId} /> : null}
         {confirmDelete ? (
           <div
             ref={confirmDeleteRef}
