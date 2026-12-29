@@ -62,6 +62,14 @@ const ContractSchema = z.object({
   chargeEnabled: z.boolean(),
 });
 
+/** 정상 요금 첫 결제가 이 사무소에 열렸는지와 다음 단계. 이유와 할 일은 서버가 늘릴 수 있어 문자열로 받는다. */
+const GeneralFirstPaidSchema = z.object({
+  available: z.boolean(),
+  firstPaymentReady: z.boolean(),
+  reason: z.string().nullish(),
+  nextAction: z.string().nullish(),
+});
+
 const StatusSchema = z.object({
   enabled: z.boolean(),
   contract: ContractSchema.nullish(),
@@ -69,8 +77,11 @@ const StatusSchema = z.object({
   chargeEnabled: z.boolean(),
   // 확정할 내용은 없지만 가격·약관 개정으로 예전 견적이 낡아 새 견적이 필요한 상태.
   newQuoteRequired: z.boolean().nullish(),
+  // 이전 서버는 주지 않는다. 없으면 화면은 기존 안내를 그대로 쓴다.
+  generalFirstPaid: GeneralFirstPaidSchema.nullish(),
 });
 
+export type GeneralFirstPaid = z.infer<typeof GeneralFirstPaidSchema>;
 export type FlatRateContractStatus = z.infer<typeof StatusSchema>;
 export type FlatRateContractOffer = z.infer<typeof OfferSchema>;
 export type FlatRateContract = z.infer<typeof ContractSchema>;

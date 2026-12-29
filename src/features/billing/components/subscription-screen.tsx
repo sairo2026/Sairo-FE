@@ -9,6 +9,7 @@ import {
   useFlatRatePaidConversion,
   visiblePaidConversion,
 } from "./flat-rate-paid-conversion-card";
+import { flatRateContractKey } from "../api/flat-rate-contract.api";
 import { launchPaidPromotionKeys } from "../api/launch-paid-promotion.api";
 import {
   LaunchPaidPromotionCard,
@@ -19,6 +20,7 @@ import {
 } from "./launch-paid-promotion-card";
 import { PurchasePolicyLinks } from "./purchase-policy-links";
 import { CardRegistrationClosedNote } from "./card-registration-closed-note";
+import { GeneralFirstPaidGuide } from "./general-first-paid-guide";
 import { promotionDate, promotionEnd } from "./paid-promotion-summary";
 import { useEffect, useState } from "react";
 import { useOfficePayment } from "./use-office-payment";
@@ -64,6 +66,9 @@ import {
   useLaunchPromotion,
   useSubscription,
 } from "../hooks/billing-queries";
+import { useAcceptedQuoteId } from "../hooks/use-accepted-quote";
+import { useFlatRateContract } from "../hooks/use-flat-rate-contract";
+import { describeGeneralFirstPaid } from "../model/general-first-paid";
 import { amountWithSplitText, serverSplitOf, type AmountSplit } from "../model/amount-breakdown";
 import { SUBSCRIPTION_STATUS, labelOf, PLAN_LABEL } from "../model/labels";
 import { cardLabel } from "../model/card-issuer";
@@ -590,7 +595,8 @@ function SubscriptionActions({
   promotionHasPaymentStep: boolean;
   /** 출시 프로모션을 신청할 수 있다. 할인 없이 정상 요금으로 결제하지 않도록 아래 신청 카드 하나로 안내한다. */
   promotionApplicable: boolean;
-  paymentBlock: PaymentBlock;
+  /** 정상 요금 첫 결제 안내 카드가 이유와 다음 할 일을 이미 보이면 null이다. */
+  paymentBlock: PaymentBlock | null;
 }) {
   const queryClient = useQueryClient();
   const [dialog, setDialog] = useState<"pay" | "cancel" | "withdraw" | null>(null);
@@ -606,6 +612,7 @@ function SubscriptionActions({
       queryClient.invalidateQueries({ queryKey: billingKeys.seatCapacity }),
       // 결제 결과가 바뀌면 유료 이어가기 안내도 같은 기준으로 다시 읽는다.
       queryClient.invalidateQueries({ queryKey: flatRatePaidConversionKey }),
+      queryClient.invalidateQueries({ queryKey: flatRateContractKey }),
       // 운영자가 방금 개방한 프로모션도 '결제 조건 다시 확인'으로 나타나야 한다.
       queryClient.invalidateQueries({ queryKey: launchPaidPromotionKeys.all }),
     ]);
@@ -784,7 +791,8 @@ function SubscriptionActions({
       {status === "PRE_PAYMENT" &&
       !promotionFirstPayment &&
       !promotionApplicable &&
-      flatRatePayment === null ? (
+      flatRatePayment === null &&
+      paymentBlock ? (
         <PaymentBlockNote block={paymentBlock} />
       ) : null}
       {unpaidAmountMismatch && chargeAmount !== null && !isPaying && !verifying ? (
@@ -825,7 +833,8 @@ function SubscriptionActions({
         {status === "PRE_PAYMENT" &&
         !promotionFirstPayment &&
         !promotionApplicable &&
-        flatRatePayment === null ? (
+        flatRatePayment === null &&
+        paymentBlock ? (
           <Button variant="outlined" onClick={() => void refresh()}>
             {paymentBlock === "no-contract" ? "신청 가능 여부 다시 확인" : "결제 조건 다시 확인"}
           </Button>
@@ -1049,6 +1058,7 @@ function SubscriptionView({
   );
   // 유료 이어가기 계약이 있는 사무소는 이전 구매 동의 경로를 서버가 막는다. 안내와 링크를 이어가기 카드 하나로 모은다.
   const conversion = useFlatRatePaidConversion();
+  const acceptedQuoteId = useAcceptedQuoteId();
   const rate = conversion.data;
   // 이전 구매 동의 경로가 열려 있는지는 서버가 구독 조회로 알려 준다. 값이 없는 이전 서버에서는 이어가기 응답으로 가늠한다.
   const refundClosed = paidPromotion.data?.unavailableReason === "CLOSED_BY_REFUND";
@@ -1121,6 +1131,10 @@ function SubscriptionView({
     paidPromotion.data?.state === "ELIGIBLE" &&
     paidPromotion.data.enabled &&
     !refundClosed;
+  // 출시 프로모션을 신청할 수 있는 동안에는 묻지 않고, 마감되어 신청할 수 없게 되면 그때 서버에서 새로 읽는다.
+  const asksFirstPaid =
+    subscription.status === "PRE_PAYMENT" && paidPromotion.data !== undefined && !promotionEligible;
+  const firstPaid = useFlatRateContract(acceptedQuoteId, asksFirstPaid);
   const renewalConsentMissed =
     paidPromotion.data?.state === "NORMAL_BILLING" &&
     paidPromotion.data.schedule?.confirmed === true &&
@@ -1204,13 +1218,25 @@ function SubscriptionView({
       ? `무료 기간은 ${promotionEnd(schedule.freePeriodEndsAt)}까지이며, 정상 요금은 ${promotionDate(schedule.renewalConsentOpensAt)}부터 전환 동의가 필요합니다.`
       : null;
   const noContract = conversion.isSuccess && !refundClosed && !rate?.contractId;
-  const paymentBlock: PaymentBlock = conversion.isPending
-    ? "loading"
-    : conversion.isError
-      ? "error"
-      : noContract
-        ? "no-contract"
-        : "unverified";
+  // 정상 요금 첫 결제는 서버가 이 사무소의 단계를 알려 준다. 동의·결제 단계는 유료로 이어가기 카드가 이미 안내한다.
+  const firstPaidStatus = firstPaid.data?.generalFirstPaid;
+  const firstPaidGuide =
+    asksFirstPaid &&
+    promotionCheck === null &&
+    !refundClosed &&
+    (legacyClosed || firstPaidStatus?.available === true) &&
+    (visibleConversion === null || visibleConversion.state === "NOT_AVAILABLE")
+      ? describeGeneralFirstPaid(firstPaidStatus)
+      : null;
+  const paymentBlock: PaymentBlock | null = firstPaidGuide
+    ? null
+    : conversion.isPending || firstPaid.isLoading
+      ? "loading"
+      : conversion.isError
+        ? "error"
+        : noContract
+          ? "no-contract"
+          : "unverified";
   // 서버의 plan은 이용 인원으로 계산한 구간이지 사무소가 고른 요금제가 아니다.
   // 결제할 금액이 정해지지 않은 결제 전 사무소에는 고른 요금제처럼 보이지 않게 한다.
   const planUndecided = subscription.status === "PRE_PAYMENT" && chargeAmount === null;
@@ -1291,7 +1317,20 @@ function SubscriptionView({
         </div>
       </Card>
       <LaunchPaidPromotionCard subscription={subscription} />
-      {promotionEligible ? null : <FlatRatePaidConversionCard subscription={subscription} />}
+      {firstPaidGuide ? (
+        <GeneralFirstPaidGuide
+          guide={firstPaidGuide}
+          currentPath="/billing"
+          isRefreshing={firstPaid.isFetching}
+          onRecheck={() => {
+            void firstPaid.refetch();
+            void conversion.refetch();
+            void paidPromotion.refetch();
+          }}
+        />
+      ) : promotionEligible ? null : (
+        <FlatRatePaidConversionCard subscription={subscription} />
+      )}
       <LaunchPromotionStatus hideGeneralBenefit={hidesGeneralBenefit} />
       <UserSeatCapacity />
       <Card title="결제수단">

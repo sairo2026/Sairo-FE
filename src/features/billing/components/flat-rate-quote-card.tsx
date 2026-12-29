@@ -18,6 +18,7 @@ import { usePublicLaunchOffer } from "../hooks/billing-queries";
 import { serverSplitOf } from "../model/amount-breakdown";
 import { describeBillingError } from "../model/messages";
 import { PLAN_LABEL } from "../model/labels";
+import { firstPaidRefusalCopy } from "../model/general-first-paid";
 import { rememberAcceptedQuote } from "../hooks/use-accepted-quote";
 import {
   flatRateWriteKey,
@@ -95,7 +96,7 @@ export function FlatRateQuoteCard() {
     !quoteMismatch &&
     offer.isSuccess &&
     !offer.isFetching &&
-    offer.data.quoteAcceptanceEnabled &&
+    // 수락 가능 여부는 사무소마다 다르다. 공개 응답의 값은 전체 공개 여부라 사무소별로 열린 견적을 막지 않게 한다.
     quote?.acceptanceEnabled &&
     !quote.acceptedAt &&
     termsUrl,
@@ -133,7 +134,8 @@ export function FlatRateQuoteCard() {
         </div>
         {failure ? (
           <FormAlert variant="notice">
-            {describeBillingError(failure, "견적을 처리하지 못했습니다.")}
+            {firstPaidRefusalCopy(failure) ??
+              describeBillingError(failure, "견적을 처리하지 못했습니다.")}
           </FormAlert>
         ) : null}
         {quoteMismatch ? (
@@ -176,6 +178,9 @@ export function FlatRateQuoteCard() {
                 </div>
                 <LaunchTrialApplication key={quote.quoteId} quoteId={quote.quoteId} />
               </>
+            ) : null}
+            {!quote.acceptedAt && !quote.acceptanceEnabled ? (
+              <MutedNote>금액을 확인하는 견적입니다. 지금은 수락할 수 없습니다.</MutedNote>
             ) : null}
             {canAccept ? (
               <>
