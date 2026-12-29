@@ -122,6 +122,9 @@ function processItem(body: JobBody, item: JobItem): Pick<JobItem, "result" | "re
   return { result: "SUCCEEDED", reason: null };
 }
 
+/** 다시 시도는 충돌 항목을 처리하지 않고, 작업을 만들 때 본 버전도 바꾸지 않는다. */
+const canRetry = (item: JobItem) => item.result === "FAILED" && item.reason !== "VERSION_CONFLICT";
+
 const isActive = (job: Job) => job.status === "PENDING" || job.status === "RUNNING";
 
 function advance(job: Job): void {
@@ -151,7 +154,7 @@ function toResponse(job: Job) {
     unprocessed,
     failureReason: null,
     cancellable: isActive(job),
-    retryable: job.status === "COMPLETED" && count("FAILED") > 0,
+    retryable: job.status === "COMPLETED" && job.items.some(canRetry),
     managingMembershipId: job.body.managingMembershipId ?? null,
     categoryId: job.body.categoryId ?? null,
     sourceBatchId: null,
@@ -265,7 +268,8 @@ export const bulkJobHandlers = [
           name: (isCustomer ? findCustomer(item.id) : findProperty(item.id))?.name ?? null,
           result: item.result,
           reason: item.reason,
-          version: item.version,
+          version:
+            (isCustomer ? findCustomer(item.id) : findProperty(item.id))?.version ?? item.version,
         })),
         nextCursor: found.length > size ? String(page.at(-1)?.itemNo) : null,
       });
@@ -283,17 +287,9 @@ export const bulkJobHandlers = [
 
   http.post("/api/bulk-jobs/:jobId/retry", ({ params }) =>
     withJob(params.jobId, (job) => {
-      const failed = job.items.filter((item) => item.result === "FAILED");
+      const failed = job.items.filter(canRetry);
       if (job.status !== "COMPLETED" || failed.length === 0) return conflict();
-      const isCustomer = isCustomerKind(job.body.kind);
-      for (const item of failed) {
-        const latest = isCustomer ? findCustomer(item.id) : findProperty(item.id);
-        Object.assign(item, {
-          result: "PENDING",
-          reason: null,
-          version: latest?.version ?? item.version,
-        });
-      }
+      for (const item of failed) Object.assign(item, { result: "PENDING", reason: null });
       job.status = "PENDING";
       job.finishedAt = null;
       return HttpResponse.json(toResponse(job));

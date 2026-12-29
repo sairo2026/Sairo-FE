@@ -392,16 +392,18 @@ export function CustomerListScreen({
           </div>
           {canManage && !archived ? (
             <div className="flex flex-wrap items-center gap-3">
-              {selected.length > 0 ? (
-                <>
-                  <span className="text-caption text-ink-2">
-                    {selected.length.toLocaleString("ko-KR")}명 선택
-                  </span>
-                  <Button variant="ghost" size="sm" onClick={() => setSelected([])}>
-                    선택 해제
-                  </Button>
-                </>
-              ) : null}
+              {/* 고르는 순간 줄이 늘어 목록이 밀리지 않게 아무도 고르지 않았을 때도 자리를 둔다. */}
+              <span className="text-caption text-ink-2">
+                {selected.length.toLocaleString("ko-KR")}명 선택
+              </span>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={selected.length === 0}
+                onClick={() => setSelected([])}
+              >
+                선택 해제
+              </Button>
               <Button
                 variant="ghost"
                 size="sm"

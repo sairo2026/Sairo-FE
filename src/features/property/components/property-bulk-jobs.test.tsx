@@ -71,7 +71,7 @@ const count = (label: string) =>
     ?.textContent;
 
 describe("매물 일괄 작업", () => {
-  it("주소가 없는 매물 수를 먼저 알리고, 실패한 매물을 고친 뒤 다시 시도한다", async () => {
+  it("주소가 없는 매물 수를 먼저 알리고, 고친 매물은 지금 내용을 확인한 뒤 새 작업으로 처리한다", async () => {
     setMockBulkJobsEnabled(true);
     setMockPropertyState({
       properties: [draft(1), draft(2), draft(3, { address: null }), draft(4)],
@@ -91,18 +91,93 @@ describe("매물 일괄 작업", () => {
     expect([count("변경"), count("실패")]).toEqual(["3건", "1건"]);
     const link = await within(screen.getByRole("dialog")).findByRole("link", { name: "임시 3" });
     expect(link.getAttribute("href")).toBe("/properties/3");
-    expect(screen.getByText(/주소를 입력한 뒤 다시 시도/)).not.toBeNull();
+    expect(screen.getByText(/주소를 입력한 뒤 목록에서 다시 처리/)).not.toBeNull();
 
     setMockPropertyState({
       properties: getMockPropertyState().properties.map((item) =>
-        item.propertyId === 3 ? { ...item, address: "서울특별시 종로구 시험로 1" } : item,
+        item.propertyId === 3
+          ? { ...item, address: "서울특별시 종로구 시험로 1", version: 9 }
+          : item,
       ),
     });
-    await user.click(screen.getByRole("button", { name: "남은 1건 다시 시도" }));
-    await waitFor(() => expect(count("변경")).toBe("4건"), SLOW);
-    expect(screen.queryByText("처리하지 못한 항목")).toBeNull();
+    // 서버는 작업을 만들 때의 버전을 지키므로 고친 매물은 충돌로 남고, 충돌만 남으면 다시 시도할 수 없다.
+    await user.click(screen.getByRole("button", { name: "남은 항목 다시 시도" }));
+    await user.click(await screen.findByRole("button", { name: "지금 내용 확인" }, SLOW));
+    expect(await screen.findByText(/지금 내용: 임시저장 .*시험로 1$/)).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "남은 항목 다시 시도" })).toBeNull();
+    await user.click(
+      screen.getByRole("checkbox", { name: "임시 3 확인했고 새 작업으로 바꿉니다" }),
+    );
+    await user.click(screen.getByRole("button", { name: "고른 1건 새 작업으로 처리" }));
+    await screen.findByText(/고른 항목을 새 작업으로 처리합니다/);
+    await waitFor(() => expect(count("변경")).toBe("1건"), SLOW);
+    expect(created).toHaveLength(2);
+    expect(created[1]?.body).toEqual({
+      kind: "PROPERTY_ACTIVATE",
+      selection: { type: "ITEMS", items: [{ id: 3, version: 9 }] },
+    });
+  }, 30_000);
+
+  it("충돌만 남으면 다시 시도를 보이지 않고, 지금 담당자를 보여 준 뒤 고른 매물만 새 작업으로 보낸다", async () => {
+    setMockBulkJobsEnabled(true);
+    setMockPropertyState({ properties: [draft(1), draft(2), draft(3)] });
+    const created = captureCreates((sent) => (sent === 2 ? mockErrors.server() : undefined));
+    const user = userEvent.setup();
+    renderOffice(<PropertyListScreen />, { role: "OWNER" });
+    for (const name of ["임시 1", "임시 2", "임시 3"]) {
+      await user.click(await screen.findByRole("checkbox", { name: `${name} 선택` }));
+    }
+    const dialog = await open(user, "담당자 변경");
+    await within(dialog).findByRole("option", { name: "김대표" });
+    await user.selectOptions(within(dialog).getByLabelText("새 담당자"), "김대표");
+    const start = await within(dialog).findByRole("button", { name: "3건 시작" });
+    // 창을 연 뒤 다른 사람이 세 매물을 모두 고쳤고, 그중 하나는 이미 같은 담당자다.
+    setMockPropertyState({
+      properties: getMockPropertyState().properties.map((item) => ({
+        ...item,
+        version: 5,
+        ...(item.propertyId === 3
+          ? { managingMembershipId: 1, managingMemberName: "김대표" }
+          : { managingMembershipId: 2, managingMemberName: "이중개" }),
+      })),
+    });
+    await user.click(start);
+    const review = await screen.findByRole("button", { name: "지금 내용 확인" }, SLOW);
+    expect(count("실패")).toBe("3건");
+    expect(screen.queryByRole("button", { name: "남은 항목 다시 시도" })).toBeNull();
+    await user.click(review);
+    expect(await screen.findAllByText(/지금 내용: .*담당 이중개/)).toHaveLength(2);
+    expect(screen.getByText("이미 이 담당자입니다.")).not.toBeNull();
+    expect(screen.getAllByRole("checkbox", { name: /확인했고 새 작업으로 바꿉니다/ })).toHaveLength(
+      2,
+    );
+    expect(await screen.findByText("새 담당자: 김대표")).not.toBeNull();
+    const none = screen.getByRole("button", { name: "고른 0건 새 작업으로 처리" });
+    expect(none.getAttribute("aria-disabled")).toBe("true");
+    await user.click(none);
     expect(created).toHaveLength(1);
-  }, 25_000);
+
+    await user.click(
+      screen.getByRole("checkbox", { name: "임시 1 확인했고 새 작업으로 바꿉니다" }),
+    );
+    const send = screen.getByRole("button", { name: "고른 1건 새 작업으로 처리" });
+    await user.click(send);
+    // 결과를 모르면 같은 키로 다시 보내 작업이 두 번 만들어지지 않게 한다.
+    expect(await screen.findByText(/두 번 만들어지지 않습니다/)).not.toBeNull();
+    await waitFor(() => expect(send.getAttribute("aria-disabled")).toBeNull());
+    await user.click(send);
+    await screen.findByText(/고른 항목을 새 작업으로 처리합니다/);
+    await waitFor(() => expect(count("변경")).toBe("1건"), SLOW);
+    expect(created[1]?.body).toEqual({
+      kind: "PROPERTY_ASSIGN",
+      selection: { type: "ITEMS", items: [{ id: 1, version: 5 }] },
+      managingMembershipId: 1,
+    });
+    expect(created[2]).toEqual(created[1]);
+    expect(getMockPropertyState().properties.map((item) => item.managingMembershipId)).toEqual([
+      1, 2, 1,
+    ]);
+  }, 30_000);
 
   it("창을 닫아도 최근 일괄 작업에서 이어 볼 수 있다", async () => {
     setMockBulkJobsEnabled(true);

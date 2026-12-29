@@ -31,14 +31,14 @@ const REASON_COPY: Record<string, string> = {
   ALREADY_ACTIVE: "이미 활성인 매물입니다.",
   ALREADY_ASSIGNED: "이미 담당자가 있습니다.",
   ALREADY_IN_CATEGORY: "이미 이 카테고리입니다.",
-  ADDRESS_REQUIRED: "주소가 없습니다. 매물에서 주소를 입력한 뒤 다시 시도해 주세요.",
+  ADDRESS_REQUIRED: "주소가 없습니다. 매물에서 주소를 입력한 뒤 목록에서 다시 처리해 주세요.",
   MANAGER_UNAVAILABLE:
-    "담당자가 없거나 지금 담당할 수 없는 구성원입니다. 담당자를 바꾼 뒤 다시 시도해 주세요.",
+    "담당자가 없거나 지금 담당할 수 없는 구성원입니다. 담당자를 바꾼 뒤 목록에서 다시 처리해 주세요.",
   VERSION_CONFLICT:
-    "작업을 시작한 뒤 다른 사용자가 수정했습니다. 내용을 확인한 뒤 다시 시도해 주세요.",
+    "확인한 뒤 내용이 수정됐습니다. 지금 내용을 확인한 뒤 새 작업으로 처리해 주세요.",
   RESOURCE_NOT_FOUND: "지워졌거나 찾을 수 없어 처리하지 않았습니다.",
-  PROPERTY_ARCHIVED: "보관된 매물입니다. 복원한 뒤 다시 시도해 주세요.",
-  CUSTOMER_ARCHIVED: "보관된 고객입니다. 복원한 뒤 다시 시도해 주세요.",
+  PROPERTY_ARCHIVED: "보관된 매물입니다. 복원한 뒤 목록에서 다시 처리해 주세요.",
+  CUSTOMER_ARCHIVED: "보관된 고객입니다. 복원한 뒤 목록에서 다시 처리해 주세요.",
   INVALID_TRANSITION:
     "다른 고객과 합쳐졌거나 지금은 바꿀 수 없는 상태입니다. 합친 뒤의 고객에서 바꿔 주세요.",
   INVALID_REQUEST: "저장된 내용 중 확인이 필요한 항목이 있습니다. 상세를 열어 확인해 주세요.",

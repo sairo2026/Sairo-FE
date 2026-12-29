@@ -17,6 +17,7 @@ import {
   describeBulkJobFailure,
   isActiveBulkJob,
 } from "./bulk-job-copy";
+import { BulkJobConflicts } from "./bulk-job-conflicts";
 import { cancelBulkJob, retryBulkJob } from "./bulk-jobs.api";
 import type { BulkJob, BulkJobItem } from "./bulk-jobs.api";
 import { bulkJobKeys, refreshBulkJobTargets, useBulkJob, useBulkJobItems } from "./use-bulk-jobs";
@@ -27,7 +28,39 @@ const TARGET_PATH: Record<string, string> = { PROPERTY: "/properties", CUSTOMER:
  * 일괄 작업 한 건의 진행 상황과 결과. 작업은 서버에서 처리되므로 이 화면을 닫아도 계속되고,
  * 같은 `jobId`로 다시 열면 이어서 볼 수 있다. 목록·가져오기 화면이 함께 쓴다.
  */
-export function BulkJobPanel({ jobId }: { jobId: number }) {
+export function BulkJobPanel({
+  jobId,
+  isBlocked = false,
+}: {
+  jobId: number;
+  /** 목록 조회가 거부된 동안에는 새 작업을 만들지 않는다. */
+  isBlocked?: boolean;
+}) {
+  // 수정된 항목을 새 작업으로 보내면 그 작업을 이어서 보여 준다.
+  const [nextId, setNextId] = useState<number | null>(null);
+  const shownId = nextId ?? jobId;
+  return (
+    <div className="flex flex-col gap-4">
+      {nextId !== null ? (
+        <FormNotice>
+          고른 항목을 새 작업으로 처리합니다. 앞선 작업은 목록의 ‘최근 일괄 작업’에서 볼 수
+          있습니다.
+        </FormNotice>
+      ) : null}
+      <JobView key={shownId} jobId={shownId} isBlocked={isBlocked} onResent={setNextId} />
+    </div>
+  );
+}
+
+function JobView({
+  jobId,
+  isBlocked,
+  onResent,
+}: {
+  jobId: number;
+  isBlocked: boolean;
+  onResent: (jobId: number) => void;
+}) {
   const client = useQueryClient();
   const { isReadOnly } = useOfficeAccess();
   const query = useBulkJob(jobId);
@@ -101,7 +134,6 @@ export function BulkJobPanel({ jobId }: { jobId: number }) {
   const unit = bulkJobUnit(job.kind);
   const isActive = isActiveBulkJob(job);
   const text = (count: number) => `${count.toLocaleString("ko-KR")}${unit}`;
-  const retryCount = job.failed + job.unprocessed;
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-2">
@@ -148,7 +180,7 @@ export function BulkJobPanel({ jobId }: { jobId: number }) {
         ))}
       </dl>
       {!isReadOnly && ((isActive && job.cancellable) || (!isActive && job.retryable)) ? (
-        <div>
+        <div className="flex flex-col items-start gap-2">
           <Button
             variant="outlined"
             size="sm"
@@ -156,31 +188,55 @@ export function BulkJobPanel({ jobId }: { jobId: number }) {
             guardDoubleClick
             onClick={() => send(isActive ? "cancel" : "retry")}
           >
-            {isActive ? "작업 취소" : `남은 ${text(retryCount)} 다시 시도`}
+            {isActive ? "작업 취소" : "남은 항목 다시 시도"}
           </Button>
+          {!isActive && job.failed > 0 ? (
+            <p className="text-caption">확인한 뒤 수정된 항목은 다시 시도에서 제외됩니다.</p>
+          ) : null}
         </div>
       ) : null}
-      {!isActive && job.failed > 0 ? <FailedItems job={job} /> : null}
+      {!isActive && job.failed > 0 ? (
+        <FailedItems job={job} isBlocked={isBlocked} onResent={onResent} />
+      ) : null}
     </div>
   );
 }
 
-function FailedItems({ job }: { job: BulkJob }) {
+function FailedItems({
+  job,
+  isBlocked,
+  onResent,
+}: {
+  job: BulkJob;
+  isBlocked: boolean;
+  onResent: (jobId: number) => void;
+}) {
   const query = useBulkJobItems(job, "FAILED", true);
   const items = query.data?.pages.flatMap((page) => page.items) ?? [];
+  const conflicts = items.filter((item) => item.reason === "VERSION_CONFLICT");
+  const others = items.filter((item) => item.reason !== "VERSION_CONFLICT");
   return (
     <section className="flex flex-col gap-3">
       <h3 className="font-semibold text-ink">처리하지 못한 항목</h3>
       {query.isPending ? <p role="status">처리하지 못한 항목을 불러오고 있습니다.</p> : null}
-      {items.length > 0 ? (
+      {others.length > 0 ? (
         <ul className="flex list-disc flex-col gap-2 pl-5" aria-label="처리하지 못한 항목">
-          {items.map((item) => (
+          {others.map((item) => (
             <li key={item.itemNo} className="break-words">
               <ItemName item={item} />
               <span className="block text-caption">{describeBulkItemReason(item.reason)}</span>
             </li>
           ))}
         </ul>
+      ) : null}
+      {conflicts.length > 0 ? (
+        <BulkJobConflicts
+          job={job}
+          items={conflicts}
+          isBlocked={isBlocked}
+          renderName={(item) => <ItemName item={item} />}
+          onResent={onResent}
+        />
       ) : null}
       {query.isError ? (
         <FormAlert>처리하지 못한 항목을 불러오지 못했습니다. 다시 불러와 주세요.</FormAlert>
