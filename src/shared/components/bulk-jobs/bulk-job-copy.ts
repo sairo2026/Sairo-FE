@@ -1,5 +1,5 @@
 import { ApiError } from "@/shared/api/api-error";
-import { describeAuthError, isApiCode } from "@/shared/lib/api-messages";
+import { describeAuthError } from "@/shared/lib/api-messages";
 import { isWriteOutcomeUnknown } from "@/shared/lib/write-outcome";
 import type { BulkJob } from "./bulk-jobs.api";
 
@@ -78,7 +78,7 @@ export function describeBulkJobError(error: unknown, fallback: string): string {
     return "요청이 처리됐는지 확인하지 못했습니다. 다시 눌러도 같은 작업이 두 번 만들어지지 않습니다.";
   }
   if (error instanceof ApiError) {
-    if (isApiCode(error, "IMPORT_MANAGED_BY_SUPPORT")) {
+    if (error.code === "IMPORT_MANAGED_BY_SUPPORT") {
       return "지금은 사이로 상담팀이 이 자료를 처리하고 있어 바꿀 수 없습니다.";
     }
     if (error.isRateLimited) {

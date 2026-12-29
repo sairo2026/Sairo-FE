@@ -47,6 +47,7 @@ import {
 } from "../model/labels";
 import { describePropertyError } from "../model/messages";
 import { OffersPanel } from "./offers-panel";
+import { RelatedCustomerContact } from "./related-customer-contact";
 
 const RELATED_ROW_CLASS =
   "flex min-h-8 items-center justify-between gap-3 rounded-control py-4 clickable-row";
@@ -258,6 +259,7 @@ function RelationPanel({ property }: { property: PropertyDetailResponse }) {
                   {formatSeoulDate(item.startDate)} ~{" "}
                   {item.endDate ? formatSeoulDate(item.endDate) : "현재"}
                 </span>
+                <RelatedCustomerContact customerId={item.customerId} name={item.customerName} />
               </li>
             ))}
           </ul>

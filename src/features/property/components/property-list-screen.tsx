@@ -5,6 +5,12 @@ import { useEffect, useLayoutEffect, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { ApiError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
+import { BulkJobDialog } from "@/shared/components/bulk-jobs/bulk-job-dialog";
+import type { BulkTarget } from "@/shared/components/bulk-jobs/bulk-job-dialog";
+import type { BulkJobKind } from "@/shared/components/bulk-jobs/bulk-jobs.api";
+import { ReassignDialog } from "@/shared/components/bulk-jobs/reassign-dialog";
+import { RecentBulkJobs } from "@/shared/components/bulk-jobs/recent-bulk-jobs";
+import { useRecentBulkJobs } from "@/shared/components/bulk-jobs/use-bulk-jobs";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { FormAlert } from "@/shared/components/feedback/form-frame";
 import { Badge, DDayTag, TradeTypeTag } from "@/shared/components/ui/badge";
@@ -126,6 +132,13 @@ export const PROPERTY_LIST_DEFAULTS: PropertyListState = {
   place: "",
 };
 
+const MOVE_IN_OPTIONS = [
+  { value: "", label: "전체" },
+  { value: "FIXED", label: "날짜 확정" },
+  { value: "NEGOTIABLE", label: "협의" },
+  { value: "UNKNOWN", label: "미확인" },
+];
+
 const MAN_WON = 10_000;
 
 const PRICE_BASIS_LABEL = { SALE: "매매가", JEONSE: "보증금", MONTHLY: "월세" } as const;
@@ -242,10 +255,23 @@ function rangeText(min: string, max: string, unit: string): string {
   return `${min.trim()}${min.trim() ? unit : ""}~${max.trim()}${max.trim() ? unit : ""}`;
 }
 
+function describeStageConditions(filters: Filters): string[] {
+  const moveIn = MOVE_IN_OPTIONS.find((item) => item.value === filters.moveInType);
+  return [
+    filters.registrationStage ? `등록 단계 ${labelOf(STAGE_LABEL, filters.registrationStage)}` : "",
+    filters.availableOnly ? "중개 가능한 거래만" : "",
+    filters.region.trim() ? `지역 ${filters.region.trim()}` : "",
+    filters.moveInType && moveIn ? `입주 조건 ${moveIn.label}` : "",
+    filters.moveInBy ? `입주 가능 기한 ${filters.moveInBy}` : "",
+  ];
+}
+
 /** 전체 결과를 처리하기 전에 어떤 조건의 결과인지 알려 준다. 조건을 걸지 않았으면 비어 있다. */
 function describeConditions(
   filters: Filters,
   names: { category?: string; manager?: string },
+  /** 등록 단계와 중개 가능 조건까지 적는다. 임시저장만 고르는 전체 활성 등록에서는 뺀다. */
+  withStage = false,
 ): string[] {
   const hasArea = filters.areaMin.trim() !== "" || filters.areaMax.trim() !== "";
   const hasPrice =
@@ -261,6 +287,7 @@ function describeConditions(
     hasPrice
       ? `${priceBasisLabel(filters.dealType)} ${rangeText(filters.priceMin, filters.priceMax, "만원")}`
       : "",
+    ...(withStage ? describeStageConditions(filters) : []),
   ].filter((text) => text !== "");
 }
 
@@ -269,6 +296,25 @@ type CollectRequest = {
   sort?: string;
   conditions: string[];
 };
+
+/** 서버의 일괄 작업으로 처리할 요청. 대상과 조건은 창을 연 순간의 것으로 고정한다. */
+type JobRequest = {
+  kind: BulkJobKind;
+  selected: BulkTarget[];
+  criteria: PropertyCountParams;
+  conditions: string[];
+};
+
+type ReassignRequest = {
+  selected: BulkTarget[];
+  reload: () => Promise<readonly BulkTarget[]>;
+};
+
+const toTarget = (row: Row): BulkTarget => ({
+  id: row.propertyId,
+  name: row.name,
+  version: row.version,
+});
 
 /** 처음·끝으로 이동할 때 선택한 항목을 비운다. 단추가 보이는 조건(구 서버 방어 등)은 그대로 둔다. */
 function pagingWithSelectionReset(
@@ -311,6 +357,9 @@ export function PropertyListScreen({
   );
   const [collecting, setCollecting] = useState<CollectRequest | null>(null);
   const [archiving, setArchiving] = useState<Row[] | null>(null);
+  const [job, setJob] = useState<JobRequest | null>(null);
+  const [reassigning, setReassigning] = useState<ReassignRequest | null>(null);
+  const categories = usePropertyCategories();
   // 목록 조회가 거부된 동안에는 열려 있는 확인 창에서 새 처리를 시작하지 못하게 한다.
   const [isBlocked, setIsBlocked] = useState(false);
   // 로그아웃했거나 다른 계정으로 바뀌면 이전 계정의 대상과 처리 결과를 비운다.
@@ -321,6 +370,8 @@ export function PropertyListScreen({
         setCollecting(null);
         setActivating(null);
         setArchiving(null);
+        setJob(null);
+        setReassigning(null);
       }),
     [],
   );
@@ -341,6 +392,8 @@ export function PropertyListScreen({
         onActivate={(targets) => setActivating({ targets, scope: { kind: "selection" } })}
         onActivateAll={setCollecting}
         onArchive={setArchiving}
+        onJob={setJob}
+        onReassign={setReassigning}
         onBlockedChange={setIsBlocked}
       />
       {collecting ? (
@@ -369,6 +422,31 @@ export function PropertyListScreen({
           }}
         />
       ) : null}
+      {job ? (
+        <BulkJobDialog
+          kind={job.kind}
+          selected={job.selected}
+          filter={{
+            selection: { type: "FILTER", property: job.criteria },
+            conditions: job.conditions,
+          }}
+          categories={categories.data?.items.filter((item) => item.active)}
+          onStarted={() => setSelectedIds(new Set())}
+          onClose={() => setJob(null)}
+        />
+      ) : null}
+      {reassigning ? (
+        <ReassignDialog
+          targetType="PROPERTY"
+          selected={reassigning.selected}
+          reload={reassigning.reload}
+          onClose={() => setReassigning(null)}
+          onDone={() => {
+            setReassigning(null);
+            setSelectedIds(new Set());
+          }}
+        />
+      ) : null}
       {archiving ? (
         <BulkArchiveDialog
           targets={archiving}
@@ -392,6 +470,8 @@ function PropertyListBody({
   onActivate,
   onActivateAll,
   onArchive,
+  onJob,
+  onReassign,
   onBlockedChange,
 }: Omit<ListReturnProps, "restored"> & {
   restored: PropertyListState;
@@ -400,13 +480,18 @@ function PropertyListBody({
   onActivate: (targets: Row[]) => void;
   onActivateAll: (request: CollectRequest) => void;
   onArchive: (targets: Row[]) => void;
+  onJob: (request: JobRequest) => void;
+  onReassign: (request: ReassignRequest) => void;
   onBlockedChange: (isBlocked: boolean) => void;
 }) {
   const [applied, setApplied] = useState<Filters>(() => restoreFilters(restored));
   const [draft, setDraft] = useState<Filters>(applied);
   const [size, setSize] = useState<PageSize>(() => readPageSize(restored.size));
   const [filterError, setFilterError] = useState<string>();
-  const { isReadOnly } = useOfficeAccess();
+  const { role, isReadOnly } = useOfficeAccess();
+  // 일괄 작업과 담당자 일괄 변경은 대표와 중개사만 할 수 있다.
+  const canManage = role === "OWNER" || role === "AGENT";
+  const bulkJobs = useRecentBulkJobs(canManage);
   const categories = usePropertyCategories();
   const members = useAssignableMembers();
   const countCriteria = toCountCriteria(applied);
@@ -503,6 +588,36 @@ function PropertyListBody({
     rows.length > 0 && rows.every((row) => selectedIds.has(String(row.propertyId)));
   const selectedRows = rows.filter((row) => selectedIds.has(String(row.propertyId)));
   const selectedDrafts = selectedRows.filter((row) => row.registrationStage === "DRAFT");
+  const cannotUseFilter = isReadOnly || query.isPlaceholderData || rows.length === 0;
+
+  function conditionTexts(withStage: boolean) {
+    return describeConditions(
+      applied,
+      {
+        category: categories.data?.items.find(
+          (item) => String(item.categoryId) === applied.categoryId,
+        )?.name,
+        manager: members.data?.find(
+          (item) => String(item.membershipId) === applied.managingMembershipId,
+        )?.displayName,
+      },
+      withStage,
+    );
+  }
+
+  function openJob(kind: BulkJobKind, targets: Row[]) {
+    onJob({
+      kind,
+      selected: targets.map(toTarget),
+      criteria: countCriteria,
+      conditions: conditionTexts(true),
+    });
+  }
+
+  async function reloadTargets() {
+    const latest = await query.refetch();
+    return latest.isSuccess ? latest.data.items.map(toTarget) : [];
+  }
 
   function toggleRow(id: string) {
     setSelectedIds((current) => {
@@ -641,6 +756,7 @@ function PropertyListBody({
           />
         </div>
         <SecondaryLink href="/properties/categories">카테고리 관리</SecondaryLink>
+        <RecentBulkJobs jobs={bulkJobs.jobs} />
       </div>
       <div className="flex flex-wrap items-center gap-x-8 gap-y-4">
         {canSelect ? (
@@ -671,28 +787,60 @@ function PropertyListBody({
             <Button
               variant="ghost"
               size="sm"
-              disabled={isReadOnly || selectedDrafts.length === 0}
-              onClick={() => onActivate(selectedDrafts)}
+              disabled={
+                bulkJobs.isAvailable
+                  ? cannotUseFilter || (!canActivateAll && selectedDrafts.length === 0)
+                  : isReadOnly || selectedDrafts.length === 0
+              }
+              onClick={() =>
+                bulkJobs.isAvailable
+                  ? openJob("PROPERTY_ACTIVATE", selectedDrafts)
+                  : onActivate(selectedDrafts)
+              }
             >
               활성 등록
             </Button>
-            {canActivateAll ? (
+            {bulkJobs.isAvailable ? (
+              <>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={cannotUseFilter}
+                  onClick={() => openJob("PROPERTY_ASSIGN", selectedRows)}
+                >
+                  담당자 변경
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={cannotUseFilter}
+                  onClick={() => openJob("PROPERTY_CATEGORY", selectedRows)}
+                >
+                  카테고리 변경
+                </Button>
+              </>
+            ) : canManage && !bulkJobs.isChecking ? (
               <Button
                 variant="ghost"
                 size="sm"
-                disabled={isReadOnly || query.isPlaceholderData || rows.length === 0}
+                disabled={isReadOnly || selectedRows.length === 0}
+                onClick={() =>
+                  onReassign({ selected: selectedRows.map(toTarget), reload: reloadTargets })
+                }
+              >
+                담당자 변경
+              </Button>
+            ) : null}
+            {canActivateAll && !bulkJobs.isAvailable ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={cannotUseFilter}
                 onClick={() =>
                   onActivateAll({
                     criteria: countCriteria,
                     sort: applied.sort || undefined,
-                    conditions: describeConditions(applied, {
-                      category: categories.data?.items.find(
-                        (item) => String(item.categoryId) === applied.categoryId,
-                      )?.name,
-                      manager: members.data?.find(
-                        (item) => String(item.membershipId) === applied.managingMembershipId,
-                      )?.displayName,
-                    }),
+                    conditions: conditionTexts(false),
                   })
                 }
               >
@@ -801,12 +949,7 @@ function PropertyListBody({
               label="입주 조건"
               size="compact"
               value={draft.moveInType}
-              options={[
-                { value: "", label: "전체" },
-                { value: "FIXED", label: "날짜 확정" },
-                { value: "NEGOTIABLE", label: "협의" },
-                { value: "UNKNOWN", label: "미확인" },
-              ]}
+              options={MOVE_IN_OPTIONS}
               onValueChange={(value) =>
                 setDraft((current) => ({
                   ...current,

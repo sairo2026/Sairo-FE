@@ -5,6 +5,11 @@ import { useEffect, useState } from "react";
 import type { CustomerListResponse } from "@/lib/api/contracts/customer.schema";
 import { ApiError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
+import { BulkJobDialog } from "@/shared/components/bulk-jobs/bulk-job-dialog";
+import type { BulkTarget } from "@/shared/components/bulk-jobs/bulk-job-dialog";
+import { ReassignDialog } from "@/shared/components/bulk-jobs/reassign-dialog";
+import { RecentBulkJobs } from "@/shared/components/bulk-jobs/recent-bulk-jobs";
+import { useRecentBulkJobs } from "@/shared/components/bulk-jobs/use-bulk-jobs";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { Badge } from "@/shared/components/ui/badge";
 import { CallLink } from "@/shared/components/ui/call-link";
@@ -19,10 +24,12 @@ import type { PageSize } from "@/shared/components/ui/data-table";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { SliceNotice } from "@/shared/components/ui/slice-notice";
 import { SearchField } from "@/shared/components/ui/search-field";
+import { Button } from "@/shared/components/ui/button";
 import { Checkbox, SelectField, Toggle } from "@/shared/components/ui/select-field";
 import { formatSeoulDate } from "@/shared/lib/format";
 import { useLaunchAvailability } from "@/shared/components/feedback/launch-availability";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { subscribeTabPrincipalEpoch } from "@/shared/session/session-principal";
 import { useExactCountJob } from "@/shared/hooks/use-exact-count-job";
 import { useSliceNavigation } from "@/shared/hooks/use-slice-navigation";
 import {
@@ -49,7 +56,14 @@ import { describeCustomerError } from "../model/messages";
 
 type Row = CustomerListResponse["items"][number];
 
-const MAX_MERGE_SELECTION = 2;
+/** 병합은 두 명을 골랐을 때만 할 수 있다. */
+const MERGE_SELECTION = 2;
+
+const toTarget = (row: Row): BulkTarget => ({
+  id: row.customerId,
+  name: row.name,
+  version: row.version,
+});
 
 /** 뒤로 가기로 되살리는 목록 상태 */
 export type CustomerListState = {
@@ -84,6 +98,9 @@ export function CustomerListScreen({
   const availability = useLaunchAvailability({ retryOnMount: false });
   const intakeClosed = availability.data?.customerIntake === false;
   const isOwner = role === "OWNER";
+  // 담당자 일괄 변경은 대표와 중개사만 할 수 있다.
+  const canManage = isOwner || role === "AGENT";
+  const bulkJobs = useRecentBulkJobs(canManage);
   const [draftKeyword, setDraftKeyword] = useState(restored.keyword);
   const [keyword, setKeyword] = useState(restored.keyword);
   const [roleFilter, setRoleFilter] = useState(() =>
@@ -92,7 +109,19 @@ export function CustomerListScreen({
   const [archived, setArchived] = useState(restored.archived);
   const [sort, setSort] = useState(() => readListSort(restored.sort));
   const [size, setSize] = useState<PageSize>(() => readPageSize(restored.size));
-  const [selected, setSelected] = useState<number[]>([]);
+  // 검색을 바꾸거나 쪽을 넘겨도 고른 고객을 유지한다. 다른 쪽의 고객은 고를 때 본 버전을 그대로 쓴다.
+  const [selected, setSelected] = useState<readonly BulkTarget[]>([]);
+  // 담당자를 바꿀 대상은 창을 연 순간의 고객으로 고정한다.
+  const [assigning, setAssigning] = useState<readonly BulkTarget[] | null>(null);
+  // 로그아웃했거나 다른 계정으로 바뀌면 이전 계정의 선택을 비운다.
+  useEffect(
+    () =>
+      subscribeTabPrincipalEpoch("member", () => {
+        setSelected([]);
+        setAssigning(null);
+      }),
+    [],
+  );
 
   const filters = {
     role: roleFilter || undefined,
@@ -147,16 +176,30 @@ export function CustomerListScreen({
     fallback: (criteria, signal) => countCustomers(criteria, signal),
   });
 
-  function toggleSelected(customerId: number) {
-    setSelected((current) => {
-      if (current.includes(customerId)) return current.filter((id) => id !== customerId);
-      if (current.length >= MAX_MERGE_SELECTION) return current;
-      return [...current, customerId];
-    });
+  const rows = queryData?.items ?? [];
+  const selectedIds = new Set(selected.map((item) => item.id));
+
+  function toggleSelected(row: Row) {
+    setSelected((current) =>
+      current.some((item) => item.id === row.customerId)
+        ? current.filter((item) => item.id !== row.customerId)
+        : [...current, toTarget(row)],
+    );
+  }
+
+  /** 지금 쪽에 보이는 고객은 화면에 있는 최신 버전을 쓴다. */
+  function openAssign() {
+    const visible = new Map(rows.map((row) => [row.customerId, toTarget(row)]));
+    setAssigning(selected.map((item) => visible.get(item.id) ?? item));
+  }
+
+  async function reloadTargets() {
+    const latest = await query.refetch();
+    return latest.isSuccess ? latest.data.items.map(toTarget) : [];
   }
 
   const columns = [
-    ...(isOwner
+    ...(canManage
       ? [
           {
             key: "select",
@@ -165,12 +208,9 @@ export function CustomerListScreen({
             render: (row: Row) => (
               <Checkbox
                 ariaLabel={`${row.name} 선택`}
-                checked={selected.includes(row.customerId)}
-                disabled={
-                  Boolean(row.deletedAt) ||
-                  (!selected.includes(row.customerId) && selected.length >= MAX_MERGE_SELECTION)
-                }
-                onCheckedChange={() => toggleSelected(row.customerId)}
+                checked={selectedIds.has(row.customerId)}
+                disabled={Boolean(row.deletedAt)}
+                onCheckedChange={() => toggleSelected(row)}
               />
             ),
           },
@@ -235,145 +275,212 @@ export function CustomerListScreen({
     { key: "updated", header: "수정일", render: (row: Row) => formatSeoulDate(row.updatedAt) },
   ];
 
+  // 목록을 다시 읽지 못해 오류 화면으로 바뀌어도 처리 결과가 사라지지 않게 두 화면의 같은 자리에 둔다.
+  const dialogs = (
+    <>
+      {assigning && bulkJobs.isAvailable ? (
+        <BulkJobDialog
+          kind="CUSTOMER_ASSIGN"
+          selected={assigning}
+          filter={{
+            selection: { type: "FILTER", customer: filters },
+            conditions: [
+              filters.keyword ? `검색어 ‘${filters.keyword}’` : "",
+              isCustomerRole(roleFilter) ? `역할 ${CUSTOMER_ROLE_LABEL[roleFilter]}` : "",
+            ].filter((text) => text !== ""),
+          }}
+          onStarted={() => setSelected([])}
+          onClose={() => setAssigning(null)}
+        />
+      ) : null}
+      {assigning && !bulkJobs.isAvailable ? (
+        <ReassignDialog
+          targetType="CUSTOMER"
+          selected={assigning}
+          reload={reloadTargets}
+          onClose={() => setAssigning(null)}
+          onDone={() => {
+            setAssigning(null);
+            setSelected([]);
+          }}
+        />
+      ) : null}
+    </>
+  );
+
   if (query.isError && query.error instanceof ApiError && [403, 429].includes(query.error.status)) {
     return (
-      <ErrorScreen
-        kind={toErrorScreenKind(query.error)}
-        error={query.error}
+      <>
+        <ErrorScreen
+          kind={toErrorScreenKind(query.error)}
+          error={query.error}
 
-        onRetry={() => void query.refetch()}
-      />
+          onRetry={() => void query.refetch()}
+        />
+        {dialogs}
+      </>
     );
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <PageHeader title="고객 관리" />
-      <div className="flex flex-wrap items-center gap-4">
-        <CreateLink href="/customers/new" isDisabled={isReadOnly}>
-          고객 등록
-        </CreateLink>
-        <div className="min-w-[260px] max-w-[856px] flex-1">
-          <SearchField
-            label="고객 검색"
-            placeholder="이름이나 연락처 일부를 입력해 주세요."
-            value={draftKeyword}
-            onValueChange={setDraftKeyword}
-            onSearch={() => {
-              setKeyword(draftKeyword);
-              slice.first();
-            }}
-            onAutoSearch={(value) => {
-              if (value.trim() === keyword.trim()) return;
-              setKeyword(value);
-              slice.first();
-            }}
-          />
-        </div>
-      </div>
-      <div className="flex flex-wrap items-center gap-x-8 gap-y-4">
-        <SelectField
-          layout="inline"
-          label="역할"
-          value={roleFilter}
-          options={[
-            { value: "", label: "전체" },
-            ...CUSTOMER_ROLES.map((value) => ({ value, label: CUSTOMER_ROLE_LABEL[value] })),
-          ]}
-          onValueChange={(value) => {
-            setRoleFilter(value);
-            slice.first();
-          }}
-        />
-        <SelectField
-          layout="inline"
-          label="정렬"
-          value={sort}
-          options={LIST_SORT_OPTIONS.map((item) => ({ value: item.value, label: item.label }))}
-          onValueChange={(value) => {
-            setSort(value);
-            slice.first();
-          }}
-        />
-        <div className="flex items-center gap-5 text-body font-semibold text-ink-2">
-          <span aria-hidden="true">보관 고객 보기</span>
-          <Toggle
-            label="보관 고객 보기"
-            checked={archived}
-            onCheckedChange={(value) => {
-              setArchived(value);
-              setSelected([]);
-              slice.first();
-            }}
-          />
-        </div>
-        {isOwner ? (
-          <div className="flex items-center gap-3">
-            {selected.length === MAX_MERGE_SELECTION ? (
-              <Link
-                href={`/customers/merge?primary=${selected[0]}&merged=${selected[1]}`}
-                className="inline-flex h-10 items-center rounded-control border border-primary bg-primary-soft px-4 text-caption font-semibold text-primary hover:bg-primary-line"
-              >
-                선택한 두 고객 병합
-              </Link>
-            ) : (
-              <span className="text-caption text-ink-2">
-                중복 등록된 고객은 두 명을 선택해 병합할 수 있습니다.
-              </span>
-            )}
-          </div>
-        ) : null}
-      </div>
-      <SliceNotice
-        message={slice.nav.notice}
-        onDismiss={slice.dismissNotice}
-        approximate={sliceApproximate(slice.nav)}
-      />
-      <DataTable
-        caption="고객 목록"
-        columns={columns}
-        rows={query.data?.items ?? []}
-        getRowId={(row) => String(row.customerId)}
-        getRowHref={(row) => `/customers/${row.customerId}`}
-        totalCount={sliceTotalCount(slice.nav, exactTotalCount(boundedCount, exactCount))}
-        hasNext={query.data?.hasNext ?? false}
-        countAction={
-          query.data ? (
-            <BoundedCountAction
-              bounded={boundedCount}
-              job={exactCount}
-              unit="명"
-              totalHidden={slice.nav.label.kind === "end"}
+    <>
+      <div className="flex flex-col gap-6">
+        <PageHeader title="고객 관리" />
+        <div className="flex flex-wrap items-center gap-4">
+          <CreateLink href="/customers/new" isDisabled={isReadOnly}>
+            고객 등록
+          </CreateLink>
+          <div className="min-w-[260px] max-w-[856px] flex-1">
+            <SearchField
+              label="고객 검색"
+              placeholder="이름이나 연락처 일부를 입력해 주세요."
+              value={draftKeyword}
+              onValueChange={setDraftKeyword}
+              onSearch={() => {
+                setKeyword(draftKeyword);
+                slice.first();
+              }}
+              onAutoSearch={(value) => {
+                if (value.trim() === keyword.trim()) return;
+                setKeyword(value);
+                slice.first();
+              }}
             />
-          ) : null
-        }
-        page={sliceNumber(slice.nav)}
-        pageSize={size}
-        onPageChange={(target) => sliceChangePage(slice, queryData, target)}
-        paging={slicePaging(
-          slice,
-          queryData,
-          sliceTotalCount(slice.nav, exactTotalCount(boundedCount, exactCount)),
-          size,
-        )}
-        onPageSizeChange={setSize}
-        isLoading={query.isPending}
-        errorMessage={
-          query.isError
-            ? describeCustomerError(query.error, "고객 목록을 불러오지 못했습니다.")
-            : undefined
-        }
-        onRetry={() => void query.refetch()}
-        emptyMessage={
-          archived
-            ? "보관된 고객이 없습니다."
-            : keyword.trim() !== "" || roleFilter !== ""
-              ? "조건에 맞는 고객이 없습니다. 검색어나 조건을 바꿔 주세요."
-              : intakeClosed
-                ? "등록된 고객이 없습니다. 지금은 고객 자료 등록이 열려 있지 않아 새로 등록할 수 없습니다."
-                : "등록된 고객이 없습니다. 고객 등록 버튼으로 첫 고객을 등록해 주세요."
-        }
-      />
-    </div>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-8 gap-y-4">
+          <SelectField
+            layout="inline"
+            label="역할"
+            value={roleFilter}
+            options={[
+              { value: "", label: "전체" },
+              ...CUSTOMER_ROLES.map((value) => ({ value, label: CUSTOMER_ROLE_LABEL[value] })),
+            ]}
+            onValueChange={(value) => {
+              setRoleFilter(value);
+              slice.first();
+            }}
+          />
+          <SelectField
+            layout="inline"
+            label="정렬"
+            value={sort}
+            options={LIST_SORT_OPTIONS.map((item) => ({ value: item.value, label: item.label }))}
+            onValueChange={(value) => {
+              setSort(value);
+              slice.first();
+            }}
+          />
+          <div className="flex items-center gap-5 text-body font-semibold text-ink-2">
+            <span aria-hidden="true">보관 고객 보기</span>
+            <Toggle
+              label="보관 고객 보기"
+              checked={archived}
+              onCheckedChange={(value) => {
+                setArchived(value);
+                setSelected([]);
+                slice.first();
+              }}
+            />
+          </div>
+          {canManage && !archived ? (
+            <div className="flex flex-wrap items-center gap-3">
+              {selected.length > 0 ? (
+                <>
+                  <span className="text-caption text-ink-2">
+                    {selected.length.toLocaleString("ko-KR")}명 선택
+                  </span>
+                  <Button variant="ghost" size="sm" onClick={() => setSelected([])}>
+                    선택 해제
+                  </Button>
+                </>
+              ) : null}
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={
+                  isReadOnly ||
+                  (bulkJobs.isAvailable
+                    ? query.isPlaceholderData || (rows.length === 0 && selected.length === 0)
+                    : bulkJobs.isChecking || selected.length === 0)
+                }
+                onClick={openAssign}
+              >
+                담당자 변경
+              </Button>
+            </div>
+          ) : null}
+          <RecentBulkJobs jobs={bulkJobs.jobs} />
+          {isOwner ? (
+            <div className="flex items-center gap-3">
+              {selected.length === MERGE_SELECTION ? (
+                <Link
+                  href={`/customers/merge?primary=${selected[0]?.id}&merged=${selected[1]?.id}`}
+                  className="inline-flex h-10 items-center rounded-control border border-primary bg-primary-soft px-4 text-caption font-semibold text-primary hover:bg-primary-line"
+                >
+                  선택한 두 고객 병합
+                </Link>
+              ) : (
+                <span className="text-caption text-ink-2">
+                  중복 등록된 고객은 두 명을 선택해 병합할 수 있습니다.
+                </span>
+              )}
+            </div>
+          ) : null}
+        </div>
+        <SliceNotice
+          message={slice.nav.notice}
+          onDismiss={slice.dismissNotice}
+          approximate={sliceApproximate(slice.nav)}
+        />
+        <DataTable
+          caption="고객 목록"
+          columns={columns}
+          rows={rows}
+          getRowId={(row) => String(row.customerId)}
+          getRowHref={(row) => `/customers/${row.customerId}`}
+          totalCount={sliceTotalCount(slice.nav, exactTotalCount(boundedCount, exactCount))}
+          hasNext={query.data?.hasNext ?? false}
+          countAction={
+            query.data ? (
+              <BoundedCountAction
+                bounded={boundedCount}
+                job={exactCount}
+                unit="명"
+                totalHidden={slice.nav.label.kind === "end"}
+              />
+            ) : null
+          }
+          page={sliceNumber(slice.nav)}
+          pageSize={size}
+          onPageChange={(target) => sliceChangePage(slice, queryData, target)}
+          paging={slicePaging(
+            slice,
+            queryData,
+            sliceTotalCount(slice.nav, exactTotalCount(boundedCount, exactCount)),
+            size,
+          )}
+          onPageSizeChange={setSize}
+          isLoading={query.isPending}
+          errorMessage={
+            query.isError
+              ? describeCustomerError(query.error, "고객 목록을 불러오지 못했습니다.")
+              : undefined
+          }
+          onRetry={() => void query.refetch()}
+          emptyMessage={
+            archived
+              ? "보관된 고객이 없습니다."
+              : keyword.trim() !== "" || roleFilter !== ""
+                ? "조건에 맞는 고객이 없습니다. 검색어나 조건을 바꿔 주세요."
+                : intakeClosed
+                  ? "등록된 고객이 없습니다. 지금은 고객 자료 등록이 열려 있지 않아 새로 등록할 수 없습니다."
+                  : "등록된 고객이 없습니다. 고객 등록 버튼으로 첫 고객을 등록해 주세요."
+          }
+        />
+      </div>
+      {dialogs}
+    </>
   );
 }
