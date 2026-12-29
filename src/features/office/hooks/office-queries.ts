@@ -17,6 +17,8 @@ import {
 } from "../api/office.api";
 import type { MembershipListParams } from "../api/office.api";
 
+const REVIEW_POLL_MS = 30_000;
+
 export const officeKeys = {
   all: ["office"] as const,
   search: (query: unknown, page: number) => ["office", "search", query, page] as const,
@@ -38,7 +40,15 @@ export const officeKeys = {
 };
 
 export function useLatestRegistration() {
-  return useQuery({ queryKey: officeKeys.registration, queryFn: fetchLatestRegistration });
+  return useQuery({
+    queryKey: officeKeys.registration,
+    queryFn: fetchLatestRegistration,
+    // 심사는 운영자가 다른 곳에서 끝낸다. 심사 중에 열어 둔 화면이 보완 요청·반려를 스스로 보여 주도록 다시 읽는다.
+    refetchInterval: ({ state }) =>
+      state.status === "success" && state.data?.status === "PENDING_REVIEW"
+        ? REVIEW_POLL_MS
+        : false,
+  });
 }
 
 export function useCurrentOffice() {

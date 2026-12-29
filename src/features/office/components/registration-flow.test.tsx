@@ -110,9 +110,9 @@ async function fillLookup(
   license = "11110-2026-00002",
   businessNumber = "1234567890",
 ) {
-  await user.type(screen.getByLabelText("중개사무소 사업자등록번호"), businessNumber);
-  await user.type(screen.getByLabelText("중개사무소 등록관청"), "서울특별시 종로구");
-  await user.type(screen.getByLabelText("중개사무소 개설등록번호"), license);
+  await user.type(screen.getByLabelText(/^중개사무소 사업자등록번호/), businessNumber);
+  await user.type(screen.getByLabelText(/^중개사무소 등록관청/), "서울특별시 종로구");
+  await user.type(screen.getByLabelText(/^중개사무소 개설등록번호/), license);
   await user.click(screen.getByRole("button", { name: "다음" }));
 }
 
@@ -120,11 +120,14 @@ async function fillDetails(
   user: ReturnType<typeof userEvent.setup>,
   overrides: { officeName?: string; address?: string } = {},
 ) {
-  await user.type(screen.getByLabelText("사무소명"), overrides.officeName ?? "새사무소");
-  await user.type(screen.getByLabelText("사무소 대표자명"), "김대표");
-  await user.type(screen.getByLabelText("사무소 대표 연락처"), "01011112222");
-  await user.type(screen.getByLabelText("중개사무소 주소"), overrides.address ?? "서울시 종로구 1");
-  await user.selectOptions(screen.getByLabelText("신청자의 등록관계"), "대표 본인");
+  await user.type(screen.getByLabelText(/^사무소명/), overrides.officeName ?? "새사무소");
+  await user.type(screen.getByLabelText(/^사무소 대표자명/), "김대표");
+  await user.type(screen.getByLabelText(/^사무소 대표 연락처/), "01011112222");
+  await user.type(
+    screen.getByLabelText(/^중개사무소 주소/),
+    overrides.address ?? "서울시 종로구 1",
+  );
+  await user.selectOptions(screen.getByLabelText(/^신청자의 등록관계/), "대표 본인");
   await confirmLegalNotice(user, "사무소 대표로서 위 내용을 확인했습니다.");
 }
 
@@ -135,7 +138,7 @@ describe("사무소 등록 신청", () => {
     expect(screen.getByText("사업자등록증에 적힌 숫자 10자리입니다.")).not.toBeNull();
     await fillLookup(user, "123-45-67890");
     expect(screen.getByText(/사업자등록번호와 같은 번호입니다/)).not.toBeNull();
-    expect(screen.queryByLabelText("사무소명")).toBeNull();
+    expect(screen.queryByLabelText(/^사무소명/)).toBeNull();
   });
 
   it("등록번호를 비우면 검증 오류를 보여주고 조회하지 않는다", async () => {
@@ -150,8 +153,8 @@ describe("사무소 등록 신청", () => {
   it("사업자등록번호는 등록번호 단계에서 하이픈 형식으로 받는다", async () => {
     const user = userEvent.setup();
     renderOffice(<OfficeRegistrationForm />);
-    await user.type(screen.getByLabelText("중개사무소 사업자등록번호"), "1234567890");
-    expect((screen.getByLabelText("중개사무소 사업자등록번호") as HTMLInputElement).value).toBe(
+    await user.type(screen.getByLabelText(/^중개사무소 사업자등록번호/), "1234567890");
+    expect((screen.getByLabelText(/^중개사무소 사업자등록번호/) as HTMLInputElement).value).toBe(
       "123-45-67890",
     );
   });
@@ -164,14 +167,14 @@ describe("사무소 등록 신청", () => {
     expect(screen.getByRole("link", { name: "기존 사무소 참여하기" }).getAttribute("href")).toBe(
       "/office/join",
     );
-    expect(screen.queryByLabelText("사무소명")).toBeNull();
+    expect(screen.queryByLabelText(/^사무소명/)).toBeNull();
   });
 
   it("새 조합이면 기본 정보 입력으로 넘어간다", async () => {
     const user = userEvent.setup();
     renderOffice(<OfficeRegistrationForm />);
     await fillLookup(user);
-    expect(await screen.findByLabelText("사무소명")).not.toBeNull();
+    expect(await screen.findByLabelText(/^사무소명/)).not.toBeNull();
     const description = screen.getByText(
       /사무소 확인을 위해 개설등록증, 사업자등록증, 대표 자격증 사본을 받으며/,
     );
@@ -204,7 +207,7 @@ describe("사무소 등록 신청", () => {
     await fillLookup(user);
     await screen.findByRole("alert");
     await user.click(screen.getByRole("button", { name: "정보 직접 입력" }));
-    expect(await screen.findByLabelText("사무소명")).not.toBeNull();
+    expect(await screen.findByLabelText(/^사무소명/)).not.toBeNull();
     expect(
       screen.getByRole("heading", { name: /신규 사무소 정보 조회에 실패했습니다/ }),
     ).not.toBeNull();
@@ -216,24 +219,31 @@ describe("사무소 등록 신청", () => {
     renderOffice(<OfficeRegistrationForm />);
     await fillLookup(user);
     await screen.findByRole("alert");
-    const license = screen.getByLabelText("중개사무소 개설등록번호");
-    const business = screen.getByLabelText("중개사무소 사업자등록번호") as HTMLInputElement;
+    const license = screen.getByLabelText(/^중개사무소 개설등록번호/);
+    const business = screen.getByLabelText(/^중개사무소 사업자등록번호/) as HTMLInputElement;
     await user.clear(license);
     await user.type(license, business.value);
     await user.click(screen.getByRole("button", { name: "정보 직접 입력" }));
     expect(await screen.findByText(/사업자등록번호와 같은 번호입니다/)).not.toBeNull();
-    expect(screen.queryByLabelText("사무소명")).toBeNull();
+    expect(screen.queryByLabelText(/^사무소명/)).toBeNull();
     await user.clear(license);
     await user.type(license, "11110-2026-00001");
     await user.click(screen.getByRole("button", { name: "정보 직접 입력" }));
-    expect(await screen.findByLabelText("사무소명")).not.toBeNull();
+    expect(await screen.findByLabelText(/^사무소명/)).not.toBeNull();
+  });
+
+  it("숫자가 하나도 없는 개설등록번호는 조회하지 않고 등록증 번호를 다시 확인하게 한다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<OfficeRegistrationForm />);
+    await fillLookup(user, "우리공인중개사");
+    expect(await screen.findByText(/개설등록번호에는 숫자가 들어 있어야 합니다/)).not.toBeNull();
   });
 
   it("기본 정보가 비어 있으면 필드별 오류를 보여준다", async () => {
     const user = userEvent.setup();
     renderOffice(<OfficeRegistrationForm />);
     await fillLookup(user);
-    await screen.findByLabelText("사무소명");
+    await screen.findByLabelText(/^사무소명/);
     await confirmLegalNotice(user, "사무소 대표로서 위 내용을 확인했습니다.");
     await user.click(screen.getByRole("button", { name: "다음" }));
     expect(screen.getByText("사무소명을 입력해 주세요.")).not.toBeNull();
@@ -245,10 +255,10 @@ describe("사무소 등록 신청", () => {
     const user = userEvent.setup();
     renderOffice(<OfficeRegistrationForm />);
     await fillLookup(user);
-    await screen.findByLabelText("사무소명");
+    await screen.findByLabelText(/^사무소명/);
     await fillDetails(user);
     // 입력은 자르거나 바꾸지 않고 보존한다. 표준 휴대폰 표기로 맞추는 것은 제출할 때다.
-    expect((screen.getByLabelText("사무소 대표 연락처") as HTMLInputElement).value).toBe(
+    expect((screen.getByLabelText(/^사무소 대표 연락처/) as HTMLInputElement).value).toBe(
       "01011112222",
     );
     await user.click(screen.getByRole("button", { name: "다음" }));
@@ -263,7 +273,7 @@ describe("사무소 등록 신청", () => {
     const user = userEvent.setup();
     renderOffice(<OfficeRegistrationForm />);
     await fillLookup(user, undefined, "1111111111");
-    await screen.findByLabelText("사무소명");
+    await screen.findByLabelText(/^사무소명/);
     await fillDetails(user);
     await user.click(screen.getByRole("button", { name: "다음" }));
     await waitFor(() =>
@@ -275,7 +285,7 @@ describe("사무소 등록 신청", () => {
     const user = userEvent.setup();
     renderOffice(<OfficeRegistrationForm />);
     await fillLookup(user);
-    await screen.findByLabelText("사무소명");
+    await screen.findByLabelText(/^사무소명/);
     await fillDetails(user, { officeName: "진행중사무소" });
     await user.click(screen.getByRole("button", { name: "다음" }));
     expect((await screen.findByRole("alert")).textContent).toContain("이미 진행 중인 사무소 신청");
@@ -287,7 +297,7 @@ describe("사무소 등록 신청", () => {
     const user = userEvent.setup();
     renderOffice(<OfficeRegistrationForm />);
     await fillLookup(user);
-    await screen.findByLabelText("사무소명");
+    await screen.findByLabelText(/^사무소명/);
     await fillDetails(user, { officeName: "형식오류사무소" });
     await user.click(screen.getByRole("button", { name: "다음" }));
     expect(
@@ -300,7 +310,7 @@ describe("사무소 등록 신청", () => {
     const user = userEvent.setup();
     renderOffice(<OfficeRegistrationForm />);
     await fillLookup(user);
-    await screen.findByLabelText("사무소명");
+    await screen.findByLabelText(/^사무소명/);
     await fillDetails(user);
     await user.click(screen.getByRole("button", { name: "다음" }));
     expect((await screen.findByRole("alert")).textContent).toContain("1분 30초 뒤에 다시 시도");
@@ -310,9 +320,9 @@ describe("사무소 등록 신청", () => {
     const user = userEvent.setup();
     renderOffice(<OfficeRegistrationForm />);
     await fillLookup(user);
-    await screen.findByLabelText("사무소명");
+    await screen.findByLabelText(/^사무소명/);
     await user.click(screen.getByRole("button", { name: "이전" }));
-    expect(screen.getByLabelText("중개사무소 등록관청")).not.toBeNull();
+    expect(screen.getByLabelText(/^중개사무소 등록관청/)).not.toBeNull();
   });
 });
 
@@ -507,6 +517,32 @@ describe("심사 상태", () => {
     });
     await user.click(screen.getByRole("button", { name: /다시 시도/ }));
     expect(await screen.findByText(/^서류를 확인하고 있습니다\./)).not.toBeNull();
+  });
+
+  it("심사 중에는 확인을 먼저 두고, 심사 결과를 화면이 스스로 다시 읽어 보여준다", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const registration = {
+        registrationId: 31,
+        currentRevisionNo: 1,
+        entityType: "INDIVIDUAL" as const,
+      };
+      setMockOfficeState({ registration: { ...registration, status: "PENDING_REVIEW" } });
+      renderOffice(<OfficeReviewScreen />);
+      const confirm = await screen.findByRole("button", { name: "확인" });
+      const withdraw = screen.getByRole("button", { name: "신청 철회" });
+      expect(
+        confirm.compareDocumentPosition(withdraw) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(screen.getByText(/심사 결과는 이 화면에 표시됩니다/)).not.toBeNull();
+      setMockOfficeState({ registration: { ...registration, status: "SUPPLEMENT_REQUESTED" } });
+      await vi.advanceTimersByTimeAsync(31_000);
+      await waitFor(() =>
+        expect(screen.queryByText(/심사 결과는 이 화면에 표시됩니다/)).toBeNull(),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("심사 진행 중 설명은 예상 소요 시간까지 보이고 나머지는 자세히 보기에 접는다", async () => {
