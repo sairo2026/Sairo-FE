@@ -94,6 +94,10 @@ export type TaskDialogProps = {
    */
   onReload?: (taskId: number, knownVersion: number) => Promise<TaskReload>;
   onReassigned?: (change: TaskReassignment) => void;
+  /** 새 업무 창을 열 때 미리 골라 둘 관련 고객과 매물. 열린 뒤에는 사용자가 바꾼 값을 따른다. */
+  initialRelated?: { customer?: EntityChoice; property?: EntityChoice };
+  /** 새 업무를 저장한 뒤, 업무 목록이 없는 화면에서 결과를 알리려고 받는다. */
+  onCreated?: () => void;
 };
 
 export function TaskDialog(props: TaskDialogProps) {
@@ -101,7 +105,14 @@ export function TaskDialog(props: TaskDialogProps) {
   return <TaskDialogBody key={props.task?.taskId ?? "new"} {...props} />;
 }
 
-function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: TaskDialogProps) {
+function TaskDialogBody({
+  task: initialTask,
+  onClose,
+  onReload,
+  onReassigned,
+  initialRelated,
+  onCreated,
+}: TaskDialogProps) {
   // 창이 열린 뒤에는 이 창이 업무를 쥔다. 밖에서 목록이 다시 받아져도 사용자 동작 없이 입력이 지워지지 않는다.
   const [task, setTask] = useState(initialTask);
   const deleteMessageId = useId();
@@ -113,7 +124,13 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
   const isEdit = task !== null;
   const auto = task ? isAutoTask(task.sourceType) : false;
   const [values, setValues] = useState<TaskFormValues>(() =>
-    task ? fromTask(task) : emptyTaskForm("", seoulToday()),
+    task
+      ? fromTask(task)
+      : {
+          ...emptyTaskForm("", seoulToday()),
+          relatedCustomerId: initialRelated?.customer?.id ?? "",
+          relatedPropertyId: initialRelated?.property?.id ?? "",
+        },
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string>();
@@ -148,7 +165,14 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
 
   // 선택지를 다시 받는 동안에도 사용자가 고른 값이 화면에서 사라지거나 다른 값으로 바뀌어 보이지 않게,
   // 고를 때의 이름을 기억해 두었다가 선택지에 없으면 그 값을 선택지로 이어 둔다.
-  const [chosenLabels, setChosenLabels] = useState<Record<string, string>>({});
+  const [chosenLabels, setChosenLabels] = useState<Record<string, string>>(() => ({
+    ...(initialRelated?.customer
+      ? { [`relatedCustomerId:${initialRelated.customer.id}`]: initialRelated.customer.label }
+      : {}),
+    ...(initialRelated?.property
+      ? { [`relatedPropertyId:${initialRelated.property.id}`]: initialRelated.property.label }
+      : {}),
+  }));
 
   function choose(
     key: "assigneeMembershipId" | "relatedCustomerId" | "relatedPropertyId",
@@ -236,6 +260,7 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
     },
     onSuccess: async (_result, { notify }) => {
       if (notify) onReassigned?.(notify);
+      if (!task) onCreated?.();
       await done();
     },
     onError: (error) => {
