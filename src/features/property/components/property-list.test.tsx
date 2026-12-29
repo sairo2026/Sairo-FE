@@ -11,6 +11,7 @@ import {
   setMockPropertyState,
 } from "@/mocks/handlers/property";
 import { server, startMockServer } from "@/mocks/server";
+import { forgetConfirmedSessionPrincipalInTab } from "@/shared/session/session-principal";
 import { renderOffice } from "@/shared/testing/office-render";
 import type { PropertyCountParams } from "../api/property.api";
 import { PropertyListScreen } from "./property-list-screen";
@@ -318,6 +319,114 @@ describe("매물 목록", () => {
     await user.click(screen.getByRole("switch", { name: "보관된 매물만 보기" }));
     await waitFor(() => expect(requests.at(-1)).toMatchObject({ keyword: "정릉", archived: true }));
     expect(await screen.findByText("보관된 매물이 없습니다.")).not.toBeNull();
+  });
+
+  describe("임시저장 매물 일괄 활성 등록", () => {
+    const draft = (propertyId: number, name: string, over = {}) =>
+      buildMockProperty({ propertyId, name, registrationStage: "DRAFT", ...over });
+    const none = { managingMembershipId: null, managingMemberName: null };
+
+    function capturePatches() {
+      const sent: Array<{ id: number; body: unknown; version: string | null }> = [];
+      server.use(
+        http.patch("/api/properties/:propertyId", async ({ params, request }) => {
+          sent.push({
+            id: Number(params.propertyId),
+            body: await request.clone().json(),
+            version: request.headers.get("If-Match"),
+          });
+          return undefined;
+        }),
+      );
+      return sent;
+    }
+
+    async function openDialog(user: ReturnType<typeof userEvent.setup>) {
+      renderOffice(<PropertyListScreen />, { role: "OWNER" });
+      const button = await screen.findByRole("button", { name: "활성 등록" });
+      await screen.findByLabelText("담당자 없음 선택");
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+      await user.click(screen.getByLabelText("전체 선택"));
+      await user.click(screen.getByRole("button", { name: "활성 등록" }));
+      return screen.findByRole("dialog", { name: /임시저장 매물 \d건을 활성 등록하시겠습니까/ });
+    }
+
+    async function pickManager(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) {
+      const field = await within(dialog).findByLabelText(/담당자가 없는 \d건의 담당자/);
+      await user.selectOptions(field, "이중개");
+    }
+
+    it("담당자가 없는 매물에만 고른 담당자를 넣고 주소가 없는 매물은 보내지 않는다", async () => {
+      setMockPropertyState({
+        properties: [
+          buildMockProperty({ propertyId: 600, name: "이미 활성" }),
+          draft(601, "담당자 없음", { ...none, version: 3 }),
+          draft(602, "담당자 있음", { version: 5 }),
+          draft(603, "주소 없음", { ...none, address: null }),
+        ],
+      });
+      const sent = capturePatches();
+      const user = userEvent.setup();
+      const dialog = await openDialog(user);
+      expect(within(dialog).getByText(/주소가 없는 1건은 등록하지 않고/)).not.toBeNull();
+      await pickManager(user, dialog);
+      await user.click(within(dialog).getByRole("button", { name: "활성 등록" }));
+      const notice = await screen.findByRole("dialog", { name: "매물 2건을 활성 등록했습니다." });
+      expect(sent.map(({ id }) => id).sort()).toEqual([601, 602]);
+      expect(sent.find(({ id }) => id === 601)).toMatchObject({
+        body: { registrationStage: "ACTIVE", managingMembershipId: 2 },
+      });
+      expect(sent.find(({ id }) => id === 601)?.version).toContain("3");
+      expect(sent.find(({ id }) => id === 602)?.body).toEqual({ registrationStage: "ACTIVE" });
+      const failed = within(within(notice).getByRole("list", { name: "처리하지 못한 매물" }));
+      expect(failed.getByText("주소 없음")).not.toBeNull();
+      expect(failed.getByText(/주소가 없습니다/)).not.toBeNull();
+      await user.click(within(notice).getByRole("button", { name: "확인" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      const stages = getMockPropertyState().properties.map((item) => item.registrationStage);
+      expect(stages.filter((stage) => stage === "ACTIVE")).toHaveLength(3);
+      expect((screen.getByLabelText("주소 없음 선택") as HTMLInputElement).checked).toBe(true);
+    });
+
+    it("한 건이 실패해도 나머지는 등록하고 실패한 매물과 이유를 알린다", async () => {
+      setMockPropertyState({
+        properties: [draft(601, "담당자 없음", none), draft(602, "먼저 수정된 매물")],
+      });
+      const user = userEvent.setup();
+      const dialog = await openDialog(user);
+      await pickManager(user, dialog);
+      setMockPropertyState({
+        properties: getMockPropertyState().properties.map((item) =>
+          item.propertyId === 602 ? { ...item, version: 9 } : item,
+        ),
+      });
+      await user.click(within(dialog).getByRole("button", { name: "활성 등록" }));
+      const notice = await screen.findByRole("dialog", { name: "매물 1건을 활성 등록했습니다." });
+      expect(within(notice).getByText("먼저 수정된 매물")).not.toBeNull();
+      expect(within(notice).getByText(/다른 사용자가 먼저 수정했습니다/)).not.toBeNull();
+    });
+
+    it("처리하는 사이 로그인이 바뀌면 남은 매물을 보내지 않는다", async () => {
+      setMockPropertyState({
+        properties: [draft(601, "담당자 없음", none), draft(602, "두 번째", none)],
+      });
+      const sent: number[] = [];
+      server.use(
+        http.patch("/api/properties/:propertyId", ({ params }) => {
+          sent.push(Number(params.propertyId));
+          forgetConfirmedSessionPrincipalInTab("member");
+          return undefined;
+        }),
+      );
+      const user = userEvent.setup();
+      const dialog = await openDialog(user);
+      await pickManager(user, dialog);
+      await user.click(within(dialog).getByRole("button", { name: "활성 등록" }));
+      await waitFor(() => expect(sent).toHaveLength(1));
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      expect(sent).toHaveLength(1);
+      expect(screen.queryByText(/활성 등록했습니다/)).toBeNull();
+    });
   });
 
   describe("여러 매물 보관", () => {

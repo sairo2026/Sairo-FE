@@ -62,6 +62,7 @@ import {
 import { LIST_SORT_OPTIONS } from "@/shared/lib/list-sort";
 import { describePropertyError } from "../model/messages";
 import { BulkArchiveDialog } from "./archive-notices";
+import { BulkActivateDialog } from "./bulk-activate-dialog";
 
 const TRADE_TYPE_BY_DEAL: Record<string, TradeType> = {
   MONTHLY: "monthly",
@@ -212,6 +213,8 @@ export function PropertyListScreen() {
   const [filterError, setFilterError] = useState<string>();
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
   const [isArchiveOpen, setIsArchiveOpen] = useState(false);
+  // 결과를 보여 주는 동안 목록이 갱신돼도 대상이 바뀌지 않게 여는 순간의 매물을 둔다.
+  const [activating, setActivating] = useState<Row[] | null>(null);
   const { isReadOnly } = useOfficeAccess();
   const categories = usePropertyCategories();
   const members = useAssignableMembers();
@@ -293,6 +296,7 @@ export function PropertyListScreen() {
   const allSelected =
     rows.length > 0 && rows.every((row) => selectedIds.has(String(row.propertyId)));
   const selectedRows = rows.filter((row) => selectedIds.has(String(row.propertyId)));
+  const selectedDrafts = selectedRows.filter((row) => row.registrationStage === "DRAFT");
 
   function toggleRow(id: string) {
     setSelectedIds((current) => {
@@ -453,6 +457,14 @@ export function PropertyListScreen() {
                 />
               </svg>
               보관
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={isReadOnly || selectedDrafts.length === 0}
+              onClick={() => setActivating(selectedDrafts)}
+            >
+              활성 등록
             </Button>
           </div>
         ) : null}
@@ -712,6 +724,20 @@ export function PropertyListScreen() {
               : "등록된 매물이 없습니다. 매물 등록 버튼으로 첫 매물을 등록해 주세요."
         }
       />
+      {activating ? (
+        <BulkActivateDialog
+          targets={activating}
+          onClose={() => setActivating(null)}
+          onFinished={(activatedIds) => {
+            setActivating(null);
+            setSelectedIds((current) => {
+              const next = new Set(current);
+              for (const id of activatedIds) next.delete(String(id));
+              return next;
+            });
+          }}
+        />
+      ) : null}
       {isArchiveOpen ? (
         <BulkArchiveDialog
           targets={selectedRows.map((row) => ({
