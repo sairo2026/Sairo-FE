@@ -1185,6 +1185,12 @@ function RenewalConsentNotice({
       </FormNotice>
     );
   }
+  // 동의 기간인데 서버가 동의를 받지 않으면 자동 갱신이 멈춘 구독이다. 할 수 없는 동의를 요청하지 않는다.
+  const now = new Date().getTime();
+  const isOpen =
+    new Date(schedule.renewalConsentOpensAt).getTime() <= now &&
+    now < new Date(schedule.renewalConsentExpiresAt).getTime();
+  if (isOpen && !data.reconsentRequired) return null;
   return (
     <div className="flex flex-col gap-3">
       <FormNotice>

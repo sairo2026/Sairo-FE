@@ -1251,6 +1251,43 @@ describe("출시 유료 프로모션 카드", () => {
     expect(charge).not.toHaveBeenCalled();
   });
 
+  it("전환 동의 기간인데 서버가 동의를 받지 않으면 동의를 기록하라고 안내하지 않는다", async () => {
+    const user = userEvent.setup();
+    prePayment(true);
+    openMockPaidPromotion();
+    show();
+    await confirmPlan(user, "프로");
+    await within(await promotionCard()).findByRole("button", { name: "결제 조건 동의 기록" });
+    cleanup();
+    setMockPaidPromotion({ paidAtMs: Date.now() - 100 * DAY_MS });
+    billingState.subscription = { ...billingState.subscription, status: "ACTIVE" };
+    show();
+    await within(await promotionCard()).findByText(/전환 동의를 기록해 주세요/);
+    cleanup();
+
+    const path = "/api/subscriptions/launch-paid-promotion";
+    const current = LaunchPaidPromotionSchema.parse(
+      await (await fetch(`${window.location.origin}${path}`)).json(),
+    );
+    server.use(
+      http.get(path, () =>
+        HttpResponse.json({
+          ...current,
+          reconsentRequired: false,
+          consent: current.consent
+            ? { ...current.consent, statement: null, statementHash: null }
+            : null,
+        }),
+      ),
+    );
+    show();
+    const card = within(await promotionCard());
+    expect(await card.findByText("정상 요금 결제 재개 예정일")).not.toBeNull();
+    expect(card.queryByText(/전환 동의를 기록해 주세요/)).toBeNull();
+    expect(card.queryByRole("button", { name: "정상 요금 전환 동의 기록" })).toBeNull();
+    expect(card.queryByText(/동의 문구를 불러오지 못했습니다/)).toBeNull();
+  });
+
   it("미동의로 전환 기한을 넘기면 청구 없음과 일반 재결제 차단을 표시한다", async () => {
     const user = userEvent.setup();
     prePayment(true);
