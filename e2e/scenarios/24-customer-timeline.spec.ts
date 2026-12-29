@@ -94,7 +94,7 @@ for (const width of [390, 1440]) {
     await page.getByRole("searchbox", { name: "고객 검색" }).fill("국민대 앞");
     await page.getByRole("button", { name: "검색", exact: true }).click();
     const found = page.getByRole("region", { name: "매물명·주소로 찾은 고객" });
-    await expect(found.getByRole("link", { name: "김수요" })).toBeVisible();
+    await expect(found.getByRole("link", { name: "김수요", exact: true })).toBeVisible();
     await expectNoOverflow(page);
   });
 }
