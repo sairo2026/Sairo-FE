@@ -41,10 +41,26 @@ export function cardIssuerName(raw: string | null | undefined): string {
   return value;
 }
 
-/** 결제수단 표시 한 줄. 예: "토스뱅크 끝자리 0000" */
+/**
+ * 카드번호 끝부분 표시. 결제대행사가 마지막 자리를 가린 번호를 주면 서버 값이 "123*"처럼 온다.
+ * 그대로 "끝자리"라고 쓰면 실제 카드의 끝 네 자리와 달라 보이므로 아는 자리만 정확히 말한다.
+ */
+export function cardTail(last4: string | null | undefined): string | null {
+  const value = last4?.trim();
+  if (!value) return "끝자리 ----";
+  if (/^\d{4}$/.test(value)) return `끝자리 ${value}`;
+  const digits = value.replace(/\*/g, "");
+  if (/^\d{1,3}\*+$/.test(value) && value.length === 4) {
+    return `끝 4자리 중 앞 ${digits.length}자리 ${digits}`;
+  }
+  return /^\*+\d{1,3}$/.test(value) ? `끝자리 ${digits}` : null;
+}
+
+/** 결제수단 표시 한 줄. 예: "토스뱅크 끝자리 0000". 번호를 읽을 수 없으면 발급사만 보인다. */
 export function cardLabel(
   issuer: string | null | undefined,
   last4: string | null | undefined,
 ): string {
-  return `${cardIssuerName(issuer)} 끝자리 ${last4 ?? "----"}`;
+  const tail = cardTail(last4);
+  return tail ? `${cardIssuerName(issuer)} ${tail}` : cardIssuerName(issuer);
 }

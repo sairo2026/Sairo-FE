@@ -50,22 +50,28 @@ export function useEmailLinkStatus(statusTicket: string | undefined) {
   };
 }
 
-/** 링크를 연 화면의 실패 안내. 사유를 주지 않는 서버에서는 상태를 한 번 물어보고, 그래도 모르면 기본 문구를 쓴다. */
+/** 링크를 쓸 수 없는 이유. 사유를 주지 않는 서버에서는 상태를 한 번 물어보고, 그래도 모르면 값이 없다. */
+export async function findEmailLinkProblem(
+  error: unknown,
+  token: string,
+): Promise<string | undefined> {
+  if (!(error instanceof ApiError) || error.code !== "TOKEN_INVALID") return undefined;
+  const known = OPENED_LINK_COPY[error.reason ?? ""];
+  if (known) return known;
+  try {
+    const { state } = await fetchEmailLinkStatus({ token });
+    return OPENED_LINK_COPY[state];
+  } catch {
+    // 상태를 확인하지 못하면 원래 오류의 안내를 쓴다.
+    return undefined;
+  }
+}
+
+/** 링크를 연 화면의 실패 안내. 이유를 모르면 원래 오류의 안내나 기본 문구를 쓴다. */
 export async function describeEmailLinkFailure(
   error: unknown,
   token: string,
   fallback: string,
 ): Promise<string> {
-  if (error instanceof ApiError && error.code === "TOKEN_INVALID") {
-    const known = OPENED_LINK_COPY[error.reason ?? ""];
-    if (known) return known;
-    try {
-      const { state } = await fetchEmailLinkStatus({ token });
-      const found = OPENED_LINK_COPY[state];
-      if (found) return found;
-    } catch {
-      // 상태를 확인하지 못하면 원래 오류의 안내를 쓴다.
-    }
-  }
-  return describeAuthError(error, fallback);
+  return (await findEmailLinkProblem(error, token)) ?? describeAuthError(error, fallback);
 }

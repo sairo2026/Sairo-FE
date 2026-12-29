@@ -14,6 +14,7 @@ import {
   LoginMethodEmailVerify,
   LoginMethodsScreen,
 } from "./login-methods-screen";
+import { SignupEmailFlow } from "./signup-email-flow";
 import { renderWithQuery } from "./test-utils";
 
 vi.mock("next/navigation", () => ({
@@ -165,5 +166,29 @@ describe("인증 링크 상태", () => {
     );
     render(<LoginMethodEmailVerify token="old-token-00000000000" />);
     expect((await screen.findByRole("alert")).textContent).toMatch(message);
+  });
+
+  it("가입 화면은 서버가 돌려준 인증 주소를 보여주고 입력칸을 다시 열지 않는다", async () => {
+    server.use(
+      http.post("/api/auth/signup/email/verify", () =>
+        HttpResponse.json({
+          verifiedEmailTicket: "email-ticket-verified",
+          verifiedEmail: "agent@example.com",
+        }),
+      ),
+    );
+    renderWithQuery(<SignupEmailFlow token="valid-token-0000000000" />);
+    expect(await screen.findByText(/agent@example\.com\(으\)로 가입합니다/)).not.toBeNull();
+    expect(screen.queryByRole("textbox", { name: /이메일/ })).toBeNull();
+  });
+
+  it("가입 화면도 서버가 알려 준 이유로 못 쓰는 링크를 안내한다", async () => {
+    server.use(
+      http.post("/api/auth/signup/email/verify", () =>
+        errorResponse(422, "TOKEN_INVALID", "링크가 올바르지 않습니다.", { reason: "REPLACED" }),
+      ),
+    );
+    renderWithQuery(<SignupEmailFlow token="old-token-00000000000" />);
+    expect(await screen.findByText(/가장 최근에 받은 메일의 링크/)).not.toBeNull();
   });
 });

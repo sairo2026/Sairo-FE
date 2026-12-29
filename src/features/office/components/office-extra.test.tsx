@@ -20,6 +20,7 @@ import { MembersScreen } from "./members-screen";
 import { MembershipStatusScreen } from "./membership-screens";
 import { OfficeInfoScreen } from "./office-info-screen";
 import { OfficeEvidenceScreen } from "./office-evidence-screen";
+import { OfficeReviewScreen } from "./office-review-screen";
 
 const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 
@@ -69,6 +70,26 @@ describe("상태 화면의 받은 알림", () => {
     expect(await screen.findByText("진행 중인 참여 요청이나 초대가 없습니다.")).not.toBeNull();
     expect(screen.queryByRole("heading", { name: "받은 알림" })).toBeNull();
     expect(screen.queryByRole("button", { name: "알림 다시 불러오기" })).toBeNull();
+  });
+
+  it("심사 화면은 본인 알림이 없는 서버에서만 알림을 보내지 않는다고 안내한다", async () => {
+    setMockOfficeState({
+      registration: {
+        registrationId: 31,
+        status: "PENDING_REVIEW",
+        currentRevisionNo: 1,
+        entityType: "INDIVIDUAL",
+      },
+    });
+    setMockOfficeExtra({ notifications: [buildMockAccountNotification()] });
+    const { unmount } = renderOffice(<OfficeReviewScreen />);
+    await screen.findByRole("list", { name: "받은 알림 목록" });
+    expect(screen.getByText(/심사 결과는 이 화면에 표시됩니다/)).not.toBeNull();
+    expect(screen.queryByText(/따로 알림을 보내지는 않습니다/)).toBeNull();
+    unmount();
+    server.use(http.get("/api/me/notifications", () => mockErrors.notFound()));
+    renderOffice(<OfficeReviewScreen />);
+    expect(await screen.findByText(/따로 알림을 보내지는 않습니다/)).not.toBeNull();
   });
 });
 

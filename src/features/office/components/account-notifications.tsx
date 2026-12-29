@@ -13,16 +13,21 @@ import { describeOfficeError } from "../model/messages";
 const accountNotificationsKey = [...officeKeys.all, "account-notifications"] as const;
 const VISIBLE_COUNT = 5;
 
+/** 본인 알림. 알림을 주지 않는 서버에서는 값이 null이다. */
+export function useAccountNotifications() {
+  return useQuery({
+    queryKey: accountNotificationsKey,
+    queryFn: ({ signal }) => fetchAccountNotifications(signal),
+  });
+}
+
 /**
  * 사무소 심사와 참여 결과 알림. 아직 사무소가 없는 사람은 알림함을 열 수 없어 상태 화면에서 함께 보여 준다.
  * 현재 상태는 이 화면의 본문이 기준이다. 알림이 없거나 불러오지 못해도 본문은 그대로 쓸 수 있다.
  */
 export function AccountNotifications() {
   const queryClient = useQueryClient();
-  const query = useQuery({
-    queryKey: accountNotificationsKey,
-    queryFn: ({ signal }) => fetchAccountNotifications(signal),
-  });
+  const query = useAccountNotifications();
   const read = useMutation({
     retry: false,
     mutationFn: readAccountNotification,

@@ -175,7 +175,9 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
 
   if (step === "lookup") {
     return (
-      <FlowFrame title={"신규 사무소를 등록합니다.\n중개사무소 등록번호를 입력해 주세요."}>
+      <FlowFrame
+        title={"신규 사무소를 등록합니다.\n사업자등록번호와 개설등록번호를 입력해 주세요."}
+      >
         <form
           noValidate
           className="flex flex-col gap-10"
@@ -193,9 +195,10 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
                 setBusinessNumber(formatBusinessNumber(next));
                 clear("businessRegistrationNumber");
               }}
-              placeholder="중개사무소의 사업자등록번호를 입력해 주세요."
+              placeholder="예: 123-45-67890"
               hint="사업자등록증에 적힌 숫자 10자리입니다."
               error={errors.businessRegistrationNumber}
+              required
             />
             <OfficeRegionField
               mode="authority"
@@ -206,9 +209,10 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
                 clear("registrationAuthority");
               }}
               placeholder="지역 이름(예: 성북)을 입력해 고르거나 직접 입력해 주세요."
-              hint="목록에서 고르면 해당 구청·시청·군청 이름이 채워집니다. 등록증과 다르면 직접 고쳐 주세요."
+              hint="목록에서 고르면 '서울특별시 성북구'처럼 시·도와 시·군·구 이름이 채워집니다. 개설등록증을 내준 지역과 다르면 직접 고쳐 주세요."
               error={errors.registrationAuthority}
               maxLength={100}
+              required
             />
             <TextField
               label="중개사무소 개설등록번호"
@@ -217,10 +221,11 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
                 setLicense(next);
                 clear("realEstateLicenseNumber");
               }}
-              placeholder="중개사무소의 개설등록번호를 입력해 주세요."
-              hint="중개사무소 개설등록증에 적힌 번호입니다. 사업자등록번호와 다릅니다."
+              placeholder="예: 11290-2024-00001"
+              hint="중개사무소 개설등록증에 적힌 번호를 그대로 입력해 주세요. 사업자등록번호와 다릅니다."
               error={errors.realEstateLicenseNumber}
               maxLength={30}
+              required
             />
             <RadioGroup
               legend="사업자 구분"
@@ -326,6 +331,7 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
             placeholder="예시: 김땡땡사무소"
             error={errors.requestedOfficeName}
             maxLength={100}
+            required
           />
           <SameOfficeNameNotice name={officeName} />
           <TextField
@@ -338,6 +344,7 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
             placeholder="예시: 김땡땡"
             error={errors.requestedRepresentativeName}
             maxLength={50}
+            required
           />
           <TextField
             label="사무소 대표 연락처"
@@ -350,6 +357,7 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
             }}
             placeholder="예시: 010-0000-0000"
             error={errors.requestedRepresentativePhone}
+            required
           />
           <TextField
             label="중개사무소 주소"
@@ -361,6 +369,7 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
             placeholder="예시: 서울시 땡땡구 땡땡동"
             error={errors.requestedAddress}
             maxLength={300}
+            required
           />
           <SelectField
             label="신청자의 등록관계"
@@ -372,6 +381,7 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
               clear("applicantRegistrationRelation");
             }}
             error={errors.applicantRegistrationRelation}
+            required
           />
           {formError ? (
             <div className="flex flex-col gap-2">

@@ -37,22 +37,19 @@ const CurrentDocumentsSchema = z.object({
   providerListEffectiveAt: z.string().nullish(),
 });
 
+/**
+ * 화면이 쓰는 값만 읽는다. 서버가 함께 주는 해시·이행 기간·방침 설정값은 여기에 두지 않아 화면 메모리에 남지 않고,
+ * 서버가 그 값을 없애도 화면은 그대로 동작한다.
+ */
 export const SubprocessingStatusSchema = z.object({
   /** false면 동의 화면을 어디에도 보이지 않는다. */
   enabled: z.boolean(),
   /** 동의를 받을 수 있는 상태. false면 동의 버튼을 비활성으로 둔다. */
   open: z.boolean(),
   customerEmailGateEnforced: z.boolean().default(false),
-  /** 이행 기간 종료일(yyyy-MM-dd, 서울 기준). */
-  graceEndsOn: z.string().nullish(),
-  graceActive: z.boolean().default(false),
-  /** 종료 이후 방침 설정값. 서버는 값만 내려 주며 업무를 막는다는 뜻이 아니다. */
-  postGracePolicy: z.string().nullish(),
-  /** 지금 이 사무소의 새 개인정보 저장·새 방문 링크 발송이 재위탁 동의 부족으로 막혀 있는지. 서버 값만 믿는다. */
-  restricted: z.boolean().default(false),
+  /** 지금 이 사무소의 새 개인정보 저장·새 방문 링크 발송이 재위탁 동의 부족으로 막혀 있는지. 서버 값만 믿고, 없으면 모르는 것으로 둔다. */
+  restricted: z.boolean().nullish(),
   allowedTasks: z.array(z.string()).nullish(),
-  /** 신규 승인 사무소에 제한을 적용하는 시행일(yyyy-MM-dd, 서울 기준). */
-  effectiveOn: z.string().nullish(),
   canManage: z.boolean(),
   current: CurrentDocumentsSchema.nullish(),
   copy: z.object({ version: z.string(), status: z.string() }),
@@ -67,9 +64,8 @@ const ChangeSchema = z.object({
 });
 export type SubprocessingChange = z.infer<typeof ChangeSchema>;
 
+/** 이력 번호·기록자 내부 번호·목적 코드는 화면에 쓰지 않으므로 읽지 않는다. */
 const EventSchema = z.object({
-  id: z.number(),
-  purposeCode: z.string(),
   requirementType: z.string(),
   /** CONSENT 또는 WITHDRAWAL. */
   eventType: z.string(),
