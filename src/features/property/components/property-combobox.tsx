@@ -22,6 +22,10 @@ export async function searchProperties(
   return { items: page.items, hasMore: page.hasNext };
 }
 
+/** 결과가 없을 때 새로 등록하기 전에 먼저 해 볼 일. 이미 있는 매물을 다시 등록하지 않게 한다. */
+export const PROPERTY_SEARCH_AGAIN =
+  "매물명 일부나 주소로 다시 찾아 보세요. 보관한 매물은 검색되지 않습니다.";
+
 /** 후보 한 줄. 같은 이름의 매물은 주소로 구분하며 소유자·점유자 이름은 보이지 않는다. */
 export function propertyChoice(item: PropertyCandidate): EntityChoice {
   const place = [item.address, item.addressDetail].filter((part) => part).join(" ");

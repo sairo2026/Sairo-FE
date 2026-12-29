@@ -462,9 +462,7 @@ test("여정 34 한 사용자는 두 사무소에 동시에 소속될 수 없고
     const response = await invited;
     expect(response.status()).toBe(409);
     expect(await response.json()).toMatchObject({ code: "PENDING_MEMBERSHIP_EXISTS" });
-    await expect(
-      ownerB.page.getByText("이미 소속되어 있거나 진행 중인 참여 요청·초대가 있습니다."),
-    ).toBeVisible();
+    await expect(ownerB.page.getByText(/이 주소로는 지금 초대를 보낼 수 없습니다/)).toBeVisible();
     await captureEvidence(ownerB.page, "j34-invite-conflict.png");
 
     const join = await pageApi<{ code: string }>(

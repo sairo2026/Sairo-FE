@@ -48,6 +48,18 @@ export async function useMockBulkProperties(page: Page, count: number): Promise<
   ] as const);
 }
 
+export const MOCK_WORK_SHARING_STORAGE_KEY = "sairo-mock-work-sharing";
+
+/** 모의 서버가 공유 업무 기능을 제공하게 하고, 대표가 만든 공유 업무 하나를 둔다. 첫 화면이 열리기 전에 적용한다. */
+export async function useMockWorkSharing(page: Page, role: "OWNER" | "AGENT"): Promise<void> {
+  await page.addInitScript(
+    ({ keys, value }) => {
+      for (const key of keys) window.localStorage.setItem(key, value);
+    },
+    { keys: [MOCK_ROLE_STORAGE_KEY, MOCK_WORK_SHARING_STORAGE_KEY], value: role },
+  );
+}
+
 /** 주소의 조건 이름과 값을 사람이 읽는 글자로 풀어 돌려준다. 공백을 뜻하는 `+`도 공백으로 푼다. */
 export function urlSearchText(page: Page): string {
   return [...new URL(page.url()).searchParams].flat().join("\n");
