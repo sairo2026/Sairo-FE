@@ -7,6 +7,7 @@ import { UserSeatCapacity } from "@/features/billing/components/user-seat-capaci
 import { useState } from "react";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { useWorkFeature } from "@/shared/session/work-features";
 import type { EmploymentRosterListResponse } from "@/lib/api/contracts/office.schema";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
@@ -34,6 +35,7 @@ import {
 } from "../model/labels";
 import { describeOfficeError, fieldErrorMap } from "../model/messages";
 import { validateRoster } from "../model/validation";
+import { DELEGATIONS_PATH } from "../model/work-transfer";
 import type { RosterField } from "../model/validation";
 import { MutedNote } from "@/shared/components/feedback/page-parts";
 
@@ -427,6 +429,7 @@ export function MembersScreen() {
   const { role } = useOfficeAccess();
   const isOwner = role === "OWNER";
   const [tab, setTab] = useState("members");
+  const hasDelegations = useWorkFeature("handoverPreview").status === "on";
 
   return (
     <div className="flex flex-col gap-6">
@@ -441,6 +444,9 @@ export function MembersScreen() {
           isOwner ? (
             <div className="flex flex-wrap gap-2">
               <SecondaryLink href="/members/requests">참여 요청·초대</SecondaryLink>
+              {hasDelegations ? (
+                <SecondaryLink href={DELEGATIONS_PATH}>휴가 위임</SecondaryLink>
+              ) : null}
               <SecondaryLink href="/members/owner-transfer">대표 이전</SecondaryLink>
             </div>
           ) : (

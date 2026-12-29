@@ -1,4 +1,5 @@
 import { forgetSessionPrincipal, markSessionChangeAnnounced } from "./session-principal";
+import { clearUnconfirmedHandovers } from "./unconfirmed-handover";
 
 /**
  * 같은 브라우저의 다른 탭에 로그인·로그아웃을 알린다.
@@ -56,7 +57,10 @@ function parseMessage(value: unknown): SessionMessage | null {
 export function announceSessionChange(change: SessionChange): void {
   if (typeof window === "undefined") return;
   if (change.type === "signed-in") markSessionChangeAnnounced(change.scope);
-  else forgetSessionPrincipal(change.scope);
+  else {
+    forgetSessionPrincipal(change.scope);
+    if (change.scope === "member") clearUnconfirmedHandovers();
+  }
   postSessionChange(change);
 }
 

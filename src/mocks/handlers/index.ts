@@ -3,13 +3,17 @@ import { billingHandlers } from "./billing";
 import { accountHandlers } from "./account";
 import { authHandlers } from "./auth";
 import { customerHandlers } from "./customer";
+import { memberHandoverHandlers } from "./member-handover";
 import { migrationHandlers } from "./migration";
 import { migrationSupportHandlers } from "./migration-support";
+import { quickRecordHandlers } from "./quick-records";
 import { legalNoticeHandlers } from "./legal-notices";
+import { openTaskHandlers } from "./open-tasks";
 import { officeHandlers } from "./office";
 import { addressHandlers } from "./address";
 import { propertyHandlers } from "./property";
 import { settingsHandlers } from "./settings";
+import { workFeatureHandlers } from "./work-features";
 import { subprocessingConsentHandlers } from "./subprocessing-consent";
 import { supportHandlers } from "./support";
 import { visitHandlers } from "./visit";
@@ -20,6 +24,8 @@ import { visitRequestHandlers } from "./visit-request";
 import { visitApproverHandlers } from "./visit-approver";
 import { visitReviewHandlers } from "./visit-review";
 import { workHandlers } from "./work";
+import { workTransferHandlers } from "./work-transfer";
+import { workSharingHandlers } from "./work-sharing";
 import { contractHandlers } from "./contract";
 import { contractExtraHandlers } from "./contract-extra";
 import { opsSessionHandlers } from "./ops-session";
@@ -54,10 +60,13 @@ export const handlers = [
   ...accountHandlers,
   ...settingsHandlers,
   ...officeHandlers,
+  ...memberHandoverHandlers,
+  ...quickRecordHandlers,
   ...legalNoticeHandlers,
   ...subprocessingConsentHandlers,
   ...migrationHandlers,
   ...migrationSupportHandlers,
+  ...workFeatureHandlers,
   ...supportHandlers,
   ...addressHandlers,
   ...propertyHandlers,
@@ -69,7 +78,10 @@ export const handlers = [
   ...visitGuestConsentHandlers,
   ...visitContactHandlers,
   ...visitReviewHandlers,
+  ...openTaskHandlers,
+  ...workTransferHandlers,
   ...workHandlers,
+  ...workSharingHandlers,
   ...contractHandlers,
   ...contractExtraHandlers,
   ...opsSessionHandlers,

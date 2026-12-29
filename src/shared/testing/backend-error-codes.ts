@@ -6,6 +6,7 @@ export const BACKEND_ERROR_CODES: ReadonlyArray<readonly [code: string, status: 
   ["INVALID_REQUEST", 400],
   ["FEATURE_NOT_OPEN", 403], // BE #570: 출시 상태로 제한한 요청
   ["OFFICE_SEAT_LIMIT_EXCEEDED", 409], // BE #574: 사무소 전체 활성 사용자 정원
+  ["TASK_ALREADY_CLAIMED", 409], // 나눠 맡는 업무를 다른 구성원이 먼저 맡음
   ["ENCRYPTED_FILE_REJECTED", 400],
   ["UNSUPPORTED_FILE_TYPE", 400],
   ["IMPORT_LIMIT_EXCEEDED", 400],

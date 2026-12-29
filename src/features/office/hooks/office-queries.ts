@@ -2,7 +2,9 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { authContextQueryKey } from "@/shared/session/auth-context-key";
+import { ASSIGNMENT_CACHE_KEYS } from "@/shared/session/assignment-caches";
 import {
+  countHandoverTasks,
   fetchCurrentOffice,
   fetchCurrentTransfer,
   fetchExpiryNoticePolicy,
@@ -113,4 +115,13 @@ export function useRefreshOfficeState() {
       queryClient.invalidateQueries({ queryKey: officeKeys.all }),
     ]);
   };
+}
+
+/** 업무 목록과 같은 접두를 써서 담당이 바뀌면 함께 다시 센다. */
+export function useHandoverTaskCount(membershipId: number) {
+  return useQuery({
+    queryKey: [...ASSIGNMENT_CACHE_KEYS.home, "handover-task-count", membershipId],
+    queryFn: ({ signal }) => countHandoverTasks(membershipId, signal),
+    refetchOnMount: "always",
+  });
 }
