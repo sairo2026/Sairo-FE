@@ -65,6 +65,6 @@ export function getMobileMenu(
     tabs,
     work,
     manage,
-    activeKey: candidates.find((key) => key != null && keys.has(key)) ?? null,
+    activeKey: candidates.find((key) => typeof key === "string" && keys.has(key)) ?? null,
   };
 }
