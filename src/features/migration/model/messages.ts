@@ -26,7 +26,6 @@ export const IMPORT_COPY = {
   // 구·신 서버의 월 한도가 다르며 목록 응답에는 이 사무소의 잔여 횟수만 있다.
   quota: (remaining: number) => `이번 달 직접 실행 ${remaining}회 남음`,
   quotaExhausted: "이번 달 직접 실행 횟수를 모두 사용했습니다. 다음 달에 다시 실행할 수 있습니다.",
-  ownerOnly: "데이터 가져오기는 사무소 대표만 할 수 있습니다.",
   fileRequired: "올릴 파일을 선택해 주세요.",
   targetRequired: "가져올 자료의 종류를 선택해 주세요.",
   targetNotAllowed:
