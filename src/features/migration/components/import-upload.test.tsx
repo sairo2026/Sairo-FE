@@ -56,20 +56,20 @@ afterAll(() => {
 });
 
 async function choose(user: ReturnType<typeof userEvent.setup>, file: File, type = "고객") {
-  await user.selectOptions(await screen.findByLabelText("이전할 자료"), type);
+  await user.selectOptions(await screen.findByLabelText("가져올 자료"), type);
   await user.upload(screen.getByLabelText(/파일 \(XLS/), file);
 }
 
-describe("데이터 이전 업로드 화면", () => {
+describe("데이터 가져오기 업로드 화면", () => {
   it("불러오는 동안 로딩을 보여주고 이력과 남은 횟수를 보여준다", async () => {
     renderOffice(<ImportUploadScreen />, { role: "OWNER" });
     expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
     expect(await screen.findByRole("link", { name: "고객목록.xlsx" })).not.toBeNull();
     expect(await screen.findByText("이번 달 직접 실행 3회 남음")).not.toBeNull();
-    expect(screen.getByText("데이터 이전 업로드 안내")).not.toBeNull();
+    expect(screen.getByText("데이터 가져오기 업로드 안내")).not.toBeNull();
     expect(screen.getByText("대표가 고객과 매물 자료를 파일로 옮깁니다.")).not.toBeNull();
     expect(
-      Array.from((screen.getByLabelText("이전할 자료") as HTMLSelectElement).options)
+      Array.from((screen.getByLabelText("가져올 자료") as HTMLSelectElement).options)
         .map((option) => option.value)
         .filter(Boolean),
     ).toEqual(["CUSTOMER", "PROPERTY"]);
@@ -98,7 +98,7 @@ describe("데이터 이전 업로드 화면", () => {
     expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
     await act(async () => release.resolve());
     expect(await screen.findByRole("link", { name: "고객목록.xlsx" })).not.toBeNull();
-    expect(screen.getByLabelText("이전할 자료")).not.toBeNull();
+    expect(screen.getByLabelText("가져올 자료")).not.toBeNull();
   });
 
   it("접수가 닫혀도 기존 자료를 확인할 수 있습니다", async () => {
@@ -112,13 +112,13 @@ describe("데이터 이전 업로드 화면", () => {
     expect(screen.getByRole("link", { name: "고객목록.xlsx" }).getAttribute("href")).toMatch(
       /\/import\//,
     );
-    expect(screen.queryByLabelText("이전할 자료")).toBeNull();
+    expect(screen.queryByLabelText("가져올 자료")).toBeNull();
   });
 
   it("이력이 없으면 빈 안내를 보여준다", async () => {
     migrationState.batches = [];
     renderOffice(<ImportUploadScreen />, { role: "OWNER" });
-    expect(await screen.findByText("아직 올린 이전 파일이 없습니다.")).not.toBeNull();
+    expect(await screen.findByText("아직 올린 파일이 없습니다.")).not.toBeNull();
   });
 
   it("조회가 실패하면 오류와 다시 시도를 보여준다", async () => {
@@ -158,7 +158,7 @@ describe("데이터 이전 업로드 화면", () => {
     renderOffice(<ImportUploadScreen />, { role: "OWNER" });
     await user.click(await screen.findByRole("button", { name: "올리고 매핑하러 가기" }));
     expect(screen.getByText("올릴 파일을 선택해 주세요.")).not.toBeNull();
-    expect(screen.getByText("이전할 자료의 종류를 선택해 주세요.")).not.toBeNull();
+    expect(screen.getByText("가져올 자료의 종류를 선택해 주세요.")).not.toBeNull();
     expect(push).not.toHaveBeenCalled();
   });
 
@@ -217,7 +217,7 @@ describe("데이터 이전 업로드 화면", () => {
     [
       "상태 미확인",
       { enabled: true, open: true, canManage: true },
-      /자료 이전 권한을 확인하지 못했습니다/,
+      /자료 가져오기 권한을 확인하지 못했습니다/,
     ],
   ] as const)(
     "전송 직전 %s 상태라면 파일이 네트워크를 나가지 않는다",
@@ -297,7 +297,7 @@ describe("데이터 이전 업로드 화면", () => {
       } finally {
         await act(async () => release.resolve());
       }
-      expect(screen.getByText(/변경된 세션의 자료 이전 권한/)).not.toBeNull();
+      expect(screen.getByText(/변경된 세션의 자료 가져오기 권한/)).not.toBeNull();
       expect(screen.queryByRole("button", { name: "올리고 매핑하러 가기" })).toBeNull();
       expect(screen.queryByRole("link", { name: "고객목록.xlsx" })).toBeNull();
       expect(append.mock.calls.some(([key]) => key === "file")).toBe(false);
@@ -342,7 +342,7 @@ describe("데이터 이전 업로드 화면", () => {
           });
         });
         await screen.findByText(/데이터 가져오기도 제한됩니다/);
-        expect(screen.queryByLabelText("이전할 자료")).toBeNull();
+        expect(screen.queryByLabelText("가져올 자료")).toBeNull();
         expect(screen.getByRole("link", { name: "고객목록.xlsx" })).not.toBeNull();
       } finally {
         await act(async () => release.resolve());
@@ -387,11 +387,11 @@ describe("데이터 이전 업로드 화면", () => {
     try {
       view.rerender(officePage(2));
       expect(screen.queryByRole("link", { name: "고객목록.xlsx" })).toBeNull();
-      expect(screen.getByText("이전 이력을 불러오는 중입니다.")).not.toBeNull();
+      expect(screen.getByText("가져오기 이력을 불러오는 중입니다.")).not.toBeNull();
     } finally {
       await act(async () => release.resolve());
     }
-    expect(await screen.findByText("아직 올린 이전 파일이 없습니다.")).not.toBeNull();
+    expect(await screen.findByText("아직 올린 파일이 없습니다.")).not.toBeNull();
   });
 
   it("화면을 떠나면 이전 업로드 요청을 중단한다", async () => {
@@ -446,7 +446,7 @@ describe("데이터 이전 업로드 화면", () => {
     } finally {
       release();
     }
-    expect(await screen.findByText(/다시 올리기 전에 아래 자료 이전 이력을 확인/)).not.toBeNull();
+    expect(await screen.findByText(/다시 올리기 전에 아래 가져오기 이력을 확인/)).not.toBeNull();
     expect(push).not.toHaveBeenCalled();
   });
 
@@ -538,7 +538,7 @@ describe("데이터 이전 업로드 화면", () => {
     renderOffice(<ImportUploadScreen />, { role: "OWNER" });
     await choose(user, new File(["a"], "uncertain.csv"));
     await user.click(screen.getByRole("button", { name: "올리고 매핑하러 가기" }));
-    expect(await screen.findByText(/다시 올리기 전에 아래 자료 이전 이력을 확인/)).not.toBeNull();
+    expect(await screen.findByText(/다시 올리기 전에 아래 가져오기 이력을 확인/)).not.toBeNull();
     expect(await screen.findAllByRole("link", { name: "먼저 저장.csv" })).toHaveLength(1);
     expect(posts).toBe(1);
     expect(push).not.toHaveBeenCalled();
@@ -629,7 +629,7 @@ describe("데이터 이전 업로드 화면", () => {
       }),
     );
     renderOffice(<ImportUploadScreen />, { role: "OWNER" });
-    await user.selectOptions(await screen.findByLabelText("이전할 자료"), "고객");
+    await user.selectOptions(await screen.findByLabelText("가져올 자료"), "고객");
     await user.upload(
       screen.getByLabelText(/파일 \(XLS/),
       ["가", "나", "다"].map((name) => new File(["x"], `${name}.csv`)),
@@ -791,7 +791,7 @@ describe("데이터 이전 업로드 화면", () => {
   it("읽기 전용 상태에서는 올리기를 막는다", async () => {
     renderOffice(<ImportUploadScreen />, { role: "OWNER", isReadOnly: true });
     await screen.findByRole("link", { name: "고객목록.xlsx" });
-    expect(screen.getByLabelText("이전할 자료")).toHaveProperty("disabled", true);
+    expect(screen.getByLabelText("가져올 자료")).toHaveProperty("disabled", true);
     expect(
       screen.getByRole("button", { name: "올리고 매핑하러 가기" }).getAttribute("aria-disabled"),
     ).toBe("true");
@@ -801,9 +801,11 @@ describe("데이터 이전 업로드 화면", () => {
 describe("파일 준비 안내", () => {
   it("자료를 고르기 전에는 순서와 선택 안내만 보여 준다", async () => {
     renderOffice(<ImportUploadScreen />, { role: "OWNER" });
-    expect(await screen.findByText("이전 순서와 파일 준비")).not.toBeNull();
+    expect(await screen.findByText("가져오기 순서와 파일 준비")).not.toBeNull();
     expect(screen.getByText("결과 확인과 실패한 줄 고치기")).not.toBeNull();
-    expect(screen.getByText(/계약은 이전 대상이 아니니 계약 시트는 올리지 마세요/)).not.toBeNull();
+    expect(
+      screen.getByText(/계약은 가져오기 대상이 아니니 계약 시트는 올리지 마세요/),
+    ).not.toBeNull();
     expect(
       screen.getByText(/집주인·세입자, 임장, 상담 기록을 따로 옮기는 기능은 없습니다/),
     ).not.toBeNull();
@@ -821,14 +823,14 @@ describe("파일 준비 안내", () => {
     );
     expect(screen.getAllByText(/실패한 줄 파일에는 맨 앞/)).toHaveLength(1);
     expect(resubmitTip.textContent).not.toMatch(/자동/);
-    expect(screen.getByText(/이전할 자료를 선택하면 필요한 열과 샘플 파일/)).not.toBeNull();
+    expect(screen.getByText(/가져올 자료를 선택하면 필요한 열과 샘플 파일/)).not.toBeNull();
     expect(screen.queryByRole("link", { name: "샘플 파일 내려받기 (CSV)" })).toBeNull();
   });
 
   it("고객을 고르면 필수 열과 샘플 파일 링크를 보여 준다", async () => {
     const user = userEvent.setup();
     renderOffice(<ImportUploadScreen />, { role: "OWNER" });
-    await user.selectOptions(await screen.findByLabelText("이전할 자료"), "고객");
+    await user.selectOptions(await screen.findByLabelText("가져올 자료"), "고객");
     const row = screen.getByRole("rowheader", { name: "고객번호" }).closest("tr") as HTMLElement;
     expect(row.textContent).toContain("선택");
     const nameRow = screen.getByRole("rowheader", { name: "고객명" }).closest("tr") as HTMLElement;
@@ -843,7 +845,7 @@ describe("파일 준비 안내", () => {
   it("매물을 고르면 매물 열 구성으로 바뀐다", async () => {
     const user = userEvent.setup();
     renderOffice(<ImportUploadScreen />, { role: "OWNER" });
-    await user.selectOptions(await screen.findByLabelText("이전할 자료"), "매물");
+    await user.selectOptions(await screen.findByLabelText("가져올 자료"), "매물");
     expect(screen.getByRole("rowheader", { name: "매물번호" })).not.toBeNull();
     expect(screen.queryByRole("rowheader", { name: "고객번호" })).toBeNull();
   });

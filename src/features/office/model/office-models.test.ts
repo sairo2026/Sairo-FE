@@ -50,6 +50,14 @@ describe("조사와 형식", () => {
 describe("사무소 등록 검증", () => {
   it("올바른 입력은 오류가 없다", () => {
     expect(validateRegistration(VALID_REGISTRATION)).toEqual({});
+    // 조회에 실패해 직접 입력으로 넘어간 뒤 고친 번호도 마지막 제출에서 다시 본다.
+    expect(
+      validateRegistration({
+        ...VALID_REGISTRATION,
+        realEstateLicenseNumber: "123-45-67890",
+        businessRegistrationNumber: "1234567890",
+      }).realEstateLicenseNumber,
+    ).toMatch(/사업자등록번호와 같은 번호/);
   });
 
   it("글자 수 상한과 형식을 검사한다", () => {

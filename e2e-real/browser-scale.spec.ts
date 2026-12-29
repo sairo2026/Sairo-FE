@@ -405,7 +405,7 @@ test("대규모 사무소에서 1만 행 CSV 미리보기 첫 쪽·마지막 쪽
     // 표본마다 새 배치를 올린다. 서버가 같은 배치의 미리보기 결과를 재사용할 수 있으므로 첫 계산(cold)을 매번 잰다.
     for (let sample = 1; sample <= IMPORT_SAMPLES; sample++) {
       await page.goto("/import");
-      await page.getByLabel("이전할 자료").selectOption("CUSTOMER");
+      await page.getByLabel("가져올 자료").selectOption("CUSTOMER");
       await page.locator("#import-file").setInputFiles({
         name: `scale-import-${sample}.csv`,
         mimeType: "text/csv",

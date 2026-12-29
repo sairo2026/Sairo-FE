@@ -5,6 +5,7 @@ import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { PageSkeleton } from "@/shared/components/feedback/skeleton";
 import { Card } from "@/shared/components/ui/card";
 import { PageHeader } from "@/shared/components/ui/page-header";
+import { useLegalCompanyInfo } from "@/shared/legal/use-legal-values";
 import type { SubprocessingStatus } from "../api/subprocessing-consent.api";
 import { isUnavailableError, useSubprocessingStatus } from "../hooks/subprocessing-queries";
 import { SUBPROCESSING_COPY as COPY } from "../model/copy";
@@ -16,10 +17,11 @@ import { SubprocessingHistory } from "./subprocessing-history";
 import { SubprocessingStatusCard } from "./subprocessing-status-card";
 
 function OwnerBody({ status }: { status: SubprocessingStatus }) {
+  const company = useLegalCompanyInfo();
   return (
     <>
       <SubprocessingStatusCard status={status} />
-      <SubprocessingDocuments status={status} />
+      <SubprocessingDocuments status={status} businessName={company.data?.businessName} />
       <SubprocessingConsentForm status={status} />
       <SubprocessingHistory />
     </>

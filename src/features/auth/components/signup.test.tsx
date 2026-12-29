@@ -607,10 +607,11 @@ describe("이메일 가입 완료", () => {
     const user = userEvent.setup();
     await toPasswordStep(user);
     await user.type(screen.getByLabelText(/^비밀번호 설정\*?$/), "abcdefgh");
-    expect(screen.getByText("강도 약함")).not.toBeNull();
+    expect(screen.getByText(/^강도 약함 · 영문 대소문자·숫자·특수문자를/)).not.toBeNull();
     await user.clear(screen.getByLabelText(/^비밀번호 설정\*?$/));
     await user.type(screen.getByLabelText(/^비밀번호 설정\*?$/), "Abcd1234!x");
-    expect(screen.getByText("강도 강함")).not.toBeNull();
+    // 쓸 수 있는 비밀번호에는 강도를 붙이지 않는다.
+    expect(screen.queryByText(/^강도 /)).toBeNull();
     const password = screen.getByLabelText(/^비밀번호 설정\*?$/);
     await user.type(password, "yzw");
     expect(screen.queryByText(/^강도 /)).toBeNull();

@@ -390,7 +390,7 @@ test("3-3 문의 첨부 악성코드 검사: 깨끗한 PDF는 CLEAN·바이트 �
   save();
 });
 
-test("3-4 가져오기: CSV와 XLSX 파일로 고객 이전 실행", async ({ browser }) => {
+test("3-4 가져오기: CSV와 XLSX 파일로 고객 가져오기 실행", async ({ browser }) => {
   test.setTimeout(300_000);
   const { context, page } = await openAs(browser, world.a.owner.email);
   const out: Record<string, unknown> = {};
@@ -417,7 +417,7 @@ test("3-4 가져오기: CSV와 XLSX 파일로 고객 이전 실행", async ({ br
   ];
   for (const file of files) {
     await page.goto("/import");
-    await page.getByLabel("이전할 자료").selectOption("CUSTOMER");
+    await page.getByLabel("가져올 자료").selectOption("CUSTOMER");
     await page.locator("#import-file").setInputFiles({
       name: file.name,
       mimeType: file.mimeType,
@@ -439,8 +439,8 @@ test("3-4 가져오기: CSV와 XLSX 파일로 고객 이전 실행", async ({ br
     const mapped = responseFor(page, "PUT", `/api/import-batches/${batchId}/mapping`);
     await page.getByRole("button", { name: "매핑 확정하고 미리보기" }).click();
     const mappedStatus = (await mapped).status();
-    await page.getByRole("button", { name: "이전 실행" }).click();
-    const confirm = page.getByRole("dialog", { name: "이전을 실행하시겠습니까?" });
+    await page.getByRole("button", { name: "가져오기 실행" }).click();
+    const confirm = page.getByRole("dialog", { name: "가져오기를 실행하시겠습니까?" });
     const executed = responseFor(page, "POST", `/api/import-batches/${batchId}/execute`);
     await confirm.getByRole("button", { name: "실행", exact: true }).click();
     const executedStatus = (await executed).status();

@@ -205,16 +205,16 @@ test("합성 격리 스택에서 현장 매뉴얼 화면을 촬영한다", async
     );
     await shot("SS-07", "import-start", async () => {
       await page.goto("/import");
-      await expect(page.getByLabel("이전할 자료")).toBeVisible();
+      await expect(page.getByLabel("가져올 자료")).toBeVisible();
       await snap(page, "SS-07", "import-start");
     });
     await shot("SS-08", "import-columns-customer", async () => {
-      await page.getByLabel("이전할 자료").selectOption("CUSTOMER");
+      await page.getByLabel("가져올 자료").selectOption("CUSTOMER");
       await expect(page.getByText("고객명").first()).toBeVisible();
       await snap(page, "SS-08", "import-columns-customer");
     });
     await shot("SS-09", "import-columns-property", async () => {
-      await page.getByLabel("이전할 자료").selectOption("PROPERTY");
+      await page.getByLabel("가져올 자료").selectOption("PROPERTY");
       await expect(page.getByText("매물명").first()).toBeVisible();
       await snap(page, "SS-09", "import-columns-property");
     });
@@ -235,7 +235,7 @@ test("합성 격리 스택에서 현장 매뉴얼 화면을 촬영한다", async
     let batchId = 0;
     await shot("SS-10", "import-mapping", async () => {
       await page.goto("/import");
-      await page.getByLabel("이전할 자료").selectOption("CUSTOMER");
+      await page.getByLabel("가져올 자료").selectOption("CUSTOMER");
       await page.locator("#import-file").setInputFiles({
         name: `${source}.csv`,
         mimeType: "text/csv",
@@ -258,7 +258,7 @@ test("합성 격리 스택에서 현장 매뉴얼 화면을 촬영한다", async
       await snap(page, "SS-11", "import-preview-errors");
     });
     await shot("SS-12", "import-result", async () => {
-      await page.getByRole("button", { name: "이전 실행" }).click();
+      await page.getByRole("button", { name: "가져오기 실행" }).click();
       await page.getByRole("dialog").getByRole("button", { name: "실행", exact: true }).click();
       await expect(page.getByText(/전체 \d+건 중 성공/)).toBeVisible({ timeout: 60_000 });
       await snap(page, "SS-12", "import-result");

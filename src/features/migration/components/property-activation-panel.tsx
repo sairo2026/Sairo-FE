@@ -147,7 +147,7 @@ function Activation({
       </FormAlert>
     );
   if (!data)
-    return <FormNotice>매물 목록에서 이전된 매물의 주소와 담당자를 확인해 주세요.</FormNotice>;
+    return <FormNotice>매물 목록에서 가져온 매물의 주소와 담당자를 확인해 주세요.</FormNotice>;
 
   const disabled = locked || query.isFetching || pending;
   const drafts = data.items.filter((row) => row.registrationStage === "DRAFT");

@@ -24,16 +24,17 @@ import {
 } from "@/shared/components/feedback/page-parts";
 
 const REVIEW_TARGET_NOTE = REVIEW_STATUS_COPY.pending;
-/** 설명은 첫 문장만 두고 나머지는 자세히 보기로 접는다(규칙 1.1). */
-const [REVIEW_SUMMARY, ...REVIEW_DETAIL_PARTS] = REVIEW_TARGET_NOTE.split(/(?<=\.)\s+/);
-const REVIEW_DETAIL = REVIEW_DETAIL_PARTS.join(" ");
+/** 가장 많이 묻는 예상 소요 시간까지 두 문장을 보이고 나머지는 자세히 보기로 접는다. */
+const REVIEW_SENTENCES = REVIEW_TARGET_NOTE.split(/(?<=\.)\s+/);
+const REVIEW_SUMMARY = REVIEW_SENTENCES.slice(0, 2).join(" ");
+const REVIEW_DETAIL = REVIEW_SENTENCES.slice(2).join(" ");
 const REREVIEW_NOTE =
   "인증 완료 뒤에도 핵심 정보가 바뀌거나 허위 확인이 드러나면 재심사하거나 인증이 회수될 수 있습니다.";
 
 const CANCELLABLE = ["DRAFT", "PENDING_REVIEW", "SUPPLEMENT_REQUESTED"];
 
 /**
- * 심사 안내는 첫 문장만 보이고 나머지는 '심사 안내 자세히 보기'에 접는다(규칙 1.1). 내용은 지우지 않는다.
+ * 심사 안내는 예상 소요 시간까지 보이고 나머지는 '심사 안내 자세히 보기'에 접는다(규칙 1.1). 내용은 지우지 않는다.
  * 작성 중·보완 요청 상태에서는 '서류를 확인하고 있습니다'가 화면 제목·안내와 어긋나므로 요약 문장을 빼고 전체를 접어 둔다.
  */
 function ReviewTargetNote({

@@ -10,7 +10,13 @@ import { useRefreshOfficeState } from "../hooks/office-queries";
 import { createRegistration, lookupOffice } from "../api/office.api";
 import { ENTITY_TYPE_LABEL, APPLICANT_RELATION_OPTIONS } from "../model/labels";
 import { describeOfficeError, fieldErrorMap, isApiCode } from "../model/messages";
-import { formatBusinessNumber, validateLookup, validateRegistration } from "../model/validation";
+import {
+  formatBusinessNumber,
+  isBusinessNumberAsLicense,
+  LICENSE_IS_BUSINESS_NUMBER,
+  validateLookup,
+  validateRegistration,
+} from "../model/validation";
 import type { EntityType, FieldErrors, LookupField, RegistrationField } from "../model/validation";
 import { Button } from "@/shared/components/ui/button";
 import { RadioGroup, SelectField } from "@/shared/components/ui/select-field";
@@ -99,17 +105,24 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
     },
   });
 
-  function lookup() {
-    setFormError(undefined);
-    setLookupFailed(false);
-    setExistingOffice(false);
+  function numberProblems() {
     const problems: FieldErrors<RegistrationField | LookupField> = validateLookup({
       registrationAuthority: authority,
       realEstateLicenseNumber: license,
     });
     if (businessNumber.replace(/\D/g, "").length !== 10) {
       problems.businessRegistrationNumber = "사업자등록번호 10자리를 입력해 주세요.";
+    } else if (isBusinessNumberAsLicense(license, businessNumber)) {
+      problems.realEstateLicenseNumber = LICENSE_IS_BUSINESS_NUMBER;
     }
+    return problems;
+  }
+
+  function lookup() {
+    setFormError(undefined);
+    setLookupFailed(false);
+    setExistingOffice(false);
+    const problems = numberProblems();
     setErrors(problems);
     if (Object.keys(problems).length > 0) return;
     lookupMutation.mutate({
@@ -136,7 +149,11 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
     };
     const problems = validateRegistration(values);
     setErrors(problems);
-    if (Object.keys(problems).length > 0) return;
+    if (Object.keys(problems).length > 0) {
+      // 번호 칸은 앞 단계에만 있다. 오류를 볼 수 없는 화면에 머물지 않게 그 칸으로 돌려보낸다.
+      if (Object.keys(numberProblems()).length > 0) setStep("lookup");
+      return;
+    }
     createMutation.mutate({
       ...values,
       registrationAuthority: authority.trim(),
@@ -172,6 +189,7 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
                 clear("businessRegistrationNumber");
               }}
               placeholder="중개사무소의 사업자등록번호를 입력해 주세요."
+              hint="사업자등록증에 적힌 숫자 10자리입니다."
               error={errors.businessRegistrationNumber}
             />
             <OfficeRegionField
@@ -195,6 +213,7 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
                 clear("realEstateLicenseNumber");
               }}
               placeholder="중개사무소의 개설등록번호를 입력해 주세요."
+              hint="중개사무소 개설등록증에 적힌 번호입니다. 사업자등록번호와 다릅니다."
               error={errors.realEstateLicenseNumber}
               maxLength={30}
             />
@@ -227,8 +246,10 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
                   <Button
                     variant="cancel"
                     onClick={() => {
+                      const problems = numberProblems();
+                      setErrors(problems);
+                      if (Object.keys(problems).length > 0) return;
                       setFormError(undefined);
-                      setErrors({});
                       setStep("details");
                     }}
                   >

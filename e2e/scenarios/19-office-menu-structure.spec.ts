@@ -72,7 +72,7 @@ test.describe("사무소 왼쪽 메뉴 8개 구조", () => {
       ).toHaveAttribute("aria-current", "page");
     });
 
-    await test.step("데이터 관리는 이전과 내보내기 탭이 있고 /import에서 이전 탭이 선택된다", async () => {
+    await test.step("데이터 관리는 가져오기와 내보내기 탭이 있고 /import에서 가져오기 탭이 선택된다", async () => {
       await page.goto("/import");
       await expect(
         page.getByRole("navigation", { name: "주요 메뉴" }).getByRole("link", {

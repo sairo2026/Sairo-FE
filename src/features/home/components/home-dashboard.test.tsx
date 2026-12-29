@@ -174,7 +174,7 @@ describe("홈 대시보드", () => {
     expect(within(guide).getByRole("link", { name: "고객 등록" }).getAttribute("href")).toBe(
       "/customers/new",
     );
-    expect(within(guide).getByRole("link", { name: "데이터 이전" }).getAttribute("href")).toBe(
+    expect(within(guide).getByRole("link", { name: "데이터 가져오기" }).getAttribute("href")).toBe(
       "/import",
     );
     expect(
@@ -194,7 +194,7 @@ describe("홈 대시보드", () => {
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
     expect(within(guide).getByRole("link", { name: "매물 등록" })).not.toBeNull();
     expect(within(guide).getByRole("link", { name: "사용법 보기" })).not.toBeNull();
-    expect(within(guide).queryByRole("link", { name: "데이터 이전" })).toBeNull();
+    expect(within(guide).queryByRole("link", { name: "데이터 가져오기" })).toBeNull();
     expect(screen.queryByRole("link", { name: "카드 등록 안내" })).toBeNull();
   });
 

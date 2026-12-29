@@ -119,7 +119,7 @@ describe("사용법 화면", () => {
     expect(text).not.toContain("한 달에 5회");
     expect(text).toContain("취소할 수 있는 기간");
     expect(text).toContain(
-      "외부 연결, 이전 후 수정, 법정 보존 서류가 생긴 항목은 취소되지 않고 남습니다",
+      "외부 연결, 가져온 뒤 수정, 법정 보존 서류가 생긴 항목은 취소되지 않고 남습니다",
     );
   });
 
