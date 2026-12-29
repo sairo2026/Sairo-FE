@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { RecordNameLink } from "@/shared/components/feedback/record-permission";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { Badge, type SemanticStatus } from "@/shared/components/ui/badge";
@@ -309,9 +309,11 @@ export function CoordinationSummaryCard({ detail }: { detail: Detail }) {
     <SideCard title="조율 요약" titleId="coordination-summary-title">
       <dl className="flex flex-col gap-4">
         <SummaryRow label="고객">
-          <Link href={`/customers/${detail.customerId}`} className="text-primary clickable-link">
-            {detail.customerName}
-          </Link>
+          <RecordNameLink
+            name={detail.customerName}
+            href={`/customers/${detail.customerId}`}
+            className="text-primary clickable-link"
+          />
         </SummaryRow>
         <SummaryRow label="담당">{detail.managerName}</SummaryRow>
         <SummaryRow label="방문 가능">

@@ -5,11 +5,14 @@ import { authHandlers } from "./auth";
 import { customerHandlers } from "./customer";
 import { migrationHandlers } from "./migration";
 import { migrationSupportHandlers } from "./migration-support";
+import { quickRecordHandlers } from "./quick-records";
 import { legalNoticeHandlers } from "./legal-notices";
 import { officeHandlers } from "./office";
 import { addressHandlers } from "./address";
 import { propertyHandlers } from "./property";
+import { recordScopeHandlers } from "./record-scope";
 import { settingsHandlers } from "./settings";
+import { workFeatureHandlers } from "./work-features";
 import { subprocessingConsentHandlers } from "./subprocessing-consent";
 import { supportHandlers } from "./support";
 import { visitHandlers } from "./visit";
@@ -49,15 +52,18 @@ export const handlers = [
     HttpResponse.json(launchAvailabilityFixture, { headers: { "Cache-Control": "no-store" } }),
   ),
 
+  ...recordScopeHandlers,
   ...billingHandlers,
   ...authHandlers,
   ...accountHandlers,
   ...settingsHandlers,
   ...officeHandlers,
+  ...quickRecordHandlers,
   ...legalNoticeHandlers,
   ...subprocessingConsentHandlers,
   ...migrationHandlers,
   ...migrationSupportHandlers,
+  ...workFeatureHandlers,
   ...supportHandlers,
   ...addressHandlers,
   ...propertyHandlers,

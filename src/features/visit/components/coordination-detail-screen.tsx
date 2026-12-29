@@ -2,6 +2,8 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
+import { RecordNameLink } from "@/shared/components/feedback/record-permission";
+import { isHiddenRecordName } from "@/shared/lib/hidden-record";
 import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -132,14 +134,7 @@ function CustomerSummary({ detail, isDeputy }: { detail: Detail; isDeputy: boole
   );
   if (detail.customerId === null || detail.customerId === undefined) return <span>미지정</span>;
   if (!isDeputy) {
-    return (
-      <Link
-        href={`/customers/${detail.customerId}`}
-        className="font-semibold text-primary hover:underline"
-      >
-        {detail.customerName}
-      </Link>
-    );
+    return <RecordNameLink name={detail.customerName} href={`/customers/${detail.customerId}`} />;
   }
   if (assistant.isPending)
     return <span className="text-caption text-ink-2">고객 정보를 불러오는 중입니다.</span>;
@@ -195,7 +190,7 @@ function CandidateRow({
         </span>
         <ListingClosedNotice candidate={candidate} />
       </div>
-      {candidate.crossOffice ? null : (
+      {candidate.crossOffice || isHiddenRecordName(candidate.propertyName) ? null : (
         <Link
           href={`/properties/${candidate.propertyId}/access-approvals`}
           className="text-caption font-semibold text-primary hover:underline"

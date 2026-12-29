@@ -109,6 +109,8 @@ export const RELEASE_CHECK_GROUPS: readonly ReleaseCheckGroup[] = [
       "/settlements",
       "/tasks",
       "/notifications",
+      "/quick-records",
+      "/office/record-scope",
       "/import",
       "/exports",
       "/help",

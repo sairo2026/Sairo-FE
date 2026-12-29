@@ -89,11 +89,14 @@ export function BoundedCountAction({
   job,
   unit,
   totalHidden = false,
+  exactAvailable = true,
 }: {
   bounded: CountQuery;
   job: ExactCountJob;
   /** 목록이 총 건수를 숨긴 상태(끝으로 이동한 뒤)에서는 센 시점 안내가 가리킬 건수가 없어 숨긴다. */
   totalHidden?: boolean;
+  /** 정확한 건수를 셀 수 없는 사용자에게는 상한만 보이고 요청 단추를 두지 않는다. */
+  exactAvailable?: boolean;
   unit: "명" | "건";
 }) {
   if (bounded.isError && !bounded.data) {
@@ -118,6 +121,7 @@ export function BoundedCountAction({
       {unit} 이상
     </p>
   );
+  if (!exactAvailable) return capLabel;
   const requestButton = (label: string, disabled = false) => (
     <Button size="sm" variant="ghost" disabled={disabled} onClick={job.request}>
       {label}

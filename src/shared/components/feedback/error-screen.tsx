@@ -7,6 +7,7 @@ import { ApiError } from "@/shared/api/api-error";
 import { Button } from "@/shared/components/ui/button";
 import { describeWait, useCountdownState } from "./wait-button";
 import { WORK_HOME_PATH } from "@/shared/lib/app-paths";
+import { ERROR_CODE_COPY } from "@/shared/lib/error-copy";
 import { useOptionalOfficeAccess } from "@/shared/session/office-access-context";
 import { useErrorAudience } from "./error-audience";
 import { ErrorReference } from "./error-reference";
@@ -223,6 +224,11 @@ export function ErrorScreen({
   const officeAccess = useOptionalOfficeAccess();
   const copy = resolveErrorCopy(kind, audience, officeAccess?.role === "OWNER");
   const links = AUDIENCE_LINKS[audience];
+  // 역할이 아니라 사무소가 정한 업무 범위 때문에 막힌 화면은 그 이유를 알린다.
+  const codeDescription =
+    apiError?.code === "RECORD_SCOPE_RESTRICTED"
+      ? ERROR_CODE_COPY.RECORD_SCOPE_RESTRICTED
+      : undefined;
   // 호출부가 대기 시간을 직접 넘기면(여러 조회 중 다시 보낼 조회의 최대값 등) 화면 종류와 상관없이 따른다.
   // 502·504처럼 화면 종류가 달라도 서버가 대기 시간을 알려 줬다면 그 시간만큼 기다린 뒤 다시 시도하게 한다.
   const waitSeconds = retryAfterProp !== undefined ? retryAfterProp : (retryAfterSeconds ?? 0);
@@ -236,7 +242,7 @@ export function ErrorScreen({
       <h1 id="error-screen-title" className="text-h1 font-bold text-ink">
         {title ?? copy.title}
       </h1>
-      <p className="text-body text-ink-2">{description ?? copy.description}</p>
+      <p className="text-body text-ink-2">{description ?? codeDescription ?? copy.description}</p>
       <ErrorReference traceId={traceId} />
       <div className="mt-2 flex flex-wrap justify-center gap-2">
         {onRetry && (isRetryable(kind) || retryable === true) && retryable !== false ? (
