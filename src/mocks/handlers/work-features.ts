@@ -13,9 +13,6 @@ const DEPLOYED: Record<string, boolean> = {
   matchExclusion: true,
 };
 
-/** 서버의 기능 목록에는 나오지 않고 응답에 붙는 값으로만 알 수 있는 기능. */
-const UNLISTED = new Set(["matchExclusion"]);
-
 let features: Record<string, boolean> | null = DEPLOYED;
 
 /** null이면 기능 묶음이 없는 이전 서버처럼 404로 답한다. 꺼진 기능과 이전 서버를 보는 시험에서만 쓴다. */
@@ -40,10 +37,6 @@ export function unknownContactDetail(body: object, field: string) {
 
 export const workFeatureHandlers = [
   http.get("/api/work/features", () =>
-    features === null
-      ? mockErrors.notFound()
-      : HttpResponse.json(
-          Object.fromEntries(Object.entries(features).filter(([name]) => !UNLISTED.has(name))),
-        ),
+    features === null ? mockErrors.notFound() : HttpResponse.json(features),
   ),
 ];

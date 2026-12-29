@@ -609,7 +609,24 @@ describe("문의별 상태", () => {
   });
 });
 
-describe("더 있는 문의", () => {
+describe("문의 건수", () => {
+  it("등록할 수 있는 건수를 넘으면 저장되지 않은 까닭과 할 일을 알린다", async () => {
+    setMockCustomerActivity({
+      inquiries: Array.from({ length: 100 }, (_, index) =>
+        buildMockInquiry({ inquiryId: index + 1, customerId: 301, title: `문의 ${index + 1}` }),
+      ),
+    });
+    const user = userEvent.setup();
+    renderDetail();
+    await openTab(user, "문의");
+    await user.click(await screen.findByRole("button", { name: "문의 추가" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    expect(await within(dialog).findByText(/100건까지라 저장되지 않았습니다/)).not.toBeNull();
+    expect(within(dialog).getByRole("button", { name: "저장" })).not.toBeNull();
+    expect(getMockCustomerActivity().inquiries).toHaveLength(100);
+  });
+
   it("다 보여 주지 못한 문의가 있으면 더 있다고 알린다", async () => {
     server.use(
       http.get("/api/customers/301/inquiries", () =>
@@ -868,7 +885,7 @@ describe("추천에서 빼기", () => {
   });
 
   it("빼기가 없는 서버와 읽기 전용에서는 빼기를 보이지 않는다", async () => {
-    setMockWorkFeatures({ recommendationReasons: true });
+    setMockWorkFeatures({ recommendationReasons: true, matchExclusion: false });
     await openCandidates();
     expect(screen.getByRole("link", { name: "국민대 앞 아파트" })).not.toBeNull();
     expect(screen.queryByRole("button", { name: /추천에서 빼기/ })).toBeNull();

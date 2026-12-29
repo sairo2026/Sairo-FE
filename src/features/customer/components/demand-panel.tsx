@@ -31,6 +31,7 @@ import { htmlMarkupError } from "@/shared/lib/html-markup";
 import { topicParticle } from "@/shared/lib/korean";
 import { isTemporaryFailure } from "@/shared/api/error-kind";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { useWorkFeature } from "@/shared/session/work-features";
 
 type Condition = CustomerDetail["demandConditions"][number];
 
@@ -294,6 +295,7 @@ function CandidateList({
   const { isReadOnly } = useOfficeAccess();
   const [exclusionNotice, setExclusionNotice] = useState<string>();
   const listRef = useRef<HTMLDivElement>(null);
+  const hasExclusion = useWorkFeature("matchExclusion").status === "on";
   // 추천에서 빼고 되돌리는 일은 고객 자료를 고치지 않으므로 고객 접수가 닫혀 있어도 할 수 있다.
   const canExclude = !isReadOnly && !customer.deletedAt && customer.status !== "ARCHIVED";
 
@@ -331,6 +333,8 @@ function CandidateList({
   if (query.data === undefined || (query.isError && !isTemporaryFailure(query.error))) {
     return failure;
   }
+  // 뺀 후보를 걸러 주는 것은 맞는 이유를 주는 조회뿐이다.
+  const showsExclusion = hasExclusion && query.data.hasReasons;
   return (
     <div
       ref={listRef}
@@ -361,7 +365,7 @@ function CandidateList({
               </Link>{" "}
               · {isDealType(item.dealType) ? DEAL_TYPE_LABEL[item.dealType] : item.dealType}
               <CandidateReasons reasons={item.reasons} />
-              {canExclude && item.excluded === false ? (
+              {canExclude && showsExclusion ? (
                 <ExcludeCandidate
                   conditionId={conditionId}
                   candidate={item}
@@ -373,11 +377,9 @@ function CandidateList({
         </ul>
       )}
       <CandidateMore query={query} />
-      {query.data.hasReasons ? (
+      {showsExclusion ? (
         <ExcludedCandidates
           conditionId={conditionId}
-          isSupported={query.data.items.some((item) => item.excluded !== undefined)}
-          isListEmpty={query.data.items.length === 0}
           canRestore={canExclude}
           onRestored={refreshAfterExclusion}
         />

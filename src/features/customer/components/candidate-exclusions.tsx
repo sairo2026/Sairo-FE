@@ -24,7 +24,7 @@ import { describeCustomerError } from "../model/messages";
 async function isNowExcluded(conditionId: number, propertyId: number, signal: AbortSignal) {
   try {
     const page = await fetchExcludedPage(conditionId, 0, signal);
-    return page?.items.some((item) => item.propertyId === propertyId && !item.restoredAt) ?? false;
+    return page.items.some((item) => item.propertyId === propertyId && !item.restoredAt);
   } catch {
     return false;
   }
@@ -133,31 +133,27 @@ export function ExcludeCandidate({
   );
 }
 
-/** 뺀 후보와 되돌린 기록. 후보가 하나도 없을 때는 뺀 기록이 있는지 먼저 읽어, 있을 때만 버튼을 보인다. */
+/** 뺀 후보와 되돌린 기록. 펼칠 때 읽는다. */
 export function ExcludedCandidates({
   conditionId,
-  isSupported,
-  isListEmpty,
   canRestore,
   onRestored,
 }: {
   conditionId: number;
-  isSupported: boolean;
-  isListEmpty: boolean;
   canRestore: boolean;
   onRestored: (message: string) => Promise<void>;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [restoringId, setRestoringId] = useState<number>();
   const [error, setError] = useState<string>();
-  const query = useExcludedCandidates(conditionId, isOpen || isListEmpty);
+  const query = useExcludedCandidates(conditionId, isOpen);
   const write = useMemberWrite(() => {
     setIsOpen(false);
     setError(undefined);
   });
   // 권한이 거두어진 오류면 앞서 받은 기록도 더 보이지 않는다.
   const isBlocked = query.isError && !isTemporaryFailure(query.error);
-  const items = isBlocked ? [] : (query.data?.pages.flatMap((page) => page?.items ?? []) ?? []);
+  const items = isBlocked ? [] : (query.data?.pages.flatMap((page) => page.items) ?? []);
 
   async function restore(target: ExcludedCandidate) {
     if (write.isPending) return;
@@ -172,7 +168,7 @@ export function ExcludedCandidates({
         // 되돌린 시각이 적힌 같은 기록을 읽었을 때만 되돌려진 것으로 본다.
         const latest = await query.refetch();
         const isRestored = latest.data?.pages.some((page) =>
-          page?.items.some(
+          page.items.some(
             (item) =>
               item.propertyId === target.propertyId &&
               item.excludedAt === target.excludedAt &&
@@ -197,7 +193,6 @@ export function ExcludedCandidates({
     }
   }
 
-  if (!isSupported && !isOpen && items.length === 0) return null;
   return (
     <div className="flex flex-col items-start gap-3">
       <Button

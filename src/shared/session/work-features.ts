@@ -21,6 +21,7 @@ export const WORK_FEATURES = [
   "recommendationReasons",
   "propertyFieldSearch",
   "contactDetails",
+  "matchExclusion",
 ] as const;
 
 export type WorkFeature = (typeof WORK_FEATURES)[number];

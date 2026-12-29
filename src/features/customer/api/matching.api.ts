@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ApiError, apiFetch, withQuery } from "@/shared/api/client";
+import { apiFetch, withQuery } from "@/shared/api/client";
 import { fetchCandidateProperties } from "./customer.api";
 
 const MatchReasonSchema = z.object({ criterion: z.string(), result: z.string() });
@@ -18,7 +18,6 @@ const MatchingPropertyPageSchema = z.object({
       name: z.string(),
       dealType: z.string(),
       reasons: z.array(MatchReasonSchema),
-      excluded: z.boolean().optional(),
     }),
   ),
   hasNext: z.boolean(),
@@ -31,8 +30,6 @@ export type Candidate = {
   dealType: string;
   /** 맞는 이유를 알려 주지 않는 서버의 후보에는 없다. */
   reasons?: MatchReason[];
-  /** 추천에서 뺄 수 있는 서버만 보낸다. 없으면 빼기를 보이지 않는다. */
-  excluded?: boolean;
 };
 export type CandidatePage = {
   items: Candidate[];
@@ -40,11 +37,6 @@ export type CandidatePage = {
   nextCursor?: string | null;
   hasReasons: boolean;
 };
-
-/** 경로가 없는 이전 서버의 응답인지. */
-function isMissingRoute(error: unknown): boolean {
-  return error instanceof ApiError && (error.status === 404 || error.status === 405);
-}
 
 /** 희망조건의 후보 매물. 맞는 이유를 주는 서버(withReasons)가 아니면 지금까지의 조회를 쓴다. */
 export async function fetchCandidatePage(
@@ -84,21 +76,16 @@ function exclusionPath(conditionId: number, propertyId: number): string {
   return `/api/demand-conditions/${conditionId}/excluded-properties/${propertyId}`;
 }
 
-/** 추천에서 뺀 기록을 최근에 뺀 것부터 받는다. 빼기가 없는 서버면 null이다. */
-export async function fetchExcludedPage(
+/** 추천에서 뺀 기록을 최근에 뺀 것부터 받는다. */
+export function fetchExcludedPage(
   conditionId: number,
   page: number,
   signal?: AbortSignal,
-): Promise<ExcludedPage | null> {
-  try {
-    return await apiFetch(
-      withQuery(`/api/demand-conditions/${conditionId}/excluded-properties`, { page, size: 25 }),
-      { schema: ExcludedPageSchema, signal },
-    );
-  } catch (error) {
-    if (isMissingRoute(error)) return null;
-    throw error;
-  }
+): Promise<ExcludedPage> {
+  return apiFetch(
+    withQuery(`/api/demand-conditions/${conditionId}/excluded-properties`, { page, size: 25 }),
+    { schema: ExcludedPageSchema, signal },
+  );
 }
 
 const ExcludeResultSchema = z.object({ excluded: z.boolean() });

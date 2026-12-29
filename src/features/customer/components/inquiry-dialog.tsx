@@ -41,6 +41,8 @@ import { DEAL_TYPE_LABEL } from "../model/labels";
 import { describeCustomerError, fieldErrorMap, isApiCode } from "../model/messages";
 
 const NOT_CONFIRMED = "저장되었는지 아직 확인하지 못했습니다.";
+const LIMIT_REACHED =
+  "한 고객에게 등록할 수 있는 문의는 100건까지라 저장되지 않았습니다. 기존 문의에서 ‘상태 바꾸기’로 내용을 고쳐 이어서 써 주세요.";
 const SAVE_FAILED = "문의를 저장하지 못했습니다. 입력을 확인해 주세요.";
 
 type Unresolved =
@@ -94,7 +96,12 @@ export function InquiryDialog({
   function reject(error: unknown) {
     const mapped = fieldErrorMap(error);
     setErrors({ title: mapped.title, statusNote: mapped.statusNote });
-    setFormError(mapped.inquiries ?? describeCustomerError(error, SAVE_FAILED));
+    const isLimitReached =
+      error instanceof ApiError &&
+      error.fieldErrors?.some(
+        ({ field, code }) => field === "inquiries" && code === "OUT_OF_RANGE",
+      );
+    setFormError(isLimitReached ? LIMIT_REACHED : describeCustomerError(error, SAVE_FAILED));
   }
 
   async function create(body: InquiryCreateRequest) {

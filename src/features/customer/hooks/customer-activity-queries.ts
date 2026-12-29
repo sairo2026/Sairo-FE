@@ -57,7 +57,7 @@ export function useExcludedCandidates(conditionId: number, enabled: boolean) {
     queryKey: activityKeys.excluded(conditionId),
     queryFn: ({ pageParam, signal }) => fetchExcludedPage(conditionId, pageParam, signal),
     initialPageParam: 0,
-    getNextPageParam: (last) => (last?.hasNext ? last.page + 1 : undefined),
+    getNextPageParam: (last) => (last.hasNext ? last.page + 1 : undefined),
     enabled,
   });
 }

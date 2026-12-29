@@ -11,6 +11,7 @@ import { getMockWorkState } from "./work";
 import { hasMockWorkFeature, unknownContactDetail } from "./work-features";
 
 const NOW = "2026-11-10T09:00:00+09:00";
+const INQUIRY_LIMIT = 100;
 const NO_HOURS: ContactHours = { windows: [], note: null, updatedAt: null, version: 0 };
 
 type StatusChange = { fromStatus: string; toStatus: string; changedByName: string; at: string };
@@ -235,6 +236,12 @@ export const customerActivityHandlers = [
       const body = (await request.json()) as Partial<Inquiry>;
       const unknown = unknownContactDetail(body, "visitMethod");
       if (unknown) return unknown;
+      const owned = state.inquiries.filter((item) => item.customerId === customer.customerId);
+      if (owned.length >= INQUIRY_LIMIT) {
+        return mockErrors.validation([
+          { field: "inquiries", code: "OUT_OF_RANGE", message: "범위를 벗어났습니다." },
+        ]);
+      }
       const created = buildMockInquiry({
         ...body,
         inquiryId: state.nextId,
