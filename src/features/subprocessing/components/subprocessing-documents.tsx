@@ -2,6 +2,7 @@ import { Card } from "@/shared/components/ui/card";
 import { TableScroll } from "@/shared/components/ui/table-scroll";
 import { LegalMarkdownList } from "@/shared/legal/legal-markdown";
 import { parseMarkdown } from "@/shared/legal/markdown";
+import { cn } from "@/shared/lib/cn";
 import type { SubprocessingStatus } from "../api/subprocessing-consent.api";
 import { shownDocuments } from "../model/consent-readiness";
 import type { ShownDocument } from "../model/consent-readiness";
@@ -49,6 +50,77 @@ function DocumentText({ text }: { text: string }) {
 }
 
 /**
+ * 문서 안의 표. 좁은 화면에서는 열이 화면 밖으로 잘리지 않도록 한 행을 세로로 풀고 칸마다 열 이름을 붙인다.
+ * 모양을 바꾸면 브라우저가 표 구조를 잃을 수 있어 역할을 직접 적는다. 화면 낭독기는 열 제목을 표에서 읽으므로 칸의 이름표는 숨긴다.
+ */
+function DocumentTable({
+  title,
+  header,
+  rows,
+}: {
+  title: string;
+  header: readonly string[];
+  rows: readonly (readonly string[])[];
+}) {
+  return (
+    <TableScroll label={`${title} 표`}>
+      <table role="table" className="w-full border-collapse text-left max-md:block">
+        <caption className="sr-only">{title} 표</caption>
+        <thead role="rowgroup" className="max-md:sr-only">
+          <tr role="row">
+            {header.map((cell, column) => (
+              <th
+                key={column}
+                role="columnheader"
+                scope="col"
+                className="min-w-28 border border-line bg-primary-soft px-3 py-2 font-semibold"
+              >
+                {cell}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody role="rowgroup" className="max-md:flex max-md:flex-col max-md:gap-3">
+          {rows.map((row, rowIndex) => (
+            <tr
+              key={rowIndex}
+              role="row"
+              className="max-md:block max-md:rounded-control max-md:border max-md:border-line max-md:py-1"
+            >
+              {row.map((cell, column) => {
+                const label = (
+                  <span aria-hidden className="block font-semibold text-ink-2 md:hidden">
+                    {header[column]}
+                  </span>
+                );
+                const className =
+                  "border border-line px-3 py-2 align-top max-md:block max-md:border-0 max-md:py-1";
+                return column === 0 ? (
+                  <th
+                    key={column}
+                    role="rowheader"
+                    scope="row"
+                    className={cn(className, "font-semibold")}
+                  >
+                    {label}
+                    {cell}
+                  </th>
+                ) : (
+                  <td key={column} role="cell" className={className}>
+                    {label}
+                    {cell}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </TableScroll>
+  );
+}
+
+/**
  * 문서 한 건. 상자 안에서 따로 스크롤하지 않고 화면과 함께 넘겨 좁은 화면이나 큰 글자에서도 갇히지 않게 한다.
  * 처음부터 펼쳐 두고, 다 읽은 사람은 접을 수 있다.
  */
@@ -78,45 +150,12 @@ function DocumentBody({ title, document }: { title: string; document: ShownDocum
             segment.kind === "text" ? (
               <DocumentText key={index} text={segment.text} />
             ) : (
-              <TableScroll key={index} label={`${title} 표`}>
-                <table className="w-full border-collapse text-left">
-                  <caption className="sr-only">{title} 표</caption>
-                  <thead>
-                    <tr>
-                      {segment.header.map((cell, column) => (
-                        <th
-                          key={column}
-                          scope="col"
-                          className="min-w-28 border border-line bg-primary-soft px-3 py-2 font-semibold"
-                        >
-                          {cell}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {segment.rows.map((row, rowIndex) => (
-                      <tr key={rowIndex}>
-                        {row.map((cell, column) =>
-                          column === 0 ? (
-                            <th
-                              key={column}
-                              scope="row"
-                              className="border border-line px-3 py-2 align-top font-semibold"
-                            >
-                              {cell}
-                            </th>
-                          ) : (
-                            <td key={column} className="border border-line px-3 py-2 align-top">
-                              {cell}
-                            </td>
-                          ),
-                        )}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </TableScroll>
+              <DocumentTable
+                key={index}
+                title={title}
+                header={segment.header}
+                rows={segment.rows}
+              />
             ),
           )}
         </div>
