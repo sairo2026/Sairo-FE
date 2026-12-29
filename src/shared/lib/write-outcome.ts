@@ -22,6 +22,15 @@ export function isWriteOutcomeUnknown(error: unknown): boolean {
   return error instanceof ApiError && (error.status === 408 || error.status >= 500);
 }
 
+/**
+ * 결과를 모르는 요청을 같은 멱등 키로 다시 보냈을 때, 처음 요청이 처리되지 않았다고 볼 수 있는 거절인지.
+ * 서버는 저장해 둔 결과를 먼저 돌려준 뒤에야 내용(400)·대상(404)·상태(409)를 검사한다. 로그인·권한·요청 횟수는
+ * 그보다 먼저 보므로 401·403·429로는 처음 요청의 결과를 알 수 없다.
+ */
+export function isDecidedRejection(error: unknown): boolean {
+  return error instanceof ApiError && [400, 404, 409].includes(error.status);
+}
+
 /** 서버가 알려 준 추적 번호가 있으면 문의할 때 쓰도록 문구 끝에 붙인다. */
 export function withWriteReference(message: string, error: unknown): string {
   return error instanceof ApiError && isSupportReference(error.traceId)

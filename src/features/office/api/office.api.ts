@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { WorkHandoverResponseSchema } from "@/lib/api/contracts/member-handover.schema";
 import type { WorkHandoverRequest } from "@/lib/api/contracts/member-handover.schema";
+import { TaskListResponseSchema } from "@/lib/api/contracts/work.schema";
 import {
   EmploymentRosterCreateResponseSchema,
   EmploymentRosterListResponseSchema,
@@ -436,4 +437,24 @@ export function handOverWork(
     idempotencyKey,
     schema: WorkHandoverResponseSchema,
   });
+}
+
+const OPEN_TASK_LIMIT = 100;
+
+/**
+ * 인계로 넘어갈 업무 건수. 구성원 상세의 업무 건수에는 넘어가지 않는 자동 업무가 섞여 있어 직접 만든 업무만 센다.
+ * 미완료 업무가 한 번에 받을 수 있는 수보다 많으면 정확히 셀 수 없어 null이다.
+ */
+export async function countHandoverTasks(membershipId: number, signal?: AbortSignal) {
+  const tasks = await apiFetch(
+    withQuery("/api/tasks", {
+      status: "TODO",
+      assigneeMembershipId: membershipId,
+      page: 0,
+      size: OPEN_TASK_LIMIT,
+    }),
+    { schema: TaskListResponseSchema, signal },
+  );
+  if (tasks.totalElements > tasks.items.length) return null;
+  return tasks.items.filter((item) => item.sourceType === "MANUAL").length;
 }

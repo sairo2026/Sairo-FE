@@ -34,6 +34,7 @@ import {
   StatusBadge,
 } from "@/shared/components/feedback/page-parts";
 import { WorkHandoverCard } from "./work-handover-card";
+import type { UnconfirmedHandover } from "./work-handover-card";
 
 type Dialog = "suspend" | "reinstate" | "revoke" | null;
 
@@ -51,6 +52,10 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
   const counts = detail.assignedCounts;
   // 정지하거나 내보내면 남은 담당이 대표에게 바로 넘어가므로, 받을 사람은 그 전에만 정할 수 있다.
   const canHandOver = !isOwnerTarget && isApproved && !isReadOnly;
+  // 넘어갔는지 모르는 인계. 이때 정지하거나 내보내면 남은 담당이 고른 사람 대신 대표에게 넘어갈 수 있다.
+  const [unconfirmed, setUnconfirmed] = useState<UnconfirmedHandover | null>(null);
+  const [isHandingOver, setIsHandingOver] = useState(false);
+  const isLocked = unconfirmed !== null || isHandingOver;
 
   async function refreshAll() {
     // 담당 캐시 무효화는 상세 재조회 응답을 기다리지 않고 변경 성공 즉시 함께 시작한다.
@@ -169,8 +174,16 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
         </Card>
       )}
 
-      {canHandOver ? (
-        <WorkHandoverCard detail={detail} onChanged={refreshAll} onConflict={setError} />
+      {/* 결과를 모르는 인계가 있으면 그사이 상태가 바뀌어도 다시 확인할 길을 남긴다. */}
+      {canHandOver || unconfirmed ? (
+        <WorkHandoverCard
+          detail={detail}
+          unconfirmed={unconfirmed}
+          onUnconfirmedChange={setUnconfirmed}
+          onPendingChange={setIsHandingOver}
+          onChanged={refreshAll}
+          onConflict={setError}
+        />
       ) : null}
 
       {isOwnerTarget ? (
@@ -198,10 +211,17 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
         </div>
       ) : null}
 
+      {unconfirmed ? (
+        <p role="status" className="text-caption text-status-danger-text">
+          인계 결과를 확인한 뒤에 접근을 정지하거나 내보낼 수 있습니다. 위의 ‘인계 결과 다시 확인’을
+          눌러 주세요.
+        </p>
+      ) : null}
+
       {!isOwnerTarget && !isReadOnly ? (
         <div className="flex flex-wrap gap-3">
           {isApproved ? (
-            <Button variant="outlined" onClick={() => setDialog("suspend")}>
+            <Button variant="outlined" disabled={isLocked} onClick={() => setDialog("suspend")}>
               접근 정지
             </Button>
           ) : null}
@@ -211,7 +231,7 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
             </Button>
           ) : null}
           {isApproved || isSuspended ? (
-            <Button variant="cancel" onClick={() => setDialog("revoke")}>
+            <Button variant="cancel" disabled={isLocked} onClick={() => setDialog("revoke")}>
               내보내기
             </Button>
           ) : null}

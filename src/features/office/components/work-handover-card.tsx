@@ -20,12 +20,14 @@ import { Checkbox } from "@/shared/components/ui/select-field";
 import { isFreshQuery } from "@/shared/lib/query-fresh";
 import {
   blockHeldKeyRepeat,
+  isDecidedRejection,
   isWriteOutcomeUnknown,
   withWriteReference,
 } from "@/shared/lib/write-outcome";
 import { useAllApprovedMemberships } from "@/shared/session/assignable-members";
 import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
 import { handOverWork } from "../api/office.api";
+import { useHandoverTaskCount } from "../hooks/office-queries";
 import { describeOfficeError, isApiCode, isApiStatus } from "../model/messages";
 
 const KIND_LABEL: Record<HandoverKind, string> = {
@@ -33,6 +35,9 @@ const KIND_LABEL: Record<HandoverKind, string> = {
   PROPERTY: "매물",
   TASK: "업무",
 };
+
+/** 넘어갔는지 모르는 요청. 같은 키로 같은 내용만 다시 보낸다. */
+export type UnconfirmedHandover = { request: WorkHandoverRequest; receiver: string };
 
 function resultText(result: WorkHandoverResponse, receiver: string): string {
   const moved = HANDOVER_KINDS.flatMap((kind) => {
@@ -53,23 +58,29 @@ function resultText(result: WorkHandoverResponse, receiver: string): string {
 /** 접근 정지·내보내기 전에 받을 사람을 정해 고객·매물·업무를 넘긴다. */
 export function WorkHandoverCard({
   detail,
+  unconfirmed,
+  onUnconfirmedChange,
+  onPendingChange,
   onChanged,
   onConflict,
 }: {
   detail: MembershipDetailResponse;
+  /** 화면이 2단계를 잠글 수 있게 결과를 모르는 요청은 화면이 갖는다. */
+  unconfirmed: UnconfirmedHandover | null;
+  onUnconfirmedChange: (next: UnconfirmedHandover | null) => void;
+  onPendingChange: (isPending: boolean) => void;
   onChanged: () => Promise<void>;
   /** 구성원의 상태가 바뀌면 이 카드가 사라지므로 안내는 화면 위쪽에 남긴다. 다시 넘기면 지운다. */
   onConflict: (message: string | undefined) => void;
 }) {
   const members = useAllApprovedMemberships();
+  const taskCount = useHandoverTaskCount(detail.membershipId);
   const [receiverId, setReceiverId] = useState("");
   const [excluded, setExcluded] = useState<HandoverKind[]>([]);
   const [receiverError, setReceiverError] = useState<string>();
   const [kindError, setKindError] = useState<string>();
   const [error, setError] = useState<string>();
   const [result, setResult] = useState<string>();
-  // 응답을 받지 못한 요청. 넘어갔는지 모르므로 같은 내용만 같은 키로 다시 보낸다.
-  const [unconfirmed, setUnconfirmed] = useState<WorkHandoverRequest | null>(null);
   const [confirming, setConfirming] = useState<WorkHandoverRequest | null>(null);
   const [epoch] = useState(() => readTabPrincipalEpoch("member"));
   const keys = useIdempotencyKeyHolder();
@@ -80,16 +91,21 @@ export function WorkHandoverCard({
     if (error || result) messageRef.current?.focus();
   }, [error, result]);
 
+  const openTasks = detail.assignedCounts.tasks;
+  // 세지 못했으면 null이다. 그때는 자동 업무가 섞인 전체 건수를 보이고 그 사실을 알린다.
+  const manualTasks = isFreshQuery(taskCount) ? taskCount.data : null;
+  const autoTasks = manualTasks === null ? 0 : Math.max(0, openTasks - manualTasks);
   const counts: Record<HandoverKind, number> = {
     CUSTOMER: detail.assignedCounts.customers,
     PROPERTY: detail.assignedCounts.properties,
-    TASK: detail.assignedCounts.tasks,
+    TASK: manualTasks ?? openTasks,
   };
   const available = HANDOVER_KINDS.filter((kind) => counts[kind] > 0);
   const chosen = available.filter((kind) => !excluded.includes(kind));
-  const fresh = isFreshQuery(members);
+  const membersFresh = isFreshQuery(members);
+  const fresh = membersFresh && !taskCount.isFetching;
   // 서버는 승인된 대표와 소속공인중개사에게만 넘긴다.
-  const candidates = (fresh ? members.data.items : []).filter(
+  const candidates = (membersFresh ? members.data.items : []).filter(
     (item) =>
       item.membershipId !== detail.membershipId && (item.role === "OWNER" || item.role === "AGENT"),
   );
@@ -110,8 +126,8 @@ export function WorkHandoverCard({
       // 확인 창을 먼저 닫아야 결과 안내로 옮긴 포커스가 되돌려지지 않는다.
       setConfirming(null);
       if (epoch !== readTabPrincipalEpoch("member")) return;
-      setUnconfirmed(null);
-      setResult(resultText(response, nameOf(response.toMembershipId)));
+      onUnconfirmedChange(null);
+      setResult(resultText(response, unconfirmed?.receiver ?? nameOf(response.toMembershipId)));
       setReceiverId("");
       setExcluded([]);
       await onChanged();
@@ -119,8 +135,10 @@ export function WorkHandoverCard({
     onError: async (caught, request) => {
       setConfirming(null);
       if (epoch !== readTabPrincipalEpoch("member")) return;
-      if (isWriteOutcomeUnknown(caught)) {
-        setUnconfirmed(request);
+      // 서버는 권한과 요청 횟수를 먼저 보므로, 다시 확인하다 거절되어도 처음 인계가 실패했다는 뜻은 아니다.
+      const isStillUnknown = unconfirmed !== null && !isDecidedRejection(caught);
+      if (isWriteOutcomeUnknown(caught) || isStillUnknown) {
+        onUnconfirmedChange(unconfirmed ?? { request, receiver: nameOf(request.toMembershipId) });
         setError(
           withWriteReference(
             "넘어갔는지 확인하지 못했습니다. ‘인계 결과 다시 확인’을 누르면 같은 인계가 두 번 처리되지 않습니다.",
@@ -135,7 +153,7 @@ export function WorkHandoverCard({
         return;
       }
       keys.discard();
-      setUnconfirmed(null);
+      onUnconfirmedChange(null);
       if (isApiStatus(caught, 409)) {
         onConflict(
           "그사이 구성원의 상태나 담당이 바뀌어 넘기지 못했습니다. 바뀐 담당은 없습니다. 새로 불러온 건수를 확인한 뒤 다시 넘겨 주세요.",
@@ -152,6 +170,7 @@ export function WorkHandoverCard({
     },
     onSettled: () => {
       sending.current = false;
+      onPendingChange(false);
     },
   });
 
@@ -166,14 +185,11 @@ export function WorkHandoverCard({
       return;
     }
     sending.current = true;
+    onPendingChange(true);
     handover.mutate(request);
   }
 
   function review() {
-    if (unconfirmed) {
-      send(unconfirmed);
-      return;
-    }
     setReceiverError(receiverId === "" ? "받을 사람을 골라 주세요." : undefined);
     setKindError(chosen.length === 0 ? "넘길 업무를 하나 이상 골라 주세요." : undefined);
     if (receiverId === "" || chosen.length === 0) return;
@@ -182,7 +198,7 @@ export function WorkHandoverCard({
     setConfirming({ toMembershipId: Number(receiverId), kinds: chosen });
   }
 
-  const locked = handover.isPending || unconfirmed !== null;
+  const locked = handover.isPending;
   const failed = members.isError && !members.isFetching;
 
   return (
@@ -196,9 +212,28 @@ export function WorkHandoverCard({
           {result ? <FormNotice>{result}</FormNotice> : null}
           {error ? <FormAlert>{error}</FormAlert> : null}
         </div>
-        {available.length === 0 && unconfirmed === null ? (
+        {unconfirmed ? (
+          // 구성원 목록이나 건수를 불러오지 못해도 결과는 다시 확인할 수 있어야 한다.
+          <div className="flex flex-col items-start gap-3">
+            <p className="text-body text-ink">
+              확인할 인계: {unconfirmed.receiver}님에게{" "}
+              {unconfirmed.request.kinds.map((kind) => KIND_LABEL[kind]).join("·")} 넘기기
+            </p>
+            <Button
+              size="form"
+              onClick={() => send(unconfirmed.request)}
+              onKeyDown={blockHeldKeyRepeat}
+              isLoading={handover.isPending}
+            >
+              인계 결과 다시 확인
+            </Button>
+          </div>
+        ) : available.length === 0 ? (
           <p role="status" className="text-body text-ink-2">
             넘길 고객·매물·업무가 없습니다. 바로 2단계로 진행할 수 있습니다.
+            {autoTasks > 0
+              ? ` 자동으로 만들어진 업무 ${autoTasks}건은 2단계를 진행할 때 대표에게 넘어갑니다.`
+              : ""}
           </p>
         ) : failed ? (
           <p role="alert" className="text-caption text-status-danger-text">
@@ -211,7 +246,7 @@ export function WorkHandoverCard({
               다시 불러오기
             </button>
           </p>
-        ) : fresh && candidates.length === 0 && unconfirmed === null ? (
+        ) : membersFresh && candidates.length === 0 ? (
           <p role="status" className="text-body text-ink-2">
             지금 업무를 받을 수 있는 구성원이 없습니다. 승인된 대표와 소속공인중개사만 받을 수
             있습니다. 이대로 2단계를 진행하면 남은 담당은 대표에게 넘어갑니다.
@@ -258,24 +293,26 @@ export function WorkHandoverCard({
                 </p>
               ) : null}
             </fieldset>
-            {fresh && members.data.truncated ? (
+            {membersFresh && members.data.truncated ? (
               <MutedNote>구성원이 많아 받을 사람이 일부만 보입니다.</MutedNote>
             ) : null}
-            {counts.TASK > 0 ? (
-              <MutedNote>
-                업무 건수에는 방문·잔금·만기에서 자동으로 만들어진 업무도 들어 있습니다. 자동 업무와
-                계약·방문은 여기서 넘어가지 않습니다.
-              </MutedNote>
-            ) : null}
+            <MutedNote>
+              {manualTasks === null && openTasks > 0
+                ? "업무 건수에는 방문·잔금·만기에서 자동으로 만들어진 업무도 들어 있어 실제로 넘어가는 건수가 더 적을 수 있습니다. "
+                : autoTasks > 0
+                  ? `자동으로 만들어진 업무 ${autoTasks}건은 여기서 넘어가지 않습니다. `
+                  : ""}
+              계약과 방문은 여기서 넘어가지 않고, 접근을 정지하거나 내보낼 때 대표에게 넘어갑니다.
+            </MutedNote>
             <div>
               <Button
                 size="form"
                 onClick={review}
                 onKeyDown={blockHeldKeyRepeat}
                 isLoading={handover.isPending}
-                disabled={!fresh && unconfirmed === null}
+                disabled={!fresh}
               >
-                {unconfirmed ? "인계 결과 다시 확인" : "업무 넘기기"}
+                업무 넘기기
               </Button>
             </div>
           </>
@@ -289,8 +326,7 @@ export function WorkHandoverCard({
             <p>
               {detail.displayName}님이 맡은{" "}
               {confirming.kinds.map((kind) => `${KIND_LABEL[kind]} ${counts[kind]}건`).join(", ")}의
-              담당을 {nameOf(confirming.toMembershipId)}님으로 바꿉니다. 자동으로 만들어진 업무는
-              넘어가지 않아 실제 건수가 더 적을 수 있습니다.
+              담당을 {nameOf(confirming.toMembershipId)}님으로 바꿉니다.
             </p>
           ) : null
         }

@@ -12,7 +12,6 @@ import type {
 } from "@/lib/api/contracts/office.schema";
 import { isContactNumber, trimContactNumber } from "@/shared/lib/format";
 import { errorResponse, mockErrors } from "../error-responses";
-import { withIdempotency } from "../idempotency";
 import { getMockAuthContext, setMockAuthContext } from "./auth";
 import {
   getMockRegistrationOutcome,
@@ -807,52 +806,6 @@ export const officeHandlers = [
       version: state.detail.version,
     });
   }),
-
-  http.post("/api/offices/current/memberships/:membershipId/work-handover", ({ request, params }) =>
-    withIdempotency(request, `work-handover-${String(params.membershipId)}`, async () => {
-      const body = (await request.clone().json()) as {
-        toMembershipId?: number;
-        kinds?: ("CUSTOMER" | "PROPERTY" | "TASK")[];
-      };
-      const kinds = body.kinds ?? ["CUSTOMER", "PROPERTY", "TASK"];
-      if (kinds.length === 0) return invalid("kinds", "REQUIRED", "넘길 종류를 골라 주세요.");
-      const from = Number(params.membershipId);
-      if (from !== state.detail.membershipId) return mockErrors.notFound();
-      if (body.toMembershipId === from) {
-        return invalid("toMembershipId", "NOT_ALLOWED", "자기 자신에게 넘길 수 없습니다.");
-      }
-      if (state.detail.status !== "APPROVED") {
-        return errorResponse(409, "INVALID_TRANSITION", "승인된 구성원만 넘길 수 있습니다.");
-      }
-      const receiver = state.members.find((item) => item.membershipId === body.toMembershipId);
-      if (!receiver) return mockErrors.notFound();
-      if (receiver.status !== "APPROVED" || receiver.role === "DEPUTY") {
-        return invalid("toMembershipId", "NOT_ALLOWED", "받을 수 없는 구성원입니다.");
-      }
-      const counts = state.detail.assignedCounts;
-      const has = (kind: (typeof kinds)[number]) => kinds.includes(kind);
-      state.detail = {
-        ...state.detail,
-        assignedCounts: {
-          ...counts,
-          customers: has("CUSTOMER") ? 0 : counts.customers,
-          properties: has("PROPERTY") ? 0 : counts.properties,
-          tasks: has("TASK") ? 0 : counts.tasks,
-        },
-      };
-      return HttpResponse.json({
-        fromMembershipId: from,
-        toMembershipId: receiver.membershipId,
-        handedOver: {
-          ...(has("CUSTOMER") ? { CUSTOMER: counts.customers } : {}),
-          ...(has("PROPERTY") ? { PROPERTY: counts.properties } : {}),
-          ...(has("TASK") ? { TASK: counts.tasks } : {}),
-        },
-        contractsNotHandedOver: counts.contracts,
-        visitsNotHandedOver: counts.confirmedVisits,
-      });
-    }),
-  ),
 
   http.post("/api/memberships/:membershipId/suspend", async ({ request, params }) => {
     const body = (await request.json()) as { reason?: string };

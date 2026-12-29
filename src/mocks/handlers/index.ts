@@ -3,6 +3,7 @@ import { billingHandlers } from "./billing";
 import { accountHandlers } from "./account";
 import { authHandlers } from "./auth";
 import { customerHandlers } from "./customer";
+import { memberHandoverHandlers } from "./member-handover";
 import { migrationHandlers } from "./migration";
 import { migrationSupportHandlers } from "./migration-support";
 import { legalNoticeHandlers } from "./legal-notices";
@@ -54,6 +55,7 @@ export const handlers = [
   ...accountHandlers,
   ...settingsHandlers,
   ...officeHandlers,
+  ...memberHandoverHandlers,
   ...legalNoticeHandlers,
   ...subprocessingConsentHandlers,
   ...migrationHandlers,
