@@ -517,13 +517,4 @@ body:has([role="dialog"]) [data-scroll-hint="fixed"] {
     justify-content: flex-end;
     background-image: none;
   }
-
-  [role="dialog"] [data-scroll-hint="absolute"] > span {
-    padding-inline: 4px;
-    margin-bottom: 0;
-  }
-
-  [role="dialog"] [data-scroll-hint="absolute"] > span > span {
-    display: none;
-  }
 }

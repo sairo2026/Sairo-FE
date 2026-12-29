@@ -98,6 +98,21 @@ describe("방문 조율 생성", () => {
     );
   });
 
+  it("필수 항목이 남아 있으면 만들기 버튼을 실행할 수 있는 모양으로 보이지 않고 남은 항목을 알린다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<CoordinationCreateScreen />, { role: "OWNER" });
+    const button = screen.getByRole("button", { name: "조율 만들기" });
+    expect(button.className).not.toContain("bg-primary ");
+    expect(screen.getByText(/남은 항목: 고객, 후보 매물/).id).toBe(
+      button.getAttribute("aria-describedby"),
+    );
+    await pickCustomer(user);
+    expect(screen.getByText(/남은 항목: 후보 매물$/)).not.toBeNull();
+    await pickCandidate(user);
+    expect(screen.queryByText(/남은 항목/)).toBeNull();
+    expect(button.className).toContain("bg-primary ");
+  });
+
   it("동명이인의 다른 고객 ID에는 기존 조율 안내를 표시하지 않는다", async () => {
     setMockCustomerState({
       customers: [
