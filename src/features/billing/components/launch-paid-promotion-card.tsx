@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { PaymentEmailNotice } from "./payment-email-notice";
 import { useOfficePayment } from "./use-office-payment";
-import { useRequestScope } from "../hooks/use-request-scope";
+import { trackMemberSession, useRequestScope } from "../hooks/use-request-scope";
 import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { DetailList, MutedNote } from "@/shared/components/feedback/page-parts";
@@ -70,10 +70,11 @@ export function useLaunchPaidPromotion(
     retry: false,
     // 결제사 확인 중에는 결과가 바뀔 때까지 주기적으로 다시 읽는다. 결제 전 화면을 열어 둔 사이 사무소 결제가 개방되면
     // 새로고침 없이 신청 카드가 나오도록 아직 신청할 수 없는 동안에도 다시 읽는다.
-    refetchInterval: ({ state: { data, status } }) => {
+    refetchInterval: ({ state: { data } }) => {
       if (data?.state === "PAYMENT_VERIFYING") return VERIFYING_POLL_MS;
+      // 한 번 읽은 뒤의 일시적인 실패로 멈추지 않는다. 처음부터 읽지 못했으면 data가 없어 되풀이하지 않는다.
       const closed = data === null || (data?.state === "NOT_AVAILABLE" && !data.contract);
-      return awaitOpening && status === "success" && closed ? OPENING_POLL_MS : false;
+      return awaitOpening && closed ? OPENING_POLL_MS : false;
     },
   });
 }
@@ -360,6 +361,8 @@ const FIRST_PAYMENT_CHECK = "CHECK_FIRST_PAYMENT_V2";
 const CONVERSION_CHECK = "CHECK_CONVERSION_V2";
 const CARD_MISSING =
   "등록된 카드가 없어 결제를 진행할 수 없습니다. 결제된 금액은 없습니다. 카드를 등록한 뒤 다시 진행해 주세요.";
+const PAYMENT_NOT_SENT =
+  "결제 상태가 바뀌어 이번 요청은 보내지 않았습니다. 구독 상태와 결제 내역을 확인한 뒤 다시 진행해 주세요.";
 const CARD_CHECK_FAILED =
   "결제에 쓸 카드를 확인하지 못해 결제를 보내지 않았습니다. 결제된 금액은 없습니다. 잠시 뒤 다시 눌러 주세요.";
 
@@ -443,8 +446,10 @@ function EligibleStep({ data, current }: { data: LaunchPaidPromotion; current: b
   const confirm = useMutation({
     mutationFn: (body: ReturnType<typeof contractBody>) =>
       confirmLaunchPaidPromotionContract(body, keys.keyFor(body)),
-    onSuccess: async (next) => {
+    onMutate: trackMemberSession,
+    onSuccess: async (next, _, isSameSession) => {
       keys.discard();
+      if (!isSameSession()) return;
       client.setQueryData(launchPaidPromotionKeys.status(null), next);
       await refresh();
     },
@@ -643,8 +648,10 @@ function ConsentStep({
   const consent = useMutation({
     mutationFn: (body: ReturnType<typeof consentBody>) =>
       consentLaunchPaidPromotion(body, keys.keyFor(body)),
-    onSuccess: async (next) => {
+    onMutate: trackMemberSession,
+    onSuccess: async (next, _, isSameSession) => {
       keys.discard();
+      if (!isSameSession()) return;
       setCheckRevision((value) => value + 1);
       client.setQueryData(launchPaidPromotionKeys.status(null), next);
       await refresh();
@@ -754,27 +761,34 @@ function FirstPaymentStep({
     const queryKey = billingKeys.subscription;
     const isCurrent = beginRequest();
     const cached = () => client.getQueryState<SubscriptionCurrent>(queryKey);
-    const cachedAt = cached()?.dataUpdatedAt;
+    const differs = (a: SubscriptionCurrent, b: SubscriptionCurrent) =>
+      cardIdentity(a) !== cardIdentity(b) || isPaymentInFlight(a) !== isPaymentInFlight(b);
+    const updates = cached()?.dataUpdateCount;
     const fresh = await fetchSubscription();
     if (!isCurrent()) throw new Error("payment screen left");
     const latest = cached();
     // 기다리는 사이 이 화면이 받은 다른 응답과 카드나 청구 상태가 다르면 어느 쪽이 최신인지 알 수 없으므로 다시 읽게 한다.
-    if (
-      latest?.data &&
-      latest.dataUpdatedAt !== cachedAt &&
-      (cardIdentity(latest.data) !== cardIdentity(fresh) ||
-        isPaymentInFlight(latest.data) !== isPaymentInFlight(fresh))
-    ) {
+    if (latest?.data && latest.dataUpdateCount !== updates && differs(latest.data, fresh)) {
       void client.invalidateQueries({ queryKey, exact: true });
       throw new Error("subscription changed while checking");
     }
-    const refetching = latest?.fetchStatus === "fetching";
-    await client.cancelQueries({ queryKey, exact: true });
-    if (!isCurrent()) throw new Error("payment screen left");
-    client.setQueryData(queryKey, fresh);
-    // 취소한 조회가 이 응답보다 늦게 시작한 것일 수 있어 새로 읽는다.
-    if (refetching) void client.invalidateQueries({ queryKey, exact: true });
-    return { fresh, isCurrent };
+    if (latest?.fetchStatus !== "fetching") {
+      client.setQueryData(queryKey, fresh);
+      return { fresh, isCurrent };
+    }
+    // 화면의 다른 조회가 아직 진행 중이면 어느 쪽이 최신인지 알 수 없다. 끝까지 다시 읽어 같은 카드인지 확인한 뒤에만 진행한다.
+    await client.refetchQueries({ queryKey, exact: true });
+    const settled = cached();
+    if (
+      !isCurrent() ||
+      settled?.status !== "success" ||
+      settled.isInvalidated ||
+      !settled.data ||
+      differs(settled.data, fresh)
+    ) {
+      throw new Error("subscription changed while checking");
+    }
+    return { fresh: settled.data, isCurrent };
   };
   const review = useMutation({
     mutationFn: async (next: FirstPaymentRequest) => ({ next, ...(await readCurrent()) }),
@@ -803,8 +817,13 @@ function FirstPaymentStep({
         );
         return;
       }
-      if (isPaymentInFlight(fresh)) return;
-      charge.submit(fresh, null, () => requestFirstPayment(next), refresh);
+      // 결제 직전에 상태가 바뀌어 보내지 못했으면 창만 닫지 않고 이유를 알린다.
+      if (
+        isPaymentInFlight(fresh) ||
+        !charge.submit(fresh, null, () => requestFirstPayment(next), refresh)
+      ) {
+        setCardProblem(PAYMENT_NOT_SENT);
+      }
     },
     onError: () => {
       setPayment(null);
@@ -962,8 +981,10 @@ function WithdrawAction({ contract }: { contract: PromotionContract }) {
   const withdraw = useMutation({
     mutationFn: () =>
       withdrawLaunchPaidPromotion(contract.contractId, keys.keyFor(contract.contractId)),
-    onSuccess: async (next) => {
+    onMutate: trackMemberSession,
+    onSuccess: async (next, _, isSameSession) => {
       keys.discard();
+      if (!isSameSession()) return;
       setOpen(false);
       client.setQueryData(launchPaidPromotionKeys.status(null), next);
       await refresh();

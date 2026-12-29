@@ -25,7 +25,7 @@ import {
   readLaunchPaidPromotion,
   type LaunchPaidPromotion,
 } from "../api/launch-paid-promotion.api";
-import { useRequestScope } from "../hooks/use-request-scope";
+import { trackMemberSession, useRequestScope } from "../hooks/use-request-scope";
 import { quoteTermsPath } from "./flat-rate-quote-card";
 import type { FlatRateAcknowledgement } from "../api/flat-rate-check-items";
 import { FlatRateConsentChecks } from "./flat-rate-consent-checks";
@@ -142,7 +142,7 @@ export function FlatRateContractCard({
       const promotionKey = launchPaidPromotionKeys.status(null);
       const cached = () => client.getQueryState<LaunchPaidPromotion | null>(promotionKey);
       const isCurrent = beginRequest();
-      const cachedAt = cached()?.dataUpdatedAt;
+      const updates = cached()?.dataUpdateCount;
       const promotion = await readLaunchPaidPromotion(null).catch(() => {
         throw new PromotionCheckError("UNVERIFIED");
       });
@@ -151,7 +151,7 @@ export function FlatRateContractCard({
       }
       // 기다리는 사이 화면의 주기 조회가 먼저 신청 가능을 확인했으면 그 결과를 따른다.
       const latest = cached();
-      const seen = latest?.dataUpdatedAt === cachedAt ? null : latest?.data;
+      const seen = latest?.dataUpdateCount === updates ? null : latest?.data;
       const open = [promotion, seen].find((item) => item?.enabled && item.state === "ELIGIBLE");
       if (open) {
         client.setQueryData(promotionKey, open);
@@ -168,8 +168,10 @@ export function FlatRateContractCard({
         }),
       );
     },
-    onSuccess: (contract) => {
+    onMutate: trackMemberSession,
+    onSuccess: (contract, _, isSameSession) => {
       keys.discard();
+      if (!isSameSession()) return;
       setStale(false);
       const next: FlatRateContractStatus = {
         enabled: status.data?.enabled ?? true,

@@ -164,7 +164,8 @@ function PlanContract({
   return (
     <>
       <FlatRateQuoteCard onAccepted={onAccepted} />
-      <FlatRateContractCard quoteId={quoteId} />
+      {/* 다른 견적을 수락하면 새로 시작해, 이전 견적으로 확인 중이던 확정을 보내지 않는다. */}
+      <FlatRateContractCard key={quoteId ?? "none"} quoteId={quoteId} />
     </>
   );
 }
