@@ -63,7 +63,8 @@ it("이름을 조합하는 도중에도 맞는 담당자가 사라지지 않는�
   fireEvent.compositionStart(input);
   for (const typed of ["호", "홍", "홍ㄱ", "홍기", "홍길"]) {
     fireEvent.change(input, { target: { value: typed } });
-    expect(screen.getByRole("option", { name: "홍 길동" })).not.toBeNull();
+    const list = screen.getByRole("listbox", { name: "담당자 후보" });
+    expect(within(list).getByRole("option", { name: "홍 길동" })).not.toBeNull();
     expect(screen.queryByText("일치하는 담당자가 없습니다.")).toBeNull();
   }
 });
