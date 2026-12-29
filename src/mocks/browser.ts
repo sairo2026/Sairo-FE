@@ -102,12 +102,16 @@ function applyStoredBulkProperties(): void {
   }
 }
 
-/** 업무 기능 묶음을 제공하는 서버처럼 답한다. 값은 켤 기능 이름을 쉼표로 이은 목록이고 기본은 없음(404)이다. */
+/** 값이 없으면 기능 묶음이 배포된 서버처럼 답한다. none은 이전 서버(404), 그 밖은 켤 기능 이름을 쉼표로 이은 목록이다. */
 function applyStoredWorkFeatures(): void {
   try {
     const stored = window.localStorage.getItem("sairo-mock-work-features");
     if (stored === null) return;
-    setMockWorkFeatures(Object.fromEntries(stored.split(",").map((name) => [name.trim(), true])));
+    setMockWorkFeatures(
+      stored === "none"
+        ? null
+        : Object.fromEntries(stored.split(",").map((name) => [name.trim(), true])),
+    );
   } catch {
     return;
   }

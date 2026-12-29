@@ -14,6 +14,7 @@ async function horizontalOverflow(page: Page): Promise<number> {
 }
 
 test("기능이 없는 서버에서는 홈의 작은 캘린더만 보인다", async ({ page }) => {
+  await useMockWorkFeatures(page, null);
   await page.goto("/home");
   await settle(page);
   await expect(page.getByRole("heading", { name: "캘린더" })).toBeVisible();

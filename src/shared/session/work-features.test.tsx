@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { errorResponse } from "@/mocks/error-responses";
-import { setMockWorkFeatures } from "@/mocks/handlers/work-features";
+import { resetMockWorkFeatures, setMockWorkFeatures } from "@/mocks/handlers/work-features";
 import { server, startMockServer } from "@/mocks/server";
 import { subscribeApiAuthEvents } from "@/shared/api/auth-events";
 import { WorkFeatureGate } from "@/shared/components/feedback/work-feature-gate";
@@ -25,7 +25,7 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   server.resetHandlers();
-  setMockWorkFeatures(null);
+  resetMockWorkFeatures();
 });
 
 afterAll(() => stopServer());
@@ -36,6 +36,7 @@ function Probe() {
 
 describe("업무 기능 제공 여부", () => {
   it("404면 이전 서버로 보고 기능이 없는 것으로 다룬다", async () => {
+    setMockWorkFeatures(null);
     renderOffice(<Probe />, { role: "OWNER" });
     expect(await screen.findByText("상태 off")).toBeTruthy();
   });

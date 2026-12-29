@@ -9,7 +9,7 @@ import {
   resetMockCalendar,
   setMockCalendarItems,
 } from "@/mocks/handlers/calendar";
-import { setMockWorkFeatures } from "@/mocks/handlers/work-features";
+import { resetMockWorkFeatures, setMockWorkFeatures } from "@/mocks/handlers/work-features";
 import { buildMockTask, resetMockWorkState, setMockWorkState } from "@/mocks/handlers/work";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
@@ -56,7 +56,7 @@ afterEach(() => {
   cleanup();
   server.events.removeAllListeners();
   server.resetHandlers();
-  setMockWorkFeatures(null);
+  resetMockWorkFeatures();
   resetMockCalendar();
   resetMockWorkState();
   window.history.replaceState(null, "", "/");
