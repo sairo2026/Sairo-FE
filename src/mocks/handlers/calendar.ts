@@ -97,7 +97,7 @@ function select(url: URL): MockCalendarItem[] | Response {
     .filter((item) => !types || types.includes(typeOf(item.kind)))
     .filter((item) => !isDeputy || ["TASK", "VISIT"].includes(typeOf(item.kind)))
     .filter((item) => !member || String(item.assigneeMembershipId) === member)
-    .filter((item) => includeDone || item.kind !== "TASK" || !item.done)
+    .filter((item) => includeDone || !item.done)
     .sort((a, b) => `${a.date}${a.time ?? ""}`.localeCompare(`${b.date}${b.time ?? ""}`));
 }
 

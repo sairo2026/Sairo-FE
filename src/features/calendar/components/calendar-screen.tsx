@@ -179,7 +179,7 @@ export function CalendarScreen() {
               </div>
             )}
             <Checkbox
-              label="끝난 업무 포함"
+              label="끝난 일정 포함"
               checked={state.includeDone}
               onCheckedChange={(includeDone) => change({ includeDone })}
             />

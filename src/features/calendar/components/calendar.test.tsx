@@ -81,21 +81,41 @@ describe("큰 달력", () => {
     await user.click(screen.getByRole("button", { name: "11월 20일 금요일 계약 1건 정산 1건" }));
     const balance = await screen.findByRole("link", { name: /잔금 예정/ });
     expect(balance.getAttribute("href")).toBe("/contracts/601");
-    expect(screen.getByRole("link", { name: /중개보수 수금/ })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /중개보수 수납.*수납 완료 전/ })).toBeTruthy();
     expect(window.location.search).toContain("date=2026-11-20");
   });
 
-  it("종류와 끝난 업무 조건을 서버에 그대로 보낸다", async () => {
+  it("종류와 끝난 일정 조건을 서버에 그대로 보낸다", async () => {
     const user = userEvent.setup();
     renderOffice(<CalendarScreen />, { role: "OWNER" });
     await screen.findByRole("button", { name: /등기 서류 확인/ });
     const types = screen.getByRole("group", { name: "일정 종류" });
     await user.click(within(types).getByRole("button", { name: "업무" }));
-    await user.click(screen.getByRole("checkbox", { name: "끝난 업무 포함" }));
+    await user.click(screen.getByRole("checkbox", { name: "끝난 일정 포함" }));
     expect(await screen.findByRole("button", { name: /끝난 서류 정리/ })).toBeTruthy();
     expect(screen.queryByRole("link", { name: /정릉 푸른아파트/ })).toBeNull();
     expect(lastItems()?.searchParams.get("types")).toBe("TASK");
     expect(lastItems()?.searchParams.get("includeDone")).toBe("true");
+  });
+
+  it("끝난 방문과 납부도 기본으로 빼고, 중개보수는 계약 정산 상태가 아니라 수납 여부로 보인다", async () => {
+    setMockWorkState({ tasks: [], todayVisits: [] });
+    setMockCalendarItems([
+      buildMockCalendarItem({ kind: "VISIT", id: 1, status: "COMPLETED", done: true }),
+      buildMockCalendarItem({ kind: "BALANCE_DUE", id: 2, done: true }),
+      buildMockCalendarItem({ kind: "FEE_DUE", id: 3, status: "SCHEDULED", done: true }),
+      buildMockCalendarItem({ kind: "FEE_DUE", id: 4, status: "COMPLETE", title: "길음 상가" }),
+    ]);
+    const user = userEvent.setup();
+    renderOffice(<CalendarScreen />, { role: "OWNER" });
+    expect((await screen.findByRole("link", { name: /길음 상가/ })).textContent).toContain(
+      "수납 완료 전",
+    );
+    expect(screen.queryByRole("link", { name: /정릉 푸른아파트/ })).toBeNull();
+    await user.click(screen.getByRole("checkbox", { name: "끝난 일정 포함" }));
+    expect(await screen.findByRole("link", { name: /방문 완료/ })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /잔금 예정.*입금 완료/ })).toBeTruthy();
+    expect(screen.getAllByRole("link", { name: /중개보수 수납/ })).toHaveLength(2);
   });
 
   it("담당자로 거른다", async () => {

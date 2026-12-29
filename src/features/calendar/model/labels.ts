@@ -1,4 +1,4 @@
-import { CONTRACT_STATUS_LABEL, SETTLEMENT_STATUS_LABEL } from "@/features/contract/model/labels";
+import { CONTRACT_STATUS_LABEL } from "@/features/contract/model/labels";
 import type { BadgeTone } from "@/shared/components/ui/badge";
 import { formatSeoulTime } from "@/shared/lib/format";
 import type { CalendarItem } from "../api/calendar.api";
@@ -27,7 +27,7 @@ const KIND: Record<string, { label: string; tone: BadgeTone }> = {
   BALANCE_DUE: { label: "잔금 예정", tone: "blue" },
   LEASE_START: { label: "입주", tone: "blue" },
   LEASE_END: { label: "만기", tone: "blue" },
-  FEE_DUE: { label: "중개보수 수금", tone: "amber" },
+  FEE_DUE: { label: "중개보수 수납", tone: "amber" },
 };
 
 export function kindBadge(kind: string): { label: string; tone: BadgeTone } {
@@ -50,9 +50,10 @@ export function statusLabel(item: CalendarItem, today: string): string | null {
       return VISIT_STATUS[status] ?? null;
     case "PAYMENT_DUE":
     case "BALANCE_DUE":
-      return item.done ? "입금 완료" : "입금 전";
+      return item.done ? "입금 완료" : "입금 완료 전";
     case "FEE_DUE":
-      return SETTLEMENT_STATUS_LABEL[status] ?? null;
+      // 계약의 정산 상태(잔금)는 중개보수와 다를 수 있어, 실제 수납으로 판정한 done만 본다.
+      return item.done ? "수납 완료" : "수납 완료 전";
     default:
       return CONTRACT_STATUS_LABEL[status] ?? null;
   }
