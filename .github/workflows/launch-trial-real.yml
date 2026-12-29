@@ -42,6 +42,11 @@ on:
         required: false
         default: false
         type: boolean
+      special_target_pay_path:
+        description: "격리 BE에서 특별 대상 사무소의 가입·심사 승인·개별 개방·프로 29,500원 신청 확정·카드 등록 화면 진입까지 검증한다. 카드 등록과 결제는 하지 않는다. be_ref 지정이 필요하고 단독으로만 실행한다(기본 0원 이용권 시험도 돌리지 않는다)."
+        required: false
+        default: false
+        type: boolean
       privacy_consent_flags:
         description: "격리 BE에서만 개인정보 동의 플래그를 켜고 사무소 재위탁 동의와 비회원 선택 동의 화면을 검증한다. be_ref 지정이 필요하다."
         required: false
@@ -102,6 +107,7 @@ jobs:
       NEXT_PUBLIC_PROPERTY_PHOTO_PARTS_ENABLED: ${{ inputs.verify_photo_parts && inputs.verify_work_journeys && inputs.be_ref && 'true' || 'false' }}
       E2E_VERIFY_PUBLIC_ENTRY: ${{ inputs.verify_public_entry && '1' || '0' }}
       E2E_SPECIAL_ISSUANCE_PAUSED: ${{ inputs.special_issuance_paused && '1' || '0' }}
+      E2E_SPECIAL_TARGET_PAY_PATH: ${{ inputs.special_target_pay_path && '1' || '0' }}
       E2E_PRIVACY_CONSENT: ${{ inputs.privacy_consent_flags && '1' || '0' }}
       E2E_PRIVACY_RESTRICTION: ${{ inputs.privacy_restriction_policy && '1' || '0' }}
       E2E_ENTERPRISE_LEAD_NOTICE: ${{ inputs.enterprise_lead_notice && '1' || '0' }}
@@ -130,6 +136,10 @@ jobs:
           fi
           if [[ "$E2E_PRIVACY_RESTRICTION" == 1 && -z "$INPUT_BE_REF" ]]; then
             echo "privacy_restriction_policy requires an explicit be_ref." >&2
+            exit 1
+          fi
+          if [[ "$E2E_SPECIAL_TARGET_PAY_PATH" == 1 && -z "$INPUT_BE_REF" ]]; then
+            echo "special_target_pay_path requires an explicit be_ref." >&2
             exit 1
           fi
           if [[ "$E2E_ENTERPRISE_LEAD_NOTICE" == 1 && -z "$INPUT_BE_REF" ]]; then

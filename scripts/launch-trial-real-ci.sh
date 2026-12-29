@@ -19,6 +19,16 @@ if [[ "${E2E_PRIVACY_CONSENT:-0}" == 1 && "${E2E_PRIVACY_RESTRICTION:-0}" == 1 ]
   echo 'privacy_consent_flags and privacy_restriction_policy must not run together.' >&2
   exit 1
 fi
+# 결제 신청 경로 시험은 실제 시각과 운영에 가까운 결제 설정으로 단독 실행한다. 다른 선택 시험과는 BE 설정이 달라 함께 돌리지 않는다.
+pay_path=${E2E_SPECIAL_TARGET_PAY_PATH:-0}
+if [[ "$pay_path" == 1 ]]; then
+  for other in "${E2E_VERIFY_WORK_JOURNEYS:-0}" "${E2E_VERIFY_PHOTO_PARTS:-0}" "${E2E_VERIFY_PUBLIC_ENTRY:-0}" \
+    "${E2E_SPECIAL_ISSUANCE_PAUSED:-0}" "${E2E_PRIVACY_CONSENT:-0}" "${E2E_PRIVACY_RESTRICTION:-0}" \
+    "${E2E_BROWSER_SCALE:-0}" "${E2E_ENTERPRISE_LEAD_NOTICE:-0}" "${E2E_VERIFY_MIGRATION_PRESERVE:-0}" \
+    "${E2E_MANUAL_SCREENSHOTS:-0}"; do
+    [[ "$other" != 1 ]] || { echo 'special_target_pay_path must run alone.' >&2; exit 1; }
+  done
+fi
 export E2E_DB_CONTAINER=sairo-launch-postgres E2E_DB_NAME=sairo_launch_e2e
 export E2E_REDIS_CONTAINER=sairo-launch-redis E2E_REDIS_DB=0
 export E2E_BOOTSTRAP_INVITATION_FILE="$private_dir/invitation.txt"
@@ -79,6 +89,8 @@ done
 # The legacy launch scenario exercises the original calendar date. Newer migrations stamp the
 # special-issuance pause with PostgreSQL time, so use that same clock for the paused scenario.
 wall_clock_fixture=${E2E_SPECIAL_ISSUANCE_PAUSED:-0}
+# 정책 개정의 승인 시각은 DB 시각으로 남으므로 고정 시계에서는 개정이 효력을 갖지 못한다.
+if [[ "$pay_path" == 1 ]]; then wall_clock_fixture=1; fi
 export E2E_CLOCK_OFFSET_MS
 E2E_CLOCK_OFFSET_MS=0
 if [[ "$wall_clock_fixture" != 1 ]]; then
@@ -231,7 +243,7 @@ if ! (cd "$backend_path" && ./gradlew -I "$private_dir/fixtures.init.gradle" \
   tail -n 30 "$private_dir/backend.log" | cut -c1-300 >&2 || true
   exit 1
 fi
-if [[ "${E2E_VERIFY_PUBLIC_ENTRY:-0}" == 1 || "${E2E_MANUAL_SCREENSHOTS:-0}" == 1 ]]; then
+if [[ "${E2E_VERIFY_PUBLIC_ENTRY:-0}" == 1 || "${E2E_MANUAL_SCREENSHOTS:-0}" == 1 || "$pay_path" == 1 ]]; then
   # 공개 온보딩 시험과 매뉴얼 촬영은 운영의 이메일 인증 경로를 재현한다.
   export E2E_EXPECT_EMAIL_ONLY_SIGNUP=1 SAIRO_DELIVERY_SMS_PROVIDER=none
 fi
@@ -262,6 +274,15 @@ mapfile -t boot_jars < <(find "$backend_path/build/libs" -maxdepth 1 -type f -na
   export SAIRO_BILLING_FLAT_RATE_QUOTE_ACCEPTANCE_ENABLED=true
   export SAIRO_BILLING_LAUNCH_TRIAL_ENTITLEMENT_ENABLED=true
   export SAIRO_BILLING_LAUNCH_PROMOTION_SERVICE_AVAILABLE_AT='2026-12-07T01:00:00Z'
+  if [[ "$pay_path" == 1 ]]; then
+    # 유료 프로모션과 공개 실결제는 전체로 닫고 사무소별 개방으로만 연다. 무료 이용권 쪽 스위치가 켜져 있으면
+    # 특별 대상 승인 사무소에 무료 혜택이 먼저 기록돼 유료 프로모션 자격이 사라지므로 끈다.
+    export SAIRO_BILLING_LAUNCH_PAID_PROMOTION_ENABLED=false SAIRO_BILLING_PUBLIC_LIVE_BILLING_ENABLED=false
+    export SAIRO_BILLING_LAUNCH_PROMOTION_ENABLED=false SAIRO_BILLING_LAUNCH_TRIAL_ENTITLEMENT_ENABLED=false
+    # 결제사 비밀 키는 넣지 않는다. 카드 등록 가능 여부를 알려 주는 BE가 공개 키 유무만 보므로 합성 공개 키를 둔다.
+    # 시험은 카드 등록창을 열지 않아 이 값이 결제사로 가지 않는다.
+    export TOSS_CLIENT_KEY="test_ck_synthetic$(openssl rand -hex 12)"
+  fi
   if [[ "${E2E_ENTERPRISE_LEAD_NOTICE:-0}" == 1 ]]; then
     export SAIRO_SUPPORT_ENTERPRISE_LEAD_INTAKE_ENABLED=true SAIRO_SUPPORT_LEAD_NOTIFY_EMAIL=''
   fi
@@ -411,6 +432,33 @@ run_browser_specs() {
   fi
   return "$status"
 }
+
+if [[ "$pay_path" == 1 ]]; then
+  status=0
+  run_browser_specs e2e-real/special-target-pay-path.spec.ts || status=$?
+  grep -Eo 'reason=[^]]{1,200}' "$private_dir/backend.log" | sort | uniq -c | head -n 8 \
+    | sed -E 's/[A-Za-z0-9_-]{24,}/[redacted]/g' || true
+  sql -c "
+    SELECT json_build_object(
+      'paidPromotionContracts', (SELECT json_agg(json_build_object('plan', plan_code,
+          'first', promotion_first_amount_won, 'monthly', monthly_amount_won,
+          'freeMonths', promotion_free_months, 'statement', statement_version))
+        FROM billing_flat_rate_contract WHERE kind = 'LAUNCH_PAID_PROMOTION'),
+      'officeOpenings', (SELECT count(*) FROM billing_live_office_opening_event WHERE action = 'OPEN'),
+      'specialTargets', (SELECT count(*) FROM billing_launch_promotion_target WHERE approved_at IS NOT NULL),
+      'invoices', (SELECT count(*) FROM billing_invoice),
+      'chargeAttempts', (SELECT count(*) FROM billing_charge_attempt),
+      'cards', (SELECT count(*) FROM billing_customer WHERE billing_key_encrypted IS NOT NULL)
+    );
+  "
+  if ((status != 0)); then exit "$status"; fi
+  [[ "$(sql -c "SELECT
+    (SELECT count(*) FROM billing_flat_rate_contract WHERE kind = 'LAUNCH_PAID_PROMOTION') = 1 AND
+    NOT EXISTS (SELECT FROM billing_invoice) AND
+    NOT EXISTS (SELECT FROM billing_charge_attempt) AND
+    NOT EXISTS (SELECT FROM billing_customer WHERE billing_key_encrypted IS NOT NULL);")" == t ]]
+  exit 0
+fi
 
 status=0
 if [[ "${E2E_VERIFY_PUBLIC_ENTRY:-0}" == 1 ]]; then
