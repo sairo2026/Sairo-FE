@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import type { Dispatch, SetStateAction } from "react";
 import { ApiError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
@@ -62,6 +63,7 @@ import {
 import { LIST_SORT_OPTIONS } from "@/shared/lib/list-sort";
 import { describePropertyError } from "../model/messages";
 import { BulkArchiveDialog } from "./archive-notices";
+import { BulkActivateDialog } from "./bulk-activate-dialog";
 
 const TRADE_TYPE_BY_DEAL: Record<string, TradeType> = {
   MONTHLY: "monthly",
@@ -206,11 +208,48 @@ function pagingWithSelectionReset(
 }
 
 export function PropertyListScreen() {
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
+  // 활성 등록 뒤 목록을 다시 읽지 못해 오류 화면으로 바뀌어도 처리 결과가 사라지지 않게 목록 밖에 둔다.
+  // 대상은 여는 순간의 매물로 고정한다.
+  const [activating, setActivating] = useState<Row[] | null>(null);
+  return (
+    <>
+      <PropertyListBody
+        selectedIds={selectedIds}
+        setSelectedIds={setSelectedIds}
+        onActivate={setActivating}
+      />
+      {activating ? (
+        <BulkActivateDialog
+          targets={activating}
+          onClose={() => setActivating(null)}
+          onFinished={(activatedIds) => {
+            setActivating(null);
+            setSelectedIds((current) => {
+              const next = new Set(current);
+              for (const id of activatedIds) next.delete(String(id));
+              return next;
+            });
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function PropertyListBody({
+  selectedIds,
+  setSelectedIds,
+  onActivate,
+}: {
+  selectedIds: ReadonlySet<string>;
+  setSelectedIds: Dispatch<SetStateAction<ReadonlySet<string>>>;
+  onActivate: (targets: Row[]) => void;
+}) {
   const [draft, setDraft] = useState<Filters>(EMPTY_FILTERS);
   const [applied, setApplied] = useState<Filters>(EMPTY_FILTERS);
   const [size, setSize] = useState<PageSize>(25);
   const [filterError, setFilterError] = useState<string>();
-  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
   const [isArchiveOpen, setIsArchiveOpen] = useState(false);
   const { isReadOnly } = useOfficeAccess();
   const categories = usePropertyCategories();
@@ -293,6 +332,7 @@ export function PropertyListScreen() {
   const allSelected =
     rows.length > 0 && rows.every((row) => selectedIds.has(String(row.propertyId)));
   const selectedRows = rows.filter((row) => selectedIds.has(String(row.propertyId)));
+  const selectedDrafts = selectedRows.filter((row) => row.registrationStage === "DRAFT");
 
   function toggleRow(id: string) {
     setSelectedIds((current) => {
@@ -453,6 +493,14 @@ export function PropertyListScreen() {
                 />
               </svg>
               보관
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={isReadOnly || selectedDrafts.length === 0}
+              onClick={() => onActivate(selectedDrafts)}
+            >
+              활성 등록
             </Button>
           </div>
         ) : null}
