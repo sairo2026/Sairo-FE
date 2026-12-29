@@ -4,6 +4,17 @@ import { apiFetch, withQuery } from "@/shared/api/client";
 export type BulkJobKind =
   "PROPERTY_ACTIVATE" | "PROPERTY_ASSIGN" | "PROPERTY_CATEGORY" | "CUSTOMER_ASSIGN";
 
+const BULK_JOB_KINDS: readonly string[] = [
+  "PROPERTY_ACTIVATE",
+  "PROPERTY_ASSIGN",
+  "PROPERTY_CATEGORY",
+  "CUSTOMER_ASSIGN",
+] satisfies BulkJobKind[];
+
+export function isBulkJobKind(kind: string): kind is BulkJobKind {
+  return BULK_JOB_KINDS.includes(kind);
+}
+
 export type BulkJobSelection =
   | { type: "IMPORT_BATCH"; batchId: number }
   | { type: "FILTER"; property: object }
@@ -34,6 +45,8 @@ const JobSchema = z.object({
   failureReason: z.string().nullish(),
   cancellable: z.boolean().optional().default(false),
   retryable: z.boolean().optional().default(false),
+  managingMembershipId: z.number().nullish(),
+  categoryId: z.number().nullish(),
   createdByMembershipId: z.number().nullish(),
   createdAt: z.string(),
   finishedAt: z.string().nullish(),
@@ -115,6 +128,70 @@ export function cancelBulkJob(jobId: number) {
 
 export function retryBulkJob(jobId: number) {
   return apiFetch(`/api/bulk-jobs/${jobId}/retry`, { method: "POST", schema: JobSchema });
+}
+
+const PropertyStateSchema = z.object({
+  version: z.number(),
+  registrationStage: z.string(),
+  categoryId: z.number(),
+  categoryName: z.string(),
+  address: z.string().nullish(),
+  managingMembershipId: z.number().nullish(),
+  managingMemberName: z.string().nullish(),
+  deletedAt: z.string().nullish(),
+});
+
+const CustomerStateSchema = z.object({
+  version: z.number(),
+  managingMembershipId: z.number().nullish(),
+  deletedAt: z.string().nullish(),
+  status: z.string().nullish(),
+});
+
+/** 충돌한 대상의 지금 내용. 여기서 읽은 version으로만 새 작업을 만든다. */
+export type BulkTargetState = {
+  version: number;
+  managingMembershipId?: number | null;
+  managingMemberName?: string | null;
+  registrationStage?: string;
+  categoryId?: number;
+  categoryName?: string;
+  address?: string | null;
+  isArchived: boolean;
+  isMerged: boolean;
+};
+
+export async function fetchBulkTargetState(
+  targetType: string,
+  targetId: number,
+  signal?: AbortSignal,
+): Promise<BulkTargetState> {
+  if (targetType === "CUSTOMER") {
+    const { version, managingMembershipId, deletedAt, status } = await apiFetch(
+      `/api/customers/${targetId}`,
+      { cache: "no-store", schema: CustomerStateSchema, signal },
+    );
+    return {
+      version,
+      managingMembershipId,
+      isArchived: Boolean(deletedAt),
+      isMerged: status === "MERGED",
+    };
+  }
+  const { deletedAt, ...state } = await apiFetch(`/api/properties/${targetId}`, {
+    cache: "no-store",
+    schema: PropertyStateSchema,
+    signal,
+  });
+  return { ...state, isArchived: Boolean(deletedAt), isMerged: false };
+}
+
+const CategoryListSchema = z.object({
+  items: z.array(z.object({ categoryId: z.number(), name: z.string() })),
+});
+
+export function listBulkCategories(signal?: AbortSignal) {
+  return apiFetch("/api/property-categories", { schema: CategoryListSchema, signal });
 }
 
 const ReassignResultSchema = z.object({ changed: z.number(), unchanged: z.number() });

@@ -125,7 +125,7 @@ export function BulkJobDialog({
         onClose={onClose}
         footer={<Button onClick={onClose}>닫기</Button>}
       >
-        <BulkJobPanel jobId={jobId} />
+        <BulkJobPanel jobId={jobId} isBlocked={isBlocked} />
       </Modal>
     );
   }

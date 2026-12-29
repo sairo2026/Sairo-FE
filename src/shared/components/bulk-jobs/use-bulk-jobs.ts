@@ -21,6 +21,7 @@ export const bulkJobKeys = {
   detail: (jobId: number) => ["bulk-jobs", "detail", jobId] as const,
   items: (jobId: number, result: BulkJobItemResult, version: string) =>
     ["bulk-jobs", "items", jobId, result, version] as const,
+  categories: ["bulk-jobs", "categories"] as const,
   preview: (request: BulkJobRequest | null) => ["bulk-jobs", "preview", request] as const,
 };
 
