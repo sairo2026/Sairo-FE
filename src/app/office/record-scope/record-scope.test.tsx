@@ -279,6 +279,37 @@ describe("범위를 좁힌 사무소의 중개사", () => {
     expect((memo as HTMLTextAreaElement).value).toContain("추가 내용");
   });
 
+  it.each(["/api/work/features", "/api/exports/allowed-tables"])(
+    "%s 응답이 지연되거나 실패해도 직원의 편집 화면을 열지 않고 재조회한다",
+    async (path) => {
+      const user = userEvent.setup();
+      narrow();
+      let release!: () => void;
+      const waiting = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let fail = true;
+      server.use(
+        http.get(path, async () => {
+          await waiting;
+          return fail
+            ? HttpResponse.json({ code: "INTERNAL_ERROR", message: "오류" }, { status: 503 })
+            : undefined;
+        }),
+      );
+      renderOffice(<CustomerEditScreen customerId={302} />, { role: "AGENT" });
+      await screen.findByText("수정 권한을 확인하는 중입니다.");
+      expect(screen.queryByLabelText("업무 메모")).toBeNull();
+      release();
+      const retry = await screen.findByRole("button", { name: "권한 다시 확인" });
+      expect(screen.queryByRole("button", { name: "저장" })).toBeNull();
+      fail = false;
+      await user.click(retry);
+      expect(await screen.findByText(new RegExp(VIEW_ONLY))).toBeTruthy();
+      expect(screen.queryByLabelText("업무 메모")).toBeNull();
+    },
+  );
+
   it("권한 조회에 실패하면 수정 단추를 숨기고 다시 확인할 수 있다", async () => {
     const user = userEvent.setup();
     narrow(true);

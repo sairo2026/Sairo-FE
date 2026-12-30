@@ -39,7 +39,7 @@ export function useCanOpenRecords(
       }),
     enabled: scope.isNarrowed && ids !== "",
   });
-  if (scope.isChecking) return () => false;
+  if (scope.isChecking || scope.failed) return () => false;
   if (!scope.isNarrowed) return () => true;
   return (targetId) => visible.data?.items.some((item) => item.targetId === targetId) === true;
 }
@@ -52,7 +52,7 @@ export type RecordPermission = {
   canEdit: boolean;
   /** 담당자 변경·보관·삭제·공유 변경. */
   canManage: boolean;
-  /** 업무 범위까지 확인이 끝났는지. 끝나기 전의 full은 아직 바뀔 수 있다. */
+  /** 확인이 끝난 뒤에도 실패한 경우에는 수정·관리를 허용하지 않는다. */
   isSettled: boolean;
   retry: () => void;
 };
@@ -90,7 +90,8 @@ export function useRecordPermission(
   });
 
   function retry() {
-    if (me.data === undefined) void me.refetch();
+    if (scope.failed) scope.retry();
+    else if (me.data === undefined) void me.refetch();
     else void shares.refetch();
   }
 
@@ -104,6 +105,8 @@ export function useRecordPermission(
     };
   }
 
+  if (scope.isChecking) return result("checking");
+  if (scope.failed) return result("failed");
   if (!enabled || isMine) return result("full");
   if (me.data === undefined) return result(me.isError && !me.isFetching ? "failed" : "checking");
   if (shares.data === undefined) {
