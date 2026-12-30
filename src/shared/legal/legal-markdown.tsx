@@ -1,4 +1,3 @@
-import { Fragment } from "react";
 import { TableScroll } from "@/shared/components/ui/table-scroll";
 import { cn } from "@/shared/lib/cn";
 import { parseMarkdown, pruneEmptyBlocks } from "./markdown";
@@ -32,6 +31,41 @@ export function legalTocEntries(blocks: MarkdownBlock[]): LegalTocEntry[] {
     }
   });
   return entries;
+}
+
+/**
+ * 번호 목록은 번호를 소리로도 읽게 한다. 본문이 "제4조 제6항"처럼 번호로 조항을 가리키기 때문이다.
+ * 목록 표시를 CSS로 없애면 목록으로 읽지 않는 브라우저가 있어 role을 함께 적는다.
+ */
+export function LegalMarkdownList({ block }: { block: Extract<MarkdownBlock, { type: "list" }> }) {
+  const List = block.isOrdered ? "ol" : "ul";
+  return (
+    <List role="list" className="flex flex-col gap-2">
+      {block.items.map((item, itemIndex) => (
+        <li key={itemIndex} className="flex gap-2">
+          <span
+            aria-hidden={item.marker ? undefined : true}
+            className={cn("shrink-0 text-ink-2", item.marker && "min-w-7 text-right")}
+          >
+            {item.marker || "·"}
+          </span>
+          <div className="flex min-w-0 flex-col gap-1">
+            <span>{item.text}</span>
+            {item.children.length > 0 ? (
+              <ul role="list" className="flex flex-col gap-1 text-ink-2">
+                {item.children.map((child, childIndex) => (
+                  <li key={childIndex} className="flex gap-2">
+                    <span aria-hidden>-</span>
+                    <span className="min-w-0">{child}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        </li>
+      ))}
+    </List>
+  );
 }
 
 type LegalMarkdownProps = {
@@ -111,35 +145,7 @@ export function LegalMarkdown({ blocks, isCompact = false }: LegalMarkdownProps)
             </TableScroll>
           );
         }
-        return (
-          <ul key={index} className="flex flex-col gap-2">
-            {block.items.map((item, itemIndex) => (
-              <li key={itemIndex} className="flex gap-2">
-                <span
-                  aria-hidden
-                  className={cn("shrink-0 text-ink-2", item.marker && "min-w-7 text-right")}
-                >
-                  {item.marker || "·"}
-                </span>
-                <div className="flex flex-col gap-1">
-                  <span>{item.text}</span>
-                  {item.children.length > 0 ? (
-                    <ul className="flex flex-col gap-1 text-ink-2">
-                      {item.children.map((child, childIndex) => (
-                        <Fragment key={childIndex}>
-                          <li className="flex gap-2">
-                            <span aria-hidden>-</span>
-                            <span>{child}</span>
-                          </li>
-                        </Fragment>
-                      ))}
-                    </ul>
-                  ) : null}
-                </div>
-              </li>
-            ))}
-          </ul>
-        );
+        return <LegalMarkdownList key={index} block={block} />;
       })}
     </div>
   );

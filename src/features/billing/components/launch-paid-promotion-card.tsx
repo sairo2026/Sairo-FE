@@ -42,6 +42,11 @@ import type {
 } from "../api/launch-paid-promotion.api";
 import type { SubscriptionCurrent } from "../api/wire";
 import { billingKeys, isPaymentInFlight, usePublicLaunchOffer } from "../hooks/billing-queries";
+import {
+  boundaryRefetchOptions,
+  readPastBoundary,
+  useUnverifiedDeadline,
+} from "../hooks/promotion-boundary";
 import { cardLabel } from "../model/card-issuer";
 import { PLAN_LABEL } from "../model/labels";
 import {
@@ -51,12 +56,26 @@ import {
   promotionErrorCopy,
   promotionUnavailableCopy,
 } from "../model/launch-paid-promotion-copy";
+import { promotionBoundaryDelay } from "../model/promotion-boundary";
 import { amountWithSplitText, resolveAmountSplit, serverSplitOf } from "../model/amount-breakdown";
-import { promotionDate, promotionLastDay } from "./paid-promotion-summary";
+import {
+  promotionDate,
+  promotionEnd,
+  promotionLastDay,
+  promotionPeriod,
+} from "./paid-promotion-summary";
+import { CardRegistrationClosedNote } from "./card-registration-closed-note";
 import { PurchasePolicyLinks } from "./purchase-policy-links";
 
 const VERIFYING_POLL_MS = 10_000;
 const OPENING_POLL_MS = 30_000;
+
+/** 신청 전에는 신청 기간, 신청을 확정한 뒤에는 첫 결제 기한이 화면을 바꾸는 시각이다. */
+function promotionDeadlines(data: LaunchPaidPromotion | null | undefined) {
+  return data?.contract
+    ? [data.contract.firstPaymentDeadlineAt]
+    : [data?.policy?.applicationStartsAt, data?.policy?.applicationEndsAt];
+}
 
 export function useLaunchPaidPromotion(
   plan: PromotionPlanCode | null = null,
@@ -65,7 +84,7 @@ export function useLaunchPaidPromotion(
 ) {
   return useQuery({
     queryKey: launchPaidPromotionKeys.status(plan),
-    queryFn: () => readLaunchPaidPromotion(plan),
+    queryFn: () => readPastBoundary(() => readLaunchPaidPromotion(plan), promotionDeadlines),
     enabled,
     retry: false,
     // 결제사 확인 중에는 결과가 바뀔 때까지 주기적으로 다시 읽는다. 결제 전 화면을 열어 둔 사이 사무소 결제가 개방되면
@@ -74,8 +93,14 @@ export function useLaunchPaidPromotion(
       if (data?.state === "PAYMENT_VERIFYING") return VERIFYING_POLL_MS;
       // 한 번 읽은 뒤의 일시적인 실패로 멈추지 않는다. 처음부터 읽지 못했으면 data가 없어 되풀이하지 않는다.
       const closed = data === null || (data?.state === "NOT_AVAILABLE" && !data.contract);
-      return awaitOpening && closed ? OPENING_POLL_MS : false;
+      // 신청이 끝난 프로모션은 다시 열리기를 기다리지 않는다.
+      if (awaitOpening && closed && data?.unavailableReason !== "APPLICATION_CLOSED") {
+        return OPENING_POLL_MS;
+      }
+      // 신청 마감이나 첫 결제 기한을 넘겨 열어 둔 화면에 끝난 조건의 신청·결제 단추가 남지 않게 한다.
+      return promotionBoundaryDelay(promotionDeadlines(data), new Date().getTime());
     },
+    ...boundaryRefetchOptions<LaunchPaidPromotion | null>(promotionDeadlines),
   });
 }
 
@@ -234,19 +259,19 @@ function ScheduleView({ schedule, monthly }: { schedule: PromotionSchedule; mont
       </div>
       <p className="text-caption leading-6 text-ink-2">
         {schedule.confirmed
-          ? "첫 결제가 승인된 시각을 기준으로 확정된 날짜입니다. 날짜는 서울 시간 기준입니다."
-          : "지금 첫 결제를 승인한다고 가정한 날짜입니다. 실제 날짜는 첫 결제가 승인된 시각을 기준으로 확정됩니다. 날짜는 서울 시간 기준입니다."}
+          ? "첫 결제가 승인된 시각을 기준으로 확정된 일정입니다. 날짜와 시각은 서울 시간 기준입니다."
+          : "지금 첫 결제를 승인한다고 가정한 일정입니다. 실제 날짜와 시각은 첫 결제가 승인된 시각을 기준으로 확정됩니다. 서울 시간 기준입니다."}
       </p>
       <DetailList
         layout="stacked"
         items={[
           {
             label: "할인 결제 기간",
-            value: `${promotionDate(schedule.paidPeriodStartsAt)} ~ ${promotionDate(schedule.paidPeriodEndsAt)}`,
+            value: promotionPeriod(schedule.paidPeriodStartsAt, schedule.paidPeriodEndsAt),
           },
           {
             label: "무료 기간",
-            value: `${promotionDate(schedule.paidPeriodEndsAt)} ~ ${promotionDate(schedule.freePeriodEndsAt)}`,
+            value: promotionPeriod(schedule.paidPeriodEndsAt, schedule.freePeriodEndsAt),
             emphasis: true,
           },
           {
@@ -505,7 +530,7 @@ function EligibleStep({ data, current }: { data: LaunchPaidPromotion; current: b
               value: `${promotionDate(policy.applicationStartsAt)} ~ ${promotionLastDay(policy.applicationEndsAt)}`,
             },
             ...(policy.firstPaymentDeadlineAt
-              ? [{ label: "첫 결제 기한", value: promotionDate(policy.firstPaymentDeadlineAt) }]
+              ? [{ label: "첫 결제 기한", value: promotionEnd(policy.firstPaymentDeadlineAt) }]
               : []),
             ...(typeof policy.remainingCapacity === "number"
               ? [{ label: "남은 정원", value: `${policy.remainingCapacity}곳` }]
@@ -612,6 +637,12 @@ function EligibleStep({ data, current }: { data: LaunchPaidPromotion; current: b
           {confirm.error ? (
             <FormAlert variant="notice">{promotionErrorCopy(confirm.error, "contract")}</FormAlert>
           ) : null}
+          {/* 서버 체크 문구에 "첫 결제를 승인"이 들어 있어, 체크하면 바로 결제된다고 읽지 않도록 먼저 알린다. */}
+          <p className="text-body font-semibold text-ink">
+            아래 항목에 동의하고 신청을 확정해도 지금은 결제되지 않습니다. 카드 등록과 결제 조건
+            동의를 마친 뒤, 마지막 단계에서 대표가 첫 결제 금액을 확인하고 결제 버튼을 눌러야
+            결제됩니다.
+          </p>
           <PromotionChecks
             key={JSON.stringify([offer, preview, checkRevision])}
             checkItems={offer.checkItems}
@@ -624,9 +655,6 @@ function EligibleStep({ data, current }: { data: LaunchPaidPromotion; current: b
               if (!confirm.isPending) confirm.mutate(contractBody(offer, acknowledgements));
             }}
           />
-          <MutedNote>
-            신청을 확정해도 결제되지 않습니다. 첫 결제는 마지막 단계에서 직접 승인합니다.
-          </MutedNote>
         </div>
       ) : null}
     </div>
@@ -715,9 +743,12 @@ function ConsentStep({
 function FirstPaymentStep({
   data,
   subscription,
+  checkingDeadline,
 }: {
   data: LaunchPaidPromotion;
   subscription: SubscriptionCurrent;
+  /** 첫 결제 기한이 지난 뒤 서버에서 다시 확인하지 못했다. 새 결제는 막고 이미 보낸 결제의 확인은 계속한다. */
+  checkingDeadline: boolean;
 }) {
   const client = useQueryClient();
   const refresh = useRefreshPromotion();
@@ -834,6 +865,7 @@ function FirstPaymentStep({
   if (!contract) return null;
   const priceRevision = contract.priceRevision;
   const canReview =
+    !checkingDeadline &&
     hasPromotionPaymentStep(subscription, data) &&
     typeof priceRevision === "number" &&
     contract.firstPaymentAmountWon > 0;
@@ -909,7 +941,16 @@ function FirstPaymentStep({
           </Link>
         ) : null}
         {card ? <MutedNote>결제 카드 {card}</MutedNote> : null}
-        {!canReview ? (
+        {checkingDeadline ? (
+          <>
+            <p role="status" className="text-body text-ink">
+              첫 결제 기한이 지나 결제할 수 있는지 다시 확인하고 있습니다.
+            </p>
+            <Button variant="outlined" size="sm" onClick={() => void refresh()}>
+              결제 기한 다시 확인
+            </Button>
+          </>
+        ) : !canReview ? (
           <MutedNote>결제 조건을 확인할 수 없어 첫 결제를 진행할 수 없습니다.</MutedNote>
         ) : null}
       </div>
@@ -1045,7 +1086,7 @@ function ContractSummary({ contract }: { contract: PromotionContract }) {
         ...amountItems(contract),
         { label: "신청 확정 시각", value: formatSeoulDateTime(contract.confirmedAt) },
         ...(contract.firstPaymentDeadlineAt
-          ? [{ label: "첫 결제 기한", value: promotionDate(contract.firstPaymentDeadlineAt) }]
+          ? [{ label: "첫 결제 기한", value: promotionEnd(contract.firstPaymentDeadlineAt) }]
           : []),
       ]}
     />
@@ -1073,7 +1114,7 @@ function BenefitPeriod({ data }: { data: LaunchPaidPromotion }) {
           items={[
             {
               label: "무료 종료일",
-              value: promotionDate(schedule.freePeriodEndsAt),
+              value: promotionEnd(schedule.freePeriodEndsAt),
               emphasis: true,
             },
             {
@@ -1174,16 +1215,24 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
   const query = useLaunchPaidPromotion(null);
   const refresh = useRefreshPromotion();
   const data = visibleLaunchPaidPromotion(query.data);
+  const isUnverified = useUnverifiedDeadline(data?.policy?.applicationEndsAt, query.dataUpdatedAt);
+  const isPaymentUnverified = useUnverifiedDeadline(
+    data?.contract?.firstPaymentDeadlineAt,
+    query.dataUpdatedAt,
+  );
   if (!data) return null;
   const { contract, schedule } = data;
   const state = data.unavailableReason === "CLOSED_BY_REFUND" ? "NOT_AVAILABLE" : data.state;
   const withdrawn = Boolean(contract?.withdrawnAt);
   const renewalPending = Boolean(schedule?.confirmed && schedule.renewalConsentRecorded === false);
+  const checkingDeadline = state === "ELIGIBLE" && isUnverified;
   const badgeLabel = withdrawn
     ? "신청 철회"
-    : state === "NORMAL_BILLING" && renewalPending
-      ? "정상 요금 전환 동의 미완료"
-      : STATE_LABEL[state];
+    : checkingDeadline
+      ? "신청 마감 확인 중"
+      : state === "NORMAL_BILLING" && renewalPending
+        ? "정상 요금 전환 동의 미완료"
+        : STATE_LABEL[state];
   const canWithdraw =
     subscription.status === "PRE_PAYMENT" &&
     contract !== null &&
@@ -1230,10 +1279,22 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
         {state === "ELIGIBLE" || state === "CARD_REQUIRED" || state === "READY_FOR_CONSENT" ? (
           <PaymentEmailNotice />
         ) : null}
+        {checkingDeadline ? (
+          <div className="flex flex-col items-start gap-3">
+            <p role="status" className="text-body text-ink">
+              신청 마감 시각이 지나 신청할 수 있는지 다시 확인하고 있습니다.
+            </p>
+            <Button variant="outlined" size="sm" onClick={() => void refresh()}>
+              신청 상태 다시 확인
+            </Button>
+          </div>
+        ) : null}
         {state === "ELIGIBLE" ? (
           <EligibleStep
             data={data}
-            current={query.isSuccess && query.fetchStatus === "idle" && data.enabled}
+            current={
+              query.isSuccess && query.fetchStatus === "idle" && data.enabled && !checkingDeadline
+            }
           />
         ) : null}
         {state !== "ELIGIBLE" &&
@@ -1242,7 +1303,10 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
         PRE_PAYMENT_STATES.includes(state) ? (
           <ContractSummary contract={contract} />
         ) : null}
-        {state === "CARD_REQUIRED" ? (
+        {state === "CARD_REQUIRED" && subscription.readiness.cardRegistrationAvailable === false ? (
+          <CardRegistrationClosedNote readiness={subscription.readiness} />
+        ) : null}
+        {state === "CARD_REQUIRED" && subscription.readiness.cardRegistrationAvailable !== false ? (
           <div className="flex flex-col gap-3">
             <p role="status" className="text-caption text-ink-2">
               첫 결제에 쓸 카드를 등록해 주세요. 카드를 등록해도 결제되지 않습니다. 등록을 마치면 이
@@ -1259,7 +1323,11 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
           <ConsentStep key={data.consent?.statementHash} data={data} kind="first-payment" />
         ) : null}
         {hasPromotionPaymentStep(subscription, query.isSuccess ? data : null) ? (
-          <FirstPaymentStep data={data} subscription={subscription} />
+          <FirstPaymentStep
+            data={data}
+            subscription={subscription}
+            checkingDeadline={isPaymentUnverified}
+          />
         ) : null}
         {state === "PAYMENT_VERIFYING" ? (
           <div className="flex flex-col items-start gap-3">

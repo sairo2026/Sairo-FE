@@ -1,7 +1,7 @@
 import { ApiError } from "@/shared/api/api-error";
 import type { PaginationProps } from "@/shared/components/ui/pagination";
 import { OFFSET_DEPTH_LIMIT } from "./slice-navigation";
-import type { SliceNavSnapshot } from "./slice-navigation";
+import type { SliceNavSnapshot, SlicePlace } from "./slice-navigation";
 
 /** cursor를 보낸 요청이 cursor 오류(400, 첫 오류 필드가 cursor)로 거절됐는지. edge 오류나 다른 400은 일반 오류다. */
 export function isCursorRejected(error: unknown): boolean {
@@ -99,4 +99,26 @@ export function hasCursorContract(data: {
 /** 쪽 번호가 대략의 값인 위치인지. cursor로 이동해 번호가 있는 쪽만 해당하고, 끝 표시 쪽에는 번호가 없다. */
 export function sliceApproximate(nav: SliceNavSnapshot): boolean {
   return nav.position.kind === "cursor" && nav.label.kind === "number";
+}
+
+/**
+ * 뒤로 가기에서 되살릴 위치. 쪽 번호는 주소에 남겨도 되지만, 서버가 준 cursor에는 정렬에 쓴 이름이 들어 있을 수 있어
+ * place는 주소가 아니라 탭 메모리에만 둔다.
+ */
+export function sliceReturnValues(nav: SliceNavSnapshot): { page: number; place: string } {
+  const { position, label } = nav;
+  return position.kind === "page"
+    ? { page: position.page + 1, place: "" }
+    : { page: 1, place: JSON.stringify({ position, label }) };
+}
+
+/** sliceReturnValues로 남긴 위치를 되살린다. 쪽 번호로 갈 수 없는 깊은 번호는 처음 쪽으로 연다. */
+export function restoreSlicePlace(
+  values: { page: number; place: string },
+  size: number,
+): SlicePlace | undefined {
+  if (values.place) return JSON.parse(values.place) as SlicePlace;
+  const { page } = values;
+  if (page <= 1 || (page - 1) * size >= OFFSET_DEPTH_LIMIT) return undefined;
+  return { position: { kind: "page", page: page - 1 }, label: { kind: "number", n: page } };
 }

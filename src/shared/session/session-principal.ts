@@ -80,10 +80,24 @@ export function readTabPrincipalEpoch(scope: SessionScope): number {
   return tabPrincipalEpoch[scope];
 }
 
+const epochListeners: Record<SessionScope, Set<() => void>> = {
+  member: new Set(),
+  operator: new Set(),
+};
+
+/** 주체가 무효화될 때마다 알린다. 이전 계정의 처리 결과나 검색어를 화면에서 비우는 데 쓴다. */
+export function subscribeTabPrincipalEpoch(scope: SessionScope, listener: () => void): () => void {
+  epochListeners[scope].add(listener);
+  return () => {
+    epochListeners[scope].delete(listener);
+  };
+}
+
 /** 이 탭이 확인해 둔 주체를 지운다. 로그아웃·세션 만료·주체 전환 때 이전 주체가 새 세션에 쓰이지 않게 한다. */
 export function forgetConfirmedSessionPrincipalInTab(scope: SessionScope): void {
   tabPrincipalEpoch[scope] += 1;
   delete confirmedInTab[scope];
+  for (const listener of [...epochListeners[scope]]) listener();
 }
 
 /** 이 탭이 직접 확인한 주체를 읽는다. 확인한 적이 없으면 null이다(다른 탭이 기록한 값은 쓰지 않는다). */
