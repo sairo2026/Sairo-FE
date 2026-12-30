@@ -20,6 +20,7 @@ import {
   type ActivationPage,
 } from "../api/property-activation.api";
 import type { ImportBatchDetail } from "../api/wire";
+import { useCanActivateImported } from "../hooks/use-staff-activation";
 import { ACTIVATION_STATUS_TEXT } from "../model/labels";
 import { ActivateAllDrafts, DraftManager } from "./activate-all-drafts";
 import { useActivationPage } from "./import-execution-options";
@@ -31,14 +32,13 @@ export function PropertyActivationPanel({
   batch: ImportBatchDetail;
   isLocked: boolean;
 }) {
-  const { role, context, isReadOnly } = useOfficeAccess();
-  if (
-    role !== "OWNER" ||
-    context.officeId !== batch.officeId ||
-    batch.targetType !== "PROPERTY" ||
-    !["COMPLETED", "FAILED"].includes(batch.status)
-  )
-    return null;
+  const { context, isReadOnly } = useOfficeAccess();
+  const canActivate = useCanActivateImported(
+    context.officeId === batch.officeId &&
+      batch.targetType === "PROPERTY" &&
+      ["COMPLETED", "FAILED"].includes(batch.status),
+  );
+  if (!canActivate) return null;
   return (
     <Activation
       key={`${batch.officeId}:${batch.batchId}:${batch.version}:${readTabPrincipalEpoch("member")}`}
@@ -60,6 +60,7 @@ function Activation({
   officeId: number;
   locked: boolean;
 }) {
+  const { role } = useOfficeAccess();
   const [page, setPage] = useState(0);
   const [size, setSize] = useState(25);
   const client = useQueryClient();
@@ -152,7 +153,11 @@ function Activation({
 
   if (data === null)
     return frame(
-      <FormNotice>매물 목록에서 가져온 매물의 주소와 담당자를 확인해 주세요.</FormNotice>,
+      <FormNotice>
+        {role === "DEPUTY"
+          ? "가져온 매물의 주소와 담당자는 대표에게 확인을 요청해 주세요."
+          : "매물 목록에서 가져온 매물의 주소와 담당자를 확인해 주세요."}
+      </FormNotice>,
     );
   if (query.isError)
     return frame(
@@ -278,7 +283,9 @@ function Activation({
                 ) : (
                   <span>{row.name}</span>
                 )}
-                <TextLink href={`/properties/${id}`}>매물 상세</TextLink>
+                {role === "DEPUTY" ? null : (
+                  <TextLink href={`/properties/${id}`}>매물 상세</TextLink>
+                )}
               </div>
               <span className="text-caption text-ink-2">
                 {row.address || "주소 미입력"} ·{" "}

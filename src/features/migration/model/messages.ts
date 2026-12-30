@@ -17,14 +17,25 @@ const UPLOAD_ACCESS_MESSAGE = {
   consent: "필수 재위탁 동의를 확인해 주세요. 파일은 전송되지 않았습니다.",
 } as const;
 
+/**
+ * 이번 달 남은 실행 횟수. 서버가 월 제한이 없다고 알릴 때만 null이며, 그 밖에는 횟수가 많아도 그대로 알린다.
+ * 목록을 아직 받지 못했거나 다시 읽지 못했으면 제한이 있는지 모르므로 undefined다.
+ */
+export function remainingRuns(query: {
+  isError: boolean;
+  data?: { remainingThisMonth: number; monthlyLimitUnlimited?: boolean | null };
+}): number | null | undefined {
+  if (query.isError || !query.data) return undefined;
+  return query.data.monthlyLimitUnlimited === true ? null : query.data.remainingThisMonth;
+}
+
 export const IMPORT_COPY = {
   uploadTitle: "가져오기",
   intakeChecking: "자료 입력 가능 범위를 확인하는 중입니다.",
-  uploadDescription: "대표가 고객과 매물 자료를 파일로 옮깁니다.",
+  uploadDescription: "고객과 매물 자료를 파일로 옮깁니다.",
   // 구·신 서버의 월 한도가 다르며 목록 응답에는 이 사무소의 잔여 횟수만 있다.
-  quota: (remaining: number) => `이번 달 직접 실행 ${remaining}회 남음`,
+  quota: (remaining: number) => `이번 달 직접 실행 ${remaining.toLocaleString("ko-KR")}회 남음`,
   quotaExhausted: "이번 달 직접 실행 횟수를 모두 사용했습니다. 다음 달에 다시 실행할 수 있습니다.",
-  ownerOnly: "데이터 가져오기는 사무소 대표만 할 수 있습니다.",
   fileRequired: "올릴 파일을 선택해 주세요.",
   targetRequired: "가져올 자료의 종류를 선택해 주세요.",
   targetNotAllowed:
@@ -67,7 +78,7 @@ export const IMPORT_COPY = {
   historyTitle: "가져오기 이력",
   historyEmpty: "아직 올린 파일이 없습니다.",
   managedBySupport:
-    "유료 이전 지원 신청에 연결된 파일입니다. 신청이 끝나거나 취소될 때까지 직접 매핑과 실행은 할 수 없고 매핑 제안과 미리보기만 볼 수 있습니다.",
+    "유료 이전 지원 신청에 연결된 파일입니다. 신청이 거절되거나 취소될 때까지 직접 매핑, 실행, 취소는 할 수 없고 매핑 제안과 미리보기만 볼 수 있습니다.",
   sheetLabel: "가져올 시트",
   sourceSystemLabel: "원본 시스템 이름",
   sourceSystemRequired: "원본 시스템 이름을 입력해 주세요.",
@@ -104,10 +115,10 @@ export const IMPORT_COPY = {
   previewIntro: "이 단계에서는 아무 데이터도 만들어지지 않습니다.",
   errorRowNotice:
     "오류가 있는 행은 실행할 때 가져오지 않고 실패 건수로 남습니다. 실행 전에는 원본 파일을 고쳐 새로 올릴 수 있고, 실행 후에는 결과 화면에서 실패한 줄만 고쳐 다시 처리합니다.",
-  executeConfirm: (newCount: number, errors: number, skipped: number) =>
+  executeConfirm: (newCount: number, errors: number, skipped: number, hasMonthlyLimit: boolean) =>
     `${newCount}개 행을 새로 가져옵니다. 오류 행 ${errors}개${
       skipped > 0 ? `와 중복으로 제외되는 행 ${skipped}개` : ""
-    }는 가져오지 않습니다. 직접 실행은 이번 달 횟수를 사용하며 실행 전 대표의 확인이 필요합니다.`,
+    }는 가져오지 않습니다.${hasMonthlyLimit ? " 직접 실행은 이번 달 횟수를 사용합니다." : ""}`,
   nothingToImport:
     "새로 가져올 행이 없어 실행할 수 없습니다. 모든 행이 오류이거나 이미 사이로에 있는 자료와 겹칩니다. 원본 파일을 확인해 주세요.",
   skippedHint: "중복으로 제외된 행은 새로 만들지 않고 건너뜁니다.",
@@ -171,7 +182,8 @@ export const IMPORT_COPY = {
     FAILED: "실패한 줄이 없습니다. 모든 줄이 처리됐습니다.",
     SKIPPED: "제외한 줄이 없습니다.",
   },
-  retryDone: "실패한 줄을 다시 처리하고 있습니다. 이번 달 실행 횟수는 더 사용하지 않습니다.",
+  retryDone: (hasMonthlyLimit: boolean) =>
+    `실패한 줄을 다시 처리하고 있습니다.${hasMonthlyLimit ? " 이번 달 실행 횟수는 더 사용하지 않습니다." : ""}`,
   /** 요청은 보냈지만 서버가 처리했는지 알 수 없을 때. 같은 요청을 서둘러 다시 보내지 않게 한다. */
   outcomeUnconfirmed: (action: string) =>
     `${action} 요청의 처리 결과를 확인하지 못했습니다. 서버에서 가져오기 상태를 다시 확인하고 있으며, 확인되기 전에는 같은 요청을 다시 보내지 말아 주세요.`,
@@ -192,7 +204,8 @@ export const MIGRATION_ERROR_BY_CODE: Record<string, string> = {
     "파일의 행·열·시트 수나 내용 크기가 올릴 수 있는 범위를 넘었습니다. 파일당 50개 시트, 시트당 자료 1만 행과 100열, 칸당 32,767자 이내로 줄이거나 나누어 올려 주세요.",
   IMPORT_QUOTA_EXCEEDED:
     "이번 달 직접 실행 횟수를 모두 사용했습니다. 다음 달에 다시 실행할 수 있습니다.",
-  IMPORT_MANAGED_BY_SUPPORT: "유료 이전 지원에 연결된 파일이라 직접 매핑과 실행을 할 수 없습니다.",
+  IMPORT_MANAGED_BY_SUPPORT:
+    "유료 이전 지원에 연결된 파일이라 이 화면에서 매핑, 실행, 취소를 할 수 없습니다. 진행 상황은 대표가 이전 지원 신청에서 확인할 수 있습니다.",
   IMPORT_NOT_CANCELLABLE: "취소할 수 있는 기간이 지났거나 취소할 수 있는 데이터가 없습니다.",
   IMPORT_BATCH_ALREADY_LINKED: "이미 다른 이전 지원 신청에 연결된 파일입니다.",
   INVALID_TRANSITION:

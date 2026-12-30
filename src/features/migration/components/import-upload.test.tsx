@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -67,7 +67,7 @@ describe("데이터 가져오기 업로드 화면", () => {
     expect(await screen.findByRole("link", { name: "고객목록.xlsx" })).not.toBeNull();
     expect(await screen.findByText("이번 달 직접 실행 3회 남음")).not.toBeNull();
     expect(screen.getByText("데이터 가져오기 업로드 안내")).not.toBeNull();
-    expect(screen.getByText("대표가 고객과 매물 자료를 파일로 옮깁니다.")).not.toBeNull();
+    expect(screen.getByText("고객과 매물 자료를 파일로 옮깁니다.")).not.toBeNull();
     expect(
       Array.from((screen.getByLabelText("가져올 자료") as HTMLSelectElement).options)
         .map((option) => option.value)
@@ -76,10 +76,57 @@ describe("데이터 가져오기 업로드 화면", () => {
   });
 
   it("서버가 알려 준 사무소별 실행 잔여 횟수를 고정 상한 없이 표시한다", async () => {
-    migrationState.remainingThisMonth = 20;
+    migrationState.remainingThisMonth = 37;
     renderOffice(<ImportUploadScreen />, { role: "OWNER" });
-    expect(await screen.findByText("이번 달 직접 실행 20회 남음")).not.toBeNull();
+    expect(await screen.findByText("이번 달 직접 실행 37회 남음")).not.toBeNull();
     expect(screen.queryByText(/매월 5회|월 5회/)).toBeNull();
+  });
+
+  it.each([
+    [21, undefined, "이번 달 직접 실행 21회 남음"],
+    [4321, undefined, "이번 달 직접 실행 4,321회 남음"],
+    [4321, false, "이번 달 직접 실행 4,321회 남음"],
+    [4321, null, "이번 달 직접 실행 4,321회 남음"],
+  ])(
+    "월 제한이 없다는 답이 아니면 남은 횟수 %i회를 그대로 표시한다 (필드 %s)",
+    async (remainingThisMonth, monthlyLimitUnlimited, shown) => {
+      server.use(
+        http.get("/api/import-batches", () =>
+          HttpResponse.json({ items: [], remainingThisMonth, monthlyLimitUnlimited }),
+        ),
+      );
+      renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+      expect(await screen.findByText(shown)).not.toBeNull();
+      expect(document.body.textContent).not.toContain("무제한");
+      expect(screen.getByText(/실행할 때마다 1회씩 사용합니다/)).not.toBeNull();
+    },
+  );
+
+  it("이력을 불러오는 중이거나 불러오지 못하면 횟수 제한이 있는지 단정하지 않는다", async () => {
+    const release = Promise.withResolvers<void>();
+    server.use(
+      http.get("/api/import-batches", async () => {
+        await release.promise;
+        return errorResponse(403, "FORBIDDEN", "권한이 없습니다.");
+      }),
+    );
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    expect(await screen.findByText("데이터 가져오기 업로드 안내")).not.toBeNull();
+    expect(document.body.textContent).not.toMatch(/회 남음|1회씩|횟수|이번 달/);
+    await act(async () => release.resolve());
+    await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull());
+    expect(document.body.textContent).not.toMatch(/회 남음|1회씩|횟수|이번 달/);
+  });
+
+  it("서버가 월 제한이 없다고 알리면 횟수 문구를 모두 숨기고 파일 한도 안내는 유지한다", async () => {
+    // 옛 화면을 위한 잔여 횟수는 판단에 쓰지 않으므로 0이어도 막힌 것처럼 보이지 않아야 한다.
+    migrationState.remainingThisMonth = 0;
+    migrationState.monthlyLimitUnlimited = true;
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    expect(await screen.findByRole("link", { name: "고객목록.xlsx" })).not.toBeNull();
+    expect(document.body.textContent).not.toMatch(/회 남음|1회씩|횟수|이번 달/);
+    expect(screen.getByLabelText(/최대 4MB/)).not.toBeNull();
+    expect(document.body.textContent).toMatch(/50개 시트/);
   });
 
   it("이력이 먼저 와도 가능 범위 확인이 끝날 때까지 짧은 안내로 바꿔 끼우지 않아 화면이 밀리지 않는다", async () => {
@@ -824,7 +871,14 @@ describe("데이터 가져오기 업로드 화면", () => {
     await user.click(await screen.findByRole("button", { name: "직원 가져오기 권한" }));
     const select = await screen.findByLabelText("권한을 확인할 직원");
     expect(screen.queryByRole("option", { name: /소속 번호 20|소속 번호 22/ })).toBeNull();
+    expect(
+      screen.getByText(/회수한 직원은 다시 허용할 때까지 자료를 가져올 수 없습니다/),
+    ).not.toBeNull();
+    expect(
+      screen.getByText(/중개보조원은 대표가 한 명씩 허용해야 자료를 가져올 수 있습니다/),
+    ).not.toBeNull();
     await user.selectOptions(select, "19");
+    expect(await screen.findByText("가져오기 권한 · 허용 안 함")).not.toBeNull();
     await user.click(await screen.findByRole("button", { name: "가져오기 허용" }));
     await user.click(await screen.findByRole("button", { name: "허용" }));
     await screen.findByText("가져오기를 허용했습니다.");
@@ -832,6 +886,110 @@ describe("데이터 가져오기 업로드 화면", () => {
     await user.click(await screen.findByRole("button", { name: "회수" }));
     await screen.findByText("가져오기 권한을 회수했습니다.");
     expect(changes).toEqual([true, false]);
+  });
+
+  describe("중개보조원 허용", () => {
+    const LABEL = "박보조 · 중개보조원 · 소속 번호 3";
+    const FACTS = [
+      "고객과 매물 자료를 가져올 수 있습니다.",
+      "계약 자료는 대표가 허용해도 가져올 수 없습니다.",
+      "가져온 매물의 담당자는 대표가 됩니다.",
+      "본인이 한 가져오기만 볼 수 있습니다.",
+    ];
+
+    async function pickDeputy(user: ReturnType<typeof userEvent.setup>) {
+      renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+      await user.click(await screen.findByRole("button", { name: "직원 가져오기 권한" }));
+      await user.selectOptions(await screen.findByLabelText("권한을 확인할 직원"), LABEL);
+    }
+
+    it("기본은 꺼짐이고, 할 수 있는 일과 없는 일을 확인한 뒤에만 한 명을 켠다", async () => {
+      const user = userEvent.setup();
+      await pickDeputy(user);
+      expect(await screen.findByText("가져오기 권한 · 허용 안 함")).not.toBeNull();
+      expect(screen.queryByRole("button", { name: /모두|전체/ })).toBeNull();
+      await user.click(screen.getByRole("button", { name: "가져오기 허용" }));
+      const dialog = await screen.findByRole("dialog");
+      expect(
+        within(dialog)
+          .getAllByRole("listitem")
+          .map((item) => item.textContent),
+      ).toEqual(FACTS);
+      await user.click(within(dialog).getByRole("button", { name: "취소" }));
+      expect(migrationState.importGrants).toEqual({});
+
+      await user.click(screen.getByRole("button", { name: "가져오기 허용" }));
+      await user.click(await screen.findByRole("button", { name: "허용" }));
+      expect(await screen.findByText("가져오기 권한 · 허용")).not.toBeNull();
+      expect(migrationState.importGrants).toEqual({ 3: true });
+
+      // 회수할 때에는 허용 안내를 다시 보이지 않는다.
+      await user.click(screen.getByRole("button", { name: "가져오기 권한 회수" }));
+      expect(within(await screen.findByRole("dialog")).queryByRole("listitem")).toBeNull();
+    });
+
+    it.each([
+      ["저장된 뒤 응답만 끊기면", true, "가져오기 권한 · 허용"],
+      ["저장되지 않고 끊기면", false, "가져오기 권한 · 허용 안 함"],
+    ])("%s 다시 보내지 않고 지금 권한을 읽어 보여준다", async (_, isSaved, shown) => {
+      let puts = 0;
+      server.use(
+        http.put("/api/import-permissions/3", () => {
+          puts += 1;
+          if (isSaved) migrationState.importGrants[3] = true;
+          return HttpResponse.error();
+        }),
+      );
+      const user = userEvent.setup();
+      await pickDeputy(user);
+      await user.click(await screen.findByRole("button", { name: "가져오기 허용" }));
+      await user.click(await screen.findByRole("button", { name: "허용" }));
+      expect(await screen.findByText(/권한 변경 결과가 미확정입니다/)).not.toBeNull();
+      expect(await screen.findByText(shown)).not.toBeNull();
+      expect(screen.queryByText("가져오기를 허용했습니다.")).toBeNull();
+      expect(screen.queryByRole("button", { name: /^가져오기 (허용|권한 회수)$/ })).toBeNull();
+      expect(puts).toBe(1);
+      await user.click(screen.getByRole("button", { name: "현재 권한 확인" }));
+      expect(
+        await screen.findByRole("button", {
+          name: isSaved ? "가져오기 권한 회수" : "가져오기 허용",
+        }),
+      ).not.toBeNull();
+      expect(puts).toBe(1);
+    });
+  });
+
+  it("대표가 바꾼 적이 없어도 서버가 허용으로 답하면 허용된 상태와 회수를 보여준다", async () => {
+    server.use(
+      http.get("/api/import-permissions/me", () => HttpResponse.json({ allowed: true })),
+      http.get("/api/offices/current/memberships", () =>
+        HttpResponse.json({
+          page: 0,
+          size: 25,
+          totalElements: 1,
+          items: [
+            {
+              membershipId: 19,
+              userId: 73,
+              displayName: "시험 직원",
+              role: "AGENT",
+              status: "APPROVED",
+              officeId: 12,
+              createdAt: null,
+              updatedAt: null,
+              version: 1,
+            },
+          ],
+        }),
+      ),
+      http.get("/api/import-permissions/19", () => HttpResponse.json({ allowed: true })),
+    );
+    const user = userEvent.setup();
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "직원 가져오기 권한" }));
+    await user.selectOptions(await screen.findByLabelText("권한을 확인할 직원"), "19");
+    expect(await screen.findByText("가져오기 권한 · 허용")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "가져오기 권한 회수" })).not.toBeNull();
   });
 
   it("직원 권한 기능이 없는 서버에서는 대표에게 권한 단추를 보이지 않는다", async () => {

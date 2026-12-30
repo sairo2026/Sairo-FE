@@ -8,6 +8,7 @@ import {
   subscribeSessionChanges,
   type SessionChange,
 } from "@/shared/session/session-broadcast";
+import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
 import { ApiError } from "@/shared/api/api-error";
 import { FormAlert } from "@/shared/components/feedback/form-frame";
@@ -55,8 +56,10 @@ function RowName({ row }: { row: ImportRow }) {
 }
 
 function TargetLink({ targetType, id }: { targetType: string; id: number | null | undefined }) {
+  const { role } = useOfficeAccess();
   const link = OPEN_LINK[targetType];
-  if (!link || id === null || id === undefined) return null;
+  // 중개보조원은 고객·매물 상세를 열 수 없다.
+  if (role === "DEPUTY" || !link || id === null || id === undefined) return null;
   return <TextLink href={`${link.base}${id}`}>{link.label}</TextLink>;
 }
 

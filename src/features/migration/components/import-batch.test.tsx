@@ -231,7 +231,11 @@ describe("매핑 검토", () => {
       batch.supportRequestStatus = "PAID";
     }
     openBatch(302);
-    expect(await screen.findByText(/유료 이전 지원 신청에 연결된 파일입니다/)).not.toBeNull();
+    expect(
+      await screen.findByText(
+        /유료 이전 지원 신청에 연결된 파일입니다. 신청이 거절되거나 취소될 때까지 직접 매핑, 실행, 취소는 할 수 없고/,
+      ),
+    ).not.toBeNull();
     expect(
       screen.getByRole("button", { name: "매핑 확정하고 미리보기" }).getAttribute("aria-disabled"),
     ).toBe("true");
@@ -1499,6 +1503,22 @@ describe("미리보기와 실행", () => {
     ).toBe("true");
   });
 
+  it("서버가 월 제한이 없다고 알리면 잔여 횟수가 0이어도 실행할 수 있고 횟수를 말하지 않는다", async () => {
+    migrationState.remainingThisMonth = 0;
+    migrationState.monthlyLimitUnlimited = true;
+    const user = userEvent.setup();
+    await toPreview(user);
+    const execute = await screen.findByRole("button", { name: "가져오기 실행" });
+    await waitFor(() => expect(execute.hasAttribute("disabled")).toBe(false));
+    await user.click(execute);
+    expect(await screen.findByText(/새로 가져옵니다/)).not.toBeNull();
+    expect(document.body.textContent).not.toMatch(/회 남음|이번 달/);
+    await user.click(screen.getByRole("button", { name: "실행" }));
+    await waitFor(() =>
+      expect(migrationState.batches.some((item) => item.detail.status === "EXECUTING")).toBe(true),
+    );
+  });
+
   it("실행 자리가 없으면 월 한도 초과와 구분해 가져오기 이력을 안내한다", async () => {
     server.use(
       http.post("/api/import-batches/:batchId/execute", () =>
@@ -1569,7 +1589,9 @@ describe("미리보기와 실행", () => {
     await user.click(execute);
     await user.click(screen.getByRole("button", { name: "실행" }));
     expect(
-      await screen.findByText(/유료 이전 지원에 연결된 파일이라 직접 매핑과 실행을 할 수 없습니다/),
+      await screen.findByText(
+        /유료 이전 지원에 연결된 파일이라 이 화면에서 매핑, 실행, 취소를 할 수 없습니다/,
+      ),
     ).not.toBeNull();
   });
 });
@@ -1720,6 +1742,17 @@ describe("실행 결과", () => {
     await user.click(retry);
     expect(await screen.findByText(/이번 달 실행 횟수는 더 사용하지 않습니다/)).not.toBeNull();
     expect(migrationState.remainingThisMonth).toBe(3);
+  });
+
+  it("월 제한이 없으면 실패한 줄을 다시 처리할 때도 횟수를 말하지 않는다", async () => {
+    migrationState.monthlyLimitUnlimited = true;
+    const user = userEvent.setup();
+    openBatch(301);
+    const retry = await screen.findByRole("button", { name: "실패한 줄만 다시 처리" });
+    await waitFor(() => expect(retry.hasAttribute("disabled")).toBe(false));
+    await user.click(retry);
+    expect(await screen.findByText(/실패한 줄을 다시 처리하고 있습니다/)).not.toBeNull();
+    expect(document.body.textContent).not.toMatch(/회 남음|횟수|이번 달/);
   });
 
   it("취소하면 취소되지 않은 항목과 사유를 함께 보여준다", async () => {

@@ -15,6 +15,14 @@ import { fetchImportPermission, setImportPermission } from "../api/import-permis
 
 const PAGE_SIZE = 25;
 
+/** 중개보조원에게 허용하기 전에 대표가 확인하는 내용. 서버가 실제로 지키는 규칙만 적는다. */
+const DEPUTY_IMPORT_FACTS = [
+  "고객과 매물 자료를 가져올 수 있습니다.",
+  "계약 자료는 대표가 허용해도 가져올 수 없습니다.",
+  "가져온 매물의 담당자는 대표가 됩니다.",
+  "본인이 한 가져오기만 볼 수 있습니다.",
+];
+
 export function ImportPermissions() {
   const { role, context, isReadOnly } = useOfficeAccess();
   const [expanded, setExpanded] = useState(false);
@@ -80,13 +88,15 @@ function StaffPicker({
   return (
     <div className="flex w-full flex-col gap-4 rounded-control border border-line p-5">
       <p className="text-caption text-ink-2">
-        승인된 직원의 가져오기 권한만 설정합니다. 내보내기 권한은 바뀌지 않습니다.
+        직원을 고르면 지금 가져오기가 허용되어 있는지 보여 줍니다. 대표가 직원마다 허용하거나 회수할
+        수 있고, 회수한 직원은 다시 허용할 때까지 자료를 가져올 수 없습니다. 중개보조원은 대표가 한
+        명씩 허용해야 자료를 가져올 수 있습니다. 내보내기 권한은 바뀌지 않습니다.
       </p>
       <QueryGate query={roster} loadingLabel="직원 목록을 확인하는 중입니다.">
         {(data) => {
           const candidates = data.items.filter(
             (row) =>
-              row.role === "AGENT" &&
+              (row.role === "AGENT" || row.role === "DEPUTY") &&
               row.status === "APPROVED" &&
               row.officeId === officeId &&
               Number.isSafeInteger(row.membershipId) &&
@@ -100,7 +110,7 @@ function StaffPicker({
                   label="권한을 확인할 직원"
                   value={selected}
                   options={candidates.map((row) => ({
-                    label: `${row.displayName} · 소속 번호 ${row.membershipId}`,
+                    label: `${row.displayName}${row.role === "DEPUTY" ? " · 중개보조원" : ""} · 소속 번호 ${row.membershipId}`,
                     value: String(row.membershipId),
                   }))}
                   placeholder="직원 선택"
@@ -141,6 +151,7 @@ function StaffPicker({
                   officeId={officeId}
                   member={member.membershipId}
                   name={member.displayName}
+                  isDeputy={member.role === "DEPUTY"}
                   disabled={roster.isError || roster.isFetching}
                   saving={saving}
                   setSaving={setSaving}
@@ -158,6 +169,7 @@ function ImportPermissionEditor({
   officeId,
   member,
   name,
+  isDeputy,
   disabled,
   saving,
   setSaving,
@@ -165,6 +177,7 @@ function ImportPermissionEditor({
   officeId: number;
   member: number;
   name: string;
+  isDeputy: boolean;
   disabled: boolean;
   saving: boolean;
   setSaving: (value: boolean) => void;
@@ -201,7 +214,9 @@ function ImportPermissionEditor({
         setMessage("권한을 변경하지 못했습니다. 직원 소속과 권한 상태를 다시 확인해 주세요.");
         if (epoch === readTabPrincipalEpoch("member")) await permission.refetch();
       } else {
+        // 저장됐는지 모르므로 다시 보내지 않고 지금 권한을 읽어 보여 준다. 늦게 저장될 수 있어 바로 바꾸게 하지는 않는다.
         setUncertain(true);
+        if (epoch === readTabPrincipalEpoch("member")) await permission.refetch();
       }
     } finally {
       posting.current = false;
@@ -225,9 +240,14 @@ function ImportPermissionEditor({
   if (uncertain || permission.isError) {
     return (
       <div className="flex flex-col items-start gap-3">
+        {permission.isSuccess && !permission.isFetching ? (
+          <p role="status" className="text-body text-ink">
+            가져오기 권한 · {current ? "허용" : "허용 안 함"}
+          </p>
+        ) : null}
         <FormAlert>
           {uncertain
-            ? "권한 변경 결과가 미확정입니다. 다시 변경하기 전에 현재 권한을 확인해 주세요."
+            ? "권한 변경 결과가 미확정입니다. 변경 요청은 다시 보내지 않았습니다. 다시 변경하기 전에 현재 권한을 확인해 주세요."
             : "가져오기 권한을 확인하지 못했습니다."}
         </FormAlert>
         <Button
@@ -264,7 +284,20 @@ function ImportPermissionEditor({
       <ConfirmDialog
         isOpen={expected !== undefined && (saving || (!locked && expected === current))}
         title={expected ? "가져오기 권한을 회수하시겠습니까?" : "가져오기를 허용하시겠습니까?"}
-        message={`${name} 직원의 소속 번호 ${member}를 확인해 주세요. 내보내기 권한은 변경하지 않습니다.`}
+        message={
+          <div className="flex flex-col gap-3">
+            <p>
+              {`${name} 직원의 소속 번호 ${member}를 확인해 주세요. 내보내기 권한은 변경하지 않습니다.`}
+            </p>
+            {isDeputy && !expected ? (
+              <ul className="flex list-disc flex-col gap-1 pl-5">
+                {DEPUTY_IMPORT_FACTS.map((fact) => (
+                  <li key={fact}>{fact}</li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        }
         confirmLabel={expected ? "회수" : "허용"}
         guardConfirm
         isPending={saving}

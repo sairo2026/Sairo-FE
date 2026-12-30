@@ -5,19 +5,23 @@ import { useState } from "react";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { Button } from "@/shared/components/ui/button";
 import { MemberSelectField } from "@/shared/components/ui/member-select-field";
+import { canUseImport } from "@/shared/session/import-access";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { useAllApprovedMemberships } from "@/shared/session/assignable-members";
 import { ApiError } from "@/shared/api/api-error";
 import { useImportBatches } from "../hooks/migration-queries";
 import { activationKey, readActivation } from "../api/property-activation.api";
-import { IMPORT_COPY } from "../model/messages";
+import { IMPORT_COPY, remainingRuns } from "../model/messages";
 
 export function useActivationPage(batchId: number, enabled: boolean, page = 0, size = 25) {
-  const { role, context } = useOfficeAccess();
+  const { role, canImport, context } = useOfficeAccess();
   return useQuery({
     queryKey: [...activationKey(context.officeId ?? null, batchId), page, size],
     enabled:
-      enabled && role === "OWNER" && context.officeId !== null && context.officeId !== undefined,
+      enabled &&
+      canUseImport(role, canImport) &&
+      context.officeId !== null &&
+      context.officeId !== undefined,
     queryFn: ({ signal }) => readActivation(batchId, page, size, signal),
     gcTime: 0,
     retry: false,
@@ -47,10 +51,11 @@ export function useImportExecutionOptions(
   const selected = picked?.batchId === batchId ? picked.id : owner;
   const historyOk = batches.isSuccess && !batches.isFetching;
   const executing = batches.data?.items.some((item) => item.status === "EXECUTING");
-  const quotaOut = !retry && (batches.data?.remainingThisMonth ?? 0) <= 0;
+  const remaining = remainingRuns(batches);
+  const quotaOut = !retry && typeof remaining === "number" && remaining <= 0;
   const canRun =
     enabled &&
-    (role === "OWNER" || (role === "AGENT" && canImport === true)) &&
+    canUseImport(role, canImport) &&
     historyOk &&
     !executing &&
     !quotaOut &&
@@ -107,10 +112,18 @@ export function useImportExecutionOptions(
             주세요.
           </FormNotice>
         )
+      ) : property && role === "AGENT" ? (
+        // 직원이 실행한 매물의 기본 담당자는 서버 버전에 따라 대표이거나 실행한 직원이고, 응답으로는 구분할 수 없다.
+        <p className="text-caption text-ink-2">
+          가져온 매물의 담당자는 대표 또는 실행한 직원으로 정해집니다. 실행한 뒤 매물 상세에서
+          담당자를 확인해 주세요.
+        </p>
+      ) : property && role === "DEPUTY" ? (
+        <p className="text-caption text-ink-2">가져온 매물의 담당자는 대표로 정해집니다.</p>
       ) : null}
     </>
   ) : null;
-  return { options, canRun, managingMembershipId };
+  return { options, canRun, managingMembershipId, hasMonthlyLimit: typeof remaining === "number" };
 }
 
 function ManagerPicker({

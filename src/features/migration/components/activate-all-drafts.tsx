@@ -2,6 +2,7 @@
 
 import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { propertyKeys } from "@/features/property/hooks/property-queries";
 import { ApiError } from "@/shared/api/api-error";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -10,12 +11,14 @@ import { WaitButton } from "@/shared/components/feedback/wait-button";
 import { Button } from "@/shared/components/ui/button";
 import { MemberSelectField } from "@/shared/components/ui/member-select-field";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
+import { useOfficeAccess } from "@/shared/session/office-access-context";
 import {
   subscribeLocalSessionChanges,
   subscribeSessionChanges,
   type SessionChange,
 } from "@/shared/session/session-broadcast";
 import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
+import { isImportForbidden, reportImportForbidden } from "../api/import-permission";
 import {
   activateProperties,
   activationKey,
@@ -225,6 +228,7 @@ export function ActivateAllDrafts({
         }
       } catch (caught) {
         assertSession();
+        if (isImportForbidden(caught)) reportImportForbidden();
         if (caught instanceof ApiError && caught.isRateLimited) {
           limited = caught;
           notice = "요청이 많아 남은 매물의 처리를 멈췄습니다. 잠시 뒤 이어서 시도해 주세요.";
@@ -516,7 +520,7 @@ function OutcomeList({ title, guide, items }: { title: string; guide: string; it
       <ul className="mt-2 flex list-disc flex-col gap-1 pl-5 text-caption">
         {items.slice(0, limit).map((item) => (
           <li key={item.propertyId}>
-            <TextLink href={`/properties/${item.propertyId}`}>{item.name}</TextLink>
+            <PropertyLink propertyId={item.propertyId}>{item.name}</PropertyLink>
             {item.reason ? ` · ${item.reason}` : null}
           </li>
         ))}
@@ -535,19 +539,45 @@ function OutcomeList({ title, guide, items }: { title: string; guide: string; it
   );
 }
 
-export function DraftManager({
-  label,
-  owner,
-  value,
-  disabled,
-  onChange,
-}: {
+type DraftManagerProps = {
   label: string;
   owner?: number | null;
   value?: number | null;
   disabled: boolean;
   onChange: (id: number) => void;
+};
+
+/** 매물 상세로 가는 링크. 매물 화면을 열 수 없는 중개보조원에게는 이름만 보인다. */
+export function PropertyLink({
+  propertyId,
+  children,
+}: {
+  propertyId: number;
+  children: ReactNode;
 }) {
+  const { role } = useOfficeAccess();
+  if (role === "DEPUTY") return <>{children}</>;
+  return <TextLink href={`/properties/${propertyId}`}>{children}</TextLink>;
+}
+
+/** 담당자가 없는 매물에 지정할 담당자. 중개보조원이 가져온 매물은 대표가 담당하므로 고르게 하지 않는다. */
+export function DraftManager({ label, owner, value, disabled, onChange }: DraftManagerProps) {
+  const { role } = useOfficeAccess();
+  if (role === "DEPUTY") {
+    return <p className="text-caption text-ink-2">담당자가 없는 매물은 대표가 담당합니다.</p>;
+  }
+  return (
+    <DraftManagerSelect
+      label={label}
+      owner={owner}
+      value={value}
+      disabled={disabled}
+      onChange={onChange}
+    />
+  );
+}
+
+function DraftManagerSelect({ label, owner, value, disabled, onChange }: DraftManagerProps) {
   const members = useAssignableMembers();
   return (
     <MemberSelectField
