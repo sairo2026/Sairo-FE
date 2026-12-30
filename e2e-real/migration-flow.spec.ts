@@ -21,13 +21,15 @@ import {
   wideCsv,
 } from "./support/migration-fixtures";
 import { ensureSubprocessingConsent } from "./support/subprocessing-consent";
-import { parseCsv } from "./support/tabular-files";
+import workbook from "../src/features/migration/model/workbook.json";
+import { DB_CONTAINER, DB_NAME, sqlValue } from "./support/tenancy-db";
+import { buildXlsx, parseCsv } from "./support/tabular-files";
 
 /**
  * 자료 이전 전체 흐름을 실제 BE와 실제 화면으로 확인한다. 합성 자료만 쓰고 격리 사무소(B)에서만 돈다.
  * 올릴 수 있는 파일(구글 시트 CSV·xlsx·엑셀 CP949 CSV·제품 샘플), 올릴 수 없는 파일, 자동·직접 매핑, 미리보기, 실행,
  * 건수 대사, 실패한 줄 내려받기(응답 헤더·BOM·한글·행별 사유), 실패 줄 수정·재처리, 새로고침 뒤 조회, 고객·매물 상세 이동을 본다.
- * 사무소 B에서 3회 실행한다. 별도 재업로드 시험을 켜면 100열 파일과 수정본까지 총 5회다.
+ * 사무소 B에서 기존 3회와 표준 양식 3회를 실행한다. 별도 재업로드 시험을 켜면 총 8회다.
  * E2E_VERIFY_MIGRATION_PRESERVE=1 로 명시했을 때만 돈다.
  */
 test.skip(
@@ -1495,3 +1497,126 @@ test("기존 8열 매물 CSV: 면적 열이 늘기 전에 내려받은 샘플 �
     await context.close();
   }
 });
+
+function standardFixture(prefix: string, count: number): UploadFile {
+  const customers = Array.from({ length: 30 }, (_, i) => [
+    String(i + 1).padStart(5, "0"),
+    `${prefix}고객${i + 1}`,
+    null,
+    null,
+    null,
+    null,
+    "합성 메모",
+  ]);
+  const properties = Array.from({ length: count }, (_, i) => [
+    String(i + 1).padStart(5, "0"),
+    `${prefix}매물${i + 1}`,
+    `합성시험로 ${i + 1}`,
+  ]);
+  return {
+    name: "office.xlsx",
+    mimeType: XLSX_MIME,
+    buffer: buildXlsx([
+      { name: "고객", rows: [workbook.고객, ...customers] },
+      { name: "매물", rows: [workbook.매물, ...properties] },
+    ]),
+  };
+}
+
+async function openStandard(page: Page, target: Target, file: UploadFile, source: string) {
+  const { batchId, body } = await uploadToMapping(page, target, file);
+  expect(body.selectedSheetName).toBe("고객");
+  if (target === "PROPERTY") {
+    await expect(page.getByText(/현재 고객 시트가 선택되어 있습니다/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "매핑 확정하고 미리보기" })).toBeDisabled();
+    await page.getByLabel("가져올 시트").selectOption("매물");
+    await expect(mappingSelect(page, "매물명")).toHaveValue("propertyName");
+    await expect(mappingSelect(page, "매물번호")).toHaveValue("propertySourceId");
+    await expect(mappingSelect(page, "기본주소")).toHaveValue("propertyAddress");
+  } else {
+    await expect(mappingSelect(page, "고객명")).toHaveValue("customerName");
+    await expect(mappingSelect(page, "고객번호")).toHaveValue("customerSourceId");
+  }
+  await confirmMapping(page, batchId, source);
+  return batchId;
+}
+
+async function checkActivation(page: Page, batchId: number, prefix: string, count: number) {
+  const office = world.b.officeId;
+  expect(DB_CONTAINER).toBe("sairo-launch-postgres");
+  expect(DB_NAME).toBe("sairo_launch_e2e");
+  if (!Number.isSafeInteger(office) || !/^[a-z]+$/.test(prefix))
+    throw new Error("합성 사무소 확인 실패");
+  const owner = Number(
+    sqlValue(
+      `SELECT id FROM office_membership WHERE office_id=${office} AND role='OWNER' AND status='APPROVED' ORDER BY id LIMIT 1`,
+    ),
+  );
+  expect(owner).toBeGreaterThan(0);
+  const activation = await pageApi<{
+    activeCount: number;
+    draftCount: number;
+    totalElements: number;
+    defaultManagingMembershipId: number;
+  }>(page, "GET", `/api/import-batches/${batchId}/property-activation?page=0&size=25`);
+  expect(activation.status).toBe(200);
+  expect(activation.body).toMatchObject({
+    activeCount: count,
+    draftCount: 0,
+    totalElements: count,
+    defaultManagingMembershipId: owner,
+  });
+  const key = prefix + "매물";
+  expect(
+    Number(
+      sqlValue(`SELECT count(DISTINCT name) FROM property WHERE office_id=${office} AND name LIKE '${key}%'
+    AND managing_membership_id=${owner} AND registration_stage='ACTIVE'
+    AND exclusive_area_sqm IS NULL AND common_area_sqm IS NULL AND supply_area_sqm IS NULL
+    AND land_area_sqm IS NULL AND gross_floor_area_sqm IS NULL`),
+    ),
+  ).toBe(count);
+  const visits = await pageApi<{ totalElements: number }>(
+    page,
+    "GET",
+    `/api/properties?searchScope=VISIT&registrationStage=ACTIVE&keyword=${encodeURIComponent(key)}&page=0&size=25`,
+  );
+  expect(visits.status).toBe(200);
+  expect(visits.body.totalElements).toBe(count);
+  evidence("T02 담당자·빈 면적 5종·활성·방문 후보 대사", { rows: count });
+}
+
+// 같은 합성 사무소에서 실행 3회. 같은 출처 재반입은 중복 미리보기까지이며 새 행을 만들지 않는다.
+for (const count of [30, 3000]) {
+  test(`표준 두 시트 · T02 ${count}건의 내부 활성과 방문 후보를 대사한다`, async ({ browser }) => {
+    const { context, page } = await loginAs(browser, world.b.owner.email);
+    const prefix = (count === 30 ? "small" : "large") + TAG;
+    const file = standardFixture(prefix, count);
+    const source = "book-" + prefix;
+    try {
+      if (count === 30) {
+        const customer = await openStandard(page, "CUSTOMER", file, source);
+        expect(await summaryCount(page, "새로 만들 행")).toBe(30);
+        await executeAndWait(page, customer);
+        await expectCounts(page, customer, { total: 30, succeeded: 30, failed: 0, skipped: 0 });
+        await page.reload();
+        await expectCounts(page, customer, { total: 30, succeeded: 30, failed: 0, skipped: 0 });
+        expect(await findCustomers(page, prefix + "고객30")).toHaveLength(1);
+        evidence("T01 새로고침과 고객 검색 대사", { rows: 30 });
+      }
+      const batchId = await openStandard(page, "PROPERTY", file, source);
+      expect(await summaryCount(page, "새로 만들 행")).toBe(count);
+      await executeAndWait(page, batchId);
+      await expectCounts(page, batchId, { total: count, succeeded: count, failed: 0, skipped: 0 });
+      await checkActivation(page, batchId, prefix, count);
+      const before = await readQuota(page);
+      await openStandard(page, "PROPERTY", file, source);
+      expect(await summaryCount(page, "중복 제외")).toBe(count);
+      expect(await summaryCount(page, "새로 만들 행")).toBe(0);
+      await expect(page.getByRole("button", { name: "가져오기 실행" })).toBeDisabled();
+      expect(await readQuota(page)).toBe(before);
+      await checkActivation(page, batchId, prefix, count);
+    } finally {
+      await context.close();
+    }
+  });
+}

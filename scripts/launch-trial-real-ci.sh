@@ -455,7 +455,7 @@ fi
 if ((baseline_status == 0)) && [[ "${E2E_VERIFY_MIGRATION_PRESERVE:-0}" == 1 ]]; then
   [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
   run_browser_specs e2e-real/migration-preserve.spec.ts || status=$?
-    # 사무소 B의 이전 실행은 기본 3회이며 재업로드용 100열 파일 시험을 선택하면 2회를 더 쓴다.
+    # 사무소 B의 이전 실행은 표준 두 시트를 포함해 기본 6회이며 재업로드용 100열 파일 시험을 선택하면 2회를 더 쓴다.
   run_browser_specs e2e-real/migration-flow.spec.ts || status=$?
 fi
 # 동의 시험은 철회 상태가 다른 시험으로 새지 않도록 맨 마지막에 돌린다.
