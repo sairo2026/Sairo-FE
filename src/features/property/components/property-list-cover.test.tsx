@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http } from "msw";
+import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   mockPropertyListItems,
@@ -120,6 +120,10 @@ describe("매물 목록의 면적과 대표 사진", () => {
     }));
     const bodies: Array<{ size: number; page?: number; cursor?: string }> = [];
     server.use(
+      // "끝으로"는 쪽 번호로 끝까지 갈 수 없을 때만 보이므로 건수가 상한에 걸린 목록으로 둔다.
+      http.post("/api/properties/count", () =>
+        HttpResponse.json({ totalElements: 10_000, capped: true, cappedAt: 10_000 }),
+      ),
       http.post("/api/properties/slice", async ({ request }) => {
         const body = (await request.json()) as (typeof bodies)[number];
         bodies.push(body);
