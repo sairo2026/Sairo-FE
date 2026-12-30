@@ -332,6 +332,20 @@ describe("여러 파일 묶음", () => {
 describe("큰 파일", () => {
   const large = () => new File([new Uint8Array(4_000_001)], "큰고객.csv");
 
+  beforeEach(() => {
+    importSessionState.splitReads = Infinity;
+  });
+
+  /** 나누는 중인 것을 본 뒤 서버의 나누기를 끝낸다. 주기 조회를 기다리지 않고 화면으로 돌아와 상태를 다시 읽게 한다. */
+  async function finishSplit() {
+    expect(await screen.findByText("파일 내용을 읽고 있습니다.")).not.toBeNull();
+    importSessionState.splitReads = 0;
+    await waitFor(() => {
+      window.dispatchEvent(new Event("visibilitychange"));
+      expect(screen.getByText(/파일 2개로 나누어 묶음에 넣었습니다/)).not.toBeNull();
+    });
+  }
+
   it("끊기면 받은 조각 뒤부터 이어 올리고, 서버가 나눈 파일을 묶음에 보여 준다", async () => {
     addMockSession();
     const sent: string[] = [];
@@ -350,13 +364,11 @@ describe("큰 파일", () => {
     expect(screen.getByText("올리다 멈춤")).not.toBeNull();
     broken = false;
     await press(user, "큰고객.csv 이어 올리기");
-    expect(
-      await screen.findByText(/파일 2개로 나누어 묶음에 넣었습니다/, undefined, { timeout: 8_000 }),
-    ).not.toBeNull();
+    await finishSplit();
     expect(sent).toEqual(["0", "1", "1"]);
     expect(await screen.findByText("큰고객 2-10001행.csv")).not.toBeNull();
     expect(importSessionState.uploads).toHaveLength(1);
-  }, 20_000);
+  });
 
   it("시작 응답을 못 받으면 같은 요청으로 다시 보내 같은 파일을 두 번 올리지 않는다", async () => {
     addMockSession();
@@ -373,14 +385,12 @@ describe("큰 파일", () => {
     await press(user, "올리기");
     expect(await screen.findByText("접수 결과 확인 필요")).not.toBeNull();
     await press(user, "큰고객.csv 다시 시도");
-    expect(
-      await screen.findByText(/파일 2개로 나누어 묶음에 넣었습니다/, undefined, { timeout: 8_000 }),
-    ).not.toBeNull();
+    await finishSplit();
     expect(keys[0]).toMatch(/^\S{1,100}$/);
     expect(keys).toEqual([keys[0], keys[0]]);
     expect(importSessionState.uploads).toHaveLength(1);
     expect(importSessionState.sessions[0]?.batchIds).toHaveLength(2);
-  }, 20_000);
+  });
 
   it("나누기를 시작한 응답을 못 받아도 조각과 파일을 다시 만들지 않는다", async () => {
     addMockSession();
@@ -396,13 +406,11 @@ describe("큰 파일", () => {
     await pick(user, [large()]);
     await press(user, "올리기");
     await press(user, "큰고객.csv 이어 올리기");
-    expect(
-      await screen.findByText(/파일 2개로 나누어 묶음에 넣었습니다/, undefined, { timeout: 8_000 }),
-    ).not.toBeNull();
+    await finishSplit();
     expect(parts).toHaveBeenCalledTimes(2);
     expect(importSessionState.uploads).toHaveLength(1);
     expect(importSessionState.sessions[0]?.batchIds).toHaveLength(2);
-  }, 20_000);
+  });
 
   it("열이 너무 많은 파일은 나누어 올려도 소용없으므로 이유만 알린다", async () => {
     addMockSession();

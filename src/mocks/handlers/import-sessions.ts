@@ -42,6 +42,8 @@ type ImportSessionState = {
   receipts: Map<string, { content: string; id: number }>;
   /** 요청은 처리하고 응답만 잃게 할 횟수. */
   lostResponses: number;
+  /** 큰 파일의 상태를 몇 번 읽으면 나누기가 끝나는지. Infinity면 시험이 바꿀 때까지 나누는 중이다. */
+  splitReads: number;
 };
 
 function initialState(): ImportSessionState {
@@ -53,6 +55,7 @@ function initialState(): ImportSessionState {
     mismatchedHeaders: [],
     receipts: new Map(),
     lostResponses: 0,
+    splitReads: 2,
   };
 }
 
@@ -179,7 +182,7 @@ function advance(session: MockSession) {
 function advanceUpload(upload: MockUpload) {
   if (upload.status !== "SPLITTING") return;
   upload.ticks += 1;
-  if (upload.ticks < 2) return;
+  if (upload.ticks < importSessionState.splitReads) return;
   const session = importSessionState.sessions.find((item) => item.sessionId === upload.sessionId);
   const stem = upload.fileName.replace(/\.[^.]+$/, "");
   upload.totalRows = 15_000;
