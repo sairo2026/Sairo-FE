@@ -10,15 +10,17 @@ import { Card } from "@/shared/components/ui/card";
 import { FileField } from "@/shared/components/ui/file-field";
 import { SelectField } from "@/shared/components/ui/select-field";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { fetchImportSession } from "../api/import-sessions.api";
 import {
   OtherSessionUploadError,
   cancelImportUpload,
+  hashFile,
   sendLargeFile,
 } from "../api/import-uploads.api";
 import type { ImportUpload } from "../api/import-uploads.api";
 import { ImportUploadAccessError, uploadImportFile } from "../api/migration.api";
 import type { LargeUploadLimits } from "../api/wire";
-import { importSessionKeys } from "../hooks/import-session-queries";
+import { importSessionKeys, ownImportSession } from "../hooks/import-session-queries";
 import { migrationKeys } from "../hooks/migration-queries";
 import type { ImportUploadSession } from "../hooks/use-import-upload-session";
 import {
@@ -33,6 +35,7 @@ import {
   SESSION_MAX_FILES,
   canSplit,
   describeSessionUploadError,
+  earlierFileText,
   megabytes,
   sessionFileProblem,
   settlesEarlierReceipt,
@@ -68,8 +71,24 @@ type Receipt = {
   unresolved?: boolean;
 };
 
-/** 목록에서 뺐지만 접수 결과를 모르는 파일. 같은 파일을 다시 고르면 같은 번호로 보낸다. */
-type HeldReceipt = { file: File; target: string; receipt: Receipt };
+/**
+ * 접수 결과를 모르는 작은 파일. 목록에서 빼도 남겨, 내용이 같은 파일을 다시 고르면 같은 번호로 확인한다.
+ * 큰 파일은 서버가 내용 지문으로 올리던 것을 찾아 주므로 남기지 않는다.
+ */
+type UnresolvedFile = {
+  itemId: string;
+  file: File;
+  target: string;
+  receipt: Receipt;
+  /** 내용 지문. 파일을 읽지 못해 계산하지 못했으면 없다. */
+  sha256?: string;
+};
+
+/** 앞서 결과를 모르는 파일과 견준 결과. unknown이면 같은 파일인지 알 수 없어 보내지 않는다. */
+type Comparison =
+  | { kind: "different"; sha256?: string }
+  | { kind: "same"; sha256: string; earlier: UnresolvedFile }
+  | { kind: "unknown"; earlier: UnresolvedFile };
 
 function isSameFile(left: File, right: File): boolean {
   return (
@@ -84,6 +103,23 @@ function isLarge({ file, split }: QueueItem): boolean {
 
 function isExpired(receipt: Receipt): boolean {
   return new Date().getTime() >= receipt.expiresAt;
+}
+
+/** 직접 올리는 작은 파일의 내용 지문. 읽지 못하면 undefined이고, 멈췄으면 그대로 던진다. */
+async function fingerprint(file: File, signal: AbortSignal): Promise<string | undefined> {
+  try {
+    return await hashFile(file, IMPORT_MAX_FILE_BYTES, signal, () => undefined);
+  } catch (error) {
+    if (signal.aborted) throw error;
+    return undefined;
+  }
+}
+
+/** 서버는 파일 이름까지 같아야 같은 접수로 보므로, 이름만 바꾼 같은 내용은 처음 보낸 이름으로 보낸다. */
+function withName(file: File, name: string): File {
+  return file.name === name
+    ? file
+    : new File([file], name, { type: file.type, lastModified: file.lastModified });
 }
 
 function newReceipt(): Receipt {
@@ -157,7 +193,7 @@ export function SessionFileUploader({
   const { beginUpload, endUpload, cancelUpload } = uploadSession;
   const running = signal !== null;
   const activeSignal = useRef<AbortSignal | null>(null);
-  const heldReceipts = useRef<HeldReceipt[]>([]);
+  const unresolvedFiles = useRef<UnresolvedFile[]>([]);
 
   // 묶음을 볼 수 없게 되어 이 양식만 사라질 때도 보내던 요청을 끊는다.
   useLayoutEffect(() => {
@@ -199,12 +235,94 @@ export function SessionFileUploader({
     setProblem(problems.length > 0 ? problems.join("\n") : undefined);
   }
 
-  /** 앞서 뺀 같은 파일의 접수 번호를 꺼낸다. 시간이 지난 번호는 서버가 기억하지 않으므로 버린다. */
-  function takeHeldReceipt({ file, target: type }: QueueItem): Receipt | undefined {
-    const valid = heldReceipts.current.filter(({ receipt }) => !isExpired(receipt));
-    const found = valid.find((held) => held.target === type && isSameFile(held.file, file));
-    heldReceipts.current = valid.filter((held) => held !== found);
-    return found?.receipt;
+  function forgetUnresolved(id: string) {
+    unresolvedFiles.current = unresolvedFiles.current.filter(({ itemId }) => itemId !== id);
+  }
+
+  /** 파일이 나중에 바뀌면 읽을 수 없으므로 결과를 모르게 된 바로 그때 지문을 계산해 둔다. */
+  async function keepUnresolved(item: QueueItem, receipt: Receipt) {
+    // 사용자가 올리기를 멈췄어도 지문은 남겨야 하므로 멈춤 신호를 쓰지 않는다.
+    const { id: itemId, file, target: type } = item;
+    const sha256 =
+      item.sha256 ??
+      unresolvedFiles.current.find((known) => known.itemId === itemId)?.sha256 ??
+      (await fingerprint(file, new AbortController().signal));
+    forgetUnresolved(itemId);
+    unresolvedFiles.current.push({ itemId, file, target: type, receipt, sha256 });
+  }
+
+  /** 결과를 모르는 파일 가운데 종류와 크기가 같은 것이 있을 때만 내용 지문을 견준다. */
+  async function compareWithUnresolved(item: QueueItem, current: AbortSignal): Promise<Comparison> {
+    // 시간이 지난 번호는 서버가 기억하지 않는다.
+    unresolvedFiles.current = unresolvedFiles.current.filter(({ receipt }) => !isExpired(receipt));
+    const candidates = unresolvedFiles.current.filter(
+      (known) => known.target === item.target && known.file.size === item.file.size,
+    );
+    if (candidates.length === 0) return { kind: "different" };
+    patch(item.id, {
+      state: "sending",
+      phase: "checking",
+      percent: undefined,
+      message: undefined,
+    });
+    const sha256 = item.sha256 ?? (await fingerprint(item.file, current));
+    const same = candidates.find((known) => sha256 !== undefined && known.sha256 === sha256);
+    if (sha256 !== undefined && same) return { kind: "same", sha256, earlier: same };
+    const unknown = candidates.find((known) => sha256 === undefined || known.sha256 === undefined);
+    return unknown ? { kind: "unknown", earlier: unknown } : { kind: "different", sha256 };
+  }
+
+  /** 앞서 보낸 이름의 파일이 지금 묶음에 있는지. 묶음을 읽지 못했으면 undefined다. */
+  async function isInSession(
+    { file, target: type }: UnresolvedFile,
+    current: AbortSignal,
+  ): Promise<boolean | undefined> {
+    try {
+      const latest = ownImportSession(
+        await fetchImportSession(sessionId, current),
+        sessionId,
+        context.officeId,
+      );
+      return latest.files.some(
+        ({ batch }) => batch.fileName === file.name.trim() && batch.targetType === type,
+      );
+    } catch (error) {
+      if (current.aborted) throw error;
+      return undefined;
+    }
+  }
+
+  /**
+   * 접수 번호가 없는 작은 파일이 앞서 결과를 모르는 파일과 같은지 확인해, 보낼 줄을 돌려준다.
+   * 같은 내용이면 앞선 번호를 이어받고, 알 수 없으면 묶음을 다시 읽어 알린 뒤 null을 돌려준다.
+   */
+  async function resolveEarlier(item: QueueItem, current: AbortSignal): Promise<QueueItem | null> {
+    const result = await compareWithUnresolved(item, current);
+    if (result.kind === "different") return { ...item, sha256: result.sha256 };
+    const { earlier } = result;
+    if (result.kind === "unknown") {
+      const found = await isInSession(earlier, current);
+      refresh();
+      patch(item.id, {
+        state: found === undefined ? "failed" : "asking",
+        message: earlierFileText(found),
+      });
+      return null;
+    }
+    forgetUnresolved(earlier.itemId);
+    const merged = {
+      ...item,
+      file: withName(item.file, earlier.file.name),
+      sha256: result.sha256,
+      receipt: earlier.receipt,
+    };
+    // 앞선 줄이 아직 목록에 있으면 이 줄이 이어받는다.
+    setItems((list) =>
+      list
+        .filter(({ id }) => id !== earlier.itemId)
+        .map((other) => (other.id === item.id ? merged : other)),
+    );
+    return merged;
   }
 
   /**
@@ -279,8 +397,20 @@ export function SessionFileUploader({
     setProblem(undefined);
     setNotice(undefined);
     let sent = 0;
-    for (const item of targets) {
-      const known = item.receipt ?? takeHeldReceipt(item);
+    for (const queued of targets) {
+      let item = queued;
+      if (!item.receipt && !item.acceptsSame && !isLarge(item)) {
+        try {
+          const resolved = await resolveEarlier(item, current);
+          if (!resolved) continue;
+          item = resolved;
+        } catch {
+          // 견주는 동안 멈췄다. 보낸 것이 없으므로 처음 상태로 돌린다.
+          patch(item.id, { state: "waiting", phase: undefined, message: undefined });
+          break;
+        }
+      }
+      const known = item.receipt;
       // 큰 파일은 서버가 내용으로도 올리던 파일을 찾으므로 시간이 지났으면 새 번호로 보낸다.
       if (!isLarge(item) && known && isExpired(known)) {
         patch(item.id, {
@@ -330,6 +460,7 @@ export function SessionFileUploader({
           started = true;
         });
         if (added) sent += 1;
+        forgetUnresolved(item.id);
         setItems((list) => list.filter(({ id }) => id !== item.id));
         refresh();
       } catch (error) {
@@ -339,6 +470,7 @@ export function SessionFileUploader({
             state: "interrupted",
             message: "올리기를 멈췄습니다. 다시 누르면 이어서 진행합니다.",
           });
+          if (!isLarge(item)) await keepUnresolved(item, { ...receipt, unresolved: true });
           break;
         }
         const large = isLarge(item);
@@ -369,6 +501,11 @@ export function SessionFileUploader({
               ? `${reason} 앞서 보낸 요청이 접수됐는지는 아직 확인하지 못했습니다. 다시 시도하면 같은 접수로 확인해 두 번 올리지 않습니다.`
               : reason,
         });
+        if (!large && unresolved) {
+          await keepUnresolved(item, { ...receipt, unresolved: true });
+        } else if (!large) {
+          forgetUnresolved(item.id);
+        }
         refresh();
         if (stopsQueue(error)) break;
       }
@@ -394,8 +531,6 @@ export function SessionFileUploader({
         }
       }
       refresh();
-    } else if (item.receipt?.unresolved) {
-      heldReceipts.current.push({ file: item.file, target: item.target, receipt: item.receipt });
     }
     setItems((current) => current.filter(({ id }) => id !== item.id));
   }
