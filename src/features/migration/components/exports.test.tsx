@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -373,6 +373,55 @@ describe("데이터 내보내기", () => {
       expect(supportState.exportPolicy).toEqual(["CUSTOMER", "PROPERTY", "VISIT"]),
     );
   });
+
+  it("다른 탭에서 회수한 표를 낡은 화면이 다시 허용하지 않는다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<ExportsScreen />, { role: "OWNER" });
+    const customer = await screen.findByLabelText<HTMLInputElement>("고객 허용");
+    expect(customer.checked).toBe(true);
+    await user.click(screen.getByLabelText("매물 허용"));
+    supportState.exportPolicy = [];
+    let changes = 0;
+    server.use(
+      http.put("/api/offices/current/export-policy", () => {
+        changes += 1;
+        return undefined;
+      }),
+    );
+    const save = screen.getByRole("button", { name: "허용 목록 저장" });
+    await user.click(save);
+    await screen.findByText(/허용 목록이 바뀌어 저장하지 않았습니다/);
+    const fresh = await screen.findByRole("button", { name: "최신 허용 목록 사용" });
+    expect(save.getAttribute("aria-disabled")).toBe("true");
+    expect(changes).toBe(0);
+    await user.click(fresh);
+    expect(customer.checked).toBe(false);
+    expect(supportState.exportPolicy).toEqual([]);
+  });
+
+  it.each([403, 503])(
+    "허용 목록 재조회가 %i로 실패하면 캐시가 남아 있어도 저장하지 않는다",
+    async (status) => {
+      const view = renderOffice(<ExportsScreen />, { role: "OWNER" });
+      const save = await screen.findByRole("button", { name: "허용 목록 저장" });
+      let changes = 0;
+      server.use(
+        http.get("/api/exports/allowed-tables", () => new HttpResponse(null, { status })),
+        http.put("/api/offices/current/export-policy", () => {
+          changes += 1;
+          return undefined;
+        }),
+      );
+      await act(() =>
+        view.queryClient.invalidateQueries({
+          queryKey: ["migration", "exports", "allowed-tables"],
+        }),
+      );
+      await waitFor(() => expect(save.getAttribute("aria-disabled")).toBe("true"));
+      await userEvent.setup().click(save);
+      expect(changes).toBe(0);
+    },
+  );
 
   it("허용 목록 저장이 거절되면 문구를 보여준다", async () => {
     server.use(http.put("/api/offices/current/export-policy", () => mockErrors.server()));

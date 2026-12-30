@@ -17,7 +17,12 @@ import { Checkbox, RadioGroup } from "@/shared/components/ui/select-field";
 import { DataExportNotice } from "@/shared/legal/data-rights-notices";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
-import { createExport, updateExportPolicy, fetchExport } from "../api/export.api";
+import {
+  createExport,
+  updateExportPolicy,
+  fetchExport,
+  fetchAllowedExportTables,
+} from "../api/export.api";
 import type { ExportAllowedTablesResponse } from "@/lib/api/contracts/migration.schema";
 import {
   exportKeys,
@@ -271,7 +276,32 @@ function CreateForm({
   );
 }
 
-function PolicyPanel({ tables }: { tables: ExportAllowedTablesResponse["tables"] }) {
+function policyKey(tables: ExportAllowedTablesResponse["tables"]) {
+  return JSON.stringify(
+    tables
+      .map(({ code, allowed }) => [code, allowed])
+      .sort(([a], [b]) => String(a).localeCompare(String(b))),
+  );
+}
+
+function PolicyPanel({
+  tables,
+  unavailable,
+}: {
+  tables: ExportAllowedTablesResponse["tables"];
+  unavailable: boolean;
+}) {
+  const epoch = readTabPrincipalEpoch("member");
+  const [basis, setBasis] = useState(() => policyKey(tables));
+  const conflict = basis !== policyKey(tables);
+  const mounted = useRef(false);
+  const sending = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const { isReadOnly } = useOfficeAccess();
   const queryClient = useQueryClient();
   const [selected, setSelected] = useState<string[]>(() =>
@@ -281,8 +311,30 @@ function PolicyPanel({ tables }: { tables: ExportAllowedTablesResponse["tables"]
   const [error, setError] = useState<string>();
 
   const mutation = useMutation({
-    mutationFn: updateExportPolicy,
+    mutationFn: async (next: string[]) => {
+      const latest = await fetchAllowedExportTables();
+      if (
+        !mounted.current ||
+        readTabPrincipalEpoch("member") !== epoch ||
+        basis !== policyKey(latest.tables)
+      ) {
+        return null;
+      }
+      return updateExportPolicy(next);
+    },
+    onSettled: () => {
+      sending.current = false;
+    },
     onSuccess: async (result) => {
+      if (!mounted.current || readTabPrincipalEpoch("member") !== epoch) return;
+      if (!result) {
+        setMessage(undefined);
+        setError("허용 목록이 바뀌어 저장하지 않았습니다. 최신 목록을 확인하세요.");
+        await queryClient.invalidateQueries({ queryKey: exportKeys.allowedTables });
+        return;
+      }
+      setBasis(policyKey(result.tables));
+      setSelected(result.tables.filter((item) => item.allowed === true).map((item) => item.code));
       setError(undefined);
       setMessage(
         COPY.policySaved(
@@ -307,11 +359,33 @@ function PolicyPanel({ tables }: { tables: ExportAllowedTablesResponse["tables"]
       </h2>
       <div className="flex flex-col gap-4">
         <p className="text-caption text-ink-2">{COPY.policyIntro}</p>
+        {conflict ? (
+          <div className="flex flex-col gap-2">
+            <FormAlert>
+              다른 화면에서 직원 권한을 변경했습니다. 지금 선택한 내용으로 저장할 수 없습니다.
+            </FormAlert>
+            <Button
+              variant="outlined"
+              disabled={unavailable || mutation.isPending}
+              onClick={() => {
+                setBasis(policyKey(tables));
+                setSelected(
+                  tables.filter((item) => item.allowed === true).map((item) => item.code),
+                );
+                setError(undefined);
+                setMessage(undefined);
+              }}
+            >
+              최신 허용 목록 사용
+            </Button>
+          </div>
+        ) : null}
         <div className="flex flex-wrap gap-4">
           {EXPORT_TABLES.map((table) => (
             <Checkbox
               key={table.code}
               label={`${table.label} 허용`}
+              disabled={isReadOnly || conflict || unavailable || mutation.isPending}
               checked={selected.includes(table.code)}
               onCheckedChange={(checked) =>
                 setSelected((current) =>
@@ -324,7 +398,7 @@ function PolicyPanel({ tables }: { tables: ExportAllowedTablesResponse["tables"]
           ))}
         </div>
         {error ? <FormAlert>{error}</FormAlert> : null}
-        {message ? (
+        {message && !conflict && !unavailable ? (
           <p role="status" className="text-caption font-semibold text-primary">
             {message}
           </p>
@@ -332,9 +406,20 @@ function PolicyPanel({ tables }: { tables: ExportAllowedTablesResponse["tables"]
         <div>
           <Button
             variant="outlined"
-            disabled={isReadOnly}
+            disabled={isReadOnly || conflict || unavailable}
             isLoading={mutation.isPending}
-            onClick={() => mutation.mutate(selected)}
+            onClick={() => {
+              if (
+                isReadOnly ||
+                conflict ||
+                unavailable ||
+                sending.current ||
+                readTabPrincipalEpoch("member") !== epoch
+              )
+                return;
+              sending.current = true;
+              mutation.mutate(selected);
+            }}
           >
             {COPY.policySave}
           </Button>
@@ -450,7 +535,12 @@ function AuthorizedExports({ isOwner }: { isOwner: boolean }) {
           <ExportStatusPanel exportId={exportId} />
         </section>
       ) : null}
-      {isOwner && tables.data ? <PolicyPanel tables={tables.data.tables} /> : null}
+      {isOwner && tables.data ? (
+        <PolicyPanel
+          tables={tables.data.tables}
+          unavailable={tables.isFetching || tables.isError || tables.isPlaceholderData}
+        />
+      ) : null}
       <History onSelect={selectExport} />
       <p className="text-caption text-ink-2">{COPY.returnGuide}</p>
     </div>
