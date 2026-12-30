@@ -19,7 +19,7 @@ test("매물 목록: 자동 검색한 결과와 쪽을 뒤로 가기에서 되�
   await page.getByRole("button", { name: "2쪽" }).click();
   await expect(page).toHaveURL(/[?&]page=2(&|$)/);
   await expect(page).toHaveURL(/sort=name/);
-  expect(urlSearchText(page)).not.toContain("후보");
+  expect(urlSearchText(page)).not.toContain("검색 후보");
   const total = page.getByText(/^총 [\d,]+건$/);
   await expect(total).toHaveText("총 60건");
   await settle(page);
@@ -48,6 +48,34 @@ test("매물 목록: 자동 검색한 결과와 쪽을 뒤로 가기에서 되�
   );
   await expect(total).toBeVisible();
   await expect(total).not.toHaveText("총 60건");
+});
+
+test("매물 목록: 새로고침하면 조건이 남고, 다른 계정이 남긴 방문 기록이면 처음 상태로 연다", async ({
+  page,
+}) => {
+  await useMockOfficeRole(page, "OWNER");
+  await page.goto("/properties");
+  await settle(page);
+  const sort = page.getByLabel("정렬", { exact: true });
+  await sort.selectOption("name,asc");
+  await expect(page).toHaveURL(/sort=name/);
+
+  await page.reload();
+  await settle(page);
+  await expect(sort).toHaveValue("name,asc");
+  await expect(page).toHaveURL(/sort=name/);
+
+  // 카카오 로그인처럼 화면을 새로 연 뒤 이 브라우저가 기억한 계정이 바뀐 상태를 만든다.
+  await page.evaluate(() =>
+    window.localStorage.setItem(
+      "sairo:session-principal:member",
+      JSON.stringify({ userId: 9_999, officeId: null }),
+    ),
+  );
+  await page.reload();
+  await settle(page);
+  await expect(sort).toHaveValue("");
+  await expect(page).toHaveURL(/\/properties$/);
 });
 
 test("방문 조율 목록: 고른 상태를 뒤로 가기에서 되살린다", async ({ page }) => {

@@ -4,7 +4,11 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { server, startMockServer } from "@/mocks/server";
-import { forgetConfirmedSessionPrincipalInTab } from "@/shared/session/session-principal";
+import {
+  confirmSessionPrincipalInTab,
+  forgetConfirmedSessionPrincipalInTab,
+  resetConfirmedSessionPrincipalsForTest,
+} from "@/shared/session/session-principal";
 import {
   testUrlSearchText,
   trackHistoryReplace,
@@ -67,6 +71,7 @@ afterEach(() => {
   cleanup();
   stopTracking();
   server.resetHandlers();
+  resetConfirmedSessionPrincipalsForTest();
 });
 afterAll(() => stopServer());
 
@@ -101,6 +106,28 @@ describe("고객 목록 뒤로 가기", () => {
     act(() => forgetConfirmedSessionPrincipalInTab("member"));
     expect(screen.getByRole("searchbox")).toHaveProperty("value", "");
     await waitFor(() => expect(bodies.at(-1)?.criteria.keyword).toBeUndefined());
+  });
+
+  it("다른 계정으로 로그인해 돌아오면 이전 계정의 역할 조건과 쪽으로 조회하지 않는다", async () => {
+    const user = userEvent.setup();
+    confirmSessionPrincipalInTab("member", { userId: 7, officeId: 12 });
+    renderOffice(<CustomerListRoute />, { role: "AGENT" });
+    await screen.findByRole("link", { name: "합성고객" });
+    await user.selectOptions(screen.getByLabelText("역할"), "OWNER");
+    await waitFor(() => expect(bodies.at(-1)?.criteria.role).toBe("OWNER"));
+    await screen.findByRole("link", { name: "합성고객" });
+    await user.click(screen.getByRole("button", { name: "다음" }));
+    await waitFor(() => expect(bodies.at(-1)?.page).toBe(1));
+
+    cleanup();
+    bodies = [];
+    forgetConfirmedSessionPrincipalInTab("member");
+    confirmSessionPrincipalInTab("member", { userId: 8, officeId: 12 });
+    renderOffice(<CustomerListRoute />, { role: "AGENT" });
+    await screen.findByRole("link", { name: "합성고객" });
+    expect(bodies).toEqual([{ criteria: {}, size: 25, page: 0 }]);
+    expect(screen.getByLabelText("역할")).toHaveProperty("value", "");
+    expect(window.location.search).toBe("");
   });
 
   it("cursor로 옮긴 쪽을 되살리되 cursor는 주소에 남기지 않고, 메뉴로 오면 첫 쪽부터 연다", async () => {
