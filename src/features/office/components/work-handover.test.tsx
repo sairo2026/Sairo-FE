@@ -324,6 +324,40 @@ describe("퇴사·휴직 전 업무 인계", () => {
     expect(sent).toHaveBeenCalledTimes(2);
   });
 
+  it("남은 담당이 없어 보류된 재확인도, 연결될 때 새 담당이 있으면 보내지 않고 묻는다", async () => {
+    rememberUnconfirmedHandover(OWNER, 2, {
+      request: { toMembershipId: 1, kinds: ["CUSTOMER"] },
+      key: "handover-key",
+      sentAt: new Date().getTime(),
+    });
+    const counts = getMockOfficeState().detail.assignedCounts;
+    counts.customers = 0;
+    const sent = vi.fn();
+    server.use(
+      http.post(HANDOVER_PATH, () => {
+        sent();
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<MemberDetailScreen membershipId={2} />, {
+      role: "OWNER",
+      queryClient: holdingClient(),
+    });
+    const recheck = await recheckButton();
+    act(() => onlineManager.setOnline(false));
+    await user.click(recheck);
+    await waitFor(() => expect(recheck.getAttribute("aria-busy")).toBe("true"));
+    getMockOfficeState().detail.assignedCounts.customers = 3;
+    act(() => onlineManager.setOnline(true));
+    const dialog = await screen.findByRole("dialog", { name: "인계 결과를 다시 확인할까요?" });
+    expect(dialog.textContent).toContain("진행 고객 3건");
+    expect(sent).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole("button", { name: "다시 확인하기" }));
+    expect(await screen.findByText(/김대표님에게 진행 고객 3건/)).not.toBeNull();
+    expect(sent).toHaveBeenCalledTimes(1);
+  });
+
   it("지금 건수를 읽지 못하면 그 사실을 알리고 물은 뒤에만 다시 보낸다", async () => {
     rememberUnconfirmedHandover(OWNER, 2, {
       request: { toMembershipId: 1, kinds: ["CUSTOMER"] },
