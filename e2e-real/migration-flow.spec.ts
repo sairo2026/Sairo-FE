@@ -51,6 +51,9 @@ const EMPTY_FILE_MESSAGE =
   "내용이 없는 파일입니다. 고객 또는 매물 자료가 들어 있는 파일을 올려 주세요.";
 const TOO_LARGE_MESSAGE =
   "이 화면은 4MB 이하 파일만 올릴 수 있습니다. 더 큰 파일은 원본을 보관하고 이전 지원을 요청해 주세요.";
+const hasLimitField = process.env.E2E_IMPORT_LIMIT_FIELD === "1";
+const withoutMonthlyLimit = process.env.E2E_UNLIMITED_MONTH === "1";
+const afterRun = (before: number) => (withoutMonthlyLimit ? before : before - 1);
 const LIMIT_MESSAGE =
   "파일의 행·열·시트 수나 내용 크기가 올릴 수 있는 범위를 넘었습니다. 파일당 50개 시트, 시트당 자료 1만 행과 100열, 칸당 32,767자까지 가능합니다. 원본을 보관하고 이전 지원을 요청해 주세요.";
 const FAILED_ROWS_BUTTON = "실패한 줄 내려받기 (CSV)";
@@ -118,12 +121,18 @@ const isUploadPost = (r: Response) =>
   r.request().method() === "POST" && new URL(r.url()).pathname === "/api/import-batches";
 
 async function readQuota(page: Page): Promise<number> {
-  const quota = await pageApi<{ remainingThisMonth: number; items: unknown[] }>(
-    page,
-    "GET",
-    "/api/import-batches",
-  );
+  const quota = await pageApi<{
+    remainingThisMonth: number;
+    monthlyLimitUnlimited?: boolean;
+    items: unknown[];
+  }>(page, "GET", "/api/import-batches");
   expect(quota.status).toBe(200);
+  if (withoutMonthlyLimit) {
+    expect(quota.body.monthlyLimitUnlimited).toBe(true);
+    expect(quota.body.remainingThisMonth, "이전 화면을 위한 호환값").toBe(1000);
+  } else {
+    expect(quota.body.monthlyLimitUnlimited ?? false).toBe(false);
+  }
   return quota.body.remainingThisMonth;
 }
 
@@ -491,6 +500,7 @@ test("올릴 수 없는 파일: 확장자·빈 파일·용량은 보내기 전�
       file: UploadFile;
       code: string;
       message?: string;
+      limit?: string;
     }[] = [
       {
         label: "엑셀이 아니라 글자만 든 .xlsx",
@@ -542,19 +552,28 @@ test("올릴 수 없는 파일: 확장자·빈 파일·용량은 보내기 전�
         label: "자료 줄이 1만 행을 넘는 CSV",
         file: { name: "만행초과.csv", mimeType: "text/csv", buffer: bulkCsv(10_001, TAG) },
         code: "IMPORT_LIMIT_EXCEEDED",
-        message: LIMIT_MESSAGE,
+        limit: "rows",
+        message: hasLimitField
+          ? "시트 하나에 자료를 1만 줄까지 올릴 수 있습니다. 원본을 보관하고 이전 지원을 요청해 주세요."
+          : LIMIT_MESSAGE,
       },
       {
         label: "열이 100개를 넘는 CSV",
         file: { name: "백열초과.csv", mimeType: "text/csv", buffer: wideCsv(101) },
         code: "IMPORT_LIMIT_EXCEEDED",
-        message: LIMIT_MESSAGE,
+        limit: "columns",
+        message: hasLimitField
+          ? "열은 100개까지 올릴 수 있습니다. 필요 없는 열을 지운 뒤 다시 선택해 주세요."
+          : LIMIT_MESSAGE,
       },
       {
         label: "시트가 50개를 넘는 xlsx",
         file: { name: "시트오십초과.xlsx", mimeType: XLSX_MIME, buffer: manySheetsXlsx(51) },
         code: "IMPORT_LIMIT_EXCEEDED",
-        message: LIMIT_MESSAGE,
+        limit: "sheets",
+        message: hasLimitField
+          ? "시트는 50개까지 올릴 수 있습니다. 원본을 보관하고 이전 지원을 요청해 주세요."
+          : LIMIT_MESSAGE,
       },
       {
         label: "공백 줄뿐이라 읽을 자료가 없는 CSV",
@@ -565,7 +584,12 @@ test("올릴 수 없는 파일: 확장자·빈 파일·용량은 보내기 전�
     for (const item of rejected) {
       await chooseFile(page, "CUSTOMER", item.file);
       const response = await submitUpload(page);
-      const body = (await response.json()) as { code?: string };
+      const body = (await response.json()) as {
+        code?: string;
+        fieldErrors?: { field: string; code: string }[];
+      };
+      if (item.limit && hasLimitField)
+        expect(body.fieldErrors?.[0]).toMatchObject({ field: item.limit, code: "OUT_OF_RANGE" });
       evidence("서버 거절", { label: item.label, status: response.status(), code: body.code });
       expect(response.status(), `${item.label}: 응답 상태`).toBe(400);
       expect(body.code, `${item.label}: 오류 코드`).toBe(item.code);
@@ -731,7 +755,12 @@ test("구글 시트 CSV: 자동 매핑 → 실행 → 건수 대사 → 실패�
     // 실행과 진행 상태, 건수 대사.
     await executeAndWait(page, batchId);
     await expectCounts(page, batchId, { total: 6, succeeded: 3, failed: 3, skipped: 0 });
-    expect(await readQuota(page), "직접 실행은 이번 달 횟수를 1회 쓴다").toBe(quotaBefore - 1);
+    expect(
+      await readQuota(page),
+      withoutMonthlyLimit
+        ? "월 제한 해제 중 호환용 값은 차감하지 않는다"
+        : "직접 실행은 이번 달 횟수를 1회 쓴다",
+    ).toBe(afterRun(quotaBefore));
     const succeededRows = await readRows(page, batchId, "SUCCEEDED");
     expect(succeededRows.rows.map((r) => r.rowNumber).sort((a, b) => a - b)).toEqual([2, 6, 7]);
     for (const row of [first, fifth, sixth]) {
@@ -1147,7 +1176,7 @@ test("구글 시트·엑셀 xlsx: 시트 고르기 → 직접 매핑 → 앞자�
 
     await executeAndWait(page, batchId);
     await expectCounts(page, batchId, { total: 3, succeeded: 2, failed: 1, skipped: 0 });
-    expect(await readQuota(page)).toBe(quotaBefore - 1);
+    expect(await readQuota(page)).toBe(afterRun(quotaBefore));
     const [a, b, c] = three(rows);
     expect(await findCustomers(page, a.name)).toHaveLength(1);
     expect(await findCustomers(page, b.name)).toHaveLength(1);
@@ -1206,7 +1235,7 @@ test("구글 시트·엑셀 xlsx: 시트 고르기 → 직접 매핑 → 앞자�
       email: c.email,
       memo: c.note,
     });
-    expect(await readQuota(page)).toBe(quotaBefore - 1);
+    expect(await readQuota(page)).toBe(afterRun(quotaBefore));
     await expect(page.getByRole("button", { name: FAILED_ROWS_BUTTON })).toHaveCount(0);
   } finally {
     await context.close();
@@ -1278,7 +1307,7 @@ test("제품 샘플 매물 CSV: 내려받은 파일 그대로 올려 자동 매�
 
     await executeAndWait(page, batchId);
     await expectCounts(page, batchId, { total: 3, succeeded: 3, failed: 0, skipped: 0 });
-    expect(await readQuota(page)).toBe(quotaBefore - 1);
+    expect(await readQuota(page)).toBe(afterRun(quotaBefore));
     await expect(page.getByRole("button", { name: FAILED_ROWS_BUTTON })).toHaveCount(0);
 
     // 성공한 줄마다 만들어진 매물이 있고, 상세로 이동하면 같은 이름이다.

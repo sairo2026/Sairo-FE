@@ -26,6 +26,13 @@ fi
 if [[ -f "$domain/legal/controller/OfficeSubprocessingConsentController.java" ]] && grep -q 'enum StatusView' "$domain/legal/controller/OfficeSubprocessingConsentController.java"; then
   export E2E_CONSENT_VIEWS=1
 fi
+export E2E_UNLIMITED_MONTH=0 E2E_IMPORT_LIMIT_FIELD=0
+if [[ -f "$domain/migration/service/ImportMonthlyPolicy.java" ]] && grep -Fq 'sairo.import.monthly-limit:0' "$domain/migration/service/ImportMonthlyPolicy.java"; then
+  export E2E_UNLIMITED_MONTH=1
+fi
+if grep -Fq 'limitExceeded("rows"' "$domain/migration/service/parser/SheetAccumulator.java"; then
+  export E2E_IMPORT_LIMIT_FIELD=1
+fi
 export E2E_IMPORT_GRANTS=0 E2E_AGENT_IMPORT_DEFAULT=0
 if [[ -f "$domain/migration/service/ImportPermissions.java" ]]; then
   export E2E_IMPORT_GRANTS=1
