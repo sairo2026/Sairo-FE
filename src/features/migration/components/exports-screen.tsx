@@ -41,6 +41,7 @@ import {
   isSessionPrincipalPending,
   readTabPrincipalEpoch,
 } from "@/shared/session/session-principal";
+import { ReturnCounts } from "./return-counts";
 import { startExportDownload } from "../model/export-download";
 
 type Row = ExportListResponse["items"][number];
@@ -124,7 +125,7 @@ function ExportDownload({ exportId }: { exportId: number }) {
   );
 }
 
-function ExportStatusPanel({ exportId }: { exportId: number }) {
+function ExportStatusPanel({ exportId, full }: { exportId: number; full: boolean }) {
   const queryClient = useQueryClient();
   const query = useExportStatus(exportId);
   const status = query.data?.status;
@@ -136,7 +137,8 @@ function ExportStatusPanel({ exportId }: { exportId: number }) {
     }
     previousStatus.current = status;
   }, [status, queryClient]);
-  if (query.isPending) return <p role="status">내보내기 상태를 확인하는 중입니다.</p>;
+  if (query.isPending || query.isPlaceholderData)
+    return <p role="status">내보내기 상태를 확인하는 중입니다.</p>;
   if (query.isError) {
     const isExpired = query.error instanceof ApiError && query.error.code === "EXPORT_EXPIRED";
     return (
@@ -160,10 +162,11 @@ function ExportStatusPanel({ exportId }: { exportId: number }) {
         <p className="text-caption text-ink-2">{COPY.creating}</p>
       ) : null}
       {data.status === "COMPLETED" ? (
-        <div className="flex flex-col gap-2">
+        <div key={exportId} className="flex flex-col gap-2">
           <p className="text-caption font-semibold text-primary">{COPY.completed}</p>
-          <ExportDownload key={exportId} exportId={exportId} />
+          <ExportDownload exportId={exportId} />
           <p className="text-caption text-ink-2">{COPY.downloadNote}</p>
+          {full && !query.isFetching ? <ReturnCounts exportId={exportId} /> : null}
         </div>
       ) : null}
       {data.status === "FAILED" ? <FormAlert>{COPY.failed(data.failureReason)}</FormAlert> : null}
@@ -180,7 +183,7 @@ function CreateForm({
   tables: Array<{ code: string; label: string }>;
   isOwner: boolean;
   unavailable: boolean;
-  onCreated: (exportId: number) => void;
+  onCreated: (exportId: number, scope: string) => void;
 }) {
   const queryClient = useQueryClient();
   const { context, isReadOnly } = useOfficeAccess();
@@ -199,10 +202,10 @@ function CreateForm({
 
   const mutation = useMutation({
     mutationFn: createExport,
-    onSuccess: async (created) => {
+    onSuccess: async (created, request) => {
       setError(undefined);
       await queryClient.invalidateQueries({ queryKey: exportKeys.all });
-      onCreated(created.exportId);
+      onCreated(created.exportId, request.scope);
     },
     onError: (caught) => setError(describeMigrationError(caught, "내보내기를 만들지 못했습니다.")),
   });
@@ -458,7 +461,7 @@ function PolicyPanel({
   );
 }
 
-function History({ onSelect }: { onSelect: (exportId: number) => void }) {
+function History({ onSelect }: { onSelect: (exportId: number, scope: string) => void }) {
   const [page, setPage] = useState(1);
   const [size, setSize] = useState<PageSize>(25);
   const query = useExports({ page: page - 1, size });
@@ -513,7 +516,7 @@ function History({ onSelect }: { onSelect: (exportId: number) => void }) {
             key: "action",
             header: "받기",
             render: (row) => (
-              <Button variant="ghost" size="sm" onClick={() => onSelect(row.exportId)}>
+              <Button variant="ghost" size="sm" onClick={() => onSelect(row.exportId, row.scope)}>
                 {COPY.openLink}
               </Button>
             ),
@@ -554,14 +557,14 @@ function AuthorizedExports({ isOwner }: { isOwner: boolean }) {
 function ExportWorkspace({ isOwner }: { isOwner: boolean }) {
   const tables = useAllowedExportTables();
   const queryClient = useQueryClient();
-  const [exportId, setExportId] = useState<number | null>(null);
+  const [selection, setSelection] = useState<{ id: number; scope: string } | null>(null);
   if (isRecordScopeRestricted(tables.error)) {
     return <ErrorScreen kind="forbidden" description={ERROR_CODE_COPY.RECORD_SCOPE_RESTRICTED} />;
   }
 
-  function selectExport(selectedId: number) {
+  function selectExport(selectedId: number, scope: string) {
     void queryClient.invalidateQueries({ queryKey: exportKeys.detail(selectedId) });
-    setExportId(selectedId);
+    setSelection({ id: selectedId, scope });
   }
 
   return (
@@ -578,16 +581,16 @@ function ExportWorkspace({ isOwner }: { isOwner: boolean }) {
             tables={data.tables}
             unavailable={tables.isFetching || tables.isError || tables.isPlaceholderData}
             isOwner={isOwner}
-            onCreated={setExportId}
+            onCreated={(id, scope) => setSelection({ id, scope })}
           />
         )}
       </QueryGate>
-      {exportId !== null ? (
+      {selection !== null ? (
         <section aria-labelledby="export-section-4" className="flex flex-col gap-4">
           <h2 id="export-section-4" className="text-h3 font-semibold text-ink">
             {"내보내기 진행"}
           </h2>
-          <ExportStatusPanel exportId={exportId} />
+          <ExportStatusPanel exportId={selection.id} full={isOwner && selection.scope === "FULL"} />
         </section>
       ) : null}
       {isOwner && tables.data ? (

@@ -76,6 +76,7 @@ describe("데이터 내보내기", () => {
     ).not.toBeNull();
     const link = await screen.findByRole("button", { name: "파일 내려받기" }, { timeout: 8000 });
     expect(link.hasAttribute("href")).toBe(false);
+    expect(await screen.findByText("전체 회수본의 재반입 건수 확인")).not.toBeNull();
     const urls = downloads();
     await user.click(link);
     await waitFor(() => expect(urls).toEqual(["https://files.example.test/signed/910"]));
@@ -190,6 +191,27 @@ describe("데이터 내보내기", () => {
     renderOffice(<ExportsScreen />, { role: "OWNER" });
     await user.click(await screen.findByRole("button", { name: "내보내기 만들기" }));
     expect(await screen.findByText(/20초 뒤에 다시 시도/)).not.toBeNull();
+  });
+
+  it("선택하지 않은 이력의 완료 응답으로 다운로드나 대사를 열지 않는다", async () => {
+    server.use(
+      http.get("/api/exports/901", () =>
+        HttpResponse.json({
+          exportId: 902,
+          status: "COMPLETED",
+          downloadUrl: "https://files.example.test/signed/902",
+          expiresAt: new Date(Date.now() + 600000).toISOString(),
+          fileExpiresAt: new Date(Date.now() + 86400000).toISOString(),
+          failureReason: null,
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderOffice(<ExportsScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "파일 상태 보기" }));
+    expect(await screen.findByText(/내보내기 상태를 확인하지 못했습니다/)).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "파일 내려받기" })).toBeNull();
+    expect(screen.queryByText("전체 회수본의 재반입 건수 확인")).toBeNull();
   });
 
   it("이력에서 새 내려받기 주소를 받는다", async () => {
@@ -512,6 +534,17 @@ describe("데이터 내보내기", () => {
       ),
     ).toBe("true");
   });
+
+  it("직원은 허용된 표를 받은 뒤에도 전체 회수본 확인이 보이지 않는다", async () => {
+    migrationState.callerRole = "AGENT";
+    supportState.exportPolicy = ["CUSTOMER"];
+    const user = userEvent.setup();
+    renderOffice(<ExportsScreen />, { role: "AGENT" });
+    await user.click(await screen.findByRole("checkbox", { name: "고객" }));
+    await user.click(screen.getByRole("button", { name: "내보내기 만들기" }));
+    await screen.findByRole("button", { name: "파일 내려받기" }, { timeout: 8000 });
+    expect(screen.queryByText("전체 회수본의 재반입 건수 확인")).toBeNull();
+  }, 15000);
 
   it("읽기 전용 사무소의 소속공인중개사는 허용된 표를 내보낼 수 있다", async () => {
     migrationState.callerRole = "AGENT";
