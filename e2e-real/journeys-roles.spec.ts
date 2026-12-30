@@ -77,13 +77,11 @@ async function checkImportIsolation(browser: Browser, agentPage: Page) {
     const upload = async (page: Page, tag: string) => {
       await page.goto("/import");
       await page.getByLabel("가져올 자료").selectOption("CUSTOMER");
-      await page
-        .locator("#import-file")
-        .setInputFiles({
-          name: tag + ".csv",
-          mimeType: "text/csv",
-          buffer: Buffer.from("고객번호,고객명\n" + tag + ",합성검수\n"),
-        });
+      await page.locator("#import-file").setInputFiles({
+        name: tag + ".csv",
+        mimeType: "text/csv",
+        buffer: Buffer.from("고객번호,고객명\n" + tag + ",합성검수\n"),
+      });
       const sent = responseFor(page, "POST", "/api/import-batches");
       await page.getByRole("button", { name: "올리고 매핑하러 가기" }).click();
       const response = await sent;
