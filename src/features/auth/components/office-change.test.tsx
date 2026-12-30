@@ -258,3 +258,27 @@ describe("같은 계정·사무소로 이어질 때", () => {
     expect(drawn).not.toContain(`${FIRST}:불러오는 중`);
   });
 });
+
+describe("접근 응답의 사용자 번호로 이전 화면 보호", () => {
+  it("같은 사무소·역할이어도 계정이 달라지면 목록과 입력을 지운다", async () => {
+    server.fetchAuthContext.mockResolvedValue(access({ userId: 1 }));
+    const client = await openFirstOffice();
+    fireEvent.change(screen.getByLabelText("메모"), { target: { value: "입력 중" } });
+    drawn.length = 0;
+    server.fetchList.mockResolvedValue("새 사용자 목록");
+    await refetchAccess(client, access({ userId: 2 }));
+    await screen.findByText("새 사용자 목록");
+    expect(drawn).not.toContain(`${FIRST}:첫 사무소 목록`);
+    expect(screen.getByLabelText("메모")).toHaveProperty("value", "");
+    expect(readConfirmedSessionPrincipal("member")?.userId).toBe(2);
+    expect(server.fetchMe).not.toHaveBeenCalled();
+  });
+  it("같은 사용자와 사무소의 새 응답은 입력을 유지한다", async () => {
+    server.fetchAuthContext.mockResolvedValue(access({ userId: 1 }));
+    const client = await openFirstOffice();
+    fireEvent.change(screen.getByLabelText("메모"), { target: { value: "유지" } });
+    await refetchAccess(client, access({ userId: 1, officeName: "새 이름" }));
+    expect(screen.getByLabelText("메모")).toHaveProperty("value", "유지");
+    expect(server.fetchMe).not.toHaveBeenCalled();
+  });
+});

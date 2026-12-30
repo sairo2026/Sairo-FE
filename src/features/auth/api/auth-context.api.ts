@@ -19,6 +19,7 @@ import { ApiError, apiFetch } from "@/shared/api/client";
 export function fetchAuthContext() {
   return apiFetch("/api/auth/context", {
     schema: AuthContextResponseSchema,
+    cache: "no-store",
     skipAuthEvents: true,
   });
 }

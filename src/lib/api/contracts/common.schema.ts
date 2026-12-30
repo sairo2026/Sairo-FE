@@ -2,6 +2,8 @@
 import { z } from "zod";
 
 export const AuthContextResponseSchema = z.object({
+  // 구버전 응답에서는 사용자 번호가 없어 내 정보로 확인한다.
+  userId: z.number().int().positive().optional(),
   accessCondition: z.enum([
     "PRE_VERIFICATION",
     "OFFICE_UNDER_REVIEW",

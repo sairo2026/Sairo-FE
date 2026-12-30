@@ -30,6 +30,7 @@ function fingerprintOf(scope: SessionScope, data: unknown): string {
   if (scope === "operator") return String((data as OpsMeResponse).operatorId);
   const context = data as AuthContextResponse;
   return JSON.stringify([
+    context.userId ?? null,
     context.accessCondition,
     context.officeId ?? null,
     context.role ?? null,
@@ -40,7 +41,11 @@ function fingerprintOf(scope: SessionScope, data: unknown): string {
 
 async function principalOf(scope: SessionScope, data: unknown): Promise<SessionPrincipal> {
   if (scope === "operator") return { userId: (data as OpsMeResponse).operatorId, officeId: null };
-  // 회원 세션 조회 응답에는 사용자 ID가 없어서 내 정보에서 읽는다.
+  const context = data as AuthContextResponse;
+  if (context.userId !== undefined) {
+    return { userId: context.userId, officeId: context.officeId ?? null };
+  }
+  // 이전 서버와 병행하는 동안에는 기존 조회를 유지한다.
   const me = await fetchMe();
   return { userId: me.userId, officeId: (data as AuthContextResponse).officeId ?? null };
 }
@@ -99,10 +104,15 @@ export function useSessionPrincipalSync(
     // 캐시 알림은 화면이 다시 그려지기 전에 온다. 여기서 바로 정리해야 새 사무소 화면에 이전 목록이 섞이지 않는다.
     function checkOffice(context: AuthContextResponse) {
       const officeId = context.officeId ?? null;
-      if (officeId === null || officeId === officeInTab) return;
-      const isMoved = officeInTab !== null;
-      officeInTab = officeId;
-      if (!isMoved) return;
+      const known = inTab.current.member;
+      // 같은 사무소 안에서도 계정이 바뀌면 목록과 입력을 함께 버린다.
+      // 구 서버 조회가 끝나지 않아 직전 사용자가 불명확한 경우도 포함한다.
+      const changedUser =
+        context.userId !== undefined &&
+        (known ? context.userId !== known.userId : officeInTab !== null);
+      const changedOffice = officeId !== null && officeInTab !== null && officeId !== officeInTab;
+      if (officeId !== null || changedUser) officeInTab = officeId;
+      if (!changedUser && !changedOffice) return;
       // 이전 주체의 화면은 여기서 모두 정리하므로 사용자 확인이 끝난 뒤 같은 변화로 다시 정리하지 않는다.
       delete inTab.current.member;
       isOfficeUnsettled = true;
