@@ -1,6 +1,7 @@
 import { http, HttpResponse } from "msw";
 import { billingHandlers } from "./billing";
 import { accountHandlers } from "./account";
+import { calendarHandlers } from "./calendar";
 import { authHandlers } from "./auth";
 import { customerHandlers } from "./customer";
 import { customerActivityHandlers } from "./customer-activity";
@@ -61,6 +62,7 @@ export const handlers = [
   ...recordScopeHandlers,
   ...billingHandlers,
   ...authHandlers,
+  ...calendarHandlers,
   ...accountHandlers,
   ...settingsHandlers,
   ...officeHandlers,

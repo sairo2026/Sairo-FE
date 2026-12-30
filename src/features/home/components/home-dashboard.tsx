@@ -9,6 +9,7 @@ import { SubprocessingBanner } from "@/features/subprocessing/components/subproc
 import { CoordinationStatusTiles } from "@/features/visit/components/coordination-status-tiles";
 import { ENDED_REQUEST_LABEL } from "@/features/visit/model/request-labels";
 import { coordinationListPath } from "@/features/visit/model/visit-routes";
+import { WorkCalendarLink } from "@/features/calendar/components/work-calendar-link";
 import { VISIT_REQUEST_NOTICES_HREF, taskContractHref } from "../model/labels";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -503,9 +504,12 @@ function HomeBody({ summary }: { summary: HomeSummary }) {
             aria-labelledby="home-calendar"
             className="min-w-0 rounded-card-flat border border-line bg-white p-3 sm:p-6"
           >
-            <h2 id="home-calendar" className="mb-4 text-h3 font-semibold text-ink">
-              캘린더
-            </h2>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <h2 id="home-calendar" className="text-h3 font-semibold text-ink">
+                캘린더
+              </h2>
+              <WorkCalendarLink />
+            </div>
             <MiniCalendar
               key={calendarKey}
               days={summary.calendarDays}
