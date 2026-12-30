@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import { useCustomerDetail } from "@/features/customer/hooks/customer-queries";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { customerKeys, useCustomerDetail } from "@/features/customer/hooks/customer-queries";
 import { describeCustomerError } from "@/features/customer/model/messages";
 import { ApiError } from "@/shared/api/client";
 import { Button } from "@/shared/components/ui/button";
@@ -19,10 +20,21 @@ function isAccessLost(error: unknown): boolean {
  */
 export function RelatedCustomerContact({ customerId, name }: { customerId: number; name: string }) {
   const { role } = useOfficeAccess();
+  const queryClient = useQueryClient();
   const [isOpen, setIsOpen] = useState(false);
+  const [lostError, setLostError] = useState<unknown>(null);
   const query = useCustomerDetail(isOpen ? customerId : 0);
+  if (isOpen && isAccessLost(query.error)) {
+    setLostError(query.error);
+    setIsOpen(false);
+  }
+  // 받아 둔 고객 정보까지 지워야, 다시 눌렀을 때 일시 오류가 나도 전의 번호가 되살아나지 않는다.
+  useEffect(() => {
+    if (lostError === null) return;
+    queryClient.removeQueries({ queryKey: customerKeys.detail(customerId), exact: true });
+  }, [customerId, lostError, queryClient]);
   if (role !== "OWNER" && role !== "AGENT") return null;
-  if (query.data && !isAccessLost(query.error)) {
+  if (query.data) {
     const phones = [query.data.phone, query.data.secondaryPhone].filter((phone) => phone?.trim());
     if (phones.length === 0) {
       return <span className="text-caption text-ink-2">등록된 연락처가 없습니다.</span>;
@@ -34,6 +46,7 @@ export function RelatedCustomerContact({ customerId, name }: { customerId: numbe
       </span>
     ));
   }
+  const error = lostError ?? query.error;
   return (
     <>
       <Button
@@ -42,15 +55,16 @@ export function RelatedCustomerContact({ customerId, name }: { customerId: numbe
         aria-label={`${name}님 연락처 보기`}
         isLoading={isOpen && query.isFetching}
         onClick={() => {
+          setLostError(null);
           if (query.isError) void query.refetch();
           else setIsOpen(true);
         }}
       >
         연락처 보기
       </Button>
-      {query.isError ? (
+      {error ? (
         <span role="alert" className="text-caption text-danger">
-          {describeCustomerError(query.error, "연락처를 불러오지 못했습니다.")}
+          {describeCustomerError(error, "연락처를 불러오지 못했습니다.")}
         </span>
       ) : null}
     </>

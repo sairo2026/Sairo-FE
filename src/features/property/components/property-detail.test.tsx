@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, screen, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -260,9 +260,43 @@ describe("매물 상세", () => {
       );
       await act(() => queryClient.invalidateQueries({ queryKey: customerKeys.detail(303) }));
       expect(asked).toHaveBeenCalled();
+      await waitFor(() =>
+        expect(queryClient.getQueryState(customerKeys.detail(303))?.status).toBe(
+          kept ? "error" : undefined,
+        ),
+      );
       expect(screen.queryByText("02-123-4567") !== null).toBe(kept);
       expect(screen.queryByRole("link", { name: "박법인님께 전화" }) !== null).toBe(kept);
       expect(screen.queryByRole("button", { name: "박법인님 연락처 보기" }) !== null).toBe(!kept);
+    });
+
+    it("권한을 잃은 뒤 다시 눌러 일시 오류가 나도 전에 받은 번호를 되살리지 않는다", async () => {
+      withProperty({ propertyId: 501, name: "연락처 매물", ownerOccupants: [owner] });
+      const user = userEvent.setup();
+      const { queryClient } = renderOffice(<PropertyDetailScreen propertyId={501} />, {
+        role: "AGENT",
+      });
+      await user.click(await screen.findByRole("tab", { name: "소유·점유·이력" }));
+      await user.click(screen.getByRole("button", { name: "박법인님 연락처 보기" }));
+      await screen.findByText("02-123-4567");
+      let reply = mockErrors.forbidden;
+      const asked = vi.fn();
+      server.use(
+        http.get("/api/customers/:customerId", () => {
+          asked();
+          return reply();
+        }),
+      );
+      await act(() => queryClient.invalidateQueries({ queryKey: customerKeys.detail(303) }));
+      const button = await screen.findByRole("button", { name: "박법인님 연락처 보기" });
+      expect(queryClient.getQueryData(customerKeys.detail(303))).toBeUndefined();
+      const before = asked.mock.calls.length;
+      reply = mockErrors.server;
+      await user.click(button);
+      await waitFor(() => expect(asked.mock.calls.length).toBeGreaterThan(before));
+      expect(await screen.findByRole("alert")).not.toBeNull();
+      expect(screen.queryByText("02-123-4567")).toBeNull();
+      expect(screen.queryByRole("link", { name: "박법인님께 전화" })).toBeNull();
     });
   });
 });
