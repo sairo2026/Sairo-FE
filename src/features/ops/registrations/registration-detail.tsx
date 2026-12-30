@@ -84,6 +84,13 @@ function EvidenceOpenLink({ link, onExpire }: { link: EvidenceLink; onExpire: ()
   );
 }
 
+/** 지금 제출 버전에서 받을 수 있는 서류 종류. 받을 수 없는 상태면 비어 있다. */
+function downloadableTypes(detail: RegistrationDetail): readonly string[] {
+  if (!detail.hasEvidence || !DOWNLOADABLE_STATUSES.includes(detail.status)) return [];
+  const current = detail.revisions.find((rev) => rev.revisionNo === detail.currentRevisionNo);
+  return current?.evidenceTypes ?? [];
+}
+
 function EvidenceCard({
   detail,
   onDownload,
@@ -101,7 +108,7 @@ function EvidenceCard({
   const types = current?.evidenceTypes ?? [];
   const canDownload = detail.hasEvidence && DOWNLOADABLE_STATUSES.includes(detail.status);
   const openLink =
-    canDownload && link?.revisionNo === detail.currentRevisionNo && types.includes(link.type)
+    link?.revisionNo === detail.currentRevisionNo && downloadableTypes(detail).includes(link.type)
       ? link
       : null;
   return (
@@ -315,6 +322,16 @@ function RegistrationBody({ detail }: { detail: RegistrationDetail }) {
       const { downloadUrl, expiresAt } = await actions.requestEvidenceUrl(type);
       // 재인증을 기다리는 사이 다른 신청이나 다른 운영자로 바뀌었으면 받은 주소를 쓰지 않는다.
       if (!isShown.current) return;
+      // 그사이 다시 제출했거나 심사 상태가 바뀌었으면 화면에서 보던 것과 다른 서류일 수 있어 열지 않는다.
+      const latest = await actions.readLatest();
+      if (!isShown.current) return;
+      if (latest?.currentRevisionNo !== revisionNo || !downloadableTypes(latest).includes(type)) {
+        setNotice({
+          tone: "error",
+          text: "신청 내용이 그사이 바뀌어 서류를 열지 않았습니다. 바뀐 내용을 확인한 뒤 다시 받아 주세요.",
+        });
+        return;
+      }
       setEvidenceLink({ type, url: downloadUrl, expiresAt, revisionNo });
       window.open(downloadUrl, "_blank", "noopener,noreferrer");
     } catch (error) {

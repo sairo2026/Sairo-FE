@@ -416,6 +416,60 @@ describe("증빙 서류 받기", () => {
     expect(openLink()).toBeNull();
   });
 
+  it.each<[string, Record<string, unknown>]>([
+    ["다시 제출되면", { currentRevisionNo: 2 }],
+    ["심사가 끝나면", { status: "REJECTED" }],
+    ["그 서류가 빠지면", { evidenceTypes: ["BUSINESS_REGISTRATION"] }],
+  ])(
+    "재인증을 기다리는 사이 같은 신청이 %s 받은 주소를 열거나 보이지 않는다",
+    async (_, change) => {
+      const user = userEvent.setup();
+      const open = vi.spyOn(window, "open").mockReturnValue(null);
+      let answer: Record<string, unknown> = {};
+      const calls = requireStepUp(async () => {
+        const { evidenceTypes, ...fields } = change;
+        const revisions = answer.revisions as Record<string, unknown>[];
+        const next = revisions.map((rev) => (evidenceTypes ? { ...rev, evidenceTypes } : rev));
+        if (fields.currentRevisionNo)
+          next.push({ ...next[0], revisionNo: fields.currentRevisionNo });
+        server.use(
+          http.get("/api/ops/office-registrations/101", () =>
+            HttpResponse.json({ ...answer, ...fields, revisions: next }),
+          ),
+        );
+        return true;
+      });
+      answer = await (await fetch("/api/ops/office-registrations/101")).json();
+      renderOps(<RegistrationDetailScreen registrationId={101} />);
+      await screen.findByText("한강공인중개사사무소");
+      await user.click(screen.getByRole("button", { name: "중개사무소 개설등록증 받기" }));
+      expect(await screen.findByText(/신청 내용이 그사이 바뀌어/)).toBeTruthy();
+      expect(calls.issued).toBe(1);
+      expect(open).not.toHaveBeenCalled();
+      expect(openLink()).toBeNull();
+    },
+  );
+
+  it("신청의 최신 상태를 읽지 못하면 받은 주소를 열지 않는다", async () => {
+    const user = userEvent.setup();
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    const calls = requireStepUp(async () => {
+      server.use(
+        http.get("/api/ops/office-registrations/101", () =>
+          errorResponse(500, "INTERNAL_ERROR", "서버 오류"),
+        ),
+      );
+      return true;
+    });
+    renderOps(<RegistrationDetailScreen registrationId={101} />);
+    await screen.findByText("한강공인중개사사무소");
+    await user.click(screen.getByRole("button", { name: "중개사무소 개설등록증 받기" }));
+    expect(await screen.findByRole("alert", {}, { timeout: 5000 })).toBeTruthy();
+    expect(calls.issued).toBe(1);
+    expect(open).not.toHaveBeenCalled();
+    expect(openLink()).toBeNull();
+  });
+
   it("주소의 유효 시간이 지나면 링크를 지운다", async () => {
     const user = userEvent.setup();
     vi.spyOn(window, "open").mockReturnValue(null);
