@@ -49,14 +49,15 @@ const invitationWire = z.object({
 });
 export type SentInvitationItem = z.infer<typeof invitationWire>;
 
-export function listInvitations(beforeId: number | null, signal?: AbortSignal) {
+/** 다음 쪽은 서버가 준 `nextBefore`를 해석하지 않고 그대로 돌려보낸다. */
+export function listInvitations(before: string | null, signal?: AbortSignal) {
   return nullWhenMissing(
     apiFetch(
-      withQuery("/api/offices/current/invitations", { size: 20, beforeId: beforeId ?? undefined }),
+      withQuery("/api/offices/current/invitations", { size: 20, before: before ?? undefined }),
       {
         schema: z.object({
           items: z.array(invitationWire),
-          nextBeforeId: z.number().nullable().optional(),
+          nextBefore: z.string().nullable().optional(),
         }),
         signal,
       },

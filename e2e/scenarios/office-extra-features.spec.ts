@@ -25,6 +25,25 @@ test("기능이 꺼진 서버에서는 연락처·공동 대표 영역이 보이
   await expect(page.getByRole("heading", { name: "공동 대표" })).toHaveCount(0);
 });
 
+test("보낸 초대 목록이 없는 서버에서는 영역을 보이지 않고 초대는 그대로 보낸다", async ({
+  page,
+}) => {
+  await useMockOfficeRole(page, "OWNER");
+  await useMockOfficeExtra(page, ["no-invitations"]);
+  const listed = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === "/api/offices/current/invitations",
+  );
+  await page.goto("/members/requests");
+  expect((await listed).status()).toBe(404);
+  await settle(page);
+  await expect(page.getByRole("heading", { name: "승인 대기", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "보낸 초대", exact: true })).toHaveCount(0);
+  await page.getByLabel("초대할 이메일").fill("new-staff@example.com");
+  await page.getByRole("button", { name: "초대 보내기", exact: true }).click();
+  await expect(page.getByText(/초대를 보냈습니다.*수락할 수 있습니다/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "보낸 초대", exact: true })).toHaveCount(0);
+});
+
 for (const width of [390, 1440]) {
   test(`${width}px에서 업무 연락처를 정하면 고객에게 보이는 번호가 바뀐다`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });

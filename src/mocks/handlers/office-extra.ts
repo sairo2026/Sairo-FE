@@ -13,7 +13,7 @@ type AccountNotification = NotificationListResponse["items"][number];
 /** 아직 켜지 않은 사무소 기능의 모의 응답. 기본은 목록이 비어 있고 기능이 꺼진 서버다. */
 export type OfficeExtraMockState = {
   notifications: AccountNotification[];
-  /** 켜면 초대 응답에 접수 번호가 붙고 보낸 초대 목록에 쌓인다. */
+  /** 켜면 초대 응답에 접수 번호가 붙고 보낸 초대 목록에 쌓인다. 끄면 목록과 취소가 없는 서버처럼 404로 답한다. */
   invitationsEnabled: boolean;
   invitations: SentInvitationItem[];
   coOwners: { enabled: boolean; myPermissions: string[]; items: CoOwner[] };
@@ -188,20 +188,22 @@ export const officeExtraHandlers = [
   }),
 
   http.get("/api/offices/current/invitations", ({ request }) => {
+    if (!state.invitationsEnabled) return mockErrors.notFound();
     const params = new URL(request.url).searchParams;
     const size = Number(params.get("size") ?? 20);
-    const before = Number(params.get("beforeId") ?? Number.MAX_SAFE_INTEGER);
+    const before = Number(params.get("before") ?? Number.MAX_SAFE_INTEGER);
     const rows = state.invitations
       .filter((item) => item.invitationId < before)
       .sort((a, b) => b.invitationId - a.invitationId);
     const items = rows.slice(0, size);
     return HttpResponse.json({
       items,
-      nextBeforeId: rows.length > size ? (items.at(-1)?.invitationId ?? null) : null,
+      nextBefore: rows.length > size ? String(items.at(-1)?.invitationId) : null,
     });
   }),
 
   http.post("/api/offices/current/invitations/:invitationId/cancel", ({ params }) => {
+    if (!state.invitationsEnabled) return mockErrors.notFound();
     const found = state.invitations.find(
       (item) => String(item.invitationId) === params.invitationId,
     );

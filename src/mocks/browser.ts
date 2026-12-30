@@ -92,7 +92,7 @@ function applyStoredRole(): void {
 
 /**
  * 아직 켜지 않은 사무소 기능을 점검할 때 쓴다. 쉼표로 나눈 이름(notifications, contact, invitations, coowners)의
- * 기능이 있는 서버처럼 응답한다. 기본은 모두 없다.
+ * 기능이 있는 서버처럼 응답한다. 보낸 초대 목록만 기본으로 있고 나머지는 없다.
  */
 function applyStoredOfficeExtra(): void {
   try {
@@ -101,9 +101,11 @@ function applyStoredOfficeExtra(): void {
       setMockOfficeExtra({ notifications: [buildMockAccountNotification()] });
     }
     if (names.includes("contact")) setMockOfficeExtra({ businessContactPhone: null });
-    if (names.includes("invitations")) {
-      setMockOfficeExtra({ invitationsEnabled: true, invitations: [buildMockInvitation()] });
-    }
+    // 순회 점검이 뜻 없는 404를 만나지 않도록 보낸 초대 목록만 기본으로 켠다. 기능이 없는 서버는 no-invitations로 확인한다.
+    setMockOfficeExtra({
+      invitationsEnabled: !names.includes("no-invitations"),
+      invitations: names.includes("invitations") ? [buildMockInvitation()] : [],
+    });
     if (names.includes("coowners")) {
       setMockOfficeExtra({ coOwners: { enabled: true, myPermissions: ["STAFF"], items: [] } });
     }

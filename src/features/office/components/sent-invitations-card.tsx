@@ -53,8 +53,8 @@ export function SentInvitationsCard({
     // 초대를 보내거나 취소한 뒤 구성원 목록과 함께 새로 고친다.
     queryKey: [...officeKeys.memberships, "invitations"],
     queryFn: ({ pageParam, signal }) => listInvitations(pageParam, signal),
-    initialPageParam: null as number | null,
-    getNextPageParam: (last) => last?.nextBeforeId ?? null,
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last?.nextBefore ?? null,
   });
   const refresh = () => queryClient.invalidateQueries({ queryKey: officeKeys.memberships });
   const cancel = useMutation({
