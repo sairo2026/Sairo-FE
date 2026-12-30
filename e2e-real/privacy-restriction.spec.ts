@@ -52,7 +52,6 @@ type OfficeConsent = {
   open: boolean;
   graceEndsOn: string | null;
   graceActive: boolean;
-  postGracePolicy: string | null;
   restricted: boolean;
   effectiveOn: string | null;
   canManage: boolean;
@@ -294,7 +293,6 @@ test("제한 전: 서버가 restricted=false면 동의가 없어도 제한 안�
       open: true,
       graceEndsOn: FAR_DATE,
       graceActive: true,
-      postGracePolicy: "RESTRICT_NEW_CUSTOMER_DATA_WRITES",
       restricted: false,
       effectiveOn: FAR_DATE,
       canManage: true,
