@@ -12,6 +12,10 @@ import {
 } from "@/mocks/handlers/property";
 import { mockBuildingProperties } from "@/mocks/handlers/property-buildings";
 import { server, startMockServer } from "@/mocks/server";
+import {
+  confirmSessionPrincipalInTab,
+  resetConfirmedSessionPrincipalsForTest,
+} from "@/shared/session/session-principal";
 import { trackHistoryReplace, visitTestUrl } from "@/shared/testing/navigation-search";
 import { renderOffice } from "@/shared/testing/office-render";
 import { refreshPropertyQueries } from "../hooks/property-queries";
@@ -39,6 +43,7 @@ beforeAll(() => {
 beforeEach(() => {
   visitTestUrl(PAGE);
   stopTracking = trackHistoryReplace();
+  confirmSessionPrincipalInTab("member", { userId: 7, officeId: 12 });
   setMockPropertyGroupsEnabled(true);
   setMockPropertyState({ properties: mockBuildingProperties() });
 });
@@ -48,6 +53,7 @@ afterEach(() => {
   stopTracking();
   server.resetHandlers();
   resetMockPropertyState();
+  resetConfirmedSessionPrincipalsForTest();
 });
 
 afterAll(() => stopServer());
