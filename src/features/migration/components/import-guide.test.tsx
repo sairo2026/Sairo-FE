@@ -1,8 +1,33 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { IMPORT_GUIDE_COLUMNS, sampleCsv } from "../model/import-guide";
 import { IMPORT_COPY } from "../model/messages";
 import { ImportGuide } from "./import-guide";
+
+describe("샘플 파일", () => {
+  const cells = (line: string) => line.replace("\uFEFF", "").split(",");
+
+  it.each(["CUSTOMER", "PROPERTY", "CONTRACT"] as const)(
+    "%s 샘플의 모든 줄은 머리글과 칸 수가 같다",
+    (target) => {
+      const [header, ...rows] = sampleCsv(target).trimEnd().split("\r\n").map(cells);
+      expect(header).toEqual(IMPORT_GUIDE_COLUMNS[target].map((column) => column.header));
+      expect(rows.length).toBeGreaterThan(0);
+      for (const row of rows) expect(row).toHaveLength(header?.length ?? 0);
+    },
+  );
+
+  it("계약 샘플은 값이 제 머리글 아래에 있다", () => {
+    const [header = [], row = []] = sampleCsv("CONTRACT").trimEnd().split("\r\n").map(cells);
+    const value = (name: string) => row[header.indexOf(name)];
+    expect(value("종료 여부")).toBe("아니오");
+    expect(value("실제 종료일")).toBe("");
+    expect(value("매도인·임대인 이름")).toBe("김가나");
+    expect(value("매수인·임차인 원본 고객 번호")).toBe("C-002");
+    expect(value("계약 메모")).toBe("연장 협의 예정");
+  });
+});
 
 describe("자료 가져오기 가이드의 연결하지 않은 열 안내", () => {
   afterEach(cleanup);

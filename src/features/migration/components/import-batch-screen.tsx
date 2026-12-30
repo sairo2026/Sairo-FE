@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ImportBatchStatusResponse } from "@/lib/api/contracts/migration.schema";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { useCustomerIntake } from "@/shared/components/feedback/launch-availability";
@@ -17,7 +17,9 @@ import { SelectField } from "@/shared/components/ui/select-field";
 import { DataMigrationUploadNotice } from "@/shared/legal/data-rights-notices";
 import { canUseImport, isImportStaff } from "@/shared/session/import-access";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { assertSessionAcceptsMapping } from "../api/import-sessions.api";
 import { selectImportSheet } from "../api/migration.api";
+import { useSessionMappingLock } from "../hooks/import-session-queries";
 import { useFocusRescue } from "../hooks/use-focus-rescue";
 import type { ImportBatchDetail } from "../api/wire";
 import {
@@ -32,6 +34,7 @@ import {
   isActiveSupportLink,
   targetTypeLabel,
 } from "../model/labels";
+import { canHandleTarget } from "../model/contract-import";
 import { IMPORT_COPY, describeMigrationError, remainingRuns } from "../model/messages";
 import { MappingPanel } from "./mapping-panel";
 import { PreviewPanel } from "./preview-panel";
@@ -89,7 +92,8 @@ function SheetSelector({ batch, isLocked }: { batch: ImportBatchDetail; isLocked
   );
 }
 
-function Body({ batch }: { batch: ImportBatchDetail }) {
+function Body({ batch, sessionId }: { batch: ImportBatchDetail; sessionId?: number }) {
+  const queryClient = useQueryClient();
   const { isReadOnly } = useOfficeAccess();
   const intake = useCustomerIntake();
   const list = useImportBatches();
@@ -97,7 +101,11 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
   const linked = list.data?.items.find((item) => item.batchId === batch.batchId);
   const isManaged = isActiveSupportLink(linked?.supportRequestStatus);
   const isLocked = isReadOnly || isManaged;
-  const isInputLocked = isLocked || !intake.allowed;
+  // 서버가 묶음 번호를 알려 주면 그 값을, 아니면 묶음에서 열 때 받은 번호를 쓴다.
+  const parentSession = batch.sessionId === undefined ? sessionId : batch.sessionId;
+  const isEditable = EDITABLE_BATCH_STATUSES.includes(batch.status);
+  const sessionLock = useSessionMappingLock(parentSession, isEditable);
+  const isInputLocked = isLocked || !intake.allowed || sessionLock.reason !== null;
   const isFinished = batch.status === "COMPLETED" || batch.status === "FAILED";
   const outcome = useImportPreservationOutcome(batch.batchId, isFinished);
   // 보존 조회 상태를 한 값으로 통일한다. 조회가 끝나 있고 다시 읽는 중도 아닐 때만 그 결과를 믿는다.
@@ -143,8 +151,19 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
                 tone: "green" as const,
               }
             : BATCH_STATUS[batch.status];
-  const isEditable = EDITABLE_BATCH_STATUSES.includes(batch.status);
   const hasMapping = batch.status === "MAPPING" || batch.status === "PREVIEW";
+
+  // 실행이 끝나면 이력의 건수도 한 번 더 읽어 두 화면을 맞춘다. 실행 중에도 건수를 알려 주는 서버에서만 필요하다.
+  const wasExecuting = useRef(false);
+  const isLive = typeof batch.retryable === "boolean";
+  useEffect(() => {
+    const executing = batch.status === "EXECUTING";
+    if (isLive && wasExecuting.current && !executing) {
+      void queryClient.invalidateQueries({ queryKey: migrationKeys.batches });
+      void queryClient.invalidateQueries({ queryKey: migrationKeys.rowsAll(batch.batchId) });
+    }
+    wasExecuting.current = executing;
+  }, [batch.status, batch.batchId, isLive, queryClient]);
 
   // 보존 조회 상태별 안내 한 줄. 상태 영역과 결과 상태 제목이 같은 글을 쓴다.
   const showRecheck = isFinished && outcome.data?.failed === true;
@@ -182,6 +201,9 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
               {/* 실행 실패 배치는 '실패' 배지를 그대로 두므로 조회 상태는 보조 기기에만 따로 알린다. */}
               {!isCompleted && checkLabel ? <span className="sr-only">{checkLabel}</span> : null}
             </span>
+            {parentSession ? (
+              <TextLink href={`/import/sessions/${parentSession}`}>묶음으로 돌아가기</TextLink>
+            ) : null}
             <TextLink href="/import">가져오기 이력</TextLink>
           </>
         }
@@ -230,6 +252,21 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
           있습니다.
         </FormNotice>
       ) : null}
+      {sessionLock.reason === "running" ? (
+        <FormNotice>{IMPORT_COPY.mappingLockedByRun}</FormNotice>
+      ) : sessionLock.reason === "unknown" ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <FormAlert>{IMPORT_COPY.mappingLockUnknown}</FormAlert>
+          <Button
+            size="sm"
+            variant="outlined"
+            isLoading={sessionLock.isFetching}
+            onClick={() => void sessionLock.refetch()}
+          >
+            묶음 상태 다시 확인
+          </Button>
+        </div>
+      ) : null}
       {isEditable ? (
         <Card title="가져올 시트">
           <SheetSelector batch={batch} isLocked={isInputLocked} />
@@ -241,7 +278,12 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
         </Card>
       ) : null}
       {isEditable ? (
-        <MappingPanel batchId={batch.batchId} version={batch.version} isLocked={isInputLocked} />
+        <MappingPanel
+          batchId={batch.batchId}
+          version={batch.version}
+          isLocked={isInputLocked}
+          beforeSave={parentSession ? () => assertSessionAcceptsMapping(parentSession) : undefined}
+        />
       ) : null}
       {hasMapping ? (
         <PreviewPanel
@@ -253,19 +295,36 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
       ) : null}
       {isFinished && <PropertyActivationPanel batch={batch} isLocked={isInputLocked} />}
       {!isEditable ? (
-        <ResultPanel batch={batch} isLocked={isLocked} isInputLocked={isInputLocked} />
+        <ResultPanel
+          batch={batch}
+          isManaged={isManaged}
+          isLocked={isLocked}
+          isInputLocked={isInputLocked}
+        />
       ) : null}
     </div>
   );
 }
 
-export function ImportBatchScreen({ batchId }: { batchId: number }) {
-  const { role, canImport, context } = useOfficeAccess();
-  if (!canUseImport(role, canImport)) return <ErrorScreen kind="forbidden" />;
-  return <AuthorizedBatch key={`${context.officeId}:${role}:${batchId}`} batchId={batchId} />;
+function AllowedBody(props: { batch: ImportBatchDetail; sessionId?: number }) {
+  const { role } = useOfficeAccess();
+  if (!canHandleTarget(role, props.batch.targetType)) return <ErrorScreen kind="forbidden" />;
+  return <Body {...props} />;
 }
 
-function AuthorizedBatch({ batchId }: { batchId: number }) {
+export function ImportBatchScreen({ batchId, sessionId }: { batchId: number; sessionId?: number }) {
+  const { role, canImport, context } = useOfficeAccess();
+  if (!canUseImport(role, canImport)) return <ErrorScreen kind="forbidden" />;
+  return (
+    <AuthorizedBatch
+      key={`${context.officeId}:${role}:${batchId}`}
+      batchId={batchId}
+      sessionId={sessionId}
+    />
+  );
+}
+
+function AuthorizedBatch({ batchId, sessionId }: { batchId: number; sessionId?: number }) {
   const { context, role } = useOfficeAccess();
   const query = useImportBatch(batchId);
   // 허용받은 직원도 자신이 올린 파일만 볼 수 있다. 대표 세션의 이전 캐시를 먼저 그리지 않는다.
@@ -293,7 +352,7 @@ function AuthorizedBatch({ batchId }: { batchId: number }) {
           </div>
         ) : null}
         <div hidden={query.isError} inert={query.isError}>
-          <Body batch={query.data} />
+          <AllowedBody batch={query.data} sessionId={sessionId} />
         </div>
       </>
     );
@@ -311,7 +370,7 @@ function AuthorizedBatch({ batchId }: { batchId: number }) {
     <QueryGate query={query} loadingLabel="가져오기 정보를 불러오는 중입니다.">
       {(batch) =>
         batch.officeId === context.officeId && batch.batchId === batchId ? (
-          <Body batch={batch} />
+          <AllowedBody batch={batch} sessionId={sessionId} />
         ) : (
           <ErrorScreen kind="forbidden" />
         )

@@ -12,6 +12,9 @@ export const TARGET_TYPES: ReadonlyArray<{ value: string; label: string }> = [
   { value: "PROPERTY", label: "매물" },
 ];
 
+/** 서버가 계약을 받을 때만 고를 수 있는 자료 종류. */
+export const CONTRACT_TARGET_TYPE = { value: "CONTRACT", label: "계약" } as const;
+
 export function targetTypeLabel(value: string): string {
   if (value === "CONTRACT") return "계약";
   return TARGET_TYPES.find((item) => item.value === value)?.label ?? value;
@@ -48,6 +51,20 @@ export const NOT_CANCELLED_REASONS: Record<string, string> = {
   FOLLOW_UP_EDIT: "가져온 뒤 수정된 항목",
   LEGAL_RETENTION: "법정 보존 서류가 생긴 항목",
 };
+
+const CONTRACT_NOT_CANCELLED_REASONS: Record<string, string> = {
+  FOLLOW_UP_EDIT: "가져온 뒤 고쳤거나 보수, 잔금, 업무 등이 더해진 계약",
+  LEGAL_RETENTION: "서류가 등록된 계약",
+};
+
+/** 취소되지 않은 이유. 같은 값이라도 계약은 뜻이 달라 따로 적는다. */
+export function notCancelledReason(entityType: string, reason: string): string {
+  return (
+    (entityType === "CONTRACT" ? CONTRACT_NOT_CANCELLED_REASONS[reason] : undefined) ??
+    NOT_CANCELLED_REASONS[reason] ??
+    "가져온 뒤 바뀌어 취소할 수 없는 항목"
+  );
+}
 
 export const ENTITY_TYPE_LABEL: Record<string, string> = {
   CUSTOMER: "고객",
@@ -113,6 +130,33 @@ export const TARGET_FIELD_LABEL: Record<string, string> = {
   occupancyStatus: "점유상태",
   propertyDescription: "매물 설명",
   propertyMemo: "매물 메모",
+  propertyBuildingName: "건물명",
+  propertyDealType: "거래유형",
+  propertySalePrice: "매매가",
+  propertyDepositAmount: "보증금",
+  propertyMonthlyRentAmount: "월세",
+  propertyManagerName: "담당자",
+  contractSourceId: "원본 계약 번호",
+  contractPropertySourceId: "원본 매물 번호",
+  contractPropertyAddress: "매물 주소",
+  contractPropertyAddressDetail: "매물 상세주소",
+  contractDealType: "거래유형",
+  contractSignedDate: "체결일",
+  contractBalanceDueDate: "잔금일",
+  contractLeaseStartDate: "임대 시작일",
+  contractLeaseEndDate: "임대 만기일",
+  contractSalePrice: "매매가",
+  contractDepositAmount: "보증금",
+  contractMonthlyRentAmount: "월세",
+  contractEnded: "종료 여부",
+  contractEndedDate: "실제 종료일",
+  contractSellerName: "매도인·임대인 이름",
+  contractSellerPhone: "매도인·임대인 연락처",
+  contractSellerSourceId: "매도인·임대인 원본 고객 번호",
+  contractBuyerName: "매수인·임차인 이름",
+  contractBuyerPhone: "매수인·임차인 연락처",
+  contractBuyerSourceId: "매수인·임차인 원본 고객 번호",
+  contractMemo: "계약 메모",
 };
 
 export function targetFieldLabel(field: string): string {

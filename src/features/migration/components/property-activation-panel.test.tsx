@@ -123,6 +123,21 @@ it("중개보조원이 실행하면 담당자는 대표로 정해진다고 알�
   expect(screen.queryByLabelText("가져올 매물의 기본 담당자")).toBeNull();
 });
 
+it("처음 담당자를 유지하는 서버의 다시 처리에서는 고른 때만 담당자를 보낸다", async () => {
+  migrationState.sessions = true;
+  const user = userEvent.setup();
+  server.use(http.get(path, () => HttpResponse.json(data)));
+  renderOffice(<Options retry />, { role: "OWNER" });
+  const picker = await screen.findByLabelText("가져올 매물의 기본 담당자");
+  await waitFor(() => expect(picker).toHaveProperty("disabled", false));
+  expect(picker).toHaveProperty("value", "");
+  expect(screen.getByText("실행 대상 미지정")).not.toBeNull();
+  await user.selectOptions(picker, "2");
+  expect(screen.getByText("실행 대상 2")).not.toBeNull();
+  await user.selectOptions(picker, "");
+  expect(screen.getByText("실행 대상 미지정")).not.toBeNull();
+});
+
 it("현재 페이지의 초안만 미리 보고 기존 담당자·주소를 보내지 않으며 통과한 행만 확정한다", async () => {
   const user = userEvent.setup();
   const bodies: unknown[] = [];

@@ -10,11 +10,12 @@ import {
   fetchImportRows,
   fetchImportPreservation,
   fetchImportPreview,
+  fetchImportReconciliation,
   fetchVersionedMappingSuggestion,
   listImportBatches,
 } from "../api/migration.api";
 import type { PageParams, RowOutcome } from "../api/migration.api";
-import type { ImportBatchDetail, PreservationResponse } from "../api/wire";
+import type { ImportBatchDetail, ImportReconciliation, PreservationResponse } from "../api/wire";
 
 export const migrationKeys = {
   batches: ["migration", "batches"] as const,
@@ -25,6 +26,7 @@ export const migrationKeys = {
   rows: (batchId: number, outcome: RowOutcome, params: PageParams) =>
     ["migration", "rows", batchId, outcome, params] as const,
   preservation: (batchId: number) => ["migration", "preservation", batchId] as const,
+  reconciliation: (batchId: number) => ["migration", "reconciliation", batchId] as const,
   preview: (batchId: number, version: number, params: PageParams) =>
     ["migration", "preview", batchId, version, params] as const,
 };
@@ -146,6 +148,65 @@ export function useImportPreservation(batchId: number, enabled: boolean) {
 /** 보존 판정을 얻지 못한 이유(원본 파일 보관 기간 경과 또는 조회 실패)까지 함께 돌려준다. */
 export function useImportPreservationOutcome(batchId: number, enabled: boolean) {
   return useQuery(preservationOutcomeQuery(batchId, enabled));
+}
+
+/**
+ * 실행하기 전에 알려야 할, 값이 있는데 옮기지 않는 열. 실행 뒤의 보존 판정과 섞이지 않게 조회를 따로 둔다.
+ * 볼 권한이 없거나 이 조회가 없는 서버이면 빈 목록이다.
+ */
+export function useExcludedColumns(batchId: number, version: number, enabled: boolean) {
+  return useQuery({
+    queryKey: ["migration", "excluded-columns", batchId, version] as const,
+    queryFn: async ({ signal }) => {
+      try {
+        const { columns } = await fetchImportPreservation(batchId, signal);
+        return (columns ?? []).filter(
+          (column) => column.disposition === "EXCLUDED" && (column.nonEmptyRows ?? 0) > 0,
+        );
+      } catch (caught) {
+        if (caught instanceof ApiError && (caught.status === 403 || caught.status === 404)) {
+          return [];
+        }
+        throw caught;
+      }
+    },
+    enabled,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+}
+
+export type ReconciliationOutcome =
+  | { kind: "ready"; data: ImportReconciliation }
+  | { kind: "file-deleted" }
+  /** 이 조회가 없는 서버다. 화면에 아무것도 보이지 않는다. */
+  | { kind: "unsupported" };
+
+export function useImportReconciliation(batchId: number) {
+  const { context, role } = useOfficeAccess();
+  return useQuery({
+    queryKey: [
+      ...migrationKeys.reconciliation(batchId),
+      context.officeId,
+      role,
+      readTabPrincipalEpoch("member"),
+    ],
+    gcTime: 0,
+    queryFn: async ({ signal }): Promise<ReconciliationOutcome> => {
+      try {
+        return { kind: "ready", data: await fetchImportReconciliation(batchId, signal) };
+      } catch (caught) {
+        if (caught instanceof ApiError && caught.code === "IMPORT_FILE_DELETED") {
+          return { kind: "file-deleted" };
+        }
+        if (caught instanceof ApiError && caught.status === 404) return { kind: "unsupported" };
+        throw caught;
+      }
+    },
+    retry: false,
+    ...FILE_READ_REFETCH,
+  });
 }
 
 /** 화면이 지금 보고 있는 배치 조회의 키. 직원은 사무소·세션별로 나눈 키를 쓰므로 고정 키만 보면 놓친다. */

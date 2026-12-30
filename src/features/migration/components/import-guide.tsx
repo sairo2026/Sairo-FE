@@ -1,29 +1,38 @@
 "use client";
 
 import { Card } from "@/shared/components/ui/card";
+import { targetTypeLabel } from "../model/labels";
 import {
   IMPORT_GUIDE_COLUMNS,
   sampleCsvHref,
   sampleFileName,
   type GuideTarget,
 } from "../model/import-guide";
+import { fileTips, guideWarnings } from "../model/contract-import";
 import { IMPORT_COPY } from "../model/messages";
 
 const SUMMARY =
   "w-fit cursor-pointer rounded-sm text-caption font-semibold text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
 
 function isGuideTarget(value: string): value is GuideTarget {
-  return value === "CUSTOMER" || value === "PROPERTY";
+  return value === "CUSTOMER" || value === "PROPERTY" || value === "CONTRACT";
 }
 
 /** 가져오기 순서와 올릴 파일의 열 구성, 샘플 파일을 미리 알려 준다. 꼭 알아야 할 주의사항만 펼쳐 둔다. */
-export function ImportGuide({ targetType }: { targetType: string }) {
+export function ImportGuide({
+  targetType,
+  contracts = false,
+}: {
+  targetType: string;
+  /** 서버가 계약 가져오기를 지원하는지. */
+  contracts?: boolean;
+}) {
   const target = isGuideTarget(targetType) ? targetType : null;
   return (
     <Card title="가져오기 순서와 파일 준비">
       <div className="flex flex-col gap-5">
         <ul className="flex list-disc flex-col gap-1 pl-5 text-caption text-ink">
-          {IMPORT_COPY.guideWarnings.map((warning) => (
+          {guideWarnings(contracts).map((warning) => (
             <li key={warning}>{warning}</li>
           ))}
         </ul>
@@ -41,7 +50,7 @@ export function ImportGuide({ targetType }: { targetType: string }) {
         <details>
           <summary className={SUMMARY}>파일 제한과 실패한 줄 다시 올리기</summary>
           <ul className="mt-3 flex list-disc flex-col gap-1 pl-5 text-caption text-ink-2">
-            {IMPORT_COPY.fileTips.map((tip) => (
+            {fileTips(contracts).map((tip) => (
               <li key={tip}>{tip}</li>
             ))}
           </ul>
@@ -50,7 +59,7 @@ export function ImportGuide({ targetType }: { targetType: string }) {
           <div className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-caption font-semibold text-ink">
-                {target === "CUSTOMER" ? "고객" : "매물"} 파일 예시
+                {targetTypeLabel(target)} 파일 예시
               </p>
               <a
                 href={sampleCsvHref(target)}

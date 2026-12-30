@@ -1,5 +1,4 @@
 import {
-  ImportBatchListResponseSchema,
   ImportBatchStatusResponseSchema,
   ImportCancelResponseSchema,
   ImportExecuteResponseSchema,
@@ -12,7 +11,10 @@ import { apiFetch, withQuery } from "@/shared/api/client";
 import { fetchLaunchAvailability } from "@/shared/api/launch-availability";
 import {
   BatchDetailWireSchema,
+  ImportBatchListWireSchema,
+  ImportReconciliationSchema,
   ImportRowResultsSchema,
+  ContractEndDatesSchema,
   ImportRowSchema,
   MappingSuggestionWireSchema,
   PreservationResponseSchema,
@@ -26,7 +28,7 @@ export type PageParams = { page: number; size: number };
 
 export function listImportBatches(signal?: AbortSignal) {
   return apiFetch("/api/import-batches", {
-    schema: ImportBatchListResponseSchema,
+    schema: ImportBatchListWireSchema,
     cache: "no-store",
     signal,
   });
@@ -38,16 +40,11 @@ export class ImportUploadAccessError extends Error {
   }
 }
 
-export async function uploadImportFile(
-  request: {
-    file: File;
-    targetType: string;
-    signal?: AbortSignal;
-    idempotencyKey?: string;
-    asStaff?: boolean;
-  },
-  onUploadProgress?: (loaded: number, total: number) => void,
-) {
+/** 파일을 보내기 직전에 접수 여부·권한·필수 동의를 다시 확인한다. 하나라도 맞지 않으면 파일을 보내지 않는다. */
+export async function assertImportUploadAccess(request: {
+  signal?: AbortSignal;
+  asStaff?: boolean;
+}): Promise<void> {
   const { signal } = request;
   const [availability, office, permission] = await Promise.all([
     fetchLaunchAvailability(signal),
@@ -66,10 +63,25 @@ export async function uploadImportFile(
   if (office.restricted || (office.enabled && !office.open)) {
     throw new ImportUploadAccessError("consent");
   }
+}
+
+export async function uploadImportFile(
+  request: {
+    file: File;
+    targetType: string;
+    signal?: AbortSignal;
+    idempotencyKey?: string;
+    asStaff?: boolean;
+    /** 여러 파일 묶음에 넣을 때만 보낸다. */
+    sessionId?: number;
+  },
+  onUploadProgress?: (loaded: number, total: number) => void,
+) {
+  await assertImportUploadAccess(request);
   const form = new FormData();
   form.append("file", request.file);
   form.append("targetType", request.targetType);
-  return apiFetch("/api/import-batches", {
+  return apiFetch(withQuery("/api/import-batches", { sessionId: request.sessionId }), {
     method: "POST",
     body: form,
     signal: request.signal,
@@ -168,6 +180,17 @@ export function fetchImportPreservation(batchId: number, signal?: AbortSignal) {
   });
 }
 
+/** 원본 파일과 저장 결과를 비교한다. 서버가 원본 파일을 다시 읽으므로 오래 걸릴 수 있다. */
+export function fetchImportReconciliation(batchId: number, signal?: AbortSignal) {
+  return apiFetch(`/api/import-batches/${batchId}/reconciliation`, {
+    schema: ImportReconciliationSchema,
+    cache: "no-store",
+    signal,
+    timeoutMs: IMPORT_SLOW_TIMEOUT_MS,
+    retry: false,
+  });
+}
+
 export const PREVIEW_TIMEOUT_MS = IMPORT_SLOW_TIMEOUT_MS;
 
 export function fetchImportPreview(request: { batchId: number } & PageParams) {
@@ -235,6 +258,15 @@ export function retryFailedImport(
   );
 }
 
+/** 실행 중인 가져오기를 멈춘다. 저장한 줄은 그대로 남는다. 옛 서버에는 이 경로가 없어 404가 온다. */
+export function stopImport(batchId: number) {
+  return apiFetch(`/api/import-batches/${batchId}/stop`, {
+    method: "POST",
+    retry: false,
+    schema: ImportExecuteResponseSchema,
+  });
+}
+
 export type RowOutcome = "SUCCEEDED" | "FAILED" | "SKIPPED";
 
 export function fetchImportRows(request: { batchId: number; outcome: RowOutcome } & PageParams) {
@@ -257,6 +289,15 @@ export function correctImportRow(request: {
     method: "PUT",
     body: { values: request.values },
     schema: ImportRowSchema,
+  });
+}
+
+/** 고른 줄에 만기일(매매는 잔금일)을 실제 종료일로 적어 둔다. 저장만 하므로 이어서 다시 처리해야 계약이 만들어진다. */
+export function applyTermEndDates(batchId: number, rowNumbers: number[]) {
+  return apiFetch(`/api/import-batches/${batchId}/rows/contract-end-dates`, {
+    method: "POST",
+    body: { source: "TERM", rowNumbers },
+    schema: ContractEndDatesSchema,
   });
 }
 

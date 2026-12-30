@@ -24,7 +24,11 @@ import {
   useBatchKey,
   useMappingSuggestion,
 } from "../hooks/migration-queries";
+import { CONTRACT_IMPORT_COPY } from "../model/contract-import";
+import { dealSuggestion, needsDealType } from "../model/deal-suggestion";
+import type { DealProposal } from "../model/deal-suggestion";
 import { IMPORT_COPY, describeMigrationError } from "../model/messages";
+import { DealSuggestionPanel } from "./deal-suggestion-panel";
 import {
   DEFAULT_EXCLUDE_REASON,
   EXCLUDE,
@@ -43,12 +47,15 @@ import {
   supportsExtraInfo,
   validateMapping,
 } from "../model/mapping-model";
+import { SessionRunningError } from "../api/import-sessions.api";
 import type { MappingProblems, MappingState, RowStatus } from "../model/mapping-model";
 
 type Props = {
   batchId: number;
   version: number;
   isLocked: boolean;
+  /** 매핑을 보내기 직전의 확인. 지금 저장하면 안 되면 오류를 던져 보내지 않게 한다. */
+  beforeSave?: () => Promise<void>;
 };
 
 /** 같은 배치에 같은 원본 시스템·열 연결을 저장하는지 비교하는 값이다. 열 순서와 상관없이 같으면 같다. */
@@ -94,6 +101,11 @@ function mappingKey(request: { batchId: number; body: MappingConfirmWire }): str
   return JSON.stringify([request.batchId, request.body.sourceSystem, mappings]);
 }
 
+/** 올린 직후나 시트를 바꾼 뒤(UPLOADED)의 연결은 서버의 추천이고, 그 뒤 상태의 연결은 사용자가 확정한 것이다. */
+function isMappingSaved(status: string): boolean {
+  return status === "MAPPING" || status === "PREVIEW";
+}
+
 const STATUS_TONE: Record<RowStatus, "teal" | "amber" | "gray"> = {
   AUTO: "teal",
   CONFIRM: "amber",
@@ -108,6 +120,7 @@ function MappingForm({
   batchId,
   version,
   isLocked,
+  beforeSave,
   initial,
   baseVersion,
   sourceSystem,
@@ -127,7 +140,9 @@ function MappingForm({
   const batchKey = useBatchKey(batchId);
   const [data, setData] = useState(initial.suggestion);
   const [draftVersion, setDraftVersion] = useState(baseVersion);
-  const [state, setState] = useState<MappingState>(() => initialState(initial.suggestion));
+  const [state, setState] = useState<MappingState>(() =>
+    initialState(initial.suggestion, isMappingSaved(initial.batch.status)),
+  );
   const [errors, setErrors] = useState<MappingProblems>({});
   const [message, setMessage] = useState<string>();
   const [error, setError] = useState<string>();
@@ -154,7 +169,10 @@ function MappingForm({
 
   const mutation = useMutation({
     mutationKey: mappingSaveKey(batchId),
-    mutationFn: confirmImportMapping,
+    mutationFn: async (request: Parameters<typeof confirmImportMapping>[0]) => {
+      await beforeSave?.();
+      return confirmImportMapping(request);
+    },
     onSuccess: async (saved, request) => {
       lastSaved.current = { key: mappingKey(request), version: saved.version };
       setDraftVersion(saved.version);
@@ -165,8 +183,10 @@ function MappingForm({
     onError: async (caught, request) => {
       setMessage(undefined);
       setError(
-        sensitiveSaveMessage(caught, request, data) ??
-          describeMigrationError(caught, "매핑을 저장하지 못했습니다."),
+        caught instanceof SessionRunningError
+          ? IMPORT_COPY.mappingLockedByRun
+          : (sensitiveSaveMessage(caught, request, data) ??
+              describeMigrationError(caught, "매핑을 저장하지 못했습니다.")),
       );
       // 다른 탭·사용자가 먼저 바꿨으면 지금 서버의 상세와 미리보기를 다시 받아 그 내용으로 다시 확인받는다.
       if (caught instanceof ApiError && caught.code === "VERSION_CONFLICT") {
@@ -203,7 +223,7 @@ function MappingForm({
       adoptNewerBatch(queryClient, batchKey, latest.batch);
       setData(latest.suggestion);
       setDraftVersion(latest.batch.version);
-      setState(initialState(latest.suggestion));
+      setState(initialState(latest.suggestion, isMappingSaved(latest.batch.status)));
       onSourceSystemChange("");
       setErrors({});
       lastSaved.current = null;
@@ -263,6 +283,20 @@ function MappingForm({
   const dealFields = missingDealFields(data);
   const fields = selectableFields(data);
   const reasonOptions = excludeReasonOptions(data);
+  const isContract = fields.some(({ field }) => field.startsWith("contract"));
+
+  function connect(items: DealProposal[]) {
+    setState((current) => ({
+      ...current,
+      selection: {
+        ...current.selection,
+        ...Object.fromEntries(items.map(({ column, field }) => [column, field])),
+      },
+    }));
+    setErrors((current) => ({ ...current, mapping: undefined, excluded: undefined }));
+    setError(undefined);
+    setMessage("고른 열을 연결했습니다. 아래 표를 확인한 뒤 매핑을 확정해 주세요.");
+  }
 
   if (data.availableTargetFields.length === 0) {
     return <FormAlert>{IMPORT_COPY.noTargetFields}</FormAlert>;
@@ -305,11 +339,27 @@ function MappingForm({
       </div>
       <p className="text-caption text-ink-2">{IMPORT_COPY.scoreMeaning}</p>
       <p className="text-caption text-ink-2">
-        {preserves ? IMPORT_COPY.preserveDefaultHint : IMPORT_COPY.legacyUnmappedHint}
+        {preserves
+          ? isContract
+            ? CONTRACT_IMPORT_COPY.preserveDefaultHint
+            : IMPORT_COPY.preserveDefaultHint
+          : IMPORT_COPY.legacyUnmappedHint}
       </p>
       {dealFields.length > 0 ? (
         <FormNotice announce={false}>
           {IMPORT_COPY.propertyFieldsMissing(dealFields, preserves)}
+        </FormNotice>
+      ) : null}
+      <DealSuggestionPanel
+        suggestion={dealSuggestion(data, state)}
+        preserves={preserves}
+        disabled={isLocked || isReloading}
+        onApply={connect}
+      />
+      {needsDealType(state) ? (
+        <FormNotice>
+          거래유형 없이 금액만 연결하면 금액이 있는 줄이 모두 오류가 됩니다. 거래유형도 연결해
+          주세요.
         </FormNotice>
       ) : null}
       <div className="overflow-x-auto rounded-control border border-line">
@@ -473,7 +523,7 @@ function useSheetChanging(batchId: number): boolean {
   return useIsMutating({ predicate: isSheetChangeOf(batchId) }) > 0;
 }
 
-export function MappingPanel({ batchId, version, isLocked }: Props) {
+export function MappingPanel({ batchId, version, isLocked, beforeSave }: Props) {
   const query = useMappingSuggestion(batchId, true);
   const ownSheetVersion = useOwnSheetChangeVersion(batchId);
   // 패널이 열릴 때 이미 캐시에 있던 값(업로드 응답 등)은 이 화면의 시트 변경이 아니므로 기다리는 기준으로 쓰지 않는다.
@@ -607,6 +657,7 @@ export function MappingPanel({ batchId, version, isLocked }: Props) {
                   batchId={batchId}
                   version={version}
                   isLocked={isLocked || sheetChanging}
+                  beforeSave={beforeSave}
                   initial={initial}
                   baseVersion={sheetChanged ? ownSheetVersion : initial.batch.version}
                   sourceSystem={sourceSystem}

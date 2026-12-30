@@ -152,11 +152,13 @@ export function PreservationSummary({
   preservation,
   completeness,
   counts,
+  isContract = false,
   mode,
 }: {
   preservation: (Preservation & { skippedRows?: number | null }) | null | undefined;
   completeness: string | null | undefined;
   counts?: Counts | null;
+  isContract?: boolean;
   mode: "preview" | "result";
 }) {
   const columns = preservation?.columns ?? [];
@@ -201,8 +203,8 @@ export function PreservationSummary({
       {columns.length > 0 ? (
         <>
           <p className="text-caption text-ink-2">
-            원본 열별 가져오기 현황입니다. 추가 정보로 보존한 열은 원본 열 이름과 함께 고객·매물
-            상세의 메모에서 볼 수 있습니다.
+            원본 열별 가져오기 현황입니다. 추가 정보로 보존한 열은 원본 열 이름과 함께{" "}
+            {isContract ? "계약" : "고객·매물"} 상세의 메모에서 볼 수 있습니다.
           </p>
           <ul className="flex flex-col gap-1 text-caption text-ink">
             {columns.map((column) => {

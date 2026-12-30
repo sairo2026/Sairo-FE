@@ -12,11 +12,18 @@ import { Checkbox } from "@/shared/components/ui/select-field";
 import { ConfirmDialog } from "@/shared/components/ui/modal";
 import { ApiError } from "@/shared/api/api-error";
 import { executeImport } from "../api/migration.api";
-import type { ImportPreview, PreviewRow } from "../api/wire";
+import type { ImportPreview, Preservation, PreviewRow } from "../api/wire";
 import { StatusBadge } from "@/shared/components/feedback/page-parts";
-import { migrationKeys, useImportPreview } from "../hooks/migration-queries";
+import {
+  migrationKeys,
+  useExcludedColumns,
+  useImportBatches,
+  useImportPreview,
+} from "../hooks/migration-queries";
 import { useImportExecutionOptions } from "./import-execution-options";
-import { DUPLICATE_JUDGEMENT, targetFieldLabel } from "../model/labels";
+import { previewValue, rowCodeGuide } from "../model/contract-import";
+import { DUPLICATE_JUDGEMENT, ENTITY_TYPE_LABEL, targetFieldLabel } from "../model/labels";
+import { EXCLUDE_REASON_LABEL } from "../model/mapping-model";
 import { IMPORT_COPY, describeExecutionError, isOutcomeUncertain } from "../model/messages";
 import { useUncertainLock } from "../hooks/use-uncertain-lock";
 import { previewNewCount } from "../model/preview-counts";
@@ -42,10 +49,51 @@ function ValueList({
       {entries.map(([key, value]) => (
         <div key={key} className="flex gap-2">
           <dt className="text-muted">{isTargetField ? targetFieldLabel(key) : key}</dt>
-          <dd className="text-ink">{value === null ? "(비어 있음)" : String(value)}</dd>
+          <dd className="text-ink">
+            {value === null
+              ? "(비어 있음)"
+              : isTargetField
+                ? previewValue(key, value)
+                : String(value)}
+          </dd>
         </div>
       ))}
     </dl>
+  );
+}
+
+/** 계약이 이어질 매물과 고객. 이어지지 않은 항목은 확인 칸이 이유를 알린다. */
+function RelationList({ matches }: { matches: NonNullable<PreviewRow["relationMatches"]> }) {
+  const linked = matches.filter((match) => match.targetId !== null);
+  if (linked.length === 0) return <>없음</>;
+  return (
+    <ul className="flex flex-col gap-1">
+      {linked.map((match) => (
+        <li key={`${match.sourceField}-${match.targetType}-${match.targetId}`}>
+          {ENTITY_TYPE_LABEL[match.targetType] ?? "자료"} {match.targetId}번
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** 값이 있는데 옮기지 않는 열. 실행하면 되돌려 넣을 수 없으므로 실행 전에 열 이름과 이유를 알린다. */
+function ExcludedColumns({ columns }: { columns: NonNullable<Preservation["columns"]> }) {
+  return (
+    <FormNotice>
+      <span className="block">
+        값이 있지만 사이로에 남지 않는 열이 있습니다. 필요한 열이면 위의 열 연결을 바꾼 뒤 실행해
+        주세요. 민감한 정보로 보이는 열은 남길 수 없습니다.
+      </span>
+      {columns.map(({ sourceColumn, nonEmptyRows, excludedReason }) => {
+        const reason = EXCLUDE_REASON_LABEL[excludedReason as keyof typeof EXCLUDE_REASON_LABEL];
+        return (
+          <span key={sourceColumn} className="block break-all">
+            {sourceColumn} · 값이 있는 {nonEmptyRows}행{reason ? ` · ${reason}` : ""}
+          </span>
+        );
+      })}
+    </FormNotice>
   );
 }
 
@@ -102,7 +150,17 @@ function PreviewBody({
   onExecutionError: (error: string | undefined) => void;
 }) {
   const queryClient = useQueryClient();
-  const execution = useImportExecutionOptions(batchId, targetType === "PROPERTY", false, !isLocked);
+  const isContract = targetType === "CONTRACT";
+  const execution = useImportExecutionOptions(
+    batchId,
+    targetType === "PROPERTY",
+    false,
+    !isLocked,
+    isContract,
+  );
+  const tellsExcluded = useImportBatches().data?.sessions === true;
+  const excluded = useExcludedColumns(batchId, version, tellsExcluded);
+  const excludedColumns = excluded.data ?? [];
   const [confirmedPreview, setConfirmedPreview] = useState<{
     version: number;
     page: number;
@@ -157,6 +215,8 @@ function PreviewBody({
   const canExecute =
     !isLocked &&
     !isRefreshing &&
+    // 옮기지 않는 열을 알리기 전에 실행하지 않게 한다.
+    !(tellsExcluded && excluded.isPending) &&
     execution.canRun &&
     !hasNothingToImport &&
     !isHeldByEarlierRequest;
@@ -179,8 +239,26 @@ function PreviewBody({
       <PreservationSummary
         preservation={data.preservation}
         completeness={data.completeness}
+        isContract={isContract}
         mode="preview"
       />
+      {excludedColumns.length > 0 ? <ExcludedColumns columns={excludedColumns} /> : null}
+      {excluded.isError ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <FormNotice>
+            값이 있는데 옮기지 않는 열이 있는지 확인하지 못했습니다. 다시 확인하거나 위의 열
+            연결에서 &apos;제외&apos;로 둔 열을 살펴봐 주세요.
+          </FormNotice>
+          <Button
+            size="sm"
+            variant="outlined"
+            isLoading={excluded.isFetching}
+            onClick={() => void excluded.refetch()}
+          >
+            다시 확인
+          </Button>
+        </div>
+      ) : null}
       {data.summary.errorRowCount > 0 ? (
         <p role="note" className="text-caption text-ink">
           {IMPORT_COPY.errorRowNotice}
@@ -248,6 +326,16 @@ function PreviewBody({
               );
             },
           },
+          ...(isContract
+            ? [
+                {
+                  key: "relations",
+                  header: "이을 자료",
+                  widthClass: "min-w-[8rem]",
+                  render: (row: PreviewRow) => <RelationList matches={row.relationMatches ?? []} />,
+                },
+              ]
+            : []),
           {
             key: "warnings",
             header: "확인",
@@ -266,6 +354,16 @@ function PreviewBody({
                       }
                     >
                       [{warning.severity === "ERROR" ? "오류" : "경고"}] {warning.message}
+                      {rowCodeGuide(warning.code, warning.field) ? (
+                        <span className="block font-normal text-ink-2">
+                          {rowCodeGuide(warning.code, warning.field)}
+                        </span>
+                      ) : null}
+                      {warning.suggestedValue ? (
+                        <span className="block font-normal text-ink-2">
+                          {IMPORT_COPY.suggestedLater(warning.suggestedValue)}
+                        </span>
+                      ) : null}
                     </li>
                   ))}
                 </ul>
@@ -296,12 +394,17 @@ function PreviewBody({
       <ConfirmDialog
         isOpen={confirmedPreview !== null && canExecute}
         title="가져오기를 실행하시겠습니까?"
-        message={IMPORT_COPY.executeConfirm(
-          newCount,
-          data.summary.errorRowCount,
-          data.summary.duplicateCount,
-          execution.hasMonthlyLimit,
-        )}
+        message={[
+          IMPORT_COPY.executeConfirm(
+            newCount,
+            data.summary.errorRowCount,
+            data.summary.duplicateCount,
+            execution.hasMonthlyLimit,
+          ),
+          ...(excludedColumns.length > 0
+            ? [`값이 있는 열 ${excludedColumns.length}개는 옮기지 않습니다.`]
+            : []),
+        ].join(" ")}
         confirmLabel="실행"
         isPending={mutation.isPending}
         guardConfirm
