@@ -5,6 +5,11 @@ type Labeled = { label: string; tone: BadgeTone };
 
 export const IMPORT_MAX_FILE_BYTES = UPLOAD_MAX_BYTES;
 export const IMPORT_UPLOAD_RECEIPT_WINDOW_MS = 24 * 60 * 60 * 1000;
+export function extensionOf(name: string): string {
+  const dot = name.lastIndexOf(".");
+  return dot < 0 ? "" : name.slice(dot + 1).toLowerCase();
+}
+
 export const IMPORT_ACCEPTED_EXTENSIONS = [".xls", ".xlsx", ".csv"] as const;
 
 export const TARGET_TYPES: ReadonlyArray<{ value: string; label: string }> = [

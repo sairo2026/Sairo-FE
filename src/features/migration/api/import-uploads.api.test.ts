@@ -111,6 +111,27 @@ describe("큰 파일 조각 올리기", () => {
     expect(calls.some(({ path }) => path.endsWith("/complete"))).toBe(false);
   });
 
+  it.each([undefined, 31])(
+    "확장자가 바뀐 접수에는 전송이나 완료 요청을 하지 않는다 %s",
+    async (uploadId) => {
+      reply = () => Response.json(upload({ fileName: "원본.XLS", receivedParts: [0, 1, 2] }));
+      await expect(send({ uploadId })).rejects.toBeInstanceOf(ApiContractError);
+      expect(calls).toHaveLength(1);
+    },
+  );
+
+  it("같은 형식이면 이름 변경과 대소문자 차이는 허용하되 완료 응답의 형식 변경은 거절한다", async () => {
+    reply = ({ path }) =>
+      Response.json(
+        upload({
+          fileName: path.endsWith("/complete") ? "자료.xls" : "자료.CSV",
+          receivedParts: [0, 1, 2],
+        }),
+      );
+    await expect(send()).rejects.toBeInstanceOf(ApiContractError);
+    expect(calls).toHaveLength(2);
+  });
+
   it("완료 응답에서 다른 묶음으로 바뀌면 저장하지 않는다", async () => {
     reply = ({ path }) =>
       Response.json(
