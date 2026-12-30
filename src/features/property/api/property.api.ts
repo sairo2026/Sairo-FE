@@ -33,6 +33,7 @@ import type {
 import { apiFetch } from "@/shared/api/client";
 import { buildSliceBody, SliceMoveFieldsSchema } from "@/shared/api/slice";
 import { z } from "zod";
+import { CoverPhotoSchema } from "./cover-photo";
 
 export type PropertyListParams = {
   keyword?: string;
@@ -68,11 +69,34 @@ export type PropertyCountParams = Omit<
   "page" | "size" | "sort" | "cursor" | "edge"
 >;
 
-const PropertySliceSchema = PropertyListResponseSchema.pick({
-  items: true,
-  page: true,
-  size: true,
-}).extend({ hasNext: z.boolean(), ...SliceMoveFieldsSchema.shape });
+/** 따로 적어 두는 건물명. 값이 undefined면 이 항목을 모르는 서버이므로 보내지 않는다. */
+const BuildingNameSchema = z.string().nullish().catch(undefined);
+type BuildingNameRequest = { buildingName?: string | null };
+
+const PropertyDetailSchema = PropertyDetailResponseSchema.extend({
+  buildingName: BuildingNameSchema,
+});
+export type PropertyDetail = z.infer<typeof PropertyDetailSchema>;
+
+const OptionalAreaSchema = z.number().nullish().catch(undefined);
+
+/** 면적, 대표 사진, 건물명은 이 항목을 보내지 않는 서버에서도 목록이 열리도록 선택 값으로 읽는다. */
+const PropertyListItemSchema = PropertyListResponseSchema.shape.items.element.extend({
+  exclusiveAreaSqm: OptionalAreaSchema,
+  commonAreaSqm: OptionalAreaSchema,
+  supplyAreaSqm: OptionalAreaSchema,
+  landAreaSqm: OptionalAreaSchema,
+  grossFloorAreaSqm: OptionalAreaSchema,
+  coverPhoto: CoverPhotoSchema.nullish().catch(undefined),
+  buildingName: BuildingNameSchema,
+});
+export type PropertyListItem = z.infer<typeof PropertyListItemSchema>;
+
+const PropertySliceSchema = PropertyListResponseSchema.pick({ page: true, size: true }).extend({
+  items: z.array(PropertyListItemSchema),
+  hasNext: z.boolean(),
+  ...SliceMoveFieldsSchema.shape,
+});
 const PropertyCountSchema = z.object({
   totalElements: z.number().int().nonnegative(),
   // 상한(limit)을 보냈고 실제 일치가 상한을 넘으면 totalElements는 상한값이고 capped가 true다.
@@ -120,7 +144,10 @@ export function checkDuplicateProperty(address: string, addressDetail: string) {
   });
 }
 
-export function createProperty(request: PropertyCreateRequest, idempotencyKey?: string) {
+export function createProperty(
+  request: PropertyCreateRequest & BuildingNameRequest,
+  idempotencyKey?: string,
+) {
   return apiFetch("/api/properties", {
     method: "POST",
     body: request,
@@ -130,12 +157,12 @@ export function createProperty(request: PropertyCreateRequest, idempotencyKey?: 
 }
 
 export function fetchProperty(propertyId: number) {
-  return apiFetch(`/api/properties/${propertyId}`, { schema: PropertyDetailResponseSchema });
+  return apiFetch(`/api/properties/${propertyId}`, { schema: PropertyDetailSchema });
 }
 
 export function updateProperty(
   propertyId: number,
-  request: PropertyUpdateRequest,
+  request: PropertyUpdateRequest & BuildingNameRequest,
   version: number,
 ) {
   return apiFetch(`/api/properties/${propertyId}`, {
@@ -227,6 +254,21 @@ export function updatePhoto(
     headers: ifMatch(version),
     body: request,
     schema: PropertyPhotoUpdateResponseSchema,
+  });
+}
+
+const CoverPhotoChangeSchema = z.object({
+  photos: z.array(z.object({ photoId: z.number(), sortOrder: z.number() })),
+  version: z.number(),
+});
+
+/** 고른 사진을 맨 앞으로 옮긴다. 이미 맨 앞이면 버전도 그대로라서, 응답을 잃은 뒤 다시 보내도 안전하다. */
+export function setCoverPhoto(propertyId: number, photoId: number, version: number) {
+  return apiFetch(`/api/properties/${propertyId}/cover-photo`, {
+    method: "PUT",
+    headers: ifMatch(version),
+    body: { photoId },
+    schema: CoverPhotoChangeSchema,
   });
 }
 

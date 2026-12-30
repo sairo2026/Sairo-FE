@@ -175,6 +175,68 @@ describe("매물 상세", () => {
     expect(screen.getByText(/이수요 · 방문 완료/)).not.toBeNull();
     expect(screen.getByText(/전세 · 체결/)).not.toBeNull();
   });
+
+  describe("소유자·점유자 연락처", () => {
+    const owner = {
+      linkId: 1,
+      customerId: 303,
+      customerName: "박법인",
+      role: "OWNER" as const,
+      startDate: "2024-01-01",
+      endDate: null,
+    };
+
+    function countCustomerReads() {
+      const read = vi.fn();
+      server.use(
+        http.get("/api/customers/:customerId", ({ params }) => {
+          read(params.customerId);
+          return undefined;
+        }),
+      );
+      return read;
+    }
+
+    it("중개사가 누를 때만 고객 상세를 읽어 번호와 전화·복사 단추를 보여준다", async () => {
+      withProperty({ propertyId: 501, name: "연락처 매물", ownerOccupants: [owner] });
+      const read = countCustomerReads();
+      const user = userEvent.setup();
+      renderOffice(<PropertyDetailScreen propertyId={501} />, { role: "AGENT" });
+      await user.click(await screen.findByRole("tab", { name: "소유·점유·이력" }));
+      expect(read).not.toHaveBeenCalled();
+      await user.click(screen.getByRole("button", { name: "박법인님 연락처 보기" }));
+      expect(await screen.findByText("02-123-4567")).not.toBeNull();
+      expect(screen.getByRole("link", { name: "박법인님께 전화" }).getAttribute("href")).toBe(
+        "tel:021234567",
+      );
+      expect(screen.getByRole("button", { name: "박법인님 번호 복사" })).not.toBeNull();
+      expect(read).toHaveBeenCalledTimes(1);
+    });
+
+    it("중개보조원에게는 연락처 단추를 보이지 않는다", async () => {
+      withProperty({ propertyId: 501, name: "연락처 매물", ownerOccupants: [owner] });
+      const user = userEvent.setup();
+      renderOffice(<PropertyDetailScreen propertyId={501} />, { role: "DEPUTY" });
+      await user.click(await screen.findByRole("tab", { name: "소유·점유·이력" }));
+      expect(screen.getByRole("link", { name: "박법인" })).not.toBeNull();
+      expect(screen.queryByRole("button", { name: /연락처 보기/ })).toBeNull();
+    });
+
+    it("연락처를 읽지 못하면 알리고 다시 누르면 다시 읽는다", async () => {
+      withProperty({ propertyId: 501, name: "연락처 매물", ownerOccupants: [owner] });
+      server.use(
+        http.get("/api/customers/:customerId", () => mockErrors.forbidden(), { once: true }),
+      );
+      const user = userEvent.setup();
+      renderOffice(<PropertyDetailScreen propertyId={501} />, { role: "AGENT" });
+      await user.click(await screen.findByRole("tab", { name: "소유·점유·이력" }));
+      const button = screen.getByRole("button", { name: "박법인님 연락처 보기" });
+      await user.click(button);
+      expect(await screen.findByRole("alert")).not.toBeNull();
+      await user.click(button);
+      expect(await screen.findByText("02-123-4567")).not.toBeNull();
+    });
+  });
 });
 
 describe("매물 연결 계약 상태", () => {

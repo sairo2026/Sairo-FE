@@ -4,12 +4,20 @@ import { toOpsRoles } from "@/features/ops/model/roles";
 import type { AuthContextResponse } from "@/lib/api/contracts/common.schema";
 import { handlers, launchAvailabilityFixture } from "./handlers";
 import { setMockPhoneVerificationRequired } from "./handlers/account";
+import { setMockBulkJobsEnabled } from "./handlers/bulk-jobs";
 import { MOCK_ACTIVE_CONTEXT, setMockAuthContext } from "./handlers/auth";
 import { legalReviewHandlers } from "./handlers/legal-review";
 import { setMockOfficeState } from "./handlers/office";
 import { setMockOperatorRepresentative } from "./handlers/ops-operators";
 import { setMockOperatorRoles, setMockTrustedDevices } from "./handlers/ops-session";
-import { buildMockProperty, getMockPropertyState, setMockPropertyState } from "./handlers/property";
+import { setMockWorkFeatures } from "./handlers/work-features";
+import {
+  buildMockProperty,
+  getMockPropertyState,
+  setMockPropertyGroupsEnabled,
+  setMockPropertyState,
+} from "./handlers/property";
+import { mockBuildingProperties } from "./handlers/property-buildings";
 import { buildMockTask, setMockWorkState } from "./handlers/work";
 
 const ROLE_STORAGE_KEY = "sairo-mock-office-role";
@@ -17,6 +25,7 @@ const OPS_ROLES_STORAGE_KEY = "sairo-mock-ops-roles";
 const TRUSTED_DEVICE_STORAGE_KEY = "sairo-mock-trusted-device";
 const WORK_SHARING_STORAGE_KEY = "sairo-mock-work-sharing";
 const BULK_PROPERTIES_STORAGE_KEY = "sairo-mock-bulk-properties";
+const BUILDING_PROPERTIES_STORAGE_KEY = "sairo-mock-building-properties";
 
 /** 접근 상태를 점검할 때 쓰는 모의 역할. 저장소 값 하나로 접근 상태와 역할을 함께 정한다. */
 const ACCESS_STATE_ROLES: Record<string, Partial<AuthContextResponse>> = {
@@ -128,6 +137,33 @@ function applyStoredBulkProperties(): void {
   }
 }
 
+/** 건물 묶음과 대표 사진을 점검할 때 쓴다. 값이 `enabled`이면 같은 건물의 호실 세 건을 더한다. */
+function applyStoredBuildingProperties(): void {
+  try {
+    if (window.localStorage.getItem(BUILDING_PROPERTIES_STORAGE_KEY) !== "enabled") return;
+    setMockPropertyState({
+      properties: [...getMockPropertyState().properties, ...mockBuildingProperties()],
+    });
+  } catch {
+    return;
+  }
+}
+
+/** 값이 없으면 기능 묶음이 배포된 서버처럼 답한다. none은 이전 서버(404), 그 밖은 켤 기능 이름을 쉼표로 이은 목록이다. */
+function applyStoredWorkFeatures(): void {
+  try {
+    const stored = window.localStorage.getItem("sairo-mock-work-features");
+    if (stored === null) return;
+    setMockWorkFeatures(
+      stored === "none"
+        ? null
+        : Object.fromEntries(stored.split(",").map((name) => [name.trim(), true])),
+    );
+  } catch {
+    return;
+  }
+}
+
 /** 화면 대조용 캡처에서만 쓴다. 휴대폰 인증을 요구하는 가입 화면을 열 때 저장소 값으로 켠다. */
 function applyStoredPhoneVerification(): void {
   try {
@@ -176,10 +212,14 @@ function workSharingHandlersForCheck() {
   }
 }
 
+setMockBulkJobsEnabled(true);
+setMockPropertyGroupsEnabled(true);
 applyStoredRole();
 applyStoredOpsRoles();
 applyStoredTrustedDevice();
 applyStoredBulkProperties();
+applyStoredBuildingProperties();
+applyStoredWorkFeatures();
 applyStoredPhoneVerification();
 
 export const worker = setupWorker(

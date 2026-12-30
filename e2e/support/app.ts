@@ -48,6 +48,16 @@ export async function useMockBulkProperties(page: Page, count: number): Promise<
   ] as const);
 }
 
+export const MOCK_BUILDING_PROPERTIES_STORAGE_KEY = "sairo-mock-building-properties";
+
+/** 모의 서버에 같은 건물의 호실 세 건을 더한다. 첫 화면이 열리기 전에 적용한다. */
+export async function useMockBuildingProperties(page: Page): Promise<void> {
+  await page.addInitScript(
+    (key) => window.localStorage.setItem(key, "enabled"),
+    MOCK_BUILDING_PROPERTIES_STORAGE_KEY,
+  );
+}
+
 export const MOCK_WORK_SHARING_STORAGE_KEY = "sairo-mock-work-sharing";
 
 /** 모의 서버가 공유 업무 기능을 제공하게 하고, 대표가 만든 공유 업무 하나를 둔다. 첫 화면이 열리기 전에 적용한다. */
@@ -58,6 +68,11 @@ export async function useMockWorkSharing(page: Page, role: "OWNER" | "AGENT"): P
     },
     { keys: [MOCK_ROLE_STORAGE_KEY, MOCK_WORK_SHARING_STORAGE_KEY], value: role },
   );
+}
+
+/** 주소의 조건 이름과 값을 사람이 읽는 글자로 풀어 돌려준다. 공백을 뜻하는 `+`도 공백으로 푼다. */
+export function urlSearchText(page: Page): string {
+  return [...new URL(page.url()).searchParams].flat().join("\n");
 }
 
 export const MOCK_ROLE_STORAGE_KEY = "sairo-mock-office-role";
@@ -82,4 +97,17 @@ export async function settle(page: Page): Promise<void> {
     })
     .catch(() => undefined);
   await page.waitForTimeout(300);
+}
+
+export const MOCK_WORK_FEATURES_STORAGE_KEY = "sairo-mock-work-features";
+
+/** 모의 서버가 고른 업무 기능만 제공하게 한다. null이면 기능 묶음이 없는 이전 서버처럼 404로 답한다. */
+export async function useMockWorkFeatures(
+  page: Page,
+  features: readonly string[] | null,
+): Promise<void> {
+  await page.addInitScript(([key, value]) => window.localStorage.setItem(key, value), [
+    MOCK_WORK_FEATURES_STORAGE_KEY,
+    features === null ? "none" : features.join(","),
+  ] as const);
 }

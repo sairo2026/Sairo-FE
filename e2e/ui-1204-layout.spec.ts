@@ -82,7 +82,10 @@ test("입력창과 검색창의 안쪽 위를 눌러도 바로 입력할 수 있
     { path: "/properties/new", control: page.getByRole("textbox", { name: /^매물명/ }) },
     {
       path: "/properties",
-      control: page.getByPlaceholder("매물명, 주소 또는 연결 고객명을 입력해 주세요."),
+      // 건물명으로 찾을 수 있는 서버에서는 안내 문구에 건물명이 더 들어간다.
+      control: page.getByPlaceholder(
+        /^매물명, 주소(?:, 건물명)? 또는 연결 고객명을 입력해 주세요\.$/,
+      ),
     },
     { path: "/contracts", control: page.getByPlaceholder("당사자 이름") },
   ];

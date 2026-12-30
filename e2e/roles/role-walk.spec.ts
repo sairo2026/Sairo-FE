@@ -372,7 +372,7 @@ const DETAIL_WALKS: ReadonlyArray<{
 }> = [
   {
     list: "/properties",
-    subs: ["", "/edit", "/cross-office", "/access-approvals"],
+    subs: ["", "/edit", "/building", "/cross-office", "/access-approvals"],
     roles: ["OWNER", "AGENT"],
   },
   { list: "/customers", subs: ["", "/edit"], roles: ["OWNER", "AGENT"] },
