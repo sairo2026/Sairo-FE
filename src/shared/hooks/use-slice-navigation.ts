@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { SliceNavigationController, initialSliceNav } from "@/shared/lib/slice-navigation";
-import type { SliceNavSnapshot, SliceObservation } from "@/shared/lib/slice-navigation";
+import type { SliceNavSnapshot, SliceObservation, SlicePlace } from "@/shared/lib/slice-navigation";
 
 export type SliceNavigation = {
   nav: SliceNavSnapshot;
@@ -18,9 +18,14 @@ export type SliceNavigation = {
 /**
  * 목록의 쪽 이동 상태. key에는 정렬·필터·검색어·보관 여부처럼 결과를 바꾸는 조건을 모두 넣는다.
  * key나 쪽 크기가 바뀌면 이전 cursor를 쓰지 않고 바로 처음 쪽으로 돌아간다.
+ * restored는 뒤로 가기로 돌아왔을 때 처음 열 위치이며 화면을 처음 그릴 때만 쓴다.
  */
-export function useSliceNavigation(key: string, size: number): SliceNavigation {
-  const [controller] = useState(() => new SliceNavigationController(key, size));
+export function useSliceNavigation(
+  key: string,
+  size: number,
+  restored?: SlicePlace,
+): SliceNavigation {
+  const [controller] = useState(() => new SliceNavigationController(key, size, restored));
   useEffect(() => {
     controller.configure(key, size);
   }, [controller, key, size]);
