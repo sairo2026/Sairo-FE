@@ -40,6 +40,7 @@ beforeEach(() => {
   bodies = [];
   visitTestUrl("/customers");
   stopTracking = trackHistoryReplace();
+  confirmSessionPrincipalInTab("member", { userId: 7, officeId: 12 });
   server.use(
     http.post("/api/customers/slice", async ({ request }) => {
       const body = (await request.json()) as Body;
@@ -110,7 +111,6 @@ describe("고객 목록 뒤로 가기", () => {
 
   it("다른 계정으로 로그인해 돌아오면 이전 계정의 역할 조건과 쪽으로 조회하지 않는다", async () => {
     const user = userEvent.setup();
-    confirmSessionPrincipalInTab("member", { userId: 7, officeId: 12 });
     renderOffice(<CustomerListRoute />, { role: "AGENT" });
     await screen.findByRole("link", { name: "합성고객" });
     await user.selectOptions(screen.getByLabelText("역할"), "OWNER");
@@ -127,6 +127,36 @@ describe("고객 목록 뒤로 가기", () => {
     await screen.findByRole("link", { name: "합성고객" });
     expect(bodies).toEqual([{ criteria: {}, size: 25, page: 0 }]);
     expect(screen.getByLabelText("역할")).toHaveProperty("value", "");
+    expect(window.location.search).toBe("");
+  });
+
+  it("계정을 확인하지 못해도 조건과 쪽은 바꿀 수 있고, 상세에 갔다 오면 처음 상태로 연다", async () => {
+    resetConfirmedSessionPrincipalsForTest();
+    const user = userEvent.setup();
+    renderOffice(<CustomerListRoute />, { role: "AGENT" });
+    await screen.findByRole("link", { name: "합성고객" });
+    await user.selectOptions(screen.getByLabelText("역할"), "OWNER");
+    await waitFor(() => expect(bodies.at(-1)?.criteria.role).toBe("OWNER"));
+    await user.type(screen.getByRole("searchbox"), "김수");
+    await waitFor(() =>
+      expect(bodies.at(-1)?.criteria).toMatchObject({ keyword: "김수", role: "OWNER" }),
+    );
+    await screen.findByRole("link", { name: "합성고객" });
+    await user.click(screen.getByRole("button", { name: "다음" }));
+    await waitFor(() =>
+      expect(bodies.at(-1)).toMatchObject({
+        criteria: { keyword: "김수", role: "OWNER" },
+        page: 1,
+      }),
+    );
+    expect(screen.getByRole("searchbox")).toHaveProperty("value", "김수");
+    expect(new URLSearchParams(window.location.search).get("page")).toBe("2");
+
+    cleanup();
+    bodies = [];
+    renderOffice(<CustomerListRoute />, { role: "AGENT" });
+    await screen.findByRole("link", { name: "합성고객" });
+    expect(bodies).toEqual([{ criteria: {}, size: 25, page: 0 }]);
     expect(window.location.search).toBe("");
   });
 
