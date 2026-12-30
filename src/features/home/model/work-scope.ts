@@ -15,22 +15,55 @@ export const VIEW_FILTERS: ReadonlyArray<{ key: WorkView | ""; label: string }> 
   { key: "SHARED", label: "공유 업무" },
 ];
 
-/** 다른 화면(업무 현황)에서 업무 목록을 열 때 주소로 받는 조건. 구성원 번호와 구분만 받고 이름은 받지 않는다. */
-export type TaskListPreset = { assignee: string; view: WorkView | ""; participant: string };
+/** 담당자·참여자 조건에서 '나'를 뜻하는 값. 그 밖에는 구성원 번호이고 빈 값은 전체다. */
+export const MINE = "me";
 
-type QueryValue = string | string[] | undefined;
+/** 뒤로 가기로 되살리는 업무 목록 상태. 업무 현황에서 넘어올 때도 같은 주소 항목을 쓴다. */
+export type TaskListState = {
+  status: string;
+  view: string;
+  assignee: string;
+  participant: string;
+  keyword: string;
+  size: number;
+  page: number;
+};
 
-function memberIdOf(value: QueryValue): string {
-  return typeof value === "string" && /^[1-9]\d{0,15}$/.test(value) ? value : "";
+export const TASK_LIST_DEFAULTS: TaskListState = {
+  status: "TODO",
+  view: "",
+  assignee: "",
+  participant: "",
+  keyword: "",
+  size: 25,
+  page: 1,
+};
+
+/** 뒤로 가기로 되살리는 공유받은 고객 목록 상태. */
+export type SharedCustomersState = {
+  sharedWith: string;
+  manager: string;
+  keyword: string;
+  size: number;
+  page: number;
+};
+
+export const SHARED_CUSTOMERS_DEFAULTS: SharedCustomersState = {
+  sharedWith: MINE,
+  manager: "",
+  keyword: "",
+  size: 25,
+  page: 1,
+};
+
+/** 주소에서 온 구성원 조건을 확인한다. 번호나 '나'가 아니면 전체로 본다. */
+export function readMemberFilter(value: string): string {
+  return value === MINE || /^[1-9]\d{0,15}$/.test(value) ? value : "";
 }
 
-export function parseTaskListPreset(query: Record<string, QueryValue>): TaskListPreset {
-  const view = WORK_VIEWS.find((item) => item === query.view) ?? "";
-  return {
-    assignee: memberIdOf(query.assignee),
-    view,
-    participant: view === "SHARED" ? memberIdOf(query.participant) : "",
-  };
+/** 주소에서 온 업무 구분을 확인한다. 서버가 모르는 값이면 전체로 본다. */
+export function readWorkView(value: string): WorkView | "" {
+  return WORK_VIEWS.find((item) => item === value) ?? "";
 }
 
 export function memberTasksHref(membershipId: number): string {

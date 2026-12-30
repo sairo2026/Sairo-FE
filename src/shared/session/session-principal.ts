@@ -63,7 +63,6 @@ export function rememberSessionPrincipal(
 
 // 이 탭이 세션 조회로 직접 확인한 주체. 브라우저 전체가 공유하는 저장소와 달리 다른 탭의 로그인에 영향을 받지 않는다.
 const confirmedInTab: Partial<Record<SessionScope, SessionPrincipal>> = {};
-
 /** 이 탭이 세션 조회로 확인한 주체를 기억한다. */
 export function confirmSessionPrincipalInTab(
   scope: SessionScope,

@@ -1,5 +1,6 @@
 "use client";
 
+import { WorkHistory } from "@/shared/components/work-history";
 import { WorkShares } from "@/shared/components/work-shares";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { PhotoPreview } from "./photo-preview";
@@ -592,6 +593,7 @@ function DetailBody({ property }: { property: PropertyDetailResponse }) {
           disabled={!permission.canManage}
         />
       ) : null}
+      {!isDraft ? <WorkHistory targetType="PROPERTY" targetId={property.propertyId} /> : null}
       {isDraft && !isArchived ? (
         <p className="text-caption text-ink-2">
           활성 등록을 마치면 방문 조율을 시작할 수 있습니다.

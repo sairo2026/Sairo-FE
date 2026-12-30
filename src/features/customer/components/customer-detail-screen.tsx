@@ -1,5 +1,6 @@
 "use client";
 
+import { WorkHistory } from "@/shared/components/work-history";
 import { WorkShares } from "@/shared/components/work-shares";
 import { useCustomerIntake } from "@/shared/components/feedback/launch-availability";
 
@@ -335,6 +336,8 @@ function DetailBody({ customer }: { customer: CustomerDetail }) {
   }
   const hasTimeline = useWorkFeature("customerTimeline").status === "on";
   const hasInquiries = useWorkFeature("inquiryStatus").status === "on";
+  // 고객 통합 이력을 제공하는 서버에서는 그 안에 담당 변경이 함께 있어 따로 두지 않는다.
+  const hasOwnHistory = useWorkFeature("customerTimeline").status === "off";
 
   const restoreMutation = useMutation({
     mutationFn: () => restoreCustomer(customer.customerId),
@@ -421,6 +424,7 @@ function DetailBody({ customer }: { customer: CustomerDetail }) {
           disabled={!canEdit || !permission.canManage}
         />
       ) : null}
+      {hasOwnHistory ? <WorkHistory targetType="CUSTOMER" targetId={customer.customerId} /> : null}
       <Card>
         <Tabs
           label="고객 상세"

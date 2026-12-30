@@ -38,6 +38,8 @@ const BUSINESS_ROUTE_ROLES: ReadonlyArray<readonly [string, readonly OfficeRole[
   ["/contracts", ["OWNER", "AGENT"]],
   ["/settlements", ["OWNER", "AGENT"]],
   ["/quick-records", ["OWNER", "AGENT"]],
+  ["/tasks/open", ["OWNER", "AGENT"]],
+  ["/members/delegations", ["OWNER"]],
 ];
 
 function matchesPrefix(pathname: string, prefix: string): boolean {

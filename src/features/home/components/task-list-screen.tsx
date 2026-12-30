@@ -6,10 +6,11 @@ import type { TaskWithScope } from "@/lib/api/contracts/work-sharing.schema";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { Chip } from "@/shared/components/ui/chip";
-import { DataTable } from "@/shared/components/ui/data-table";
+import { DataTable, readPageSize } from "@/shared/components/ui/data-table";
 import type { PageSize } from "@/shared/components/ui/data-table";
 import { ConfirmDialog } from "@/shared/components/ui/modal";
 import { PageHeader } from "@/shared/components/ui/page-header";
+import { SecondaryLink } from "@/shared/components/ui/secondary-link";
 import { SearchField } from "@/shared/components/ui/search-field";
 import { formatSeoulDate } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
@@ -21,7 +22,7 @@ import { isFreshQuery } from "@/shared/lib/query-fresh";
 import { settleFocus } from "@/shared/lib/settle-focus";
 import { useApprovedMembers } from "@/shared/session/assignable-members";
 import { useMyMembership, useTasks } from "../hooks/home-queries";
-import { useSearchKeyword } from "../hooks/use-search-keyword";
+import { useOpenTaskActions } from "../hooks/use-open-tasks";
 import { useWorkActions } from "../hooks/use-work-actions";
 import {
   TASK_SOURCE_LABEL,
@@ -30,24 +31,28 @@ import {
   taskContractHref,
 } from "../model/labels";
 import { describeWorkError } from "../model/messages";
+import { OPEN_TASKS_PATH } from "../model/open-task";
+import type { OpenTaskAction, OpenTaskTarget } from "../model/open-task";
 import { judgeTaskReload } from "../model/task-reload";
 import type { TaskReload } from "../model/task-reload";
-import { VIEW_FILTERS } from "../model/work-scope";
-import type { TaskListPreset, WorkAction, WorkOutcome } from "../model/work-scope";
+import {
+  MINE,
+  TASK_LIST_DEFAULTS,
+  VIEW_FILTERS,
+  readMemberFilter,
+  readWorkView,
+} from "../model/work-scope";
+import type { TaskListState, WorkAction, WorkOutcome } from "../model/work-scope";
 import { SharedTaskDialog } from "./shared-task-dialog";
 import { TaskDialog } from "./task-dialog";
 import type { TaskItem, TaskReassignment } from "./task-dialog";
 import { TaskWorkCell } from "./task-work-cell";
-
-const MINE = "me";
 
 const FILTERS = [
   { key: "TODO", label: "미완료" },
   { key: "DONE", label: "완료" },
   { key: "", label: "전체" },
 ] as const;
-
-const NO_PRESET: TaskListPreset = { assignee: "", view: "", participant: "" };
 
 /** 요청할 구성원 번호. 내 번호를 아직 모르면 waiting이고, 그동안은 조건 없이 목록을 부르지 않는다. */
 function resolveMember(value: string, myId: number | undefined) {
@@ -56,30 +61,38 @@ function resolveMember(value: string, myId: number | undefined) {
   return { id: Number(value), waiting: false };
 }
 
-export function TaskListScreen({ preset = NO_PRESET }: { preset?: TaskListPreset }) {
+export function TaskListScreen({
+  restored = TASK_LIST_DEFAULTS,
+  onStateChange,
+}: {
+  /** 뒤로 가기로 돌아왔거나 다른 화면이 넘긴 조건. 처음 그릴 때만 쓴다. */
+  restored?: TaskListState;
+  onStateChange?: (state: TaskListState) => void;
+}) {
   const { role, isReadOnly } = useOfficeAccess();
-  const [status, setStatus] = useState<string>("TODO");
-  const [page, setPage] = useState(1);
-  const [size, setSize] = useState<PageSize>(25);
+  const [status, setStatus] = useState<string>(
+    () => FILTERS.find((item) => item.key === restored.status)?.key ?? TASK_LIST_DEFAULTS.status,
+  );
+  const [page, setPage] = useState(restored.page);
+  const [size, setSize] = useState<PageSize>(() => readPageSize(restored.size));
   const [selected, setSelected] = useState<TaskItem | null>(null);
   const [creating, setCreating] = useState(false);
   // "" 전체, ME 내 업무, 그 밖에는 구성원 번호다.
-  const [assignee, setAssignee] = useState(preset.assignee);
-  const [view, setView] = useState(preset.view);
+  const [assignee, setAssignee] = useState(() => readMemberFilter(restored.assignee));
+  const [view, setView] = useState(() => readWorkView(restored.view));
   // 공유 업무에서만 쓰는 참여자 조건. 값의 뜻은 담당자와 같다.
-  const [participant, setParticipant] = useState(preset.participant);
-  const search = useSearchKeyword();
-  const { keyword } = search;
-  // 검색어가 바뀌면 이전 결과의 쪽 번호를 쓰지 않고 첫 쪽부터 다시 받는다.
-  const [pagedKeyword, setPagedKeyword] = useState(keyword);
-  if (pagedKeyword !== keyword) {
-    setPagedKeyword(keyword);
-    setPage(1);
-  }
+  const [participant, setParticipant] = useState(() => readMemberFilter(restored.participant));
+  // 검색어에는 고객 이름이나 전화번호가 들어갈 수 있어 주소에는 남기지 않는다.
+  const [draftKeyword, setDraftKeyword] = useState(restored.keyword);
+  const [keyword, setKeyword] = useState(restored.keyword.trim());
+  useEffect(() => {
+    onStateChange?.({ status, view, assignee, participant, keyword, size, page });
+  }, [status, view, assignee, participant, keyword, size, page, onStateChange]);
   const [sharing, setSharing] = useState(false);
   const [confirming, setConfirming] = useState<{ action: WorkAction; row: TaskWithScope } | null>(
     null,
   );
+  const [puttingBack, setPuttingBack] = useState<OpenTaskTarget | null>(null);
   const [notice, setNoticeState] = useState<WorkOutcome>();
   const noticeRef = useRef<HTMLDivElement>(null);
   // 안내는 창이 닫힌 뒤에 포커스를 받는다. 창이 열려 있는 동안 옮기면 닫히며 되돌려져 사라진다.
@@ -139,12 +152,27 @@ export function TaskListScreen({ preset = NO_PRESET }: { preset?: TaskListPreset
     setNoticeState(text === undefined ? undefined : { tone: "done", text });
   }
 
-  const work = useWorkActions(rows, (outcome) => {
+  function showOutcome(outcome: WorkOutcome) {
     // 누른 버튼이 목록과 함께 사라지므로 결과 안내로 포커스를 옮긴다.
     noticeFocusPending.current = true;
     focusPending.current = true;
     setNoticeState(outcome);
-  });
+  }
+
+  const openTasks = useOpenTaskActions(showOutcome);
+  // 올린 업무를 맡은 것은 공유 업무의 맡기·반납과 다른 요청이므로 그쪽 버튼을 만들지 않는다.
+  const work = useWorkActions(
+    rows.filter((row) => openTasks.stateOf(row) === null),
+    showOutcome,
+  );
+
+  function applyKeyword(value: string) {
+    const next = value.trim();
+    if (next === keyword) return;
+    setKeyword(next);
+    setPage(1);
+    setNotice(undefined);
+  }
 
   const membersFresh = isFreshQuery(members);
   const membersFailed = canFilterAssignee && members.isError && !members.isFetching;
@@ -185,6 +213,13 @@ export function TaskListScreen({ preset = NO_PRESET }: { preset?: TaskListPreset
     else setConfirming({ action, row });
   }
 
+  function startOpenTask(action: OpenTaskAction, row: OpenTaskTarget) {
+    setNotice(undefined);
+    // 다시 올리면 올린 사람에게 알림이 가고 담당자가 바뀌므로 확인을 받는다.
+    if (action === "putBack") setPuttingBack(row);
+    else void openTasks.run(action, row);
+  }
+
   // 업무 창에서 최신 내용을 다시 불러온다. 재조회가 성공했을 때만 삭제·조건 제외로 판정하고,
   // 성공 응답에서 그 업무가 없으면 창을 닫고 이유를 알린다.
   async function reloadSelected(taskId: number, knownVersion: number): Promise<TaskReload> {
@@ -216,7 +251,8 @@ export function TaskListScreen({ preset = NO_PRESET }: { preset?: TaskListPreset
 
   // 창이 닫힌 뒤 목록 결과가 정해지면 포커스를 정리한다. 안내가 있으면 안내로, 없으면 눌렀던 행으로,
   // 그 행이 사라졌으면(완료·삭제·필터 제외) 목록 영역으로 옮겨 포커스가 문서 맨 위로 떨어지지 않게 한다.
-  const dialogOpen = selected !== null || creating || sharing || confirming !== null;
+  const dialogOpen =
+    selected !== null || creating || sharing || confirming !== null || puttingBack !== null;
   const listSettled = listFresh || queryFailed || meFailed;
   useEffect(() => {
     if (!focusPending.current || dialogOpen || !listSettled) return;
@@ -253,6 +289,9 @@ export function TaskListScreen({ preset = NO_PRESET }: { preset?: TaskListPreset
         description="직접 만든 업무와 방문·잔금·만기에서 자동으로 만들어진 업무를 봅니다."
         actions={
           <div className="flex flex-wrap items-center gap-3">
+            {openTasks.isOn ? (
+              <SecondaryLink href={OPEN_TASKS_PATH}>맡을 사람을 기다리는 업무</SecondaryLink>
+            ) : null}
             {work.canShare ? (
               <Button variant="outlined" onClick={() => setSharing(true)} disabled={isReadOnly}>
                 공유 업무 만들기
@@ -314,23 +353,22 @@ export function TaskListScreen({ preset = NO_PRESET }: { preset?: TaskListPreset
           </button>
         </FormAlert>
       ) : null}
-      <div className="flex flex-col gap-2">
-        <SearchField
-          label="업무 검색"
-          placeholder="업무 제목이나 메모로 찾기"
-          value={search.text}
-          onValueChange={(value) => {
-            search.setText(value);
-            setNotice(undefined);
-          }}
-          onSearch={search.searchNow}
-        />
-        {search.hint ? (
-          <p role="status" className="text-caption text-ink-2">
-            {search.hint}
-          </p>
-        ) : null}
-      </div>
+      {openTasks.isFailed && rows.some((row) => row.openTask) ? (
+        <FormAlert>
+          올린 업무를 처리할 수 있는지 확인하지 못해 맡기와 다시 올리기 버튼을 보이지 못했습니다.{" "}
+          <button type="button" className="underline clickable-link" onClick={openTasks.retry}>
+            다시 확인
+          </button>
+        </FormAlert>
+      ) : null}
+      <SearchField
+        label="업무 검색"
+        placeholder="업무 제목이나 메모로 찾기"
+        value={draftKeyword}
+        onValueChange={setDraftKeyword}
+        onSearch={() => applyKeyword(draftKeyword)}
+        onAutoSearch={applyKeyword}
+      />
       <div role="group" aria-label="업무 구분" className="flex flex-wrap gap-2">
         {VIEW_FILTERS.map((item) => (
           <Chip
@@ -450,8 +488,15 @@ export function TaskListScreen({ preset = NO_PRESET }: { preset?: TaskListPreset
                   lookup={work.lookupOf(row)}
                   actions={work.actionsOf(row)}
                   pendingAction={work.pending?.taskId === row.taskId ? work.pending.action : null}
-                  disabled={work.pending !== null}
+                  disabled={work.pending !== null || openTasks.pending !== null}
                   onAction={(action) => startWork(action, row)}
+                  openTask={openTasks.stateOf(row)}
+                  // 새로 올리기는 줄마다 두지 않고 업무 창에서만 한다.
+                  openActions={openTasks.actionsOf(row).filter((action) => action !== "offer")}
+                  pendingOpenAction={
+                    openTasks.pending?.taskId === row.taskId ? openTasks.pending.action : null
+                  }
+                  onOpenAction={(action) => startOpenTask(action, row)}
                 />
               ),
             },
@@ -519,6 +564,24 @@ export function TaskListScreen({ preset = NO_PRESET }: { preset?: TaskListPreset
         }}
         onCancel={() => setConfirming(null)}
       />
+      <ConfirmDialog
+        isOpen={puttingBack !== null}
+        title="업무를 다시 올리시겠습니까?"
+        message={
+          <p>
+            ‘{puttingBack?.title}’ 업무의 담당자가 올린 사람으로 돌아가고 다른 구성원이 맡을 수
+            있습니다. 올린 사람이 지금 구성원이 아니면 내가 담당자가 됩니다.
+          </p>
+        }
+        confirmLabel="다시 올리기"
+        guardConfirm
+        onConfirm={() => {
+          const target = puttingBack;
+          setPuttingBack(null);
+          if (target) void openTasks.run("putBack", target);
+        }}
+        onCancel={() => setPuttingBack(null)}
+      />
       {sharing ? (
         <SharedTaskDialog
           onClose={() => {
@@ -538,6 +601,11 @@ export function TaskListScreen({ preset = NO_PRESET }: { preset?: TaskListPreset
         onClose={closeSelected}
         onReload={reloadSelected}
         onReassigned={reassigned}
+        openTasks={openTasks}
+        onOpenTaskAction={(action, task) => {
+          closeSelected();
+          startOpenTask(action, task);
+        }}
       />
     </div>
   );

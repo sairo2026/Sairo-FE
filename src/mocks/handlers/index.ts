@@ -4,11 +4,13 @@ import { accountHandlers } from "./account";
 import { authHandlers } from "./auth";
 import { customerHandlers } from "./customer";
 import { customerActivityHandlers } from "./customer-activity";
+import { memberHandoverHandlers } from "./member-handover";
 import { migrationHandlers } from "./migration";
 import { migrationSupportHandlers } from "./migration-support";
 import { homeOverviewHandlers } from "./home-overview";
 import { quickRecordHandlers } from "./quick-records";
 import { legalNoticeHandlers } from "./legal-notices";
+import { openTaskHandlers } from "./open-tasks";
 import { officeHandlers } from "./office";
 import { addressHandlers } from "./address";
 import { propertyHandlers } from "./property";
@@ -25,6 +27,7 @@ import { visitRequestHandlers } from "./visit-request";
 import { visitApproverHandlers } from "./visit-approver";
 import { visitReviewHandlers } from "./visit-review";
 import { workHandlers } from "./work";
+import { workTransferHandlers } from "./work-transfer";
 import { workSharingHandlers } from "./work-sharing";
 import { contractHandlers } from "./contract";
 import { contractExtraHandlers } from "./contract-extra";
@@ -61,6 +64,7 @@ export const handlers = [
   ...accountHandlers,
   ...settingsHandlers,
   ...officeHandlers,
+  ...memberHandoverHandlers,
   ...quickRecordHandlers,
   ...legalNoticeHandlers,
   ...subprocessingConsentHandlers,
@@ -80,6 +84,8 @@ export const handlers = [
   ...visitContactHandlers,
   ...visitReviewHandlers,
   ...homeOverviewHandlers,
+  ...openTaskHandlers,
+  ...workTransferHandlers,
   ...workHandlers,
   ...workSharingHandlers,
   ...contractHandlers,
