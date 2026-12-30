@@ -28,6 +28,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 const CUSTOMERS_URL = "/api/quick-records/customers";
+const DEFAULTS_URL = "/api/quick-records/customer-defaults";
 
 let stopServer: () => void;
 
@@ -42,6 +43,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  server.events.removeAllListeners();
   server.resetHandlers();
   resetMockWorkFeatures();
   resetMockQuickRecords();
@@ -51,11 +53,33 @@ afterEach(() => {
 
 afterAll(() => stopServer());
 
-async function openDialog(options: RenderOptions = { role: "AGENT" }) {
+async function openDialog(options: RenderOptions = { role: "AGENT" }, waitsForDefaults = true) {
   const user = userEvent.setup();
   renderOffice(<QuickSaveLauncher />, options);
   await user.click(await screen.findByRole("button", { name: "빠른 저장" }));
-  return { user, dialog: await screen.findByRole("dialog", { name: "빠른 저장" }) };
+  const dialog = await screen.findByRole("dialog", { name: "빠른 저장" });
+  if (waitsForDefaults) {
+    await waitFor(() => expect(within(dialog).queryByText(CHECKING_DEFAULTS)).toBeNull());
+  }
+  return { user, dialog };
+}
+
+const CHECKING_DEFAULTS = "수집 안내 기본값을 확인하는 중입니다.";
+
+function saveButton() {
+  return screen.getByRole<HTMLButtonElement>("button", { name: "저장" });
+}
+
+/** 저장하려고 보낸 요청의 본문을 순서대로 모은다. */
+function recordBodies(method: string, url: string) {
+  const sent: Array<{ body: unknown; version: string | null; key: string | null }> = [];
+  server.events.on("request:start", async ({ request }) => {
+    if (request.method !== method || new URL(request.url).pathname !== url) return;
+    const { headers } = request;
+    const body: unknown = await request.clone().json();
+    sent.push({ body, version: headers.get("If-Match"), key: headers.get("Idempotency-Key") });
+  });
+  return sent;
 }
 
 function customersNamed(name: string) {
@@ -189,14 +213,25 @@ describe("고객 빠른 저장", () => {
         { once: true },
       ),
     );
+    const sent = recordBodies("POST", CUSTOMERS_URL);
     const { user, dialog } = await openDialog();
-    await user.type(within(dialog).getByLabelText("연락처"), "010-9999-0000");
+    const phone = within(dialog).getByLabelText<HTMLInputElement>("연락처");
+    await user.type(within(dialog).getByLabelText("이름"), "거절고객");
+    await user.type(phone, "010-9999-0000");
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
-    await waitFor(() =>
-      expect(within(dialog).getByLabelText("연락처").getAttribute("aria-invalid")).toBe("true"),
-    );
+    await waitFor(() => expect(phone.getAttribute("aria-invalid")).toBe("true"));
+    expect(within(dialog).getByLabelText<HTMLInputElement>("이름").value).toBe("거절고객");
+    await user.clear(phone);
+    await user.type(phone, "010-8888-0000");
+    expect(phone.getAttribute("aria-invalid")).not.toBe("true");
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     expect(await screen.findByRole("dialog", { name: "저장했습니다" })).toBeTruthy();
+    expect(sent.map((item) => item.body)).toEqual([
+      { name: "거절고객", phone: "010-9999-0000" },
+      { name: "거절고객", phone: "010-8888-0000" },
+    ]);
+    expect(new Set(sent.map((item) => item.key)).size).toBe(2);
+    expect(customersNamed("거절고객").map((item) => item.phone)).toEqual(["010-8888-0000"]);
   });
 
   it("신규 고객 등록이 닫혀 있으면 코드 대신 안내를 보인다", async () => {
@@ -207,6 +242,75 @@ describe("고객 빠른 저장", () => {
     const alert = await within(dialog).findByRole("alert");
     expect(alert.textContent).not.toContain("FEATURE_NOT_OPEN");
     expect(within(dialog).queryByRole("button", { name: "저장 결과 확인" })).toBeNull();
+  });
+});
+
+describe("저장할 대상을 바꾼 뒤 남은 입력", () => {
+  const value = (label: string | RegExp) => screen.getByLabelText<HTMLInputElement>(label).value;
+
+  async function fillBoth() {
+    const { user, dialog } = await openDialog();
+    await user.type(within(dialog).getByLabelText("이름"), "적던고객");
+    await user.type(within(dialog).getByLabelText("연락처"), "010-7777-0000");
+    await user.type(within(dialog).getByLabelText("업무 메모"), "전세 문의");
+    await user.click(within(dialog).getByRole("radio", { name: "매물" }));
+    await user.type(within(dialog).getByLabelText(/매물명/), "먼저 저장할 매물");
+    await user.type(within(dialog).getByLabelText("업무 메모"), "집주인 전화");
+    return user;
+  }
+
+  it("매물을 저장해도 적던 고객 정보는 남아 이어서 저장할 수 있다", async () => {
+    const sent = recordBodies("POST", CUSTOMERS_URL);
+    const user = await fillBoth();
+    await user.click(saveButton());
+    const result = await screen.findByRole("dialog", { name: "저장했습니다" });
+    await user.click(within(result).getByRole("button", { name: "하나 더 저장" }));
+    expect(value(/매물명/)).toBe("");
+    expect(value("업무 메모")).toBe("");
+    await user.click(screen.getByRole("radio", { name: "고객" }));
+    expect(value("이름")).toBe("적던고객");
+    expect(value("연락처")).toBe("010-7777-0000");
+    expect(value("업무 메모")).toBe("전세 문의");
+    await waitFor(() => expect(saveButton().disabled).toBe(false));
+    await user.click(saveButton());
+    await screen.findByRole("dialog", { name: "저장했습니다" });
+    expect(sent.map((item) => item.body)).toEqual([
+      { name: "적던고객", phone: "010-7777-0000", memo: "전세 문의" },
+    ]);
+  });
+
+  it("고객을 저장하고 창을 닫아도 적던 매물 정보는 남고, 결과 화면에서 알린다", async () => {
+    const user = await fillBoth();
+    await user.click(screen.getByRole("radio", { name: "고객" }));
+    await waitFor(() => expect(saveButton().disabled).toBe(false));
+    await user.click(saveButton());
+    const result = await screen.findByRole("dialog", { name: "저장했습니다" });
+    expect(within(result).getByText(/적던 매물 정보는 지우지 않았습니다/)).toBeTruthy();
+    await user.click(within(result).getByRole("button", { name: "닫기" }));
+    await user.click(await screen.findByRole("button", { name: "빠른 저장" }));
+    expect(value("이름")).toBe("");
+    expect(value("연락처")).toBe("");
+    await user.click(screen.getByRole("radio", { name: "매물" }));
+    expect(value(/매물명/)).toBe("먼저 저장할 매물");
+    expect(value("업무 메모")).toBe("집주인 전화");
+  });
+
+  it("결과를 모르는 매물을 두고 새로 입력해도 적던 고객 정보는 남는다", async () => {
+    server.use(http.post("/api/quick-records/properties", () => HttpResponse.error()));
+    const user = await fillBoth();
+    await user.click(saveButton());
+    await user.click(await screen.findByRole("button", { name: "새로 입력" }));
+    expect(value(/매물명/)).toBe("");
+    await user.click(screen.getByRole("radio", { name: "고객" }));
+    expect(value("이름")).toBe("적던고객");
+  });
+
+  it("다른 입력이 없으면 남았다고 알리지 않는다", async () => {
+    const { user, dialog } = await openDialog();
+    await user.type(within(dialog).getByLabelText("이름"), "혼자고객");
+    await user.click(saveButton());
+    const result = await screen.findByRole("dialog", { name: "저장했습니다" });
+    expect(within(result).queryByText(/지우지 않았습니다/)).toBeNull();
   });
 });
 
@@ -296,7 +400,10 @@ describe("고객 수집 안내 기본값", () => {
   describe.each([
     ["수집 경로", { dataSource: null }],
     ["수집 목적", { dataPurpose: null }],
+    ["처리 근거", { processingBasis: null }],
+    ["고를 수 있는 처리 근거", { processingBasis: "UNSPECIFIED" }],
     ["보유 기한", { retentionMonths: null }],
+    ["정할 수 있는 범위의 보유 기한", { retentionMonths: 121 }],
   ])("정했다는 응답에 %s 값이 없으면", (_, missing) => {
     beforeEach(() => {
       setMockQuickRecords({ defaults: { ...MOCK_CUSTOMER_DEFAULTS, ...missing } });
@@ -329,6 +436,185 @@ describe("고객 수집 안내 기본값", () => {
         role === "OWNER" ? 1 : 0,
       );
     });
+  });
+
+  it("기본값을 확인하는 동안에는 고객을 저장하지 않고, 확인되면 저장한다", async () => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.get(DEFAULTS_URL, async () => {
+        await held;
+        return undefined;
+      }),
+    );
+    const sent = recordBodies("POST", CUSTOMERS_URL);
+    const { user, dialog } = await openDialog({ role: "AGENT" }, false);
+    await user.type(within(dialog).getByLabelText("이름"), "기다린고객{Enter}");
+    expect(saveButton().disabled).toBe(true);
+    expect(within(dialog).getByText(CHECKING_DEFAULTS)).toBeTruthy();
+    expect(sent).toEqual([]);
+    release();
+    await waitFor(() => expect(saveButton().disabled).toBe(false));
+    await user.click(saveButton());
+    await screen.findByRole("dialog", { name: "저장했습니다" });
+    expect(sent.map((item) => item.body)).toEqual([{ name: "기다린고객" }]);
+  });
+
+  it("기본값을 불러오지 못하면 고객 저장을 막고, 다시 불러오면 적던 내용으로 저장한다", async () => {
+    let fails = true;
+    server.use(http.get(DEFAULTS_URL, () => (fails ? mockErrors.server() : undefined)));
+    const sent = recordBodies("POST", CUSTOMERS_URL);
+    const { user, dialog } = await openDialog();
+    await user.type(within(dialog).getByLabelText("이름"), "다시부른고객{Enter}");
+    expect(saveButton().disabled).toBe(true);
+    expect(within(dialog).getByText(/기본값을 불러오지 못해/)).toBeTruthy();
+    expect(within(dialog).queryByText(/먼저 정해야|대표에게 설정을 요청/)).toBeNull();
+    expect(sent).toEqual([]);
+
+    await user.click(within(dialog).getByRole("button", { name: "다시 불러오기" }));
+    expect(document.activeElement).toBe(within(dialog).getByLabelText("이름"));
+    expect(await within(dialog).findByText(/기본값을 불러오지 못해/)).toBeTruthy();
+    fails = false;
+    await user.click(within(dialog).getByRole("button", { name: "다시 불러오기" }));
+    await waitFor(() => expect(saveButton().disabled).toBe(false));
+    await user.click(saveButton());
+    await screen.findByRole("dialog", { name: "저장했습니다" });
+    expect(sent.map((item) => item.body)).toEqual([{ name: "다시부른고객" }]);
+  });
+
+  it("전에 확인한 값이 있어도 창을 다시 열 때 확인하지 못하면 고객을 저장하지 않는다", async () => {
+    let fails = false;
+    server.use(http.get(DEFAULTS_URL, () => (fails ? mockErrors.server() : undefined)));
+    const { user, dialog } = await openDialog();
+    expect(within(dialog).getByText(/수집 경로 전화 문의/)).toBeTruthy();
+    fails = true;
+    await user.click(within(dialog).getByRole("button", { name: "닫기" }));
+    await user.click(await screen.findByRole("button", { name: "빠른 저장" }));
+    expect(await screen.findByText(/기본값을 불러오지 못해/)).toBeTruthy();
+    expect(saveButton().disabled).toBe(true);
+    expect(screen.queryByText(/수집 경로 전화 문의/)).toBeNull();
+  });
+
+  it.each<[string, () => void]>([
+    ["확인하는 중이어도", () => server.use(http.get(DEFAULTS_URL, () => new Promise(() => {})))],
+    ["불러오지 못해도", () => server.use(http.get(DEFAULTS_URL, () => mockErrors.server()))],
+    ["정하지 않았어도", () => resetMockQuickRecords()],
+  ])("고객 기본값을 %s 매물은 저장한다", async (_, prepare) => {
+    prepare();
+    const sent = recordBodies("POST", "/api/quick-records/properties");
+    const { user, dialog } = await openDialog({ role: "AGENT" }, false);
+    await user.click(within(dialog).getByRole("radio", { name: "매물" }));
+    await user.type(within(dialog).getByLabelText(/매물명/), "막히지 않는 매물");
+    expect(within(dialog).queryByText(/기본값/)).toBeNull();
+    await user.click(saveButton());
+    await screen.findByRole("dialog", { name: "저장했습니다" });
+    expect(sent.map((item) => item.body)).toEqual([{ name: "막히지 않는 매물" }]);
+  });
+
+  describe("기본값을 저장한 응답이 끊기면", () => {
+    const mine = { ...MOCK_CUSTOMER_DEFAULTS, dataPurpose: "내가 정한 목적" };
+    const field = (form: HTMLElement, label: RegExp) =>
+      within(form).getByLabelText<HTMLInputElement>(label);
+
+    /** 수집 목적을 고쳐 저장하지만 응답을 잃는다. 서버에는 stored가 남는다. */
+    async function loseResponse(stored: typeof MOCK_CUSTOMER_DEFAULTS) {
+      server.use(
+        http.put(
+          DEFAULTS_URL,
+          () => {
+            setMockQuickRecords({ defaults: stored });
+            return HttpResponse.error();
+          },
+          { once: true },
+        ),
+      );
+      const sent = recordBodies("PUT", DEFAULTS_URL);
+      const user = userEvent.setup();
+      renderOffice(<PendingRecordsScreen />, { role: "OWNER" });
+      await user.click(await screen.findByRole("button", { name: "기본값 고치기" }));
+      const form = await screen.findByRole("dialog", { name: "고객 수집 안내 기본값" });
+      await user.clear(field(form, /수집 목적/));
+      await user.type(field(form, /수집 목적/), "내가 정한 목적");
+      await user.click(within(form).getByRole("button", { name: "기본값 저장" }));
+      await user.click(await within(form).findByRole("button", { name: "저장된 값 확인" }));
+      return { user, form, sent };
+    }
+    const changedByOther = {
+      ...MOCK_CUSTOMER_DEFAULTS,
+      dataPurpose: "다른 사람이 정한 목적",
+      retentionMonths: 24,
+      version: 2,
+    };
+
+    it("그 사이 바뀐 값을 보여 주고 다른 점을 알리며, 그대로 저장해도 바뀐 값을 덮지 않는다", async () => {
+      const { user, form, sent } = await loseResponse(changedByOther);
+      await waitFor(() => expect(field(form, /수집 목적/).value).toBe("다른 사람이 정한 목적"));
+      expect(field(form, /보유 기한/).value).toBe("24");
+      const review = within(form).getByRole("region", { name: "저장된 값과 다른 내 입력" });
+      expect(review.textContent).toContain("내가 정한 목적");
+      expect(review.textContent).toContain("12개월");
+      expect(review.textContent).not.toContain("수집 경로");
+      expect(sent).toHaveLength(1);
+      await expectNoAxeViolations(form);
+
+      await user.click(within(form).getByRole("button", { name: "기본값 저장" }));
+      expect(await screen.findByText(/기본값을 저장했습니다/)).toBeTruthy();
+      expect(sent[1]).toMatchObject({
+        body: { dataPurpose: "다른 사람이 정한 목적", retentionMonths: 24 },
+        version: "2",
+      });
+    });
+
+    it("내 입력을 다시 넣겠다고 고른 뒤에만 바뀐 값을 내 값으로 저장한다", async () => {
+      const { user, form, sent } = await loseResponse(changedByOther);
+      await user.click(await within(form).findByRole("button", { name: "내 입력 다시 넣기" }));
+      expect(field(form, /수집 목적/).value).toBe("내가 정한 목적");
+      expect(field(form, /보유 기한/).value).toBe("12");
+      expect(sent).toHaveLength(1);
+      await user.click(within(form).getByRole("button", { name: "기본값 저장" }));
+      expect(await screen.findByText(/기본값을 저장했습니다/)).toBeTruthy();
+      expect(sent[1]).toMatchObject({
+        body: { dataPurpose: "내가 정한 목적", retentionMonths: 12 },
+        version: "2",
+      });
+    });
+
+    it("다시 조회한 값이 보낸 값과 같으면 저장된 것으로 보고 다시 보내지 않는다", async () => {
+      const { sent } = await loseResponse({ ...mine, version: 2 });
+      expect(await screen.findByText(/기본값을 저장했습니다/)).toBeTruthy();
+      expect(sent).toHaveLength(1);
+    });
+
+    it("아무것도 바뀌지 않았으면 입력을 그대로 두고 같은 버전으로 다시 저장한다", async () => {
+      const { user, form, sent } = await loseResponse(MOCK_CUSTOMER_DEFAULTS);
+      expect(await within(form).findByText(/아직 저장되지 않았습니다/)).toBeTruthy();
+      expect(field(form, /수집 목적/).value).toBe("내가 정한 목적");
+      await user.click(within(form).getByRole("button", { name: "기본값 저장" }));
+      expect(await screen.findByText(/기본값을 저장했습니다/)).toBeTruthy();
+      expect(sent.map((item) => item.version)).toEqual(["1", "1"]);
+      expect(getMockQuickRecords().defaults).toMatchObject({ dataPurpose: "내가 정한 목적" });
+    });
+  });
+
+  it("기본값 저장 결과를 확인하지 않고 돌아오면 기본값을 다시 확인한 뒤 고객을 저장하게 한다", async () => {
+    setMockQuickRecords({ defaults: { ...MOCK_CUSTOMER_DEFAULTS, dataPurpose: null } });
+    const { user, dialog } = await openDialog({ role: "OWNER" });
+    await user.click(await within(dialog).findByRole("button", { name: "기본값 정하기" }));
+    const form = await screen.findByRole("dialog", { name: "고객 수집 안내 기본값" });
+    server.use(
+      http.put(DEFAULTS_URL, () => {
+        setMockQuickRecords({ defaults: { ...MOCK_CUSTOMER_DEFAULTS, version: 2 } });
+        return HttpResponse.error();
+      }),
+    );
+    await user.type(within(form).getByLabelText(/수집 목적/), "매물 상담");
+    await user.click(within(form).getByRole("button", { name: "기본값 저장" }));
+    await within(form).findByRole("button", { name: "저장된 값 확인" });
+    await user.click(within(form).getByRole("button", { name: "취소" }));
+    expect(await screen.findByText(/수집 목적 매물 상담/)).toBeTruthy();
+    await waitFor(() => expect(saveButton().disabled).toBe(false));
   });
 
   it("비어 있던 값만 채우면 지금 버전으로 저장하고 정한 값을 보인다", async () => {

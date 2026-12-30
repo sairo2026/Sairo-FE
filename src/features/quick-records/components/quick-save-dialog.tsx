@@ -37,7 +37,9 @@ import {
 } from "../hooks/quick-record-queries";
 import {
   EMPTY_QUICK_FORM,
+  clearQuickTarget,
   hasCustomerDefaults,
+  hasQuickInput,
   toQuickCustomer,
   toQuickProperty,
   validateQuickForm,
@@ -53,6 +55,14 @@ type Submission =
   | { target: "property"; body: QuickPropertyRequest };
 
 const COLLECTION_FIELDS = ["dataSource", "processingBasis", "dataPurpose", "retentionUntil"];
+
+/** 저장한 대상 말고 다른 대상에 적던 내용이 남았을 때의 안내 */
+const LEFTOVER_NOTICE: Record<QuickTarget, string> = {
+  customer:
+    "적던 고객 정보는 지우지 않았습니다. '하나 더 저장'을 누르고 저장할 대상을 고객으로 바꾸면 이어서 적을 수 있습니다.",
+  property:
+    "적던 매물 정보는 지우지 않았습니다. '하나 더 저장'을 누르고 저장할 대상을 매물로 바꾸면 이어서 적을 수 있습니다.",
+};
 
 const SERVER_FIELD: Record<QuickTarget, Record<string, keyof QuickFormValues>> = {
   customer: { name: "customerName", phone: "customerPhone", memo: "customerMemo" },
@@ -107,20 +117,26 @@ export function QuickSaveDialog({
   const firstFieldId = useId();
   const categories = useQuickCategories(isOpen && target === "property");
   const defaults = useCustomerDefaults(isOpen && target === "customer");
-  const needsDefaults =
-    target === "customer" &&
-    defaults.data !== undefined &&
-    !hasCustomerDefaults(defaults.data) &&
-    unresolved === null;
+  // 고객은 유효한 기본값을 방금 확인했을 때만 저장한다. 이미 보낸 저장의 결과 확인과 매물 저장은 막지 않는다.
+  const defaultsState =
+    target !== "customer" || unresolved !== null
+      ? "ready"
+      : defaults.isFetching
+        ? "checking"
+        : defaults.isError || defaults.data === undefined
+          ? "failed"
+          : hasCustomerDefaults(defaults.data)
+            ? "ready"
+            : "missing";
+  const isBlocked = defaultsState !== "ready";
   useUnsavedChangesGuard(values, isOpen);
 
-  function reset() {
-    setValues(EMPTY_QUICK_FORM);
+  /** 끝난 대상의 입력만 비운다. 다른 대상에 적던 내용은 사용자가 이어서 저장할 수 있게 남긴다. */
+  function clear(finished: QuickTarget) {
+    setValues((existing) => clearQuickTarget(existing, finished));
     setErrors({});
     setFormError(undefined);
     setUnresolved(null);
-    setSaved(null);
-    setIsEditingDefaults(false);
   }
 
   // 다른 탭에서 로그인·로그아웃하면 이전 계정으로 적던 내용과 응답을 이 화면에 남기지 않는다.
@@ -128,7 +144,12 @@ export function QuickSaveDialog({
   useLayoutEffect(() => {
     leaveSession.current = () => {
       submission.current?.abort();
-      reset();
+      setValues(EMPTY_QUICK_FORM);
+      setErrors({});
+      setFormError(undefined);
+      setUnresolved(null);
+      setSaved(null);
+      setIsEditingDefaults(false);
       onClose();
     };
   });
@@ -150,7 +171,7 @@ export function QuickSaveDialog({
 
   function close() {
     if (submission.current) return;
-    if (saved) reset();
+    setSaved(null);
     setIsEditingDefaults(false);
     onClose();
   }
@@ -182,7 +203,7 @@ export function QuickSaveDialog({
         result = { target: "property", record };
       }
       if (!isCurrent()) return;
-      reset();
+      clear(result.target);
       setSaved(result);
       void queryClient.invalidateQueries({ queryKey: quickRecordKeys.pendingLists });
       void queryClient.invalidateQueries({
@@ -224,7 +245,7 @@ export function QuickSaveDialog({
   }
 
   function submit() {
-    if (submission.current || needsDefaults) return;
+    if (submission.current || isBlocked) return;
     if (unresolved) {
       void send(unresolved);
       return;
@@ -264,6 +285,7 @@ export function QuickSaveDialog({
   }
 
   if (saved) {
+    const other: QuickTarget = saved.target === "customer" ? "property" : "customer";
     return (
       <Modal
         key="saved"
@@ -274,14 +296,17 @@ export function QuickSaveDialog({
         compactTitleGap
         footer={
           <>
-            <Button variant="cancel" onClick={reset}>
+            <Button variant="cancel" onClick={() => setSaved(null)}>
               하나 더 저장
             </Button>
             <Button onClick={close}>닫기</Button>
           </>
         }
       >
-        <QuickSaveResult saved={saved} onNavigate={close} />
+        <div className="flex flex-col gap-5">
+          <QuickSaveResult saved={saved} onNavigate={close} />
+          {hasQuickInput(values, other) ? <FormNotice>{LEFTOVER_NOTICE[other]}</FormNotice> : null}
+        </div>
       </Modal>
     );
   }
@@ -392,10 +417,36 @@ export function QuickSaveDialog({
               </>
             )}
           </fieldset>
-          {target === "customer" && hasCustomerDefaults(defaults.data) ? (
+          {target === "customer" &&
+          defaultsState !== "failed" &&
+          hasCustomerDefaults(defaults.data) ? (
             <DefaultsSummary defaults={defaults.data} />
           ) : null}
-          {needsDefaults ? (
+          {defaultsState === "checking" ? (
+            <p role="status" className="text-caption text-ink-2">
+              수집 안내 기본값을 확인하는 중입니다.
+            </p>
+          ) : null}
+          {defaultsState === "failed" ? (
+            <div className="flex flex-col items-start gap-3 rounded-card-flat bg-surface px-5 py-4 text-caption text-ink">
+              <p role="alert">
+                고객 수집 안내 기본값을 불러오지 못해 지금은 고객을 저장할 수 없습니다. 적은 내용은
+                그대로 있습니다.
+              </p>
+              <Button
+                size="sm"
+                variant="outlined"
+                onClick={() => {
+                  // 누른 버튼이 사라지므로 이어서 적을 수 있게 첫 칸으로 간다.
+                  document.getElementById(firstFieldId)?.focus();
+                  void defaults.refetch();
+                }}
+              >
+                다시 불러오기
+              </Button>
+            </div>
+          ) : null}
+          {defaultsState === "missing" ? (
             <DefaultsMissing isOwner={isOwner} onSet={() => setIsEditingDefaults(true)} />
           ) : null}
           {formError ? <FormAlert>{formError}</FormAlert> : null}
@@ -411,14 +462,18 @@ export function QuickSaveDialog({
               닫기
             </Button>
             {unresolved ? (
-              <Button variant="neutral" disabled={isSubmitting} onClick={reset}>
+              <Button
+                variant="neutral"
+                disabled={isSubmitting}
+                onClick={() => clear(unresolved.target)}
+              >
                 새로 입력
               </Button>
             ) : null}
             <Button
               type="submit"
               isLoading={isSubmitting}
-              disabled={needsDefaults}
+              disabled={isBlocked}
               onKeyDown={blockHeldKeyRepeat}
             >
               {unresolved ? "저장 결과 확인" : "저장"}

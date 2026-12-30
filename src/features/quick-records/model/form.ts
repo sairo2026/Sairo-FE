@@ -40,6 +40,23 @@ export const EMPTY_QUICK_FORM: QuickFormValues = {
   propertyMemo: "",
 };
 
+const TARGET_FIELDS: Record<QuickTarget, ReadonlyArray<keyof QuickFormValues>> = {
+  customer: ["customerName", "customerPhone", "customerMemo"],
+  property: ["propertyName", "propertyCategoryId", "propertyMemo"],
+};
+
+/** 저장한 대상의 칸만 비운다. 다른 대상에 적던 내용은 남긴다. */
+export function clearQuickTarget(values: QuickFormValues, target: QuickTarget): QuickFormValues {
+  return {
+    ...values,
+    ...Object.fromEntries(TARGET_FIELDS[target].map((key) => [key, EMPTY_QUICK_FORM[key]])),
+  };
+}
+
+export function hasQuickInput(values: QuickFormValues, target: QuickTarget): boolean {
+  return TARGET_FIELDS[target].some((key) => values[key].trim() !== "");
+}
+
 function lengthError(label: string, value: string, max: number): string | undefined {
   return countCodePoints(value.trim()) > max
     ? `${topicParticle(label)} ${max}자 이하로 입력해 주세요.`
@@ -123,22 +140,26 @@ export type DefaultsFormErrors = Partial<Record<keyof DefaultsFormValues, string
 export const RETENTION_MONTHS_MAX = 120;
 
 /**
- * 고객 빠른 저장에 쓸 기본값이 정해져 있는지. 서버가 정했다고 해도 수집 경로·수집 목적·보유 기한 중
- * 하나라도 비어 있으면 정하지 않은 것으로 본다.
+ * 고객 빠른 저장에 쓸 기본값이 정해져 있는지. 서버가 정했다고 해도 수집 경로·처리 근거·수집 목적·보유 기한 중
+ * 하나라도 비어 있거나 정할 수 없는 값이면 정하지 않은 것으로 본다.
  */
 export function hasCustomerDefaults(
   defaults: CustomerDefaults | undefined,
 ): defaults is CustomerDefaults & {
   dataSource: string;
+  processingBasis: string;
   dataPurpose: string;
   retentionMonths: number;
 } {
+  const months = defaults?.retentionMonths ?? 0;
   return (
     defaults !== undefined &&
     defaults.configured &&
     (defaults.dataSource ?? "").trim() !== "" &&
+    (PROCESSING_BASES as readonly string[]).includes(defaults.processingBasis ?? "") &&
     (defaults.dataPurpose ?? "").trim() !== "" &&
-    (defaults.retentionMonths ?? 0) > 0
+    months >= 1 &&
+    months <= RETENTION_MONTHS_MAX
   );
 }
 

@@ -26,8 +26,22 @@ import {
 } from "../model/form";
 import type { DefaultsFormErrors, DefaultsFormValues } from "../model/form";
 
-/** 저장을 이어 가기 전에 서버의 지금 값을 확인해야 하는 상태. sent가 있으면 저장 결과를 모르는 것이다. */
-type Recheck = { sent: CustomerDefaultsRequest | null };
+/** 저장을 이어 가기 전에 서버의 지금 값을 확인해야 하는 상태. sent는 저장하려고 보낸 값이다. */
+type Recheck = { sent: CustomerDefaultsRequest };
+
+const FIELD_LABEL: Record<keyof DefaultsFormValues, string> = {
+  dataSource: "수집 경로",
+  dataPurpose: "수집 목적",
+  processingBasis: "처리 근거",
+  retentionMonths: "보유 기한",
+};
+const FIELD_KEYS = Object.keys(FIELD_LABEL) as Array<keyof DefaultsFormValues>;
+
+function displayValue(key: keyof DefaultsFormValues, value: string): string {
+  if (value === "") return "없음";
+  if (key === "processingBasis") return PROCESSING_BASIS_LABEL[value] ?? "확인 필요";
+  return key === "retentionMonths" ? `${value}개월` : value;
+}
 
 /**
  * 대표가 정하는 고객 수집 안내 기본값. 항목 이름과 안내는 고객 등록 화면과 같고, 화면이 값을 미리 고르지 않는다.
@@ -48,6 +62,11 @@ export function CustomerDefaultsForm({
   const [formError, setFormError] = useState<string>();
   const [notice, setNotice] = useState<string>();
   const [recheck, setRecheck] = useState<Recheck | null>(null);
+  /** 그 사이 바뀐 값을 불러왔을 때, 다른 점을 알리려고 남겨 둔 내 입력과 불러온 값 */
+  const [review, setReview] = useState<{
+    mine: DefaultsFormValues;
+    stored: DefaultsFormValues;
+  } | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const busy = useRef(false);
   const mounted = useRef(false);
@@ -113,7 +132,7 @@ export function CustomerDefaultsForm({
           return;
         }
         if (isApiCode(error, "VERSION_CONFLICT")) {
-          setRecheck({ sent: null });
+          setRecheck({ sent: request });
           setFormError(
             "다른 사용자가 먼저 수정했습니다. '저장된 값 확인'을 눌러 최신 값을 불러와 주세요.",
           );
@@ -131,17 +150,23 @@ export function CustomerDefaultsForm({
     void run(
       () => fetchCustomerDefaults(),
       (latest) => {
-        if (target.sent && isSameDefaults(latest, target.sent)) return finish(latest);
+        if (isSameDefaults(latest, target.sent)) return finish(latest);
         queryClient.setQueryData(quickRecordKeys.defaults, latest);
-        setVersion(latest.version ?? null);
         setRecheck(null);
-        if (target.sent) {
+        // 버전이 그대로면 아무도 바꾸지 않은 것이라 입력을 이어서 저장해도 덮어쓰는 값이 없다.
+        if ((latest.version ?? null) === version) {
           setNotice("아직 저장되지 않았습니다. 입력한 내용을 확인하고 다시 저장해 주세요.");
           return;
         }
-        setValues(defaultsFormFrom(latest));
+        // 바뀐 값을 화면에 채워, 사용자가 내 입력을 다시 고르기 전에는 덮어쓰지 않게 한다.
+        const stored = defaultsFormFrom(latest);
+        setVersion(latest.version ?? null);
+        setReview({ mine: values, stored });
+        setValues(stored);
         setErrors({});
-        setNotice("최신 값을 불러왔습니다. 바꿀 내용이 있으면 고친 뒤 저장해 주세요.");
+        setNotice(
+          "그 사이 저장된 값이 바뀌어 최신 값을 불러왔습니다. 다른 점을 확인하고, 바꿀 내용이 있으면 고친 뒤 저장해 주세요.",
+        );
       },
       (error) =>
         setFormError(
@@ -150,6 +175,9 @@ export function CustomerDefaultsForm({
     );
   }
 
+  const differing = review
+    ? FIELD_KEYS.filter((key) => review.mine[key].trim() !== review.stored[key])
+    : [];
   return (
     <form
       noValidate
@@ -165,6 +193,36 @@ export function CustomerDefaultsForm({
       </p>
       {formError ? <FormAlert>{formError}</FormAlert> : null}
       {notice ? <FormNotice>{notice}</FormNotice> : null}
+      {review && differing.length > 0 ? (
+        <section
+          aria-label="저장된 값과 다른 내 입력"
+          className="flex flex-col items-start gap-3 rounded-card-flat bg-surface px-5 py-4 text-caption text-ink"
+        >
+          <ul className="flex flex-col gap-2">
+            {differing.map((key) => (
+              <li key={key} className="break-words">
+                <strong>{FIELD_LABEL[key]}</strong>: 지금 저장된 값{" "}
+                {displayValue(key, review.stored[key])} · 내 입력{" "}
+                {displayValue(key, review.mine[key].trim())}
+              </li>
+            ))}
+          </ul>
+          <Button
+            size="sm"
+            variant="outlined"
+            disabled={isBusy || recheck !== null}
+            onClick={() => {
+              setValues(review.mine);
+              setErrors({});
+              setNotice(
+                "내 입력을 다시 넣었습니다. 저장하면 지금 저장된 값을 내 입력으로 바꿉니다.",
+              );
+            }}
+          >
+            내 입력 다시 넣기
+          </Button>
+        </section>
+      ) : null}
       <fieldset className="flex min-w-0 flex-col gap-5" disabled={isBusy || recheck !== null}>
         <TextField
           label="수집 경로"
@@ -213,7 +271,17 @@ export function CustomerDefaultsForm({
         </div>
       </fieldset>
       <div className="flex flex-wrap justify-center gap-3">
-        <Button variant="cancel" disabled={isBusy} onClick={onCancel}>
+        <Button
+          variant="cancel"
+          disabled={isBusy}
+          onClick={() => {
+            // 저장 결과를 확인하지 않고 돌아가면 가지고 있던 값이 지금 값인지 알 수 없다.
+            if (recheck) {
+              void queryClient.invalidateQueries({ queryKey: quickRecordKeys.defaults });
+            }
+            onCancel();
+          }}
+        >
           취소
         </Button>
         {recheck ? (
