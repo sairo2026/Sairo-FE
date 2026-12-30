@@ -9,6 +9,7 @@ import {
   EMPTY_TASK_FILTER,
   TASK_SORT_OPTIONS,
   countTaskFilter,
+  isContractSource,
   taskFilterError,
 } from "../model/task-filter";
 import type { TaskFilterValues } from "../model/task-filter";
@@ -49,7 +50,7 @@ export function TaskFilterPanel({
         options={[
           { value: "", label: "전체" },
           ...Object.entries(TASK_SOURCE_LABEL)
-            .filter(([value]) => !hidesContracts || !value.startsWith("CONTRACT"))
+            .filter(([value]) => !hidesContracts || !isContractSource(value))
             .map(([value, label]) => ({ value, label })),
         ]}
         onValueChange={set("source")}

@@ -22,16 +22,50 @@ export const TASK_SORT_OPTIONS = [
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
-/** 주소에서 되살린 값을 확인한다. 허용하지 않는 값은 조건 없음으로 둔다. */
-export function readTaskFilter(values: TaskFilterValues): TaskFilterValues {
-  const date = (value: string) =>
-    DATE_PATTERN.test(value) && !Number.isNaN(Date.parse(value)) ? value : "";
-  return {
-    source: Object.hasOwn(TASK_SOURCE_LABEL, values.source) ? values.source : "",
-    dueFrom: date(values.dueFrom),
-    dueTo: date(values.dueTo),
-    sort: TASK_SORT_OPTIONS.some((item) => item.value === values.sort) ? values.sort : "",
+/** 달력에 있는 날짜인지. 2월 31일을 3월로 넘겨 읽는 해석기가 있어 되돌린 값까지 견준다. */
+function isCalendarDate(value: string): boolean {
+  if (!DATE_PATTERN.test(value)) return false;
+  const time = Date.parse(`${value}T00:00:00Z`);
+  return !Number.isNaN(time) && new Date(time).toISOString().startsWith(value);
+}
+
+/** 계약에서 자동으로 만든 업무의 구분인지. 중개보조원은 볼 수 없다. */
+export function isContractSource(source: string): boolean {
+  return source.startsWith("CONTRACT");
+}
+
+/**
+ * 주소에서 되살린 값을 요청 전에 확인한다. 쓸 수 없는 값은 고쳐 쓰지 않고 빼며, 무엇을 뺐는지 dropped로 알린다.
+ */
+export function readTaskFilter(
+  values: TaskFilterValues,
+  hidesContracts: boolean,
+): { values: TaskFilterValues; dropped: readonly string[] } {
+  const dropped: string[] = [];
+  const keep = (value: string, isAllowed: boolean, label: string) => {
+    if (value === "" || isAllowed) return value;
+    dropped.push(label);
+    return "";
   };
+  const known = keep(values.source, Object.hasOwn(TASK_SOURCE_LABEL, values.source), "구분");
+  const source = keep(
+    known,
+    !(hidesContracts && isContractSource(known)),
+    "구분(이 계정에서 볼 수 없는 계약 업무)",
+  );
+  const sort = keep(
+    values.sort,
+    TASK_SORT_OPTIONS.some((item) => item.value === values.sort),
+    "순서",
+  );
+  let dueFrom = keep(values.dueFrom, isCalendarDate(values.dueFrom), "예정일 시작(없는 날짜)");
+  let dueTo = keep(values.dueTo, isCalendarDate(values.dueTo), "예정일 끝(없는 날짜)");
+  if (dueFrom && dueTo && dueFrom > dueTo) {
+    dropped.push("예정일 범위(끝 날짜가 시작 날짜보다 빠름)");
+    dueFrom = "";
+    dueTo = "";
+  }
+  return { values: { source, dueFrom, dueTo, sort }, dropped };
 }
 
 export function countTaskFilter({ source, dueFrom, dueTo, sort }: TaskFilterValues): number {

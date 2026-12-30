@@ -6,6 +6,7 @@ import type { TaskWithScope } from "@/lib/api/contracts/work-sharing.schema";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { Chip } from "@/shared/components/ui/chip";
+import { FilterNotices } from "@/shared/components/ui/filter-notices";
 import { DataTable, readPageSize } from "@/shared/components/ui/data-table";
 import type { PageSize } from "@/shared/components/ui/data-table";
 import { ConfirmDialog } from "@/shared/components/ui/modal";
@@ -36,7 +37,12 @@ import {
 import { describeWorkError } from "../model/messages";
 import { judgeTaskReload } from "../model/task-reload";
 import type { TaskReload } from "../model/task-reload";
-import { countTaskFilter, readTaskFilter } from "../model/task-filter";
+import {
+  EMPTY_TASK_FILTER,
+  countTaskFilter,
+  isContractSource,
+  readTaskFilter,
+} from "../model/task-filter";
 import {
   MINE,
   TASK_LIST_DEFAULTS,
@@ -79,13 +85,15 @@ export function TaskListScreen({
   const [page, setPage] = useState(restored.page);
   const [size, setSize] = useState<PageSize>(() => readPageSize(restored.size));
   // 상세 조건은 서버에 기능이 있을 때만 쓴다. 없거나 확인하지 못하면 기존 목록 그대로 둔다.
-  const filterStatus = useWorkFeature("listFilters").status;
+  const { status: filterStatus, retry: recheckFilter } = useWorkFeature("listFilters");
   const canFilter = filterStatus === "on";
-  const [detail, setDetail] = useState(() => readTaskFilter(restored));
+  const isDeputy = role === "DEPUTY";
+  const [filter, setFilter] = useState(() => readTaskFilter(restored, isDeputy));
+  const { values: detail, dropped } = filter;
+  // 조건을 하나라도 뺐으면 그 조건으로 이어 보던 위치도 쓰지 않는다.
+  const [restoredTrail] = useState(() => (dropped.length > 0 ? "" : restored.trail));
   const hasDetail = countTaskFilter(detail) > 0;
   const isFiltering = hasDetail && canFilter;
-  // 되살린 상세 조건이 있으면 기능을 확인할 때까지 조건 없는 목록을 먼저 보이지 않는다.
-  const waitingForFeature = hasDetail && filterStatus === "checking";
   const [selected, setSelected] = useState<TaskItem | null>(null);
   const [creating, setCreating] = useState(false);
   // "" 전체, ME 내 업무, 그 밖에는 구성원 번호다.
@@ -93,6 +101,35 @@ export function TaskListScreen({
   const [view, setView] = useState(() => readWorkView(restored.view));
   // 공유 업무에서만 쓰는 참여자 조건. 값의 뜻은 담당자와 같다.
   const [participant, setParticipant] = useState(() => readMemberFilter(restored.participant));
+  function dropConditions(labels: readonly string[], values: Partial<typeof detail> = {}) {
+    setFilter((current) => ({
+      values: { ...current.values, ...values },
+      dropped: [...current.dropped, ...labels],
+    }));
+  }
+  // 역할에 맞지 않는 조건은 보내지 않고 주소에서도 지운다. 화면을 띄운 채 역할이 바뀌어도 같다.
+  if (isDeputy && isContractSource(detail.source)) {
+    const checked = readTaskFilter(detail, true);
+    dropConditions(checked.dropped, checked.values);
+  }
+  if (isDeputy && (assignee !== "" || participant !== "")) {
+    setAssignee("");
+    setParticipant("");
+    dropConditions([
+      ...(assignee !== "" ? ["담당자"] : []),
+      ...(participant !== "" ? ["참여자"] : []),
+    ]);
+  }
+  // 기능이 없는 서버에서는 상세 조건을 쓸 수 없으므로 주소에도 남기지 않는다.
+  if (role !== null && filterStatus === "off" && hasDetail) {
+    dropConditions(["상세 조건 전체(지금 쓸 수 없는 기능)"], EMPTY_TASK_FILTER);
+  }
+  // 되살린 상세 조건이 있으면 기능을 확인할 때까지, 역할에 따라 달라지는 조건이 있으면 역할을 알 때까지
+  // 조건 없는 목록을 먼저 보이지 않는다. 그동안 조건은 주소에 그대로 둔다.
+  const waitingForAccess =
+    role === null
+      ? hasDetail || assignee !== "" || participant !== ""
+      : hasDetail && filterStatus === "checking";
   // 검색어에는 고객 이름이나 전화번호가 들어갈 수 있어 주소에는 남기지 않는다.
   const [draftKeyword, setDraftKeyword] = useState(restored.keyword);
   const [keyword, setKeyword] = useState(restored.keyword.trim());
@@ -109,7 +146,7 @@ export function TaskListScreen({
   const lastOpenedTaskId = useRef<number | null>(null);
   const tableRef = useRef<HTMLDivElement>(null);
   // 본인 업무만 보는 계정은 서버가 본인 업무만 주고, 다른 담당자를 물으면 403을 돌려준다.
-  const canFilterAssignee = role !== "DEPUTY";
+  const canFilterAssignee = role !== null && !isDeputy;
   const members = useApprovedMembers(canFilterAssignee);
   // 내 번호는 '내 업무'를 골랐을 때만 받는다. 번호를 새로 받기 전(받는 중·실패 뒤 포함)에는
   // 캐시에 남은 이전 번호로 조건을 만들지 않고, 조건 없이 목록을 부르지도 않는다.
@@ -147,9 +184,9 @@ export function TaskListScreen({
   // 내 번호를 받는 동안 조건이 잠시 달라져도 쌓인 쪽을 버리지 않도록 고른 값으로 묶는다.
   const trail = useCursorTrail(
     JSON.stringify([status, view, assignee, participant, keyword, detail, size]),
-    restored.trail,
+    restoredTrail,
   );
-  const savedTrail = isFiltering ? trail.saved : hasDetail ? restored.trail : "";
+  const savedTrail = isFiltering ? trail.saved : hasDetail ? restoredTrail : "";
   useEffect(() => {
     onStateChange?.({
       status,
@@ -164,7 +201,7 @@ export function TaskListScreen({
     });
   }, [status, view, assignee, participant, keyword, size, page, detail, savedTrail, onStateChange]);
   const sliceParams = isFiltering ? { criteria, sort, cursor: trail.cursor, size } : null;
-  const query = useTaskList(params, sliceParams, !waitingForMe && !waitingForFeature);
+  const query = useTaskList(params, sliceParams, !waitingForMe && !waitingForAccess);
   // 창을 연 채 조건이 흔들려도(내 번호 재확인 등) 복구 요청과 판정은 요청한 때의 조건에만 묶는다.
   const paramsKey = JSON.stringify([params, sliceParams]);
   const paramsKeyRef = useRef(paramsKey);
@@ -173,7 +210,7 @@ export function TaskListScreen({
   }, [paramsKey]);
   // 행·건수·빈 결과 안내는 지금 조건으로 막 받은 성공 응답일 때만 쓴다. 캐시에 남은 이전 응답이나
   // 저장 뒤 다시 받는 중인 응답은 불러오는 중으로 둔다.
-  const fresh = !waitingForMe && !waitingForFeature && isFreshQuery(query);
+  const fresh = !waitingForMe && !waitingForAccess && isFreshQuery(query);
   const queryFailed = !waitingForMe && query.isError && !query.isFetching;
   // 재배정·완료·삭제·복구 재조회로 현재 쪽이 없어지면 서버는 items가 빈 채 totalElements만 돌려준다.
   // 그 응답으로 빈 안내와 '총 N건'을 함께 보이지 않고, 남은 마지막 쪽으로 옮겨 다시 받는다.
@@ -259,7 +296,7 @@ export function TaskListScreen({
   // 성공 응답에서 그 업무가 없으면 창을 닫고 이유를 알린다.
   async function reloadSelected(taskId: number, knownVersion: number): Promise<TaskReload> {
     // 내 번호를 확인하지 못해 담당자 조건이 정해지지 않았으면 비활성 쿼리를 대신 실행하지 않는다.
-    if (waitingForMe || waitingForFeature) return { status: "failed" };
+    if (waitingForMe || waitingForAccess) return { status: "failed" };
     const requestedKey = paramsKey;
     const result = await query.refetch();
     if (paramsKeyRef.current !== requestedKey) return { status: "failed" };
@@ -334,7 +371,7 @@ export function TaskListScreen({
           </div>
         }
       />
-      {role === "DEPUTY" ? <FormNotice>본인이 담당자인 업무만 보입니다.</FormNotice> : null}
+      {isDeputy ? <FormNotice>본인이 담당자인 업무만 보입니다.</FormNotice> : null}
       {notice ? (
         <div ref={noticeRef} tabIndex={-1} className="outline-none">
           {notice.tone === "error" ? (
@@ -453,12 +490,19 @@ export function TaskListScreen({
           />
         ) : null}
       </div>
+      <FilterNotices
+        dropped={dropped}
+        onDismiss={() => setFilter({ values: detail, dropped: [] })}
+        isUnchecked={hasDetail && filterStatus === "failed"}
+        onRecheck={recheckFilter}
+      />
       {canFilter ? (
         <TaskFilterPanel
+          key={role}
           applied={detail}
-          hidesContracts={role === "DEPUTY"}
+          hidesContracts={isDeputy}
           onApply={(values) => {
-            setDetail(values);
+            setFilter({ values, dropped: [] });
             setPage(1);
             setNotice(undefined);
           }}

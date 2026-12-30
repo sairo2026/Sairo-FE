@@ -23,19 +23,42 @@ export const REGION_MAX_LENGTH = 100;
 const WON_PER_MAN = 10_000;
 const BUDGET_PATTERN = /^\d{1,9}$/;
 
-/** 주소에서 되살린 값을 확인한다. 허용하지 않는 값은 조건 없음으로 둔다. */
-export function readCustomerFilter(values: CustomerFilterValues): CustomerFilterValues {
-  const id = (value: string) => (/^[1-9]\d{0,14}$/.test(value) ? value : "");
-  const dealType = isDealType(values.dealType) ? values.dealType : "";
-  const budget = (value: string) => (dealType && BUDGET_PATTERN.test(value) ? value : "");
-  return {
-    manager: id(values.manager),
-    dealType,
-    category: id(values.category),
-    region: values.region.slice(0, REGION_MAX_LENGTH),
-    budgetMin: budget(values.budgetMin),
-    budgetMax: budget(values.budgetMax),
+/**
+ * 주소에서 되살린 값을 요청 전에 확인한다. 쓸 수 없는 값은 고쳐 쓰지 않고 빼며, 무엇을 뺐는지 dropped로 알린다.
+ */
+export function readCustomerFilter(values: CustomerFilterValues): {
+  values: CustomerFilterValues;
+  dropped: readonly string[];
+} {
+  const dropped: string[] = [];
+  const keep = (value: string, isAllowed: boolean, label: string) => {
+    if (value === "" || isAllowed) return value;
+    dropped.push(label);
+    return "";
   };
+  const id = (value: string, label: string) => keep(value, /^[1-9]\d{0,14}$/.test(value), label);
+  const manager = id(values.manager, "담당자");
+  const dealType = keep(values.dealType, isDealType(values.dealType), "희망 거래유형");
+  const category = id(values.category, "희망 매물 종류");
+  const region = keep(
+    values.region,
+    values.region.length <= REGION_MAX_LENGTH,
+    `희망 지역(${REGION_MAX_LENGTH}자 초과)`,
+  );
+  let { budgetMin, budgetMax } = values;
+  if (!dealType && (budgetMin || budgetMax)) {
+    dropped.push("예산(거래유형 없음)");
+    budgetMin = "";
+    budgetMax = "";
+  }
+  budgetMin = keep(budgetMin, BUDGET_PATTERN.test(budgetMin), "최소 예산(만원 단위 숫자가 아님)");
+  budgetMax = keep(budgetMax, BUDGET_PATTERN.test(budgetMax), "최대 예산(만원 단위 숫자가 아님)");
+  if (budgetMin && budgetMax && Number(budgetMin) > Number(budgetMax)) {
+    dropped.push("예산 범위(최대가 최소보다 작음)");
+    budgetMin = "";
+    budgetMax = "";
+  }
+  return { values: { manager, dealType, category, region, budgetMin, budgetMax }, dropped };
 }
 
 export function countCustomerFilter(values: CustomerFilterValues): number {

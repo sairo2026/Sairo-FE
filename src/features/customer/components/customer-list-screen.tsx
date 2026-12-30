@@ -15,6 +15,7 @@ import {
   exactTotalCount,
   SEARCH_COUNT_LIMIT,
 } from "@/shared/components/ui/bounded-count";
+import { FilterNotices } from "@/shared/components/ui/filter-notices";
 import { DataTable, readPageSize } from "@/shared/components/ui/data-table";
 import type { PageSize } from "@/shared/components/ui/data-table";
 import { PageHeader } from "@/shared/components/ui/page-header";
@@ -118,13 +119,26 @@ export function CustomerListScreen({
   const [selected, setSelected] = useState<readonly MergeTarget[]>([]);
   const mergeRef = useRef<HTMLDivElement>(null);
   // 상세 조건은 서버에 기능이 있을 때만 쓴다. 없거나 확인하지 못하면 기존 목록 그대로 둔다.
-  const filterStatus = useWorkFeature("listFilters").status;
+  const { status: filterStatus, retry: recheckFilter } = useWorkFeature("listFilters");
   const canFilter = filterStatus === "on";
-  const [detail, setDetail] = useState(() => readCustomerFilter(restored));
+  const [filter, setFilter] = useState(() => readCustomerFilter(restored));
+  const { values: detail, dropped } = filter;
+  // 조건을 하나라도 뺐으면 그 조건으로 이어 보던 위치도 쓰지 않는다.
+  const [restoredTrail] = useState(() => (dropped.length > 0 ? "" : restored.trail));
   const hasDetail = countCustomerFilter(detail) > 0;
   const isFiltering = hasDetail && canFilter;
-  // 되살린 상세 조건이 있으면 기능을 확인할 때까지 조건 없는 목록을 먼저 보이지 않는다.
-  const usesList = !isFiltering && !(hasDetail && filterStatus === "checking");
+  // 기능이 없는 서버에서는 상세 조건을 쓸 수 없으므로 주소에도 남기지 않는다.
+  if (role !== null && filterStatus === "off" && hasDetail) {
+    setFilter({
+      values: EMPTY_CUSTOMER_FILTER,
+      dropped: [...dropped, "상세 조건 전체(지금 쓸 수 없는 기능)"],
+    });
+  }
+  // 되살린 상세 조건이 있으면 역할과 기능을 확인할 때까지 조건 없는 목록을 먼저 보이지 않는다.
+  const usesList = !isFiltering && !(hasDetail && (role === null || filterStatus === "checking"));
+  // 바깥에서 조건을 지웠을 때 입력칸도 비우려고 상세 조건 칸을 새로 그린다.
+  const [panelKey, setPanelKey] = useState(0);
+  const resultRef = useRef<HTMLDivElement>(null);
   const partialRef = useRef<HTMLDivElement>(null);
 
   const filters = {
@@ -141,7 +155,7 @@ export function CustomerListScreen({
   const { nav } = slice;
   const { position } = nav;
   const criteria = { ...filters, ...toCustomerCriteria(detail) };
-  const trail = useCursorTrail(JSON.stringify([criteria, size]), restored.trail);
+  const trail = useCursorTrail(JSON.stringify([criteria, size]), restoredTrail);
   const filtered = useCustomerFilter({ criteria, cursor: trail.cursor, size }, isFiltering);
   // 서버가 이어 보던 위치를 거절하면 첫 쪽부터 다시 읽는다.
   if (
@@ -158,7 +172,7 @@ export function CustomerListScreen({
   useEffect(() => {
     if (wasRejected) void refetchFiltered({ cancelRefetch: false });
   }, [wasRejected, refetchFiltered]);
-  const savedTrail = isFiltering ? trail.saved : hasDetail ? restored.trail : "";
+  const savedTrail = isFiltering ? trail.saved : hasDetail ? restoredTrail : "";
   useEffect(() => {
     onStateChange?.({
       keyword,
@@ -301,12 +315,16 @@ export function CustomerListScreen({
     { key: "updated", header: "수정일", render: (row: Row) => formatSeoulDate(row.updatedAt) },
   ];
 
+  function applyDetail(values: CustomerFilterValues) {
+    setFilter({ values, dropped: [] });
+    slice.first();
+  }
+
   const active = isFiltering ? filtered : query;
-  if (
-    active.isError &&
-    active.error instanceof ApiError &&
-    [403, 429].includes(active.error.status)
-  ) {
+  const isDenied =
+    active.isError && active.error instanceof ApiError && [403, 429].includes(active.error.status);
+  // 상세 조건 조회만 거절됐으면 아래에서 조건을 지울 길을 남기고, 기본 목록이 거절됐을 때만 화면 전체를 바꾼다.
+  if (isDenied && !isFiltering) {
     return (
       <ErrorScreen
         kind={toErrorScreenKind(active.error)}
@@ -319,9 +337,10 @@ export function CustomerListScreen({
 
   const filterData = isFiltering ? filtered.data : undefined;
   const rows: Row[] = active.data?.items ?? [];
-  const hiddenSelected = canFilter
-    ? selected.filter((item) => !rows.some((row) => row.customerId === item.customerId))
-    : [];
+  const hiddenSelected =
+    canFilter && !isDenied
+      ? selected.filter((item) => !rows.some((row) => row.customerId === item.customerId))
+      : [];
   const totalCount = sliceTotalCount(slice.nav, exactTotalCount(boundedCount, exactCount));
   const paging = isFiltering
     ? {
@@ -455,16 +474,16 @@ export function CustomerListScreen({
           </div>
         ) : null}
       </div>
+      <FilterNotices
+        dropped={dropped}
+        onDismiss={() => setFilter({ values: detail, dropped: [] })}
+        isUnchecked={hasDetail && filterStatus === "failed"}
+        onRecheck={recheckFilter}
+      />
       {canFilter ? (
-        <CustomerFilterPanel
-          applied={detail}
-          onApply={(values) => {
-            setDetail(values);
-            slice.first();
-          }}
-        />
+        <CustomerFilterPanel key={panelKey} applied={detail} onApply={applyDetail} />
       ) : null}
-      {isFiltering ? (
+      {isFiltering && !isDenied ? (
         <div ref={partialRef} tabIndex={-1} role="status" className="outline-none">
           {filterData?.partial ? (
             <div className="flex flex-wrap items-center gap-3 text-body text-ink-2">
@@ -495,38 +514,68 @@ export function CustomerListScreen({
         onDismiss={isFiltering ? trail.first : slice.dismissNotice}
         approximate={!isFiltering && sliceApproximate(slice.nav)}
       />
-      <DataTable
-        caption="고객 목록"
-        columns={columns}
-        rows={rows}
-        getRowId={(row) => String(row.customerId)}
-        getRowHref={(row) => `/customers/${row.customerId}`}
-        {...paging}
-        pageSize={size}
-        onPageSizeChange={setSize}
-        isLoading={active.isPending}
-        errorMessage={
-          active.isError
-            ? describeCustomerError(active.error, "고객 목록을 불러오지 못했습니다.")
-            : undefined
-        }
-        onRetry={() => void active.refetch()}
-        emptyMessage={
-          isFiltering && filterData?.partial
-            ? "지금까지 찾아본 고객 중에는 조건에 맞는 고객이 없습니다."
-            : isFiltering && trail.page > 1
-              ? "조건에 맞는 고객이 더 없습니다."
-              : isFiltering && filterData?.emptyReason !== "NO_CUSTOMERS"
-                ? "조건에 맞는 고객이 없습니다. 상세 조건이나 검색어를 바꿔 주세요."
-                : archived
-                  ? "보관된 고객이 없습니다."
-                  : keyword.trim() !== "" || roleFilter !== ""
-                    ? "조건에 맞는 고객이 없습니다. 검색어나 조건을 바꿔 주세요."
-                    : intakeClosed
-                      ? "등록된 고객이 없습니다. 지금은 고객 자료 등록이 열려 있지 않아 새로 등록할 수 없습니다."
-                      : "등록된 고객이 없습니다. 고객 등록 버튼으로 첫 고객을 등록해 주세요."
-        }
-      />
+      <div ref={resultRef} tabIndex={-1} className="outline-none">
+        {isDenied ? (
+          <ErrorScreen
+            kind={toErrorScreenKind(active.error)}
+            error={active.error}
+            {...(active.error instanceof ApiError && active.error.status === 403
+              ? {
+                  title: "상세 조건으로 찾을 수 없습니다",
+                  description:
+                    "상세 조건으로 찾을 권한이 없습니다. 조건을 지우면 기본 목록을 볼 수 있습니다.",
+                }
+              : {})}
+            onRetry={() => void active.refetch()}
+            actions={
+              <Button
+                variant="outlined"
+                onClick={() => {
+                  // 누른 단추가 사라지므로 목록 자리로 초점을 옮긴다.
+                  resultRef.current?.focus();
+                  setPanelKey((current) => current + 1);
+                  applyDetail(EMPTY_CUSTOMER_FILTER);
+                }}
+              >
+                조건 지우고 기본 목록 보기
+              </Button>
+            }
+          />
+        ) : (
+          <DataTable
+            caption="고객 목록"
+            columns={columns}
+            rows={rows}
+            getRowId={(row) => String(row.customerId)}
+            getRowHref={(row) => `/customers/${row.customerId}`}
+            {...paging}
+            pageSize={size}
+            onPageSizeChange={setSize}
+            isLoading={active.isPending}
+            errorMessage={
+              active.isError
+                ? describeCustomerError(active.error, "고객 목록을 불러오지 못했습니다.")
+                : undefined
+            }
+            onRetry={() => void active.refetch()}
+            emptyMessage={
+              isFiltering && filterData?.partial
+                ? "지금까지 찾아본 고객 중에는 조건에 맞는 고객이 없습니다."
+                : isFiltering && trail.page > 1
+                  ? "조건에 맞는 고객이 더 없습니다."
+                  : isFiltering && filterData?.emptyReason !== "NO_CUSTOMERS"
+                    ? "조건에 맞는 고객이 없습니다. 상세 조건이나 검색어를 바꿔 주세요."
+                    : archived
+                      ? "보관된 고객이 없습니다."
+                      : keyword.trim() !== "" || roleFilter !== ""
+                        ? "조건에 맞는 고객이 없습니다. 검색어나 조건을 바꿔 주세요."
+                        : intakeClosed
+                          ? "등록된 고객이 없습니다. 지금은 고객 자료 등록이 열려 있지 않아 새로 등록할 수 없습니다."
+                          : "등록된 고객이 없습니다. 고객 등록 버튼으로 첫 고객을 등록해 주세요."
+            }
+          />
+        )}
+      </div>
     </div>
   );
 }
