@@ -125,16 +125,16 @@ function membership(partial: Partial<MembershipStatusResponse> = {}): Membership
 
 async function reachDetailsStep(user: User) {
   renderOffice(<OfficeRegistrationForm />);
-  await user.type(screen.getByLabelText("중개사무소 사업자등록번호"), "1234567890");
-  await user.type(screen.getByLabelText("중개사무소 등록관청"), "서울특별시 종로구");
-  await user.type(screen.getByLabelText("중개사무소 개설등록번호"), "11110-2026-00002");
+  await user.type(screen.getByLabelText(/^중개사무소 사업자등록번호/), "1234567890");
+  await user.type(screen.getByLabelText(/^중개사무소 등록관청/), "서울특별시 종로구");
+  await user.type(screen.getByLabelText(/^중개사무소 개설등록번호/), "11110-2026-00002");
   await user.click(screen.getByRole("button", { name: "다음" }));
-  await screen.findByLabelText("사무소명");
-  await user.type(screen.getByLabelText("사무소명"), "새사무소");
-  await user.type(screen.getByLabelText("사무소 대표자명"), "김대표");
-  await user.type(screen.getByLabelText("사무소 대표 연락처"), "01011112222");
-  await user.type(screen.getByLabelText("중개사무소 주소"), "서울시 종로구 1");
-  await user.selectOptions(screen.getByLabelText("신청자의 등록관계"), "대표 본인");
+  await screen.findByLabelText(/^사무소명/);
+  await user.type(screen.getByLabelText(/^사무소명/), "새사무소");
+  await user.type(screen.getByLabelText(/^사무소 대표자명/), "김대표");
+  await user.type(screen.getByLabelText(/^사무소 대표 연락처/), "01011112222");
+  await user.type(screen.getByLabelText(/^중개사무소 주소/), "서울시 종로구 1");
+  await user.selectOptions(screen.getByLabelText(/^신청자의 등록관계/), "대표 본인");
 }
 
 describe("② 사무소 등록 사무소 대표 안내", () => {
@@ -146,7 +146,7 @@ describe("② 사무소 등록 사무소 대표 안내", () => {
     expect(group.textContent).toBe(`${OFFICE_TITLE}${OFFICE_BODY}${OFFICE_CHECK}`);
     expect((legalNoticeCheckbox(OFFICE_CHECK) as HTMLInputElement).checked).toBe(false);
     expect(isDisabled(screen.getByRole("button", { name: "다음" }))).toBe(true);
-    await user.type(screen.getByLabelText("중개사무소 주소"), "{Enter}");
+    await user.type(screen.getByLabelText(/^중개사무소 주소/), "{Enter}");
     await user.click(screen.getByRole("button", { name: "다음" }));
     expect(navigation.push).not.toHaveBeenCalled();
     expect(sent.count()).toBe(0);
@@ -182,12 +182,12 @@ describe("② 사무소 등록 사무소 대표 안내", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("안내 문구");
     expect((legalNoticeCheckbox(OFFICE_CHECK) as HTMLInputElement).disabled).toBe(true);
     expect(isDisabled(screen.getByRole("button", { name: "다음" }))).toBe(true);
-    expect((screen.getByLabelText("사무소명") as HTMLInputElement).value).toBe("새사무소");
+    expect((screen.getByLabelText(/^사무소명/) as HTMLInputElement).value).toBe("새사무소");
     await user.click(screen.getByRole("button", { name: "다시 시도" }));
     await waitFor(() =>
       expect((legalNoticeCheckbox(OFFICE_CHECK) as HTMLInputElement).disabled).toBe(false),
     );
-    expect((screen.getByLabelText("사무소명") as HTMLInputElement).value).toBe("새사무소");
+    expect((screen.getByLabelText(/^사무소명/) as HTMLInputElement).value).toBe("새사무소");
   });
 
   it("서버가 안내 문구가 바뀌었다고(409) 하면 입력을 보존하고 다시 확인하게 하며 카탈로그를 다시 받는다", async () => {
@@ -212,7 +212,7 @@ describe("② 사무소 등록 사무소 대표 안내", () => {
     );
     expect((legalNoticeCheckbox(OFFICE_CHECK) as HTMLInputElement).checked).toBe(false);
     expect(isDisabled(screen.getByRole("button", { name: "다음" }))).toBe(true);
-    expect((screen.getByLabelText("사무소명") as HTMLInputElement).value).toBe("새사무소");
+    expect((screen.getByLabelText(/^사무소명/) as HTMLInputElement).value).toBe("새사무소");
     expect(navigation.push).not.toHaveBeenCalled();
   });
 
@@ -658,7 +658,7 @@ describe.each(REJECTIONS)("서버가 고지 확인 값을 거절하면($name)", 
       expect((legalNoticeCheckbox(OFFICE_CHECK) as HTMLInputElement).disabled).toBe(false),
     );
     expect((legalNoticeCheckbox(OFFICE_CHECK) as HTMLInputElement).checked).toBe(item.stillChecked);
-    expect((screen.getByLabelText("사무소명") as HTMLInputElement).value).toBe("새사무소");
+    expect((screen.getByLabelText(/^사무소명/) as HTMLInputElement).value).toBe("새사무소");
     expect(navigation.push).not.toHaveBeenCalled();
   });
 

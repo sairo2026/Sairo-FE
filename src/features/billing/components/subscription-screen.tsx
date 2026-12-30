@@ -18,6 +18,8 @@ import {
   useLaunchPaidPromotion,
 } from "./launch-paid-promotion-card";
 import { PurchasePolicyLinks } from "./purchase-policy-links";
+import { CardRegistrationClosedNote } from "./card-registration-closed-note";
+import { promotionDate, promotionEnd } from "./paid-promotion-summary";
 import { useEffect, useState } from "react";
 import { useOfficePayment } from "./use-office-payment";
 import type { ReactNode } from "react";
@@ -107,8 +109,16 @@ function ReadinessList({
    */
   consentPath: "legacy" | "conversion-card" | "none";
 }) {
+  const cardClosed =
+    !subscription.readiness.hasBillingKey &&
+    subscription.readiness.cardRegistrationAvailable === false;
   const items = [
-    { ok: subscription.readiness.hasBillingKey, label: "카드 등록", href: "/billing/card" },
+    {
+      ok: subscription.readiness.hasBillingKey,
+      label: "카드 등록",
+      // 서버가 등록을 막았으면 눌러도 등록할 수 없는 화면으로 보내지 않는다.
+      href: cardClosed ? null : "/billing/card",
+    },
     ...(consentPath !== "legacy"
       ? []
       : [
@@ -123,7 +133,7 @@ function ReadinessList({
     <>
       <ul className="flex flex-col gap-2" aria-label="결제 준비 상태">
         {items.map((item) => (
-          <li key={item.label} className="flex items-center justify-between gap-3 text-body">
+          <li key={item.label} className="flex flex-wrap items-center gap-x-4 gap-y-2 text-body">
             <span>
               {item.label}{" "}
               <span
@@ -132,7 +142,7 @@ function ReadinessList({
                 {item.ok ? "완료" : "필요"}
               </span>
             </span>
-            {item.ok ? null : (
+            {item.ok || !item.href ? null : (
               <SecondaryLink href={item.href} size="sm">
                 {item.label}하기
               </SecondaryLink>
@@ -140,6 +150,7 @@ function ReadinessList({
           </li>
         ))}
       </ul>
+      {cardClosed ? <CardRegistrationClosedNote readiness={subscription.readiness} /> : null}
       {consentPath === "conversion-card" ? (
         <p className="text-caption text-ink-2">
           구독 구매 동의는 아래 유료로 이어가기에서 직접 확인하고 기록합니다.
@@ -373,7 +384,7 @@ function StatusBody({
         ) : null}
         {subscription.prePaymentSince ? (
           <p className="text-body text-ink-2">
-            결제 전 상태 시작 {formatSeoulDateTime(subscription.prePaymentSince)}
+            {formatSeoulDateTime(subscription.prePaymentSince)}부터 결제를 기다리고 있습니다.
           </p>
         ) : null}
         {subscription.firstBillingScheduledAt ? (
@@ -521,6 +532,34 @@ function StatusBody({
   );
 }
 
+/** 결제 전 사무소가 정액 요금으로 아직 결제할 수 없는 이유. 조회 실패와 계약 없음을 같은 말로 안내하지 않는다. */
+type PaymentBlock = "loading" | "error" | "no-contract" | "unverified";
+
+function PaymentBlockNote({ block }: { block: PaymentBlock }) {
+  if (block === "loading") {
+    return <MutedNote>요금제와 결제 조건을 확인하고 있습니다.</MutedNote>;
+  }
+  if (block === "error") {
+    return (
+      <MutedNote>
+        요금제와 결제 조건을 불러오지 못해 지금은 결제할 수 없습니다. 다시 확인해 주세요.
+      </MutedNote>
+    );
+  }
+  if (block === "no-contract") {
+    return (
+      <MutedNote>
+        아직 확정한 요금제가 없어 결제할 금액이 없습니다.{" "}
+        <TextLink href="/billing/plans">요금제 안내</TextLink>에서 시작할 수 있는 요금제를 먼저
+        확인해 주세요.
+      </MutedNote>
+    );
+  }
+  return (
+    <MutedNote>정액제 계약과 결제 금액을 확인할 수 없어 첫 결제를 진행할 수 없습니다.</MutedNote>
+  );
+}
+
 function SubscriptionActions({
   subscription,
   chargeAmount,
@@ -534,6 +573,7 @@ function SubscriptionActions({
   allowEndedRetry,
   promotionHasPaymentStep,
   promotionApplicable,
+  paymentBlock,
 }: {
   subscription: SubscriptionCurrent;
   chargeAmount: number | null;
@@ -550,6 +590,7 @@ function SubscriptionActions({
   promotionHasPaymentStep: boolean;
   /** 출시 프로모션을 신청할 수 있다. 할인 없이 정상 요금으로 결제하지 않도록 아래 신청 카드 하나로 안내한다. */
   promotionApplicable: boolean;
+  paymentBlock: PaymentBlock;
 }) {
   const queryClient = useQueryClient();
   const [dialog, setDialog] = useState<"pay" | "cancel" | "withdraw" | null>(null);
@@ -744,9 +785,7 @@ function SubscriptionActions({
       !promotionFirstPayment &&
       !promotionApplicable &&
       flatRatePayment === null ? (
-        <MutedNote>
-          정액제 계약과 결제 금액을 확인할 수 없어 첫 결제를 진행할 수 없습니다.
-        </MutedNote>
+        <PaymentBlockNote block={paymentBlock} />
       ) : null}
       {unpaidAmountMismatch && chargeAmount !== null && !isPaying && !verifying ? (
         <FormAlert variant="notice">
@@ -788,7 +827,7 @@ function SubscriptionActions({
         !promotionApplicable &&
         flatRatePayment === null ? (
           <Button variant="outlined" onClick={() => void refresh()}>
-            결제 조건 다시 확인
+            {paymentBlock === "no-contract" ? "신청 가능 여부 다시 확인" : "결제 조건 다시 확인"}
           </Button>
         ) : null}
         {paymentOutcomeUncertain && !verifying ? (
@@ -836,7 +875,12 @@ function SubscriptionActions({
         ) : null}
         {canCancel ? (
           <Button variant="ghost" onClick={() => setDialog("cancel")}>
-            {endsImmediately ? "구독 해지" : "해지 예약"}
+            {/* 아직 결제한 적이 없는 사무소에 '구독 해지'만 보이면 이미 유료 구독 중이라고 오해한다. */}
+            {status === "PRE_PAYMENT"
+              ? "결제하지 않고 해지"
+              : endsImmediately
+                ? "구독 해지"
+                : "해지 예약"}
           </Button>
         ) : null}
         {subscription.cancellationEffectiveAt && status !== "ENDED" ? (
@@ -908,7 +952,13 @@ function SubscriptionActions({
       />
       <Modal
         isOpen={dialog === "cancel"}
-        title={endsImmediately ? "구독을 해지하시겠습니까?" : "구독 해지를 예약하시겠습니까?"}
+        title={
+          status === "PRE_PAYMENT"
+            ? "결제하지 않고 해지하시겠습니까?"
+            : endsImmediately
+              ? "구독을 해지하시겠습니까?"
+              : "구독 해지를 예약하시겠습니까?"
+        }
         onClose={() => setDialog(null)}
         footer={
           <>
@@ -1151,8 +1201,19 @@ function SubscriptionView({
     schedule.renewalConsentRecorded !== true &&
     schedule.renewalConsentOpensAt &&
     new Date(schedule.renewalConsentOpensAt).getTime() > new Date().getTime()
-      ? `무료 기간은 ${formatSeoulDate(schedule.freePeriodEndsAt)}까지이며, 정상 요금은 ${formatSeoulDate(schedule.renewalConsentOpensAt)}부터 전환 동의가 필요합니다.`
+      ? `무료 기간은 ${promotionEnd(schedule.freePeriodEndsAt)}까지이며, 정상 요금은 ${promotionDate(schedule.renewalConsentOpensAt)}부터 전환 동의가 필요합니다.`
       : null;
+  const noContract = conversion.isSuccess && !refundClosed && !rate?.contractId;
+  const paymentBlock: PaymentBlock = conversion.isPending
+    ? "loading"
+    : conversion.isError
+      ? "error"
+      : noContract
+        ? "no-contract"
+        : "unverified";
+  // 서버의 plan은 이용 인원으로 계산한 구간이지 사무소가 고른 요금제가 아니다.
+  // 결제할 금액이 정해지지 않은 결제 전 사무소에는 고른 요금제처럼 보이지 않게 한다.
+  const planUndecided = subscription.status === "PRE_PAYMENT" && chargeAmount === null;
   const consentPath: "legacy" | "conversion-card" | "none" =
     visibleConversion !== null && visibleConversion.state !== "NOT_AVAILABLE"
       ? "conversion-card"
@@ -1184,8 +1245,12 @@ function SubscriptionView({
               </>
             ) : (
               <>
-                {PLAN_LABEL[subscription.plan] ?? subscription.plan} · 현재 이용 인원{" "}
-                {subscription.memberCount}명
+                {planUndecided
+                  ? noContract && promotionCheck === null
+                    ? "요금제 선택 전 · "
+                    : null
+                  : `${PLAN_LABEL[subscription.plan] ?? subscription.plan} · `}
+                현재 이용 인원 {subscription.memberCount}명
                 {subscription.priceVersion ? ` · 가격 버전 ${subscription.priceVersion}` : null}
               </>
             )}
@@ -1218,6 +1283,7 @@ function SubscriptionView({
             flatRate={flatRatePayment ? rate : undefined}
             promotionFirstPayment={promotionFirstPayment}
             promotionApplicable={promotionEligible}
+            paymentBlock={paymentBlock}
             renewalConsentMissed={renewalConsentMissed}
             promotionCheck={promotionCheck}
             onRecheckPromotion={() => void paidPromotion.refetch()}
@@ -1241,12 +1307,20 @@ function SubscriptionView({
           <p role="status" className="text-body text-ink-2">
             무료 이용 여부를 확인하는 중입니다.
           </p>
+        ) : subscription.readiness.cardRegistrationAvailable === false ? (
+          <div className="flex flex-col gap-1">
+            <p className="text-body text-ink-2">등록된 카드가 없습니다.</p>
+            <CardRegistrationClosedNote readiness={subscription.readiness} />
+          </div>
         ) : (
           <p className="text-body text-ink-2">
             등록된 카드가 없습니다. 카드를 등록해도 지금 결제되지 않습니다.
           </p>
         )}
-        {!subscription.paymentMethod && (freeUseActive || freeChecking) ? null : (
+        {!subscription.paymentMethod &&
+        (freeUseActive ||
+          freeChecking ||
+          subscription.readiness.cardRegistrationAvailable === false) ? null : (
           <div className="mt-3">
             <SecondaryLink href="/billing/card" size="sm">
               {subscription.paymentMethod ? "카드 관리" : "카드 등록"}

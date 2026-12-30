@@ -103,9 +103,7 @@ test("여정 1·2 첫 화면에서 가입으로 들어가 재발송·만료 링�
     const superseded = await openLink(page, firstLink);
     expect(superseded.status()).toBe(422);
     expect(await superseded.json()).toMatchObject({ code: "TOKEN_INVALID" });
-    await expect(
-      page.getByText("인증 정보가 올바르지 않습니다. 다시 인증해 주세요."),
-    ).toBeVisible();
+    await expect(page.getByText(/더 이상 쓸 수 없는 인증 링크입니다/)).toBeVisible();
     await expect(page.getByLabel(/^이름/)).toHaveCount(0);
     await expect(page.getByLabel(/^휴대폰 번호/)).toHaveCount(0);
     await expect(page.getByRole("checkbox")).toHaveCount(0);
@@ -126,9 +124,7 @@ test("여정 1·2 첫 화면에서 가입으로 들어가 재발송·만료 링�
       const reused = await openLink(other, secondLink);
       expect(reused.status()).toBe(422);
       expect(await reused.json()).toMatchObject({ code: "TOKEN_INVALID" });
-      await expect(
-        other.getByText("인증 정보가 올바르지 않습니다. 다시 인증해 주세요."),
-      ).toBeVisible();
+      await expect(other.getByText(/더 이상 쓸 수 없는 인증 링크입니다/)).toBeVisible();
       await expect(other.getByLabel(/^이름/)).toHaveCount(0);
       await expect(other.getByLabel(/^휴대폰 번호/)).toHaveCount(0);
       await expect(other.getByRole("checkbox")).toHaveCount(0);

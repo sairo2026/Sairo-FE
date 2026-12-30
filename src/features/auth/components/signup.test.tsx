@@ -168,7 +168,7 @@ describe("이메일 가입 기본 정보", () => {
     expect(screen.queryByLabelText(/^이름/)).toBeNull();
     expect(
       screen.getByText(
-        "링크를 연 화면에서 이어서 가입해 주세요. 다시 보내면 이전 링크는 사라집니다.",
+        "메일의 링크를 열면 그 화면에서 가입이 이어집니다. 다시 보내면 이전 링크는 쓸 수 없습니다.",
       ),
     ).not.toBeNull();
     expect(screen.getByRole("button", { name: "재발송" }).hasAttribute("disabled")).toBe(true);
@@ -348,7 +348,7 @@ describe("이메일 가입 기본 정보", () => {
   it("만료된 인증 링크는 오류와 함께 새 링크를 받도록 안내한다", async () => {
     renderWithQuery(<SignupEmailFlow token="expired-token-000000" />);
     expect((await screen.findAllByRole("alert"))[0]?.textContent).toContain(
-      "인증 시간이 지났습니다",
+      "인증 링크를 쓸 수 있는 시간(30분)이 지났습니다",
     );
     expect(screen.getByRole("button", { name: "인증 링크 받기" })).not.toBeNull();
     expect(screen.queryByLabelText(/^이름/)).toBeNull();
@@ -358,9 +358,22 @@ describe("이메일 가입 기본 정보", () => {
 
   it("이미 사용한 인증 링크도 같은 방식으로 안내한다", async () => {
     renderWithQuery(<SignupEmailFlow token="used-token-0000000000" />);
-    expect((await screen.findAllByRole("alert"))[0]?.textContent).toContain(
-      "인증 정보가 올바르지 않습니다",
+    const alert = (await screen.findAllByRole("alert"))[0];
+    expect(alert?.textContent).toContain("더 이상 쓸 수 없는 인증 링크입니다");
+    expect(alert?.textContent).toContain("가장 최근 메일의 링크");
+  });
+
+  it("새 링크 요청이 실패해도 지난 링크 오류를 함께 남기지 않는다", async () => {
+    server.use(http.post("/api/auth/signup/email/verification", () => mockErrors.server()));
+    const user = userEvent.setup();
+    renderWithQuery(<SignupEmailFlow token="used-token-0000000000" />);
+    await screen.findByText(/더 이상 쓸 수 없는 인증 링크입니다/);
+    await user.type(screen.getByLabelText(/^이메일 인증/), "new@example.com");
+    await user.click(screen.getByRole("button", { name: "인증 링크 받기" }));
+    await waitFor(() =>
+      expect(screen.queryByText(/더 이상 쓸 수 없는 인증 링크입니다/)).toBeNull(),
     );
+    expect(await screen.findAllByRole("alert")).toHaveLength(1);
   });
 
   it("인증 뒤 이름과 필수 약관이 비어 있으면 다음으로 가지 않는다", async () => {

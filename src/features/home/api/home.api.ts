@@ -1,10 +1,11 @@
 import {
   NotificationListResponseSchema,
   TaskCreateResponseSchema,
-  TaskListResponseSchema,
   TaskUpdateResponseSchema,
 } from "@/lib/api/contracts/work.schema";
 import type { TaskCreateRequest, TaskUpdateRequest } from "@/lib/api/contracts/work.schema";
+import { TaskListWithScopeResponseSchema } from "@/lib/api/contracts/work-sharing.schema";
+import type { WorkView } from "@/lib/api/contracts/work-sharing.schema";
 import type { PageSize } from "@/lib/api/contracts/pagination";
 import { apiFetch, withQuery } from "@/shared/api/client";
 import { HomeCalendarWireSchema, HomeSummaryWireSchema } from "./wire";
@@ -12,6 +13,11 @@ import { HomeCalendarWireSchema, HomeSummaryWireSchema } from "./wire";
 export type TaskListParams = {
   status?: string;
   assigneeMembershipId?: number;
+  view?: WorkView;
+  /** 공유 업무(view=SHARED)에서만 서버가 참여자를 거르는 데 쓴다. */
+  participantMembershipId?: number;
+  /** 제목과 메모에서 찾을 말. 100자까지 받는다. */
+  q?: string;
   page: number;
   size: number;
 };
@@ -52,7 +58,7 @@ export function getHomeCalendar(
 
 export function listTasks(params: TaskListParams, signal?: AbortSignal) {
   return apiFetch(withQuery("/api/tasks", { ...params }), {
-    schema: TaskListResponseSchema,
+    schema: TaskListWithScopeResponseSchema,
     signal,
   });
 }

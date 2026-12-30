@@ -47,6 +47,7 @@ test.describe("사무소 왼쪽 메뉴 8개 구조", () => {
       expect(await tabLabels(page, "사무소 관리 탭")).toEqual([
         "월말결산",
         "구성원",
+        "업무 현황",
         "사무소 정보",
         "인증 상태",
         "구독·결제",

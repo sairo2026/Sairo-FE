@@ -77,7 +77,7 @@ export function allowedTaskLabels(codes?: readonly string[] | null): readonly st
 export function isRestricted(
   status: SubprocessingStatus | undefined,
 ): status is SubprocessingStatus {
-  return status !== undefined && status.enabled && status.restricted;
+  return status !== undefined && status.enabled && status.restricted === true;
 }
 
 export const RESTRICTION_HEADLINE = "새 개인정보 저장과 새 방문 링크 발송이 제한 중입니다.";
