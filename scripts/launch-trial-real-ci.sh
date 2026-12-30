@@ -13,7 +13,7 @@ printf 'FE commit: %s\nFE tree: %s\nBE commit: %s\nBE tree: %s\n' \
   "$LAUNCH_BE_REF" "$(git -C "$backend_path" rev-parse 'HEAD^{tree}')"
 
 # 동의 전 상태부터 대조하는 시험과 실제로 동의를 기록하는 시험은 격리 DB를 공유할 수 없다.
-if [[ "${E2E_PRIVACY_CONSENT:-0}" == 1 && ( "${E2E_VERIFY_MIGRATION_PRESERVE:-0}" == 1 || "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ) ]]; then
+if [[ ( "${E2E_PRIVACY_CONSENT:-0}" == 1 || "${E2E_PRIVACY_RESTRICTION:-0}" == 1 ) && ( "${E2E_VERIFY_MIGRATION_PRESERVE:-0}" == 1 || "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ) ]]; then
   echo 'Use a separate disposable office for the initial consent scenario.' >&2
   exit 1
 fi
