@@ -17,6 +17,7 @@ import { SecondaryLink } from "@/shared/components/ui/secondary-link";
 import { SelectableCard } from "@/shared/components/ui/selectable-card";
 import { Checkbox } from "@/shared/components/ui/select-field";
 import { formatKrw, formatSeoulDateTime } from "@/shared/lib/format";
+import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { fetchSubscription, listInvoices, requestFirstPayment } from "../api/billing.api";
 import type { FirstPaymentRequest } from "@/lib/api/contracts/billing.schema";
 import { flatRatePaidConversionKey } from "../api/flat-rate-paid-conversion.api";
@@ -51,6 +52,7 @@ import { cardLabel } from "../model/card-issuer";
 import { PLAN_LABEL } from "../model/labels";
 import {
   PAYMENT_RESULT_UNKNOWN_COPY,
+  applicationJustClosedCopy,
   isStalePromotionError,
   offerUnavailableCopy,
   promotionErrorCopy,
@@ -1258,7 +1260,21 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
     data?.contract?.firstPaymentDeadlineAt,
     query.dataUpdatedAt,
   );
-  if (!data) return null;
+  const { officeId } = useOfficeAccess().context;
+  const [eligibleOfficeId, setEligibleOfficeId] = useState<number | null>(null);
+  if (data?.state === "ELIGIBLE" && eligibleOfficeId !== officeId) setEligibleOfficeId(officeId);
+  if (!data) {
+    // 신청할 수 있던 화면을 열어 둔 사이 마감됐으면 카드가 말없이 사라지지 않게 이유를 남긴다. 처음부터 마감된 사무소에는 보이지 않는다.
+    const justClosed =
+      eligibleOfficeId !== null &&
+      eligibleOfficeId === officeId &&
+      query.data?.unavailableReason === "APPLICATION_CLOSED";
+    return justClosed ? (
+      <FormAlert variant="notice">
+        {applicationJustClosedCopy(subscription.status === "PRE_PAYMENT")}
+      </FormAlert>
+    ) : null;
+  }
   const { contract, schedule } = data;
   const state = data.unavailableReason === "CLOSED_BY_REFUND" ? "NOT_AVAILABLE" : data.state;
   const withdrawn = Boolean(contract?.withdrawnAt);

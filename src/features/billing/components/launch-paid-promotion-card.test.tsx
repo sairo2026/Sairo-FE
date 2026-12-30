@@ -30,6 +30,7 @@ import {
 import {
   PAYMENT_RESULT_UNKNOWN_COPY,
   PROMOTION_UNAVAILABLE_COPY,
+  applicationJustClosedCopy,
   promotionErrorCopy,
 } from "../model/launch-paid-promotion-copy";
 import {
@@ -470,6 +471,7 @@ describe("출시 유료 프로모션 카드", () => {
 
   describe("신청 마감 시각", () => {
     const CONFIRM = "이 요금제로 신청 확정";
+    const JUST_CLOSED = applicationJustClosedCopy(true);
 
     /** 요금제와 확인까지 마쳐 신청 확정 단추가 켜진 상태에서 시작한다. 응답은 시험이 정한 때에만 도착한다. */
     async function readyToConfirm(
@@ -559,7 +561,42 @@ describe("출시 유료 프로모션 카드", () => {
         response.release();
         await to(endsAt + 6_000);
         expect(screen.queryByRole("heading", { name: "출시 프로모션" })).toBeNull();
+        expect(screen.getByText(JUST_CLOSED)).not.toBeNull();
       }));
+
+    it("마감 직전에 누른 확정을 서버가 마감 뒤에 거절하면 신청되지 않았고 결제도 없다고 알린다", async () => {
+      const user = userEvent.setup();
+      prePayment(false);
+      openMockPaidPromotion();
+      const posted = vi.fn();
+      server.use(
+        http.post("/api/subscriptions/launch-paid-promotion/contract", () => {
+          posted();
+          setMockPaidPromotion({ policyStatus: "CLOSED" });
+          return errorResponse(409, "INVALID_TRANSITION", "신청 기간이 끝났습니다.");
+        }),
+      );
+      show();
+      await confirmPlan(user, "프로");
+      expect(await screen.findByText(JUST_CLOSED)).not.toBeNull();
+      expect(screen.queryByRole("heading", { name: "출시 프로모션" })).toBeNull();
+      expect(posted).toHaveBeenCalledTimes(1);
+    });
+
+    it("처음부터 신청 기간이 끝나 있던 사무소에는 마감 안내를 따로 보이지 않는다", async () => {
+      prePayment(false);
+      openMockPaidPromotion();
+      setMockPaidPromotion({ policyStatus: "CLOSED" });
+      const { queryClient } = show();
+      await waitFor(() =>
+        expect(
+          queryClient.getQueryData<LaunchPaidPromotion>(launchPaidPromotionKeys.status(null))
+            ?.unavailableReason,
+        ).toBe("APPLICATION_CLOSED"),
+      );
+      expect(await screen.findByRole("heading", { name: "결제수단" })).not.toBeNull();
+      expect(screen.queryByText(JUST_CLOSED)).toBeNull();
+    });
 
     it("마감 전에 보낸 요청의 늦은 응답으로는 신청을 다시 열지 않는다", () =>
       readyToConfirm(async ({ endsAt, card, hold, canConfirm, to, refetch }) => {

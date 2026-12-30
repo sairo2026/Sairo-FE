@@ -30,6 +30,14 @@ export const PROMOTION_UNAVAILABLE_COPY: Record<string, string> = {
     "출시 프로모션 신청을 철회했습니다. 결제된 금액은 없으며, 같은 사무소는 이 프로모션을 다시 신청할 수 없습니다.",
 };
 
+/** 신청할 수 있던 화면을 열어 둔 사이 신청 기간이 끝났을 때의 안내. 결제에 관한 말은 결제 전인 사무소에만 한다. */
+export function applicationJustClosedCopy(isPrePayment: boolean): string {
+  const closed = "출시 프로모션 신청 기간이 끝나 신청이 확정되지 않았습니다.";
+  return isPrePayment
+    ? `${closed} 결제된 금액은 없습니다. 정상 요금으로 이용하려면 금액과 계약 내용을 따로 확인하고 동의해야 하며, 그 전에는 결제되지 않습니다.`
+    : closed;
+}
+
 export function promotionUnavailableCopy(
   reason: string | null | undefined,
   hasContract = false,
