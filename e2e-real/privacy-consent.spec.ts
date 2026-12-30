@@ -13,7 +13,7 @@ import { ensureWorld, loginAs, type JourneyWorld } from "./support/journey-world
 import { capturedMessage } from "./support/messages";
 import { publishConsentDocuments } from "./support/consent-docs";
 import { prepareOperator } from "./support/operator-setup";
-import { operatorStepUp, storedOperatorLogin } from "./support/ops";
+import { adminSession, operatorStepUp, storedOperatorLogin } from "./support/ops";
 import { clockOffsetMs } from "./support/env";
 import { DB_CONTAINER, DB_NAME, sqlExec, sqlRows } from "./support/tenancy-db";
 
@@ -313,6 +313,71 @@ function checkDisplay(value: Record<string, unknown>) {
     ]);
 }
 const compactViews = new WeakSet<Page>();
+async function verifyOpsConsent(browser: Browser) {
+  expect(DB_CONTAINER).toBe("sairo-launch-postgres");
+  expect(DB_NAME).toBe("sairo_launch_e2e");
+  const officeId = world.a.officeId;
+  const path = `/api/ops/offices/${officeId}/subprocessing-consent`;
+  const counts = () =>
+    sqlRows<{ audits: number; events: number }>(`
+    SELECT
+      (SELECT count(*) FROM ops_audit_log WHERE action_type='SUBPROCESSING_STATUS_VIEWED'
+        AND target_type='OFFICE' AND target_id=${officeId}) AS audits,
+      (SELECT count(*) FROM office_subprocessing_consent_event WHERE office_id=${officeId}) AS events
+  `)[0];
+  const operator = await adminSession(browser);
+  try {
+    const { page } = operator;
+    await operatorStepUp(operator);
+    const before = counts();
+    await page.goto(`/ops/offices/${officeId}`);
+    const read = page.getByRole("button", { name: "재위탁 동의 상태 조회" });
+    await expect(read).toBeVisible();
+    expect(counts()).toEqual(before);
+    const response = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === path && r.request().method() === "GET",
+    );
+    await read.click();
+    const status = await response;
+    expect(status.status()).toBe(200);
+    expect(status.headers()["cache-control"]).toContain("no-store");
+    const body = await status.json();
+    onlyFields(body, [
+      "officeId",
+      "currentNoticeVersion",
+      "currentProviderListVersion",
+      "required",
+      "optional",
+    ]);
+    expect(body.officeId).toBe(officeId);
+    expect(body.currentNoticeVersion).toBe(DOC_VERSION);
+    expect(body.currentProviderListVersion).toBe(DOC_VERSION);
+    for (const purpose of [body.required, body.optional]) {
+      onlyFields(purpose, ["state", "lastConsent", "lastWithdrawal"]);
+      expect(purpose.state).toBe("WITHDRAWN");
+      for (const item of [purpose.lastConsent, purpose.lastWithdrawal]) {
+        onlyFields(item, ["recordedAt", "noticeVersion", "providerListVersion"]);
+        expect(item.noticeVersion).toBe(DOC_VERSION);
+        expect(item.providerListVersion).toBe(DOC_VERSION);
+      }
+    }
+    const required = page.getByRole("heading", { name: "필수 · 서비스 운영 · 철회" });
+    await expect(required).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "선택 · 고객 이메일 인증 · 철회" }),
+    ).toBeVisible();
+    await expect(page.locator("time").filter({ hasText: "KST" })).toHaveCount(4);
+    expect(counts()).toEqual({ audits: before.audits + 1, events: before.events });
+    await expect(page.getByText("조회 시간이 만료되었습니다. 다시 조회하세요.")).toBeVisible({
+      timeout: 70_000,
+    });
+    await expect(required).toHaveCount(0);
+    expect(counts()).toEqual({ audits: before.audits + 1, events: before.events });
+    evidence("OPS 단건 조회 · 감사 · 철회 구분 · 만료 · 원장 유지", status.status());
+  } finally {
+    await operator.context.close();
+  }
+}
 async function verifyConsentViews(page: Page) {
   const access = await pageApi<Record<string, unknown>>(
     page,
@@ -322,6 +387,10 @@ async function verifyConsentViews(page: Page) {
   expect(access.status).toBe(200);
   const accessKeys = ["enabled", "open", "restricted", "canManage"];
   if ("purposes" in access.body) {
+    expect(
+      process.env.E2E_CONSENT_VIEWS,
+      "최소 조회 계약이 있는 서버에서 전체 응답이 왔습니다",
+    ).not.toBe("1");
     evidence("구서버 응답 유지 · 응답 최소화 미확인", access.status);
     return;
   }
@@ -663,6 +732,7 @@ test("재위탁 동의: 대표가 문서를 보고 필수 → 선택 동의, 이
         .getByRole("table", { name: "동의·철회 이력" })
         .getByRole("cell", { name: "철회", exact: true }),
     ).toHaveCount(2);
+    if (process.env.E2E_OPS_CONSENT === "1") await verifyOpsConsent(browser);
   } finally {
     await owner.context.close();
   }

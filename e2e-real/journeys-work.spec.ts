@@ -419,7 +419,14 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)},
       expect(await readQuota()).toBe(quotaBefore);
 
       await expect(normalized).toContainText(memo);
-      await page.getByRole("button", { name: "가져오기 실행" }).click();
+      // 다른 탭의 새 미리보기만으로는 기존 탭의 열 연결을 승인하지 않는다.
+      const runImport = page.getByRole("button", { name: "가져오기 실행" });
+      await expect(runImport).toBeDisabled();
+      await page.getByRole("button", { name: "최신 매핑 불러오기" }).click();
+      await expect(mappingSelect).toHaveValue("customerMemo");
+      await expect(normalized).toContainText(memo);
+      await expect(runImport).toBeEnabled();
+      await runImport.click();
       const executed = responseFor(page, "POST", `${batchPath}/execute`);
       await confirm.getByRole("button", { name: "실행", exact: true }).click();
       const execution = await executed;

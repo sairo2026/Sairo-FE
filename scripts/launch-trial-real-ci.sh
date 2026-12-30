@@ -12,6 +12,20 @@ printf 'FE commit: %s\nFE tree: %s\nBE commit: %s\nBE tree: %s\n' \
   "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')" \
   "$LAUNCH_BE_REF" "$(git -C "$backend_path" rev-parse 'HEAD^{tree}')"
 
+# 동의 전 상태부터 대조하는 시험과 실제로 동의를 기록하는 시험은 격리 DB를 공유할 수 없다.
+if [[ "${E2E_PRIVACY_CONSENT:-0}" == 1 && ( "${E2E_VERIFY_MIGRATION_PRESERVE:-0}" == 1 || "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ) ]]; then
+  echo 'Use a separate disposable office for the initial consent scenario.' >&2
+  exit 1
+fi
+# 서버 소스가 지원하는 계약은 누락된 응답을 구버전 응답으로 간주하지 않는다.
+export E2E_OPS_CONSENT=0 E2E_CONSENT_VIEWS=0
+domain="$backend_path/src/main/java/com/sairo/be/domain"
+if [[ -f "$domain/ops/controller/OpsConsentController.java" ]]; then
+  export E2E_OPS_CONSENT=1
+fi
+if [[ -f "$domain/legal/controller/OfficeSubprocessingConsentController.java" ]] && grep -q 'enum StatusView' "$domain/legal/controller/OfficeSubprocessingConsentController.java"; then
+  export E2E_CONSENT_VIEWS=1
+fi
 private_dir=$(mktemp -d "$RUNNER_TEMP/sairo-launch.XXXXXXXX")
 export E2E_PORT=3000 E2E_API_ORIGIN=http://127.0.0.1:8080
 # 동의 제한 정책 시험은 동의 시험과 같은 BE에서 함께 돌리지 않는다. 동의 시험이 필수 동의를 철회한 사무소로 고객을 만들기 때문이다.
