@@ -1,8 +1,8 @@
 "use client";
 
-import { useQueryClient } from "@tanstack/react-query";
+import { hashKey, useQueryClient } from "@tanstack/react-query";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { AuthContextResponse } from "@/lib/api/contracts/common.schema";
 import { ConsentRequiredDialog } from "@/features/subprocessing/components/consent-required-dialog";
@@ -59,6 +59,8 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
   const pendingStepUp = useRef<Promise<boolean> | null>(null);
   const stepUpRequestRef = useRef<StepUpRequest | null>(null);
   const pathnameRef = useRef(pathname);
+  // 조회 결과를 지워도 이미 떠 있는 화면은 받아 둔 값을 계속 그린다. 주체가 바뀌면 이 번호를 올려 화면을 새로 만든다.
+  const [screenVersion, setScreenVersion] = useState(0);
 
   const finishStepUp = useCallback((request: StepUpRequest | null, isSuccess: boolean) => {
     if (!request || stepUpRequestRef.current !== request) return;
@@ -160,6 +162,8 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
       setHasStepUpNotice(false);
       setConsentRequired(null);
       queryClient.clear();
+      // 로그아웃은 로그인 화면으로 옮기며 화면이 바뀐다. 로그인은 보던 화면과 도착할 화면이 같을 수 있다.
+      if (change.type === "signed-in") setScreenVersion((version) => version + 1);
       router.replace(destination);
     });
   }, [finishStepUp, queryClient, router, updateSessionExpiry]);
@@ -177,12 +181,33 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
       }
       finishStepUp(stepUpRequestRef.current, false);
       setHasStepUpNotice(false);
+      setConsentRequired(null);
       queryClient.clear();
+      setScreenVersion((version) => version + 1);
       router.replace(destination);
     },
     [finishStepUp, queryClient, router, updateSessionExpiry],
   );
-  useSessionPrincipalSync(queryClient, resetForNewPrincipal);
+  // 접근 상태가 다른 사무소를 알려 주면 방금 받은 접근 상태만 남기고 이전 사무소의 조회·처리 결과를 바로 지운다.
+  // 첫 화면으로 옮기는 것은 다른 탭에 알릴지 판단하는 사용자 확인이 끝난 뒤에 한다.
+  const resetForNewOffice = useCallback(
+    (step: "changed" | "settled") => {
+      if (step === "settled") {
+        if (!isOpsPath(pathnameRef.current)) router.replace(WORK_HOME_PATH);
+        return;
+      }
+      clearSignupDraftForSessionChange();
+      finishStepUp(stepUpRequestRef.current, false);
+      setHasStepUpNotice(false);
+      setConsentRequired(null);
+      const accessHash = hashKey(authContextQueryKey);
+      queryClient.removeQueries({ predicate: (query) => query.queryHash !== accessHash });
+      queryClient.getMutationCache().clear();
+      setScreenVersion((version) => version + 1);
+    },
+    [finishStepUp, queryClient, router],
+  );
+  useSessionPrincipalSync(queryClient, resetForNewPrincipal, resetForNewOffice);
 
   // 운영 콘솔에서 만료된 세션은 이 브라우저가 신뢰 기기로 등록된 같은 운영자일 때만 서버의 갱신으로 되살린다.
   // 이미 만료 안내가 떠 있으면 되살리지 않고 #701의 화면 보호를 그대로 따른다.
@@ -239,7 +264,7 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
 
   return (
     <>
-      {hidePreviousScreen ? null : children}
+      {hidePreviousScreen ? null : <Fragment key={screenVersion}>{children}</Fragment>}
       {hidePreviousScreen ? <SessionExpiredDialog onConfirm={confirmSessionExpired} /> : null}
       {!hidePreviousScreen && consentRequired ? (
         <ConsentRequiredDialog
