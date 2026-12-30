@@ -1,6 +1,7 @@
 import { ApiError } from "@/shared/api/client";
 import { subjectParticle } from "@/shared/lib/korean";
 import { OtherSessionUploadError, UnreadableFileError } from "../api/import-uploads.api";
+import { listImportBatches, ImportUploadAccessError } from "../api/migration.api";
 import type { LargeUploadLimits } from "../api/wire";
 import { IMPORT_ACCEPTED_EXTENSIONS, IMPORT_MAX_FILE_BYTES } from "./labels";
 import {
@@ -47,7 +48,7 @@ const UPLOAD_FAILURE: Record<string, string> = {
   CONTENT_MISMATCH: "받은 내용이 원본과 달라 중단했습니다. 파일을 다시 선택해 올려 주세요.",
   UNSUPPORTED_FILE: "읽을 수 없는 파일입니다. XLSX나 CSV로 다시 저장해 올려 주세요.",
   ENCRYPTED_FILE: "암호가 걸린 파일입니다. 암호를 풀고 다시 올려 주세요.",
-  TOO_LARGE: "한 번에 나눌 수 있는 범위를 넘었습니다. CSV로 저장하거나 파일을 나누어 올려 주세요.",
+  TOO_LARGE: "자동 분할 범위를 넘었습니다. 원본을 보관하고 이전 지원을 요청해 주세요.",
   SHEET_REQUIRED:
     "자료가 든 시트가 여러 개라 나누지 않았습니다. 받은 내용은 그대로 있으니 가져올 시트를 골라 이어서 나눠 주세요.",
   NO_ROWS: "가져올 자료 줄이 없습니다. 파일 내용을 확인해 주세요.",
@@ -68,8 +69,44 @@ export function uploadFailureText(code: string | null | undefined): string {
   );
 }
 
-export function megabytes(bytes: number): number {
-  return Math.floor(bytes / (1024 * 1024));
+function fileSizeLabel(bytes: number): string {
+  const mib = 1024 * 1024;
+  return bytes % mib === 0 ? String(bytes / mib) + "MiB" : bytes.toLocaleString("ko-KR") + "바이트";
+}
+
+function splitLimit(extension: string, limits: LargeUploadLimits | null): number | null {
+  if (
+    !limits ||
+    !limits.extensions.some((ext) => ext.replace(/^\./, "").toLowerCase() === extension)
+  )
+    return null;
+  if (extension === "xls") {
+    return limits.xlsMaxBytes ? Math.min(limits.xlsMaxBytes, limits.maxBytes) : null;
+  }
+  return extension === "csv" || extension === "xlsx" ? limits.maxBytes : null;
+}
+
+export function largeUploadHint(limits: LargeUploadLimits | null): string | null {
+  if (!limits) return null;
+  const formats = new Map<number, string[]>();
+  for (const extension of ["xlsx", "csv", "xls"]) {
+    const limit = splitLimit(extension, limits);
+    if (limit && limit > IMPORT_MAX_FILE_BYTES) {
+      formats.set(limit, [...(formats.get(limit) ?? []), extension.toUpperCase()]);
+    }
+  }
+  if (formats.size === 0) return null;
+  const sizes = Array.from(
+    formats,
+    ([size, names]) => names.join("·") + " " + fileSizeLabel(size),
+  ).join(", ");
+  return (
+    "4MB가 넘으면 원본을 그대로 선택하세요. 여러 파일 묶음에서 자동으로 나누어 전송합니다. 파일별 최대 " +
+    sizes +
+    ", 자료 " +
+    limits.maxRows.toLocaleString("ko-KR") +
+    "행까지 가능합니다."
+  );
 }
 
 function extensionOf(name: string): string {
@@ -78,14 +115,29 @@ function extensionOf(name: string): string {
 }
 
 /** 서버가 조각 올리기를 받고, 그 형식과 크기 안에 있는 파일인지. */
-export function canSplit(file: File, limits: LargeUploadLimits | null): boolean {
-  return (
-    limits !== null &&
-    file.size <= limits.maxBytes &&
-    limits.extensions.some(
-      (item) => item.replace(/^\./, "").toLowerCase() === extensionOf(file.name),
-    )
-  );
+export function canSplit(
+  file: Pick<File, "name" | "size">,
+  limits: LargeUploadLimits | null,
+): boolean {
+  const limit = splitLimit(extensionOf(file.name), limits);
+  return limit !== null && file.size > 0 && file.size <= limit;
+}
+
+/** 선택한 뒤 기능이 꺼지거나 상한이 달라졌으면 기존 접수도 다시 시작하지 않는다. */
+export async function checkSplitLimits(
+  file: Pick<File, "name" | "size">,
+  partBytes: number,
+  signal: AbortSignal,
+) {
+  const list = await listImportBatches(signal);
+  if (
+    list.sessions !== true ||
+    !list.largeUpload ||
+    list.largeUpload.partBytes !== partBytes ||
+    !canSplit(file, list.largeUpload)
+  ) {
+    throw new ImportUploadAccessError("unavailable");
+  }
 }
 
 /** 나누어 올리면 풀리는 한도인지. 무엇이 넘었는지 알려 주지 않는 서버이면 나누어 올려 보게 한다. */
@@ -110,10 +162,14 @@ export function sessionFileProblem(file: File, limits: LargeUploadLimits | null)
   }
   if (file.size === 0) return IMPORT_COPY.emptyFile;
   if (file.size <= IMPORT_MAX_FILE_BYTES || canSplit(file, limits)) return undefined;
-  if (limits === null) return IMPORT_COPY.tooLarge;
-  return file.size > limits.maxBytes
-    ? `파일 하나는 ${megabytes(limits.maxBytes)}MB까지 올릴 수 있습니다. 파일을 나누어 다시 선택해 주세요.`
-    : "이 형식은 4MB까지만 올릴 수 있습니다. XLSX나 CSV로 저장해 다시 선택해 주세요.";
+  const extension = extensionOf(file.name);
+  const limit = splitLimit(extension, limits);
+  return limit && limit > IMPORT_MAX_FILE_BYTES
+    ? extension.toUpperCase() +
+        " 파일의 자동 분할 한도는 " +
+        fileSizeLabel(limit) +
+        "입니다. 원본을 보관하고 이전 지원을 요청해 주세요."
+    : IMPORT_COPY.tooLarge;
 }
 
 /** 같은 접수 번호로 다른 내용을 보냈다는 거절. 서버는 처리한 접수의 번호만 기억하므로 앞선 파일은 접수된 것이다. */
@@ -172,7 +228,7 @@ export function describeSessionUploadError(
       return "지금은 큰 파일을 올릴 수 없거나 올리던 파일이 취소되었습니다. 파일을 다시 선택해 주세요.";
     }
     if (large && error.status === 413) {
-      return "올릴 수 있는 파일 크기를 넘었습니다. 파일을 나누어 다시 선택해 주세요.";
+      return "올릴 수 있는 파일 크기를 넘었습니다. 원본을 보관하고 이전 지원을 요청해 주세요.";
     }
   }
   return describeMigrationError(error, "파일을 올리지 못했습니다.");

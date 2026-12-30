@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { ApiError, ApiNetworkError, apiFetch } from "@/shared/api/client";
+import { ApiContractError, ApiError, ApiNetworkError, apiFetch } from "@/shared/api/client";
+import { UPLOAD_MAX_BYTES } from "@/shared/lib/upload-limit";
 import { Sha256 } from "@/shared/lib/sha256";
 import { assertImportUploadAccess } from "./migration.api";
 
@@ -40,8 +41,14 @@ export class OtherSessionUploadError extends Error {
 /** 고른 뒤 파일이 지워지거나 바뀌어 더는 읽을 수 없다. */
 export class UnreadableFileError extends Error {}
 
-export function fetchImportUpload(uploadId: number, signal?: AbortSignal) {
-  return apiFetch(`${base}/${uploadId}`, { schema: ImportUploadSchema, cache: "no-store", signal });
+export async function fetchImportUpload(uploadId: number, signal?: AbortSignal) {
+  const result = await apiFetch(`${base}/${uploadId}`, {
+    schema: ImportUploadSchema,
+    cache: "no-store",
+    signal,
+  });
+  if (result.uploadId !== uploadId) throw new ApiContractError(base, ["uploadId"]);
+  return result;
 }
 
 /** 자료가 든 시트가 여럿이라 하나를 골라야 나눌 수 있는 올리기인지. */
@@ -53,17 +60,27 @@ export function needsSheet(upload: ImportUpload): boolean {
  * 다 받은 조각을 나누기 시작하고 지금 상태를 돌려준다. 여러 번 불러도 한 번만 나누므로 결과를 모르면 다시 불러도 된다.
  * 시트를 골라야 하는 올리기는 고른 이름을 함께 보낸다. 받은 조각은 다시 보내지 않는다.
  */
-export function completeImportUpload(
-  uploadId: number,
+export async function completeImportUpload(
+  source: ImportUpload,
   { sheetName, signal }: { sheetName?: string; signal?: AbortSignal } = {},
 ) {
-  return apiFetch(`${base}/${uploadId}/complete`, {
+  const { uploadId } = source;
+  const result = await apiFetch(`${base}/${uploadId}/complete`, {
     method: "POST",
     body: sheetName === undefined ? undefined : { sheetName },
     signal,
     timeoutMs: 30_000,
     schema: ImportUploadSchema,
   });
+  if (
+    result.uploadId !== uploadId ||
+    result.sessionId !== source.sessionId ||
+    result.size !== source.size ||
+    result.targetType !== source.targetType
+  ) {
+    throw new ApiContractError(base, ["upload"]);
+  }
+  return result;
 }
 
 export function cancelImportUpload(uploadId: number) {
@@ -161,6 +178,7 @@ export async function sendLargeFile(request: {
   targetType: string;
   sessionId: number;
   chunkBytes: number;
+  checkLimits: () => Promise<void>;
   asStaff: boolean;
   signal: AbortSignal;
   idempotencyKey: string;
@@ -171,7 +189,16 @@ export async function sendLargeFile(request: {
   onProgress: (step: LargeUploadStep) => void;
 }): Promise<ImportUpload> {
   const { file, signal } = request;
+  if (
+    !Number.isSafeInteger(request.chunkBytes) ||
+    request.chunkBytes <= 0 ||
+    request.chunkBytes > UPLOAD_MAX_BYTES
+  ) {
+    throw new ApiContractError(base, ["partBytes"]);
+  }
   await assertImportUploadAccess(request);
+  await request.checkLimits();
+  signal.throwIfAborted();
   let upload: ImportUpload;
   if (request.uploadId !== undefined) {
     upload = await fetchImportUpload(request.uploadId, signal);
@@ -200,6 +227,19 @@ export async function sendLargeFile(request: {
   }
   signal.throwIfAborted();
   if (upload.sessionId !== request.sessionId) throw new OtherSessionUploadError(upload.sessionId);
+  // 재조회 때 다른 접수나 더 큰 조각을 받은 경우 전송·완료를 모두 보류한다.
+  const parts = upload.receivedParts ?? [];
+  if (
+    (request.uploadId !== undefined && request.uploadId !== upload.uploadId) ||
+    upload.targetType !== request.targetType ||
+    upload.size !== file.size ||
+    upload.partBytes !== request.chunkBytes ||
+    upload.partCount !== Math.ceil(file.size / upload.partBytes) ||
+    new Set(parts).size !== parts.length ||
+    parts.some((index) => !Number.isInteger(index) || index < 0 || index >= upload.partCount)
+  ) {
+    throw new ApiContractError(base, ["upload"]);
+  }
   request.onUpload(upload);
 
   if (upload.status === "UPLOADING") {
@@ -222,7 +262,10 @@ export async function sendLargeFile(request: {
     upload.status === "UPLOADING" ||
     (upload.status === "FAILED" && upload.retryable === true && !needsSheet(upload))
   ) {
-    return completeImportUpload(upload.uploadId, { signal });
+    await assertImportUploadAccess(request);
+    await request.checkLimits();
+    signal.throwIfAborted();
+    return completeImportUpload(upload, { signal });
   }
   return upload;
 }

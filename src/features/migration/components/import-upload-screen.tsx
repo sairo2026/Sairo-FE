@@ -45,7 +45,7 @@ import {
   canHandleTarget,
   supportsContractImport,
 } from "../model/contract-import";
-import { canSplit } from "../model/import-session-copy";
+import { canSplit, largeUploadHint, sessionFileProblem } from "../model/import-session-copy";
 import { IMPORT_COPY, describeMigrationError, remainingRuns } from "../model/messages";
 
 type Item = ImportBatchItem;
@@ -61,7 +61,9 @@ function validateFile(
   }
   if (file.size === 0) return IMPORT_COPY.emptyFile;
   if (file.size > IMPORT_MAX_FILE_BYTES) {
-    return canSplit(file, largeUpload) ? IMPORT_COPY.largeInSession : IMPORT_COPY.tooLarge;
+    return canSplit(file, largeUpload)
+      ? IMPORT_COPY.largeInSession
+      : sessionFileProblem(file, largeUpload);
   }
   return undefined;
 }
@@ -250,6 +252,7 @@ function UploadForm({
   }
 
   const disabled = isReadOnly || mutation.isPending;
+  const largeHint = largeUploadHint(largeUpload);
   const options = [...TARGET_TYPES, ...(contracts ? [CONTRACT_TARGET_TYPE] : [])].map((item) => ({
     value: item.value,
     label: item.label,
@@ -336,6 +339,14 @@ function UploadForm({
           error={fileError}
         />
       </div>
+      {largeHint && !isReadOnly ? (
+        <p className="text-caption text-ink-2">
+          {largeHint}{" "}
+          <a className="underline" href="#import-sessions-title">
+            여러 파일 묶음으로 이동
+          </a>
+        </p>
+      ) : null}
       <p className="text-caption text-ink-2">
         파일을 올려도 {contracts ? "고객·매물·계약이" : "고객·매물이"} 바로 만들어지지 않습니다.
         미리보기에서 확인한 뒤 직접 실행

@@ -319,7 +319,8 @@ function SessionBody({
   const intake = useCustomerIntake();
   const list = useImportBatches();
   const remaining = remainingRuns(list);
-  const limits = list.data?.largeUpload ?? null;
+  const limits =
+    list.data?.sessions === true && !list.isError ? (list.data.largeUpload ?? null) : null;
   const [tracked, setTracked] = useState<ImportUpload[]>([]);
   // 이 화면의 양식이 올리고 있는 큰 파일. 양식이 진행률을 보이므로 아래 서버 목록에서는 뺀다.
   const [localUploads, setLocalUploads] = useState<number[]>([]);
@@ -892,7 +893,13 @@ function SessionBody({
         )}
       </Card>
 
-      <SessionUploads uploads={serverUploads} tracked={tracked} disabled={blocked} />
+      <SessionUploads
+        uploads={serverUploads}
+        tracked={tracked}
+        disabled={blocked}
+        limits={limits}
+        uploadSession={uploadSession}
+      />
       <SessionFileUploader
         sessionId={session.sessionId}
         fileCount={files.length}

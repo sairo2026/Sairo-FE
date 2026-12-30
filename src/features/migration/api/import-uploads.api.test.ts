@@ -1,3 +1,4 @@
+import { ApiContractError } from "@/shared/api/client";
 import { createHash } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { OtherSessionUploadError, PART_RETRY_DELAYS_MS, sendLargeFile } from "./import-uploads.api";
@@ -45,7 +46,7 @@ beforeEach(() => {
         customerEmailVerification: true,
       });
     }
-    if (input.endsWith("/subprocessing-consent")) {
+    if (input.endsWith("/subprocessing-consent?view=access")) {
       return Response.json({ enabled: true, open: true, canManage: true, restricted: false });
     }
     const call = { method: init.method ?? "GET", path: input, init };
@@ -63,6 +64,7 @@ function send(change: Partial<Parameters<typeof sendLargeFile>[0]> = {}) {
     targetType: "CUSTOMER",
     sessionId: 7,
     chunkBytes: PART,
+    checkLimits: async () => {},
     asStaff: false,
     signal: new AbortController().signal,
     idempotencyKey: "start-1",
@@ -76,6 +78,50 @@ function send(change: Partial<Parameters<typeof sendLargeFile>[0]> = {}) {
 const partCalls = () => calls.filter(({ path }) => path.includes("/parts/"));
 
 describe("큰 파일 조각 올리기", () => {
+  it.each([
+    { uploadId: 32 },
+    { targetType: "PROPERTY" },
+    { size: SIZE + 1 },
+    { partBytes: 4_000_001, partCount: 1 },
+    { partCount: 2 },
+    { receivedParts: [-1] },
+    { receivedParts: [0, 0] },
+    { receivedParts: [3] },
+    { receivedParts: [1.5] },
+  ])("재개 정보가 일치하지 않으면 후속 요청을 보내지 않는다 %o", async (change) => {
+    reply = () => Response.json(upload(change));
+    const onUpload = vi.fn();
+    await expect(send({ uploadId: 31, onUpload })).rejects.toBeInstanceOf(ApiContractError);
+    expect(onUpload).not.toHaveBeenCalled();
+    expect(calls.map((call) => call.method)).toEqual(["GET"]);
+  });
+  it("마지막 조각 뒤 전송 정책이 바뀌면 완료를 요청하지 않는다", async () => {
+    reply = ({ method }) =>
+      method === "PUT" ? new Response(null, { status: 204 }) : Response.json(upload());
+    let allowed = true;
+    await expect(
+      send({
+        checkLimits: async () => {
+          if (!allowed) throw new Error("지원 중단");
+          allowed = false;
+        },
+      }),
+    ).rejects.toThrow("지원 중단");
+    expect(partCalls()).toHaveLength(3);
+    expect(calls.some(({ path }) => path.endsWith("/complete"))).toBe(false);
+  });
+
+  it("완료 응답에서 다른 묶음으로 바뀌면 저장하지 않는다", async () => {
+    reply = ({ path }) =>
+      Response.json(
+        upload(
+          path.endsWith("/complete")
+            ? { status: "SPLITTING", sessionId: 8 }
+            : { receivedParts: [0, 1, 2] },
+        ),
+      );
+    await expect(send()).rejects.toBeInstanceOf(ApiContractError);
+  });
   it("원본을 그대로 나누어 보내고, 나누기를 시작한 응답의 상태를 그대로 쓴다", async () => {
     reply = ({ method, path }) => {
       if (method === "PUT") return new Response(null, { status: 204 });

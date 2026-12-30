@@ -156,6 +156,10 @@ describe("데이터 가져오기 업로드 화면", () => {
     await choose(user, new File([new Uint8Array(4_000_001)], "큰자료.csv"));
     await user.click(screen.getByRole("button", { name: "올리고 매핑하러 가기" }));
     expect(await screen.findByText(/여러 파일 묶음에서 올릴 수 있습니다/)).not.toBeNull();
+    expect(screen.getByText(/XLSX·CSV 200MiB/)).not.toBeNull();
+    expect(screen.getByRole("link", { name: "여러 파일 묶음으로 이동" }).getAttribute("href")).toBe(
+      "#import-sessions-title",
+    );
     expect(sentBodies).toHaveLength(0);
     await user.type(await screen.findByLabelText("묶음 이름 (선택)"), "12월 자료");
     await user.click(screen.getByRole("button", { name: "새 묶음 만들기" }));
@@ -390,7 +394,7 @@ describe("데이터 가져오기 업로드 화면", () => {
     await user.click(screen.getByRole("button", { name: "올리고 매핑하러 가기" }));
     expect(
       await screen.findByText(
-        "이 화면은 4MB 이하 파일만 올릴 수 있습니다. 큰 자료는 시트를 나누어 올리거나 이전 지원을 요청해 주세요.",
+        "이 화면은 4MB 이하 파일만 올릴 수 있습니다. 더 큰 파일은 원본을 보관하고 이전 지원을 요청해 주세요.",
       ),
     ).not.toBeNull();
   });
@@ -664,12 +668,12 @@ describe("데이터 가져오기 업로드 화면", () => {
     [
       413,
       "FILE_TOO_LARGE",
-      "이 화면은 4MB 이하 파일만 올릴 수 있습니다. 큰 자료는 시트를 나누어 올리거나 이전 지원을 요청해 주세요.",
+      "이 화면은 4MB 이하 파일만 올릴 수 있습니다. 더 큰 파일은 원본을 보관하고 이전 지원을 요청해 주세요.",
     ],
     [
       400,
       "IMPORT_LIMIT_EXCEEDED",
-      "시트당 자료 1만 행과 100열, 칸당 32,767자 이내로 줄이거나 나누어 올려 주세요",
+      "시트당 자료 1만 행과 100열, 칸당 32,767자까지 가능합니다. 원본을 보관하고 이전 지원을 요청해 주세요",
     ],
     [400, "UNSUPPORTED_FILE_TYPE", "엑셀(XLS, XLSX) 또는 CSV 파일만 올릴 수 있습니다"],
   ])("서버가 %i %s로 거절하면 원인별 문구를 보여준다", async (status, code, text) => {

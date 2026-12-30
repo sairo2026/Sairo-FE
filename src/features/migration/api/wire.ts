@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { UPLOAD_MAX_BYTES } from "@/shared/lib/upload-limit";
 import {
   ImportBatchDetailResponseSchema,
   ImportBatchListResponseSchema,
@@ -20,7 +21,9 @@ export type ImportBatchItem = z.infer<typeof ImportBatchItemSchema>;
 
 /** 큰 파일을 조각으로 올릴 수 있을 때만 서버가 보내는 한도. */
 export const LargeUploadLimitsSchema = z.object({
-  partBytes: z.number().int().positive(),
+  partBytes: z.number().int().positive().max(UPLOAD_MAX_BYTES),
+  // XLS는 별도 상한과 확장자를 모두 알리는 서버만 지원한다.
+  xlsMaxBytes: z.number().int().positive().nullish().catch(null),
   maxBytes: z.number().int().positive(),
   maxRows: z.number().int().positive(),
   extensions: z.array(z.string()),

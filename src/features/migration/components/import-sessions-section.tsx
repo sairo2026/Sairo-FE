@@ -15,7 +15,7 @@ import { createImportSession } from "../api/import-sessions.api";
 import type { ImportSessionListItem } from "../api/import-sessions.api";
 import type { LargeUploadLimits } from "../api/wire";
 import { importSessionKeys, useImportSessions } from "../hooks/import-session-queries";
-import { SESSION_NAME_MAX, megabytes, sessionTitle } from "../model/import-session-copy";
+import { SESSION_NAME_MAX, largeUploadHint, sessionTitle } from "../model/import-session-copy";
 import { describeMigrationError, isOutcomeUncertain } from "../model/messages";
 
 /** 끝난 파일에 실패한 줄이 있는지. 모두 취소한 묶음의 옛 건수는 세지 않는다. */
@@ -88,8 +88,8 @@ export function ImportSessionsSection({
       <p className="text-caption text-ink-2">
         {contracts ? "고객, 매물, 계약" : "고객과 매물"} 파일을 한 묶음에 넣고, 열 연결을 마친
         파일부터 차례대로 실행합니다.
-        {largeUpload
-          ? ` 4MB가 넘는 XLSX·CSV 파일도 ${megabytes(largeUpload.maxBytes)}MB까지 나누어 올릴 수 있습니다.`
+        {canCreate && !isReadOnly && largeUploadHint(largeUpload)
+          ? " 큰 파일은 원본을 그대로 선택하면 자동으로 나누어 전송합니다."
           : null}
       </p>
       {canCreate && !isReadOnly ? (

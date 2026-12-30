@@ -2,6 +2,11 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { isImportStaff } from "@/shared/session/import-access";
+import { useOfficeAccess } from "@/shared/session/office-access-context";
+import type { LargeUploadLimits } from "../api/wire";
+import type { ImportUploadSession } from "../hooks/use-import-upload-session";
+import { assertImportUploadAccess, ImportUploadAccessError } from "../api/migration.api";
 import { ApiError } from "@/shared/api/client";
 import { FormAlert } from "@/shared/components/feedback/form-frame";
 import { Badge } from "@/shared/components/ui/badge";
@@ -12,7 +17,12 @@ import { formatCount, formatSeoulDateTime } from "@/shared/lib/format";
 import { cancelImportUpload, completeImportUpload, needsSheet } from "../api/import-uploads.api";
 import type { ImportUpload } from "../api/import-uploads.api";
 import { importSessionKeys, useImportUpload } from "../hooks/import-session-queries";
-import { SHEET_REUPLOAD, uploadFailureText } from "../model/import-session-copy";
+import {
+  canSplit,
+  checkSplitLimits,
+  SHEET_REUPLOAD,
+  uploadFailureText,
+} from "../model/import-session-copy";
 import { targetTypeLabel } from "../model/labels";
 import { describeMigrationError, isOutcomeUncertain } from "../model/messages";
 
@@ -108,13 +118,23 @@ function SheetChoice({
   );
 }
 
-function UploadRow({ initial, disabled }: { initial: ImportUpload; disabled: boolean }) {
+type ResumeOptions = { limits: LargeUploadLimits | null; uploadSession: ImportUploadSession };
+function UploadRow({
+  initial,
+  disabled,
+  limits,
+  uploadSession,
+}: { initial: ImportUpload; disabled: boolean } & ResumeOptions) {
+  const { role } = useOfficeAccess();
   const queryClient = useQueryClient();
-  const query = useImportUpload(initial.uploadId, initial);
+  const query = useImportUpload(initial);
   const upload = query.data ?? initial;
   const [error, setError] = useState<string>();
+  const source = { name: upload.fileName, size: upload.size };
+  const resumable =
+    !query.isError && limits?.partBytes === upload.partBytes && canSplit(source, limits);
   const sheetRequired = needsSheet(upload);
-  const choosesSheet = canChooseSheet(upload);
+  const choosesSheet = resumable && canChooseSheet(upload);
   const status = choosesSheet ? SHEET_STATUS : STATUS[upload.status as keyof typeof STATUS];
 
   // 나눈 파일이 늘거나 상태가 바뀌면 묶음의 파일 목록도 새로 읽는다.
@@ -127,10 +147,26 @@ function UploadRow({ initial, disabled }: { initial: ImportUpload; disabled: boo
   }, [progress, queryClient]);
 
   const mutation = useMutation({
-    mutationFn: ({ kind, sheetName }: { kind: "cancel" | "complete"; sheetName?: string }) =>
-      kind === "cancel"
-        ? cancelImportUpload(upload.uploadId)
-        : completeImportUpload(upload.uploadId, { sheetName }),
+    mutationFn: async ({
+      kind,
+      sheetName,
+    }: {
+      kind: "cancel" | "complete";
+      sheetName?: string;
+    }) => {
+      if (kind === "cancel") return cancelImportUpload(initial.uploadId);
+      if (!resumable || disabled) throw new ImportUploadAccessError("unavailable");
+      const signal = uploadSession.beginUpload();
+      if (!signal) throw new ImportUploadAccessError("unavailable");
+      try {
+        await assertImportUploadAccess({ signal, asStaff: isImportStaff(role) });
+        await checkSplitLimits(source, upload.partBytes, signal);
+        signal.throwIfAborted();
+        return await completeImportUpload(upload, { sheetName, signal });
+      } finally {
+        uploadSession.endUpload(signal);
+      }
+    },
     onSuccess: () => setError(undefined),
     onError: (caught, { kind }) =>
       setError(
@@ -173,8 +209,12 @@ function UploadRow({ initial, disabled }: { initial: ImportUpload; disabled: boo
         </Badge>
       </div>
       <p role="status" className="text-caption text-ink-2">
-        {progressText(upload)}
-        {open && upload.expiresAt
+        {query.isError
+          ? "최신 상태를 확인하지 못했습니다."
+          : open && !resumable
+            ? "현재 이 파일의 자동 분할을 사용할 수 없습니다. 기존 접수는 취소할 수 있습니다."
+            : progressText(upload)}
+        {open && resumable && upload.expiresAt
           ? ` ${formatSeoulDateTime(upload.expiresAt)}까지 이어서 할 수 있습니다.`
           : null}
       </p>
@@ -188,7 +228,7 @@ function UploadRow({ initial, disabled }: { initial: ImportUpload; disabled: boo
         />
       ) : null}
       <div className="flex flex-wrap gap-3 empty:hidden">
-        {upload.status === "FAILED" && upload.retryable === true && !sheetRequired ? (
+        {resumable && upload.status === "FAILED" && upload.retryable === true && !sheetRequired ? (
           <Button
             size="sm"
             variant="outlined"
@@ -233,7 +273,9 @@ export function SessionUploads({
   uploads,
   tracked,
   disabled,
-}: {
+  limits,
+  uploadSession,
+}: ResumeOptions & {
   uploads: ImportUpload[];
   tracked: ImportUpload[];
   disabled: boolean;
@@ -251,7 +293,13 @@ export function SessionUploads({
     <Card title="큰 파일 올리기">
       <ul aria-label="큰 파일 올리기 상태" className="flex flex-col gap-3">
         {rows.map((upload) => (
-          <UploadRow key={upload.uploadId} initial={upload} disabled={disabled} />
+          <UploadRow
+            key={upload.uploadId}
+            initial={upload}
+            disabled={disabled}
+            limits={limits}
+            uploadSession={uploadSession}
+          />
         ))}
       </ul>
     </Card>

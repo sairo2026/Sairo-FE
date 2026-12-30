@@ -9,6 +9,7 @@ import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
 import { FileField } from "@/shared/components/ui/file-field";
 import { SelectField } from "@/shared/components/ui/select-field";
+import { isImportStaff } from "@/shared/session/import-access";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { fetchImportSession } from "../api/import-sessions.api";
 import {
@@ -34,9 +35,10 @@ import { CONTRACT_IMPORT_COPY } from "../model/contract-import";
 import {
   SESSION_MAX_FILES,
   canSplit,
+  checkSplitLimits,
   describeSessionUploadError,
   earlierFileText,
-  megabytes,
+  largeUploadHint,
   sessionFileProblem,
   settlesEarlierReceipt,
   splitHelps,
@@ -343,14 +345,15 @@ export function SessionFileUploader({
     onStarted: () => void,
   ): Promise<boolean> {
     const { file, id } = item;
-    const asStaff = role === "AGENT";
+    const asStaff = isImportStaff(role);
     if (isLarge(item)) {
-      if (!limits) throw new ImportUploadAccessError("unavailable");
+      if (!limits || !canSplit(file, limits)) throw new ImportUploadAccessError("unavailable");
       const upload = await sendLargeFile({
         file,
         targetType: item.target,
         sessionId,
         chunkBytes: limits.partBytes,
+        checkLimits: () => checkSplitLimits(file, limits.partBytes, current),
         asStaff,
         signal: current,
         idempotencyKey: receipt.key,
@@ -543,7 +546,7 @@ export function SessionFileUploader({
   }
 
   const waiting = items.filter(({ state }) => state === "waiting");
-  const maxLabel = limits ? `${megabytes(limits.maxBytes)}MB` : "4MB";
+  const largeHint = largeUploadHint(limits);
   const resumable = uploads.some(({ status }) => status === "UPLOADING");
   return (
     <Card title="파일 더하기">
@@ -568,7 +571,11 @@ export function SessionFileUploader({
             />
             <FileField
               id="import-session-file"
-              label={`파일 (XLS, XLSX, CSV · 최대 ${maxLabel})`}
+              label={
+                largeHint
+                  ? "파일 (XLS, XLSX, CSV · 일반 최대 4MB)"
+                  : "파일 (XLS, XLSX, CSV · 최대 4MB)"
+              }
               accept={IMPORT_ACCEPTED_EXTENSIONS.join(",")}
               multiple
               clearAfterSelect
@@ -578,10 +585,9 @@ export function SessionFileUploader({
             />
           </div>
         )}
-        {limits && !closedReason ? (
+        {largeHint && !closedReason ? (
           <p className="text-caption text-ink-2">
-            4MB가 넘는 XLSX·CSV 파일은 나누어 보내고, 서버가 1만 줄 이하 파일 여러 개로 만들어 이
-            묶음에 넣습니다. 결과의 줄 번호는 나눈 파일 기준입니다.
+            {largeHint} 나눈 파일이 이 묶음에 추가됩니다. 결과의 줄 번호는 나눈 파일 기준입니다.
           </p>
         ) : null}
         {contracts &&

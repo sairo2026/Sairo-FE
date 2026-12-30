@@ -52,6 +52,7 @@ export function ownImportSession(
 ): ImportSession {
   if (
     session.sessionId !== sessionId ||
+    session.uploads.some((item) => item.sessionId !== sessionId) ||
     session.files.some(({ batch }) => batch.officeId !== officeId)
   ) {
     throw new ApiError(403, { code: "FORBIDDEN", message: "다른 사무소의 묶음입니다." });
@@ -111,11 +112,27 @@ export function useSessionMappingLock(sessionId: number | null | undefined, enab
 }
 
 /** 큰 파일 하나의 올리기·나누기 상태. 나누는 동안에만 주기적으로 읽는다. */
-export function useImportUpload(uploadId: number, initial?: ImportUpload) {
+export function useImportUpload(initial: ImportUpload) {
+  const { uploadId, sessionId } = initial;
   const scope = useScope();
   return useQuery({
-    queryKey: [...importSessionKeys.uploads, ...scope, uploadId],
-    queryFn: ({ signal }) => fetchImportUpload(uploadId, signal),
+    queryKey: [...importSessionKeys.uploads, ...scope, sessionId, uploadId],
+    queryFn: async ({ signal }) => {
+      const result = await fetchImportUpload(uploadId, signal);
+      if (
+        result.sessionId !== sessionId ||
+        result.size !== initial.size ||
+        result.targetType !== initial.targetType ||
+        result.fileName !== initial.fileName
+      ) {
+        throw new ApiError(403, {
+          code: "FORBIDDEN",
+          message: "올리기 정보를 확인할 수 없습니다.",
+        });
+      }
+      return result;
+    },
+    retry: false,
     initialData: initial,
     // 묶음 응답의 목록에는 받은 조각이 없으므로 그때는 바로 상태를 읽는다.
     initialDataUpdatedAt: initial && !initial.receivedParts ? 0 : undefined,

@@ -1719,6 +1719,92 @@ describe("큰 파일", () => {
     expect(screen.getByRole("button", { name: "열많음.csv 다시 시도" })).not.toBeNull();
   });
 
+  it.each([false, true])(
+    "보조원은 묶음 전송 직전에 직원 권한을 확인한다 (큰 파일 %s)",
+    async (big) => {
+      const user = userEvent.setup();
+      setMockAuthContext({ ...MOCK_ACTIVE_CONTEXT, role: "DEPUTY" });
+      migrationState.callerRole = "DEPUTY";
+      migrationState.callerImportAllowed = true;
+      addMockSession();
+      let grants = 0;
+      server.use(
+        http.get("/api/import-permissions/me", () => {
+          grants++;
+          return HttpResponse.json({ allowed: true });
+        }),
+        http.get("/api/offices/current/subprocessing-consent", () =>
+          HttpResponse.json({ enabled: true, open: true, restricted: false, canManage: false }),
+        ),
+      );
+      renderOffice(<ImportSessionScreen sessionId={7} />, { role: "DEPUTY", canImport: true });
+      await pick(user, [big ? large() : new File(["고객명\n합성"], "합성.csv")]);
+      await press(user, "올리기");
+      await waitFor(() => expect(grants).toBeGreaterThan(0));
+      await waitFor(() =>
+        expect(
+          big ? importSessionState.uploads : importSessionState.sessions[0]?.batchIds,
+        ).toHaveLength(1),
+      );
+    },
+  );
+
+  it("XLS 미지원 전환 후 기존 파일은 시트를 고르지 못하고 취소할 수 있다", async () => {
+    addMockSession();
+    const item = addMockUpload({
+      fileName: "기존.xls",
+      status: "FAILED",
+      failureCode: "SHEET_REQUIRED",
+      retryable: true,
+      sheetNames: MOCK_FILLED_SHEETS,
+    });
+    const user = userEvent.setup();
+    open();
+    await screen.findByText(/현재 이 파일의 자동 분할을 사용할 수 없습니다/);
+    expect(screen.queryByLabelText("가져올 시트")).toBeNull();
+    await press(user, "기존.xls 올리기 취소");
+    await waitFor(() => expect(item.status).toBe("CANCELLED"));
+  });
+
+  it("상태 응답의 접수와 묶음이 달라지면 다른 파일과 조작을 노출하지 않는다", async () => {
+    addMockSession();
+    const item = addMockUpload({ fileName: "기존.csv", status: "FAILED", retryable: true });
+    server.use(
+      http.get("/api/import-uploads/:uploadId", () =>
+        HttpResponse.json({
+          ...item,
+          uploadId: item.uploadId + 1,
+          sessionId: 8,
+          fileName: "다른.csv",
+        }),
+      ),
+    );
+    open();
+    await screen.findByRole("button", { name: "최신 상태 확인" });
+    expect(screen.queryByText(/다른.csv/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "다른.csv 올리기 취소" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "이어서 나누기" })).toBeNull();
+  });
+
+  it("XLS의 전용 상한이 있을 때만 큰 XLS를 자동 분할하고 상한을 따로 표시한다", async () => {
+    addMockSession();
+    if (!migrationState.largeUpload) throw new Error("큰 파일 시험 준비 실패");
+    migrationState.largeUpload.extensions = ["csv", "xlsx", "xls"];
+    migrationState.largeUpload.xlsMaxBytes = 20 * 1024 ** 2;
+    const user = userEvent.setup();
+    open();
+    await pick(user, [new File([new Uint8Array(4_000_001)], "큰고객.XLS")]);
+    expect(await screen.findByText(/XLSX·CSV 200MiB, XLS 20MiB/)).not.toBeNull();
+    await press(user, "올리기");
+    await waitFor(() =>
+      expect(importSessionState.uploads[0]).toMatchObject({
+        fileName: "큰고객.XLS",
+        partCount: 2,
+        status: "SPLITTING",
+      }),
+    );
+  });
+
   it("큰 파일을 받지 않는 서버에서는 4MB 안내를 그대로 보이고 보내지 않는다", async () => {
     addMockSession();
     migrationState.largeUpload = null;
@@ -1877,7 +1963,11 @@ describe("큰 파일", () => {
     addMockSession();
     addMockUpload({ sessionId: 7, status: "FAILED", failureCode: "TOO_LARGE", expiresAt: null });
     open();
-    expect(await screen.findByText(/CSV로 저장하거나 파일을 나누어 올려 주세요/)).not.toBeNull();
+    expect(
+      await screen.findByText(
+        /자동 분할 범위를 넘었습니다. 원본을 보관하고 이전 지원을 요청해 주세요/,
+      ),
+    ).not.toBeNull();
     expect(screen.queryByRole("button", { name: "이어서 나누기" })).toBeNull();
   });
 });
