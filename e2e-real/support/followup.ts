@@ -103,8 +103,8 @@ export async function createCoordination(page: Page, customer: string, property:
   await expect(page).toHaveURL(/\/coordinations\/\d+$/);
   const path = new URL(page.url()).pathname;
   await page.getByRole("button", { name: "고객 링크 발급" }).click();
-  const link = new URL(await page.getByLabel("발급된 링크").inputValue()).pathname;
-  return { path, token: link.split("/").at(-1) ?? "" };
+  const link = new URL(await page.getByLabel("발급된 링크").inputValue());
+  return { path, token: link.hash.slice(1) || link.pathname.split("/").at(-1) || "" };
 }
 
 export async function issueApproval(

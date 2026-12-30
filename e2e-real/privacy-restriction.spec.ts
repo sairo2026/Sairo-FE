@@ -98,7 +98,11 @@ const customerVisit = "/api/public/customer-visit-links/access";
 async function fixtureNotice(page: Page, audience: "customer" | "approver", token: string) {
   expect(DB_CONTAINER).toBe("sairo-launch-postgres");
   expect(DB_NAME).toBe("sairo_launch_e2e");
-  const base = audience === "customer" ? customerVisit : approverConditions;
+  // 최초 등록 전에는 활성 조건이 없어 조건 조회가 404다. 화면과 같이 방문 요청 목록의 현 고지를 읽는다.
+  const base =
+    audience === "customer"
+      ? customerVisit
+      : "/api/public/approver-property-links/access/visit-requests";
   const result = await pageApi<{ privacyNotice: { noticeVersion: string; consent?: unknown } }>(
     page,
     "POST",
