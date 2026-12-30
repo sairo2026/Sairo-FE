@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ApiError, createRequestId } from "@/shared/api/client";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -17,6 +17,8 @@ import { PageHeader } from "@/shared/components/ui/page-header";
 import { ScrollArea } from "@/shared/components/ui/scroll-more-hint";
 import { formatCount } from "@/shared/lib/format";
 import { DataMigrationUploadNotice } from "@/shared/legal/data-rights-notices";
+import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
+import { checkSessionFiles, FileCheckError } from "../api/check-session-files";
 import { canUseImport } from "@/shared/session/import-access";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import {
@@ -321,6 +323,8 @@ function SessionBody({
   // 실행 확인 창을 연 순간의 대상. 창을 열어 둔 사이 목록이 바뀌어도 확인받는 범위는 바뀌지 않는다.
   const [confirming, setConfirming] = useState<{
     ready: ImportSessionFile[];
+    reports: Record<number, string>;
+    epoch: number;
     /** 열 연결이 남은 파일 수와, 그중 계약보다 먼저 가져와야 할 고객·매물 파일 수. */
     waiting: number;
     waitingBeforeContract: number;
@@ -386,7 +390,10 @@ function SessionBody({
 
   async function run(request: Exclude<ActionRequest, { action: "stop" }>) {
     const { action, targets, managingMembershipId } = request;
+    const epoch = readTabPrincipalEpoch("member");
+    if (action === "execute" && confirming?.epoch !== epoch) throw new NotSentError();
     await confirmTargets(action, targets);
+    if (!active.current || epoch !== readTabPrincipalEpoch("member")) throw new NotSentError();
     const files: ConfirmedFile[] = targets
       .map(({ batch }) => ({ batchId: batch.batchId, version: batch.version }))
       .sort((left, right) => left.batchId - right.batchId);
@@ -536,7 +543,51 @@ function SessionBody({
     },
   });
 
-  const pending = actionMutation.isPending || fileMutation.isPending;
+  const active = useRef(false);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
+  const checkingFiles = useRef(false);
+  const preflight = useMutation({
+    onSettled: () => {
+      checkingFiles.current = false;
+    },
+    mutationFn: (targets: ImportSessionFile[]) =>
+      checkSessionFiles(targets, context.officeId, session.sessionId, () => active.current),
+    onMutate: () => setFeedback(undefined),
+    onSuccess: ({ reports, epoch }, targets) => {
+      if (!active.current || epoch !== readTabPrincipalEpoch("member")) return;
+      setConfirming({
+        ready: targets,
+        reports,
+        epoch,
+        waiting: summary.waitingMapping,
+        waitingBeforeContract: files.filter(
+          (file) =>
+            isEditable(file) &&
+            !isReady(file) &&
+            !isManaged(file) &&
+            file.batch.targetType !== "CONTRACT",
+        ).length,
+      });
+    },
+    onError: async (error) => {
+      if (!active.current) return;
+      setFeedback({
+        tone: "alert",
+        text: error instanceof FileCheckError ? error.message : sessionNotSent("실행"),
+        changes:
+          error instanceof FileCheckError && error.changedFile
+            ? [error.changedFile + " · " + changedFileReason("VERSION_CHANGED", "실행")]
+            : undefined,
+      });
+      await confirmLatest();
+    },
+  });
+  const pending = actionMutation.isPending || fileMutation.isPending || preflight.isPending;
   const blocked = inputLocked || pending || unconfirmed;
   const ready = files.filter(isReady);
   const retryable = files.filter(isRetryable);
@@ -670,6 +721,9 @@ function SessionBody({
             </div>
           ) : null}
           <div className="flex flex-wrap gap-3">
+            {preflight.isPending ? (
+              <p role="status">파일별 열 연결과 미리보기를 확인하고 있습니다.</p>
+            ) : null}
             {running ? (
               <Button
                 variant="outlined"
@@ -683,19 +737,12 @@ function SessionBody({
             ) : (
               <Button
                 disabled={blocked || busy || ready.length === 0 || ready.length > SESSION_MAX_FILES}
-                onClick={() =>
-                  setConfirming({
-                    ready,
-                    waiting: summary.waitingMapping,
-                    waitingBeforeContract: files.filter(
-                      (file) =>
-                        isEditable(file) &&
-                        !isReady(file) &&
-                        !isManaged(file) &&
-                        file.batch.targetType !== "CONTRACT",
-                    ).length,
-                  })
-                }
+                isLoading={preflight.isPending}
+                onClick={() => {
+                  if (checkingFiles.current) return;
+                  checkingFiles.current = true;
+                  preflight.mutate(ready);
+                }}
               >
                 차례대로 실행
               </Button>
@@ -863,7 +910,8 @@ function SessionBody({
               <ul aria-label="실행할 파일" className="flex flex-col gap-1 text-caption text-ink-2">
                 {confirming?.ready.map(({ batch }) => (
                   <li key={batch.batchId} className="break-all">
-                    {batch.fileName}
+                    <span>{batch.fileName}</span>
+                    <span className="block">{confirming.reports[batch.batchId]}</span>
                   </li>
                 ))}
               </ul>
@@ -894,7 +942,7 @@ function SessionBody({
         isPending={actionMutation.isPending}
         guardConfirm
         onConfirm={() => {
-          if (!confirming) return;
+          if (!confirming || blocked || busy) return;
           actionMutation.mutate({
             action: "execute",
             targets: confirming.ready,

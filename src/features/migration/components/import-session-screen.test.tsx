@@ -84,6 +84,7 @@ async function press(user: User, name: string) {
     expect(screen.getByRole("button", { name }).hasAttribute("disabled")).toBe(false),
   );
   await user.click(screen.getByRole("button", { name }));
+  if (name === "차례대로 실행") await screen.findByRole("dialog");
 }
 
 async function pick(user: User, files: File[], type = "고객") {
@@ -619,6 +620,50 @@ describe("확인한 파일 목록과 버전 보내기", () => {
       .getAllByRole("listitem")
       .map((item) => item.textContent);
 
+  it.each(["열 미연결", "조회 실패", "버전 변경"])(
+    "묶음 미리보기에서 %s이면 실행을 보내지 않는다",
+    async (scenario) => {
+      const session = addMockSession();
+      const item = addMockSessionFile(session, { fileName: "보류.csv" }, true);
+      const sent = record("execute");
+      if (scenario === "열 미연결")
+        server.use(
+          http.get("/api/import-batches/:batchId/mapping-suggestion", () =>
+            HttpResponse.json({
+              sourceColumns: [
+                { name: "고객명", sampleValues: [], mappedTargetField: "customerName" },
+                { name: "연락처", sampleValues: [], mappedTargetField: "EXTRA_INFO" },
+              ],
+              availableTargetFields: [
+                { field: "customerName", label: "고객명", type: "string", required: true },
+              ],
+              suggestedMappings: [],
+              capabilities: { extraInfo: true },
+            }),
+          ),
+        );
+      else
+        server.use(
+          http.get("/api/import-batches/:batchId/preview", () => {
+            if (scenario === "조회 실패") return mockErrors.forbidden();
+            item.detail.version += 1;
+            return undefined;
+          }),
+        );
+      open();
+      await userEvent.setup().click(await screen.findByRole("button", { name: "차례대로 실행" }));
+      await screen.findByText(
+        scenario === "열 미연결"
+          ? /연락처 열을 해당 항목/
+          : scenario === "조회 실패"
+            ? /열 연결 또는 미리보기를 확인하지 못해/
+            : /확인 도중 파일이 바뀌었습니다/,
+      );
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(sent).toHaveLength(0);
+    },
+  );
+
   it("확인 창에 보인 파일과 그 버전만 보낸다", async () => {
     const session = addMockSession();
     const customer = addMockSessionFile(session, { fileName: "고객.csv", version: 4 }, true);
@@ -635,6 +680,9 @@ describe("확인한 파일 목록과 버전 보내기", () => {
     await press(user, "차례대로 실행");
     const list = within(screen.getByRole("dialog")).getByRole("list", { name: "실행할 파일" });
     expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(list).getAllByText(/신규 .*행 · 오류 .*행 · 중복 .*행 · 제외 .*열/)).toHaveLength(
+      2,
+    );
     expect(within(list).queryByText("미연결.csv")).toBeNull();
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "실행" }));
     expect(await screen.findByRole("button", { name: "다음 파일부터 멈추기" })).not.toBeNull();
@@ -812,6 +860,7 @@ describe("확인한 파일 목록과 버전 보내기", () => {
   }
 
   it("멈춘 실행의 결과에는 이번에 보낸 파일만 넣고 전에 끝난 파일과 도중에 준비된 파일은 넣지 않는다", async () => {
+    migrationState.targetTypes = ["CUSTOMER", "PROPERTY", "CONTRACT"];
     const session = addMockSession();
     const done = { ...FAILED, succeeded: 9, failed: 0 };
     addMockSessionFile(session, { fileName: "전에끝남.csv", status: "COMPLETED", counts: done });
@@ -1159,8 +1208,15 @@ describe("확인한 파일 목록과 버전 보내기", () => {
     await confirmRun(user);
     expect(await screen.findByText(/차례대로 실행이 처리됐는지 확인하지/)).not.toBeNull();
     file.detail.version += 1;
-    await confirmRun(user);
+    // 새 미리보기에서 버전이 이미 달라졌으면 확인 창을 열기 전 중단한다.
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "차례대로 실행" }).hasAttribute("disabled")).toBe(
+        false,
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: "차례대로 실행" }));
     expect(await changedList()).toEqual(["고객.csv · 확인한 뒤 바뀌었습니다."]);
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(sent).toHaveLength(1);
     await confirmRun(user);
     expect(await screen.findByRole("button", { name: "다음 파일부터 멈추기" })).not.toBeNull();
