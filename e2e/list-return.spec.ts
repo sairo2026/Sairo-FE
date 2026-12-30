@@ -1,6 +1,15 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { settle, urlSearchText, useMockBulkProperties, useMockOfficeRole } from "./support/app";
 import { callMockApi, fixMockClock } from "./support/scenario";
+
+function listMenu(page: Page, desktop: string, mobile: string) {
+  const viewport = page.viewportSize();
+  if (!viewport) throw new Error("시험 화면 크기를 확인할 수 없습니다.");
+  const narrow = viewport.width < 1024;
+  return page
+    .getByRole("navigation", { name: narrow ? "하단 메뉴" : "주요 메뉴" })
+    .getByRole("link", { name: narrow ? mobile : desktop, exact: true });
+}
 
 // 상세를 보고 뒤로 가면 목록의 조건·검색어·쪽이 그대로인지, 검색어가 주소에 남지 않는지 실제 화면 이동으로 확인한다.
 test("매물 목록: 자동 검색한 결과와 쪽을 뒤로 가기에서 되살리고 메뉴로 오면 처음부터 연다", async ({
@@ -35,10 +44,7 @@ test("매물 목록: 자동 검색한 결과와 쪽을 뒤로 가기에서 되�
   await expect(page).toHaveURL(/[?&]page=2(&|$)/);
 
   // 메뉴로 다시 들어오면 검색어·정렬·쪽이 모두 처음 상태이고, 검색에 걸리지 않던 매물까지 센다.
-  await page
-    .getByRole("navigation", { name: "주요 메뉴" })
-    .getByRole("link", { name: "매물 관리" })
-    .click();
+  await listMenu(page, "매물 관리", "매물").click();
   await expect(page).toHaveURL(/\/properties$/);
   await expect(search).toHaveValue("");
   await expect(page.getByLabel("정렬", { exact: true })).toHaveValue("");
@@ -91,10 +97,7 @@ test("방문 조율 목록: 고른 상태를 뒤로 가기에서 되살린다", 
     periodEndDate: "2026-11-20",
   });
   expect(created.status).toBe(201);
-  await page
-    .getByRole("navigation", { name: "주요 메뉴" })
-    .getByRole("link", { name: "방문 조율" })
-    .click();
+  await listMenu(page, "방문 조율", "방문").click();
   const rows = page.getByRole("table", { name: "방문 조율 목록" }).locator("tbody tr");
   const others = rows.filter({ hasNotText: "조율 가능" });
   await expect(rows).toHaveCount(2);
