@@ -204,7 +204,9 @@ function InvoiceView({ invoice }: { invoice: InvoiceDetail }) {
           ]}
         />
         {invoice.status === "VERIFYING" ? (
-          <MutedNote>결제 결과를 결제사에 확인하고 있습니다. 확인이 끝나면 알려드립니다.</MutedNote>
+          <MutedNote>
+            결제 결과를 결제사에 확인하고 있습니다. 오래 걸리면 고객지원으로 문의해 주세요.
+          </MutedNote>
         ) : null}
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <Button disabled={!canRefund} onClick={() => setRefunding(true)}>
