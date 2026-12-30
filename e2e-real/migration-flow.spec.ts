@@ -922,7 +922,7 @@ test("구글 시트 CSV: 자동 매핑 → 실행 → 건수 대사 → 실패�
     await item3.getByRole("button", { name: "고친 값 저장" }).click();
     await expect(item3.getByText("고침 저장됨")).toBeVisible();
     const item4 = failedItems(page).filter({ hasText: "파일 4행" });
-    await item4.getByLabel("연락처").fill(fixedPhone4);
+    await item4.getByLabel("연락처", { exact: true }).fill(fixedPhone4);
     await item4.getByRole("button", { name: "고친 값 저장" }).click();
     await expect(item4.getByText("고침 저장됨")).toBeVisible();
     const item5 = failedItems(page).filter({ hasText: "파일 5행" });
@@ -1247,7 +1247,7 @@ test("구글 시트·엑셀 xlsx: 시트 고르기 → 직접 매핑 → 앞자�
     // 앞자리 0을 되살려 고치고 재처리하면 3건 모두 가져온다.
     const item = failedItems(page).filter({ hasText: `파일 ${c.fileRow}행` });
     const fixedPhone = "010-3200-2003";
-    await item.getByLabel("연락처").fill(fixedPhone);
+    await item.getByLabel("연락처", { exact: true }).fill(fixedPhone);
     await item.getByRole("button", { name: "고친 값 저장" }).click();
     await expect(item.getByText("고침 저장됨")).toBeVisible();
     await page.getByRole("button", { name: "실패한 줄만 다시 처리" }).click();
