@@ -1271,7 +1271,10 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
       query.data?.unavailableReason === "APPLICATION_CLOSED";
     return justClosed ? (
       <FormAlert variant="notice">
-        {applicationJustClosedCopy(subscription.status === "PRE_PAYMENT")}
+        {/* 다른 탭에서 시작한 결제가 확인 중일 수 있으므로 청구 기록이 있으면 결제 여부를 말하지 않는다. */}
+        {applicationJustClosedCopy(
+          subscription.status === "PRE_PAYMENT" && !subscription.latestInvoice,
+        )}
       </FormAlert>
     ) : null;
   }

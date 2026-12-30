@@ -27,6 +27,7 @@ import {
   LaunchPaidPromotionSchema,
   type LaunchPaidPromotion,
 } from "../api/launch-paid-promotion.api";
+import { billingKeys } from "../hooks/billing-queries";
 import {
   PAYMENT_RESULT_UNKNOWN_COPY,
   PROMOTION_UNAVAILABLE_COPY,
@@ -581,6 +582,23 @@ describe("출시 유료 프로모션 카드", () => {
       expect(await screen.findByText(JUST_CLOSED)).not.toBeNull();
       expect(screen.queryByRole("heading", { name: "출시 프로모션" })).toBeNull();
       expect(posted).toHaveBeenCalledTimes(1);
+    });
+
+    it("마감된 뒤 다른 탭의 결제가 확인 중이면 결제된 금액이 없다고 말하지 않는다", async () => {
+      prePayment(true);
+      openMockPaidPromotion();
+      const { queryClient } = show();
+      await promotionCard();
+      setMockPaidPromotion({ policyStatus: "CLOSED" });
+      await act(() => queryClient.invalidateQueries({ queryKey: launchPaidPromotionKeys.all }));
+      expect(await screen.findByText(JUST_CLOSED)).not.toBeNull();
+      billingState.subscription = {
+        ...billingState.subscription,
+        latestInvoice: { invoiceId: 501, status: "VERIFYING" },
+      };
+      await act(() => queryClient.invalidateQueries({ queryKey: billingKeys.subscription }));
+      expect(await screen.findByText(applicationJustClosedCopy(false))).not.toBeNull();
+      expect(screen.queryByText(JUST_CLOSED)).toBeNull();
     });
 
     it("처음부터 신청 기간이 끝나 있던 사무소에는 마감 안내를 따로 보이지 않는다", async () => {
