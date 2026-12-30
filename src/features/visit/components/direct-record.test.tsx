@@ -160,6 +160,22 @@ describe("다녀온 방문 기록", () => {
     expect(getMockVisitState().coordinations[0]?.directRecord?.customers).toEqual([]);
   });
 
+  it("기록한 뒤 상세로 옮겨 가는 동안에는 다시 보낼 수 없고 기록한 방문으로 갈 수 있다", async () => {
+    const sent = captureRecords();
+    const user = await openForm();
+    await pickVisit(user);
+    await user.click(screen.getByRole("button", { name: "방문 기록하기" }));
+    // 이동을 흉내 낸 함수는 아무 일도 하지 않으므로 이동이 늦어진 화면과 같다.
+    const link = await screen.findByRole("link", { name: "기록한 방문 보기" });
+    expect(link.getAttribute("href")).toBe("/coordinations/8100");
+    await afterDoubleClickGuard();
+    const submit = screen.getByRole<HTMLButtonElement>("button", { name: "방문 기록하기" });
+    expect(submit.disabled).toBe(true);
+    fireEvent.submit(submit.closest("form") as HTMLFormElement);
+    await afterDoubleClickGuard();
+    expect(sent).toHaveLength(1);
+  });
+
   it("매물을 고르지 않거나 아직 오지 않은 시각이면 보내지 않는다", async () => {
     const sent = captureRecords();
     const user = await openForm();
@@ -214,6 +230,9 @@ describe("다녀온 방문 기록", () => {
     expect(sent.map((item) => item.body.acknowledgeOverlaps)).toEqual([false, true]);
     expect(sent[1]?.key).not.toBe(sent[0]?.key);
     expect(getMockVisitState().coordinations).toHaveLength(2);
+    // 겹침을 확인하고 기록한 뒤에도 확인창이 남아 한 번 더 보내지 않는다.
+    expect(await screen.findByRole("link", { name: "기록한 방문 보기" })).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "확인했고 기록하기" })).toBeNull();
   });
 
   it("결과를 모르면 내용을 잠그고 같은 키로만 다시 확인한다", async () => {

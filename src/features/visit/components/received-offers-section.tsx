@@ -199,6 +199,7 @@ export function ReceivedOffersSection({ isReadOnly }: { isReadOnly: boolean }) {
                             <Button
                               variant="ghost"
                               size="sm"
+                              disabled={isReadOnly}
                               aria-label={`${offer.ownerOfficeName} 제안 거절`}
                               onClick={() => ask(offer, "decline")}
                             >
@@ -229,6 +230,7 @@ export function ReceivedOffersSection({ isReadOnly }: { isReadOnly: boolean }) {
                               <Button
                                 variant="ghost"
                                 size="sm"
+                                disabled={isReadOnly}
                                 aria-label={`${offer.ownerOfficeName} 공동중개 끝내기`}
                                 onClick={() => ask(offer, "withdraw")}
                               >
@@ -254,7 +256,9 @@ export function ReceivedOffersSection({ isReadOnly }: { isReadOnly: boolean }) {
         confirmLabel={copy.confirm}
         isPending={answer.isPending}
         onConfirm={() => {
-          if (target) answer.mutate(target);
+          // 확인창을 연 뒤 읽기 전용으로 바뀌었으면 보내지 않는다.
+          if (isReadOnly) setTarget(null);
+          else if (target) answer.mutate(target);
         }}
         onCancel={() => setTarget(null)}
       />

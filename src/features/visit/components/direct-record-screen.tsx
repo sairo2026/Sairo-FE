@@ -116,6 +116,8 @@ function DirectRecordForm() {
   const [propertyError, setPropertyError] = useState<string>();
   const [formError, setFormError] = useState<string>();
   const [conflict, setConflict] = useState<Conflict | null>(null);
+  // 기록한 뒤 상세 화면으로 옮겨 가는 동안에도 잠가 둔다. 직접 기록은 지울 수 없어 한 번 더 보내면 안 된다.
+  const [savedId, setSavedId] = useState<number | null>(null);
   const [today] = useState(() => todayKst());
   const [yesterday] = useState(() => todayKst(new Date(Date.now() - DAY_MS)));
 
@@ -130,6 +132,8 @@ function DirectRecordForm() {
       }
     },
     onSaved: (saved) => {
+      setSavedId(saved.coordinationId);
+      setConflict(null);
       void invalidateVisitSchedule(queryClient);
       void queryClient.invalidateQueries({ queryKey: propertyKeys.all });
       void queryClient.invalidateQueries({ queryKey: customerKeys.all });
@@ -153,11 +157,13 @@ function DirectRecordForm() {
       setVisits([]);
       setCustomers([]);
       setManager("");
+      setSavedId(null);
       setConflict(null);
       setFormError(undefined);
     },
   });
-  const isLocked = isReadOnly || write.isSending || write.isUnknown;
+  const isSaved = savedId !== null;
+  const isLocked = isReadOnly || write.isSending || write.isUnknown || isSaved;
 
   function toggle(item: OwnProperty) {
     setPropertyError(undefined);
@@ -348,6 +354,18 @@ function DirectRecordForm() {
         />
       </section>
       {formError ? <FormAlert>{formError}</FormAlert> : null}
+      {isSaved ? (
+        <FormNotice>
+          방문을 기록했습니다. 화면이 바뀌지 않으면{" "}
+          <Link
+            href={`/coordinations/${savedId}`}
+            className="font-semibold text-primary clickable-link"
+          >
+            기록한 방문 보기
+          </Link>
+          를 눌러 주세요.
+        </FormNotice>
+      ) : null}
       <div className="flex flex-wrap gap-3">
         {write.isUnknown ? (
           <Button isLoading={write.isSending} onClick={write.recheck}>
@@ -357,7 +375,7 @@ function DirectRecordForm() {
           <Button
             type="submit"
             guardDoubleClick
-            disabled={isReadOnly}
+            disabled={isReadOnly || isSaved}
             isLoading={write.isSending && conflict === null}
           >
             방문 기록하기

@@ -110,6 +110,7 @@ describe("보낸 공동중개 제안", () => {
     await user.click(within(dialog).getByRole("button", { name: "결과 다시 확인" }));
     expect(await screen.findByText(/공동중개를 제안했습니다/)).toBeTruthy();
     expect(keys).toHaveLength(2);
+    expect(keys[0]).toBeTruthy();
     expect(keys[1]).toBe(keys[0]);
     expect(getMockCobrokerageState().sent).toHaveLength(1);
   });
@@ -173,6 +174,24 @@ describe("받은 공동중개 제안", () => {
     show("AGENT");
     expect(await screen.findByText(/사무소 전체에 온 제안은 대표가 답합니다/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /제안 수락/ })).toBeNull();
+  });
+
+  it("읽기만 가능한 상태에서는 수락·거절·끝내기를 모두 막고 매물 정보만 볼 수 있다", async () => {
+    setMockCobrokerage({
+      enabled: true,
+      received: [
+        buildMockReceivedOffer({ offerId: 6001 }),
+        buildMockReceivedOffer({ offerId: 6002, state: "ACCEPTED", ownerOfficeName: "한강부동산" }),
+      ],
+    });
+    renderOffice(<ReceivedGrantsScreen />, { role: "OWNER", isReadOnly: true });
+    const isDisabled = (name: string) =>
+      screen.getByRole<HTMLButtonElement>("button", { name }).disabled;
+    await screen.findByRole("button", { name: "정릉부동산 제안 수락" });
+    expect(isDisabled("정릉부동산 제안 수락")).toBe(true);
+    expect(isDisabled("정릉부동산 제안 거절")).toBe(true);
+    expect(isDisabled("한강부동산 공동중개 끝내기")).toBe(true);
+    expect(isDisabled("한강부동산 매물 정보 보기")).toBe(false);
   });
 
   it("그 사이 기간이 지났으면 이유를 알리고 목록을 새로 불러온다", async () => {
