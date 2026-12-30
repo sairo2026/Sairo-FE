@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +9,8 @@ import { MOCK_ACTIVE_CONTEXT, resetMockAuthState, setMockAuthContext } from "@/m
 import { buildMockBatch, migrationState, resetMigrationState } from "@/mocks/handlers/migration";
 import { launchAvailabilityFixture } from "@/mocks/handlers";
 import {
+  addMockSession,
+  addMockSessionFile,
   enableMockImportSessions,
   importSessionState,
   resetImportSessionState,
@@ -186,6 +188,36 @@ describe("데이터 가져오기 업로드 화면", () => {
     await waitFor(() => expect(push).toHaveBeenCalledWith("/import/sessions/7"));
     expect(keys[1]).toBe(keys[0]);
     expect(importSessionState.sessions).toHaveLength(1);
+  });
+
+  it("끝난 파일에 실패한 줄이 남아 있으면 남은 작업으로 알리고 묶음으로 이어 준다", async () => {
+    enableMockImportSessions();
+    const failed = addMockSession({ name: "실패 있는 묶음" });
+    addMockSessionFile(failed, {
+      status: "COMPLETED",
+      counts: { total: 60, succeeded: 57, failed: 3, skippedDuplicate: 0, unprocessed: 0 },
+    });
+    const done = addMockSession({ name: "모두 끝난 묶음" });
+    addMockSessionFile(done, {
+      status: "COMPLETED",
+      counts: { total: 60, succeeded: 60, failed: 0, skippedDuplicate: 0, unprocessed: 0 },
+    });
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    const row = (await screen.findByRole("link", { name: "실패 있는 묶음" })).closest(
+      "li",
+    ) as HTMLElement;
+    expect(within(row).getByText(/실패한 줄 3건/)).not.toBeNull();
+    expect(within(row).queryByText(/남은 파일이 없습니다/)).toBeNull();
+    expect(
+      within(row)
+        .getByRole("link", { name: "실패 있는 묶음의 실패한 줄 확인" })
+        .getAttribute("href"),
+    ).toBe(`/import/sessions/${failed.sessionId}`);
+    const doneRow = screen
+      .getByRole("link", { name: "모두 끝난 묶음" })
+      .closest("li") as HTMLElement;
+    expect(within(doneRow).getByText(/남은 파일이 없습니다/)).not.toBeNull();
+    expect(within(doneRow).queryByRole("link", { name: /실패한 줄 확인/ })).toBeNull();
   });
 
   it("이력이 먼저 와도 가능 범위 확인이 끝날 때까지 짧은 안내로 바꿔 끼우지 않아 화면이 밀리지 않는다", async () => {

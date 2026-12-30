@@ -109,6 +109,34 @@ export function sessionFileProblem(file: File, limits: LargeUploadLimits | null)
     : "이 형식은 4MB까지만 올릴 수 있습니다. XLSX나 CSV로 저장해 다시 선택해 주세요.";
 }
 
+/** 같은 접수 번호로 다른 내용을 보냈다는 거절. 서버는 처리한 접수의 번호만 기억하므로 앞선 파일은 접수된 것이다. */
+function isReceiptOfOtherContent(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.status === 400 &&
+    error.fieldErrors?.some(
+      ({ field, code }) => field === "Idempotency-Key" && code === "NOT_ALLOWED",
+    ) === true
+  );
+}
+
+const CONTENT_REJECTIONS = ["ENCRYPTED_FILE_REJECTED", "UNSUPPORTED_FILE_TYPE", "FILE_TOO_LARGE"];
+
+/**
+ * 결과를 모르는 앞선 접수까지 결론이 난 거절인지. 파일 내용 때문이면 앞선 요청도 접수될 수 없었다.
+ * 권한, 이용 상태, 요청 횟수처럼 접수를 찾아보기 전에 나올 수 있는 거절은 아무것도 알려 주지 않는다.
+ */
+export function settlesEarlierReceipt(error: unknown): boolean {
+  if (error instanceof OtherSessionUploadError || isReceiptOfOtherContent(error)) return true;
+  if (!(error instanceof ApiError)) return false;
+  const limit = exceededLimit(error);
+  return (
+    CONTENT_REJECTIONS.includes(error.code) ||
+    (limit !== undefined && limit !== "" && limit !== "sessionId") ||
+    (error.status === 400 && error.fieldErrors?.some(({ field }) => field === "file") === true)
+  );
+}
+
 export function describeSessionUploadError(
   error: unknown,
   { large, sessionFull }: { large: boolean; sessionFull: boolean },
@@ -118,6 +146,9 @@ export function describeSessionUploadError(
   }
   if (error instanceof UnreadableFileError) {
     return "파일을 읽지 못했습니다. 파일이 옮겨졌거나 바뀌었을 수 있으니 다시 선택해 주세요.";
+  }
+  if (isReceiptOfOtherContent(error)) {
+    return "앞서 보낸 같은 이름의 파일은 이미 접수됐고, 지금 파일은 내용이 다릅니다. 아래 파일 목록을 확인한 뒤 지금 파일도 넣으려면 다시 시도해 주세요.";
   }
   if (error instanceof ApiError) {
     if (error.status === 403 && error.code === "FORBIDDEN") {
@@ -145,6 +176,15 @@ export function describeSessionActionError(error: unknown, action: string): stri
     return "이미 실행 중이거나 지금 처리할 파일이 없습니다. 최신 상태로 바꿨으니 파일별 상태를 확인해 주세요.";
   }
   return describeExecutionError(error, `${action} 요청을 처리하지 못했습니다.`);
+}
+
+/** 확인한 대상과 서버의 지금 대상이 달라 보내지 않았을 때. */
+export function sessionTargetsChanged(action: string): string {
+  return `확인하는 사이 ${action}할 파일이 바뀌어 요청을 보내지 않았습니다. 바뀐 상태를 확인하고 다시 눌러 주세요.`;
+}
+
+export function sessionNotSent(action: string): string {
+  return `최신 상태를 확인하지 못해 ${action} 요청을 보내지 않았습니다. 잠시 뒤 다시 눌러 주세요.`;
 }
 
 export function sessionOutcomeUnknown(action: string): string {

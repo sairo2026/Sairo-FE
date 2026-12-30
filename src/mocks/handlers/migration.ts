@@ -29,6 +29,8 @@ export type MockBatch = {
   /** 마지막으로 저장한 매핑(보존·제외 열 포함). 결과 화면의 보존 현황을 만드는 데 쓴다. */
   mapping: { mappings: Array<{ sourceColumn: string; targetField: string }> } | null;
   executeTicks: number;
+  /** 멈춘 뒤 이어서 실행하는 중인지. 저장한 줄은 두고 처리하지 않은 줄만 처리한다. */
+  resumed?: boolean;
   /** 실패한 줄의 파일 줄 번호. */
   failedRows: number[];
   /** 앱에서 고쳐 저장한 값(줄 번호, 항목, 값). */
@@ -703,6 +705,24 @@ function isManaged(batch: MockBatch) {
 export function advanceExecution(batch: MockBatch) {
   if (batch.detail.status !== "EXECUTING") return;
   const total = batch.detail.counts?.total ?? 60;
+  if (batch.resumed && batch.detail.counts) {
+    const counts = batch.detail.counts;
+    const step = Math.min(30, counts.unprocessed);
+    batch.detail.counts = {
+      ...counts,
+      succeeded: counts.succeeded + step,
+      unprocessed: counts.unprocessed - step,
+    };
+    if (batch.detail.counts.unprocessed === 0) {
+      batch.resumed = false;
+      batch.detail.status = "COMPLETED";
+      batch.detail.executedAt = NOW;
+      batch.detail.cancellableUntil = futureIso(48);
+      batch.detail.failureReason =
+        counts.failed > 0 ? `${counts.failed}건이 형식 오류로 실패했습니다.` : null;
+    }
+    return;
+  }
   batch.executeTicks += 1;
   const done = Math.min(total, batch.executeTicks * 30);
   const failed = Math.floor(done / 12);
@@ -1161,7 +1181,9 @@ export const migrationHandlers = [
     if (blocked) return blocked;
     const batch = findBatch(params.batchId);
     if (!batch) return mockErrors.notFound();
-    if (batch.detail.status !== "COMPLETED" || batch.failedRows.length === 0) {
+    const unprocessed = batch.detail.counts?.unprocessed ?? 0;
+    const isStopped = batch.detail.status === "FAILED" && unprocessed > 0;
+    if (!isStopped && (batch.detail.status !== "COMPLETED" || batch.failedRows.length === 0)) {
       return errorResponse(409, "INVALID_TRANSITION", "다시 처리할 실패 건이 없습니다.");
     }
     const stillFailed = batch.failedRows.filter((row) => !isFixed(batch, row));
@@ -1174,12 +1196,17 @@ export const migrationHandlers = [
       };
     }
     batch.failedRows = stillFailed;
+    if (isStopped) {
+      // BE 계약: 멈춘 파일은 저장한 줄을 두고 처리하지 않은 줄을 이어서 실행한다.
+      batch.detail.status = "EXECUTING";
+      batch.resumed = true;
+    }
     batch.detail.failureReason =
       stillFailed.length > 0 ? `${stillFailed.length}건이 실패했습니다.` : null;
     batch.detail.version += 1;
     return HttpResponse.json({
       batchId: batch.detail.batchId,
-      status: "COMPLETED",
+      status: batch.detail.status,
       cancellableUntil: batch.detail.cancellableUntil ?? null,
       officeId: 12,
       createdAt: NOW,

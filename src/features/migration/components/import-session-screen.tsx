@@ -19,7 +19,10 @@ import { formatCount } from "@/shared/lib/format";
 import { DataMigrationUploadNotice } from "@/shared/legal/data-rights-notices";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import {
+  SessionRunningError,
   applyImportSessionMapping,
+  assertSessionAcceptsMapping,
+  fetchImportSession,
   removeImportSessionFile,
   runImportSessionAction,
 } from "../api/import-sessions.api";
@@ -46,7 +49,9 @@ import {
   addClosedReason,
   describeSessionActionError,
   mappingSkipReason,
+  sessionNotSent,
   sessionOutcomeUnknown,
+  sessionTargetsChanged,
   sessionTitle,
   stoppedReasonText,
 } from "../model/import-session-copy";
@@ -97,6 +102,37 @@ function isRetryClosed({ batch }: ImportSessionFile): boolean {
   );
 }
 
+/** 서버가 차례대로 실행할 파일. 열 연결을 마쳤고 아직 실행하지 않은 파일이다. */
+function isReady({ batch, sourceSystem }: ImportSessionFile): boolean {
+  return (batch.status === "MAPPING" || batch.status === "PREVIEW") && Boolean(sourceSystem);
+}
+
+function isRetryable({ batch }: ImportSessionFile): boolean {
+  return batch.retryable === true;
+}
+
+/** 두 목록의 파일과 그 내용(버전)이 같은지. */
+function sameFiles(left: ImportSessionFile[], right: ImportSessionFile[]): boolean {
+  const marks = (files: ImportSessionFile[]) =>
+    files
+      .map(({ batch }) => `${batch.batchId}:${batch.version}`)
+      .sort()
+      .join();
+  return marks(left) === marks(right);
+}
+
+/** 보내기 직전에 확인하니 사용자가 본 대상과 달라 요청을 보내지 않았다. */
+class TargetsChangedError extends Error {}
+/** 보내기 직전의 상태를 읽지 못해 요청을 보내지 않았다. */
+class NotSentError extends Error {}
+
+type ActionRequest = {
+  action: SessionAction;
+  /** 사용자가 확인한 순간의 대상 파일. 멈추기에는 없다. */
+  targets?: ImportSessionFile[];
+  managingMembershipId?: number;
+};
+
 /** 묶음의 상태를 나타내는 값. 이 값이 그대로면 응답을 못 받은 요청이 아직 처리되지 않은 것으로 본다. */
 function stateOf({ status, updatedAt, files }: ImportSession) {
   return [
@@ -128,7 +164,11 @@ function SessionBody({
   const [tracked, setTracked] = useState<ImportUpload[]>([]);
   // 이 화면의 양식이 올리고 있는 큰 파일. 양식이 진행률을 보이므로 아래 서버 목록에서는 뺀다.
   const [localUploads, setLocalUploads] = useState<number[]>([]);
-  const [confirming, setConfirming] = useState(false);
+  // 실행 확인 창을 연 순간의 대상. 창을 열어 둔 사이 목록이 바뀌어도 확인받는 범위는 바뀌지 않는다.
+  const [confirming, setConfirming] = useState<{
+    ready: ImportSessionFile[];
+    waiting: number;
+  } | null>(null);
   const [managerId, setManagerId] = useState<number>();
   const [fileRequest, setFileRequest] = useState<FileRequest | null>(null);
   const [feedback, setFeedback] = useState<Feedback>();
@@ -158,31 +198,65 @@ function SessionBody({
     if (await refetch()) setUnconfirmed(false);
   }
 
+  /**
+   * 서버는 실행할 파일을 골라 받지 않고 그 순간 준비된 파일을 모두 실행한다.
+   * 그래서 보내기 직전에 다시 읽어, 사용자가 확인한 파일과 그대로 같을 때만 보낸다.
+   */
+  async function confirmTargets(action: SessionAction, targets: ImportSessionFile[]) {
+    let current: ImportSession;
+    try {
+      current = ownImportSession(
+        await fetchImportSession(session.sessionId),
+        session.sessionId,
+        context.officeId,
+      );
+    } catch {
+      throw new NotSentError();
+    }
+    const actual = current.files.filter(action === "execute" ? isReady : isRetryable);
+    if (isSessionBusy(current) || !sameFiles(actual, targets)) throw new TargetsChangedError();
+    return current;
+  }
+
   const actionMutation = useMutation({
-    mutationFn: async (request: { action: SessionAction; managingMembershipId?: number }) =>
-      ownImportSession(
+    mutationFn: async ({ targets, ...request }: ActionRequest) => {
+      const current = targets ? await confirmTargets(request.action, targets) : session;
+      return ownImportSession(
         await runImportSessionAction({
           ...request,
           sessionId: session.sessionId,
           // 응답을 못 받은 뒤 묶음이 그대로면 같은 키로 다시 보내고, 상태가 바뀌었으면 새 요청으로 본다.
-          idempotencyKey: keys.keyFor({ ...request, state: stateOf(session) }),
+          idempotencyKey: keys.keyFor({ ...request, state: stateOf(current) }),
         }),
         session.sessionId,
         context.officeId,
-      ),
+      );
+    },
     onMutate: () => {
       setFeedback(undefined);
       setApplied(undefined);
     },
     onSuccess: async (latest) => {
       keys.discard();
-      setConfirming(false);
+      setConfirming(null);
       await store(latest);
       void queryClient.invalidateQueries({ queryKey: migrationKeys.batches });
     },
     onError: async (caught, { action }) => {
-      setConfirming(false);
+      setConfirming(null);
       const label = ACTION_LABEL[action];
+      if (caught instanceof TargetsChangedError || caught instanceof NotSentError) {
+        // 보낸 요청이 없으므로 앞서 결과를 모르는 요청의 키는 그대로 둔다.
+        setFeedback({
+          tone: "alert",
+          text:
+            caught instanceof TargetsChangedError
+              ? sessionTargetsChanged(action === "execute" ? "실행" : "다시 시도")
+              : sessionNotSent(label),
+        });
+        await confirmLatest();
+        return;
+      }
       const uncertain = isOutcomeUncertain(caught);
       if (!uncertain) keys.discard();
       setFeedback({
@@ -196,7 +270,10 @@ function SessionBody({
   const fileMutation = useMutation({
     mutationFn: async ({ kind, file }: FileRequest) => {
       const request = { sessionId: session.sessionId, batchId: file.batch.batchId };
-      if (kind === "mapping") return applyImportSessionMapping(request);
+      if (kind === "mapping") {
+        await assertSessionAcceptsMapping(request.sessionId);
+        return applyImportSessionMapping(request);
+      }
       if (kind === "remove") await removeImportSessionFile(request);
       else await stopImport(request.batchId);
       return undefined;
@@ -228,9 +305,11 @@ function SessionBody({
         tone: "alert",
         text: isOutcomeUncertain(caught)
           ? sessionOutcomeUnknown(label)
-          : caught instanceof ApiError && caught.status === 409
-            ? "그사이 파일의 상태가 바뀌었습니다. 최신 상태로 바꿨으니 다시 확인해 주세요."
-            : describeMigrationError(caught, `${label} 요청을 처리하지 못했습니다.`),
+          : caught instanceof SessionRunningError
+            ? IMPORT_COPY.mappingLockedByRun
+            : caught instanceof ApiError && caught.status === 409
+              ? "그사이 파일의 상태가 바뀌었습니다. 최신 상태로 바꿨으니 다시 확인해 주세요."
+              : describeMigrationError(caught, `${label} 요청을 처리하지 못했습니다.`),
       });
       await confirmLatest();
     },
@@ -238,10 +317,10 @@ function SessionBody({
 
   const pending = actionMutation.isPending || fileMutation.isPending;
   const blocked = inputLocked || pending || unconfirmed;
-  const retryable = files.filter(({ batch }) => batch.retryable === true);
-  const readyFiles = files.filter((file) => isEditable(file) && Boolean(file.sourceSystem));
+  const retryable = files.filter(isRetryable);
   const needsManager =
-    role === "OWNER" && readyFiles.some(({ batch }) => batch.targetType === "PROPERTY");
+    role === "OWNER" &&
+    (confirming?.ready ?? []).some(({ batch }) => batch.targetType === "PROPERTY");
   const stoppedFile = files.find(({ batch }) => batch.batchId === session.stoppedBatchId)?.batch;
   const mappingTargets = (file: ImportSessionFile) =>
     files.filter(
@@ -349,7 +428,9 @@ function SessionBody({
             ) : (
               <Button
                 disabled={blocked || busy || summary.ready === 0}
-                onClick={() => setConfirming(true)}
+                onClick={() =>
+                  setConfirming({ ready: files.filter(isReady), waiting: summary.waitingMapping })
+                }
               >
                 차례대로 실행
               </Button>
@@ -362,7 +443,9 @@ function SessionBody({
                 isLoading={
                   actionMutation.isPending && actionMutation.variables?.action === "retry-failed"
                 }
-                onClick={() => actionMutation.mutate({ action: "retry-failed" })}
+                onClick={() =>
+                  actionMutation.mutate({ action: "retry-failed", targets: retryable })
+                }
               >
                 실패한 줄 다시 시도
               </Button>
@@ -372,7 +455,7 @@ function SessionBody({
             {running
               ? `지금 처리 중인 파일은 끝까지 진행합니다. 화면을 닫아도 실행은 이어집니다.${
                   session.runMode === "EXECUTE"
-                    ? " 실행이 끝나기 전에 열 연결을 마친 파일도 이어서 실행합니다."
+                    ? " 실행하는 동안에는 다른 파일의 열 연결을 바꿀 수 없습니다. 남은 파일은 실행이 끝난 뒤 확인하고 따로 실행해 주세요."
                     : ""
                 }`
               : summary.ready === 0
@@ -497,16 +580,19 @@ function SessionBody({
       />
 
       <ConfirmDialog
-        isOpen={confirming}
+        isOpen={confirming !== null}
         title="차례대로 실행하시겠습니까?"
         message={
           <div className="flex flex-col gap-3">
             <p>
-              열 연결을 마친 파일 {summary.ready}개를 고객, 매물, 계약 순서로 하나씩 실행합니다.
-              미리보기에서 오류로 표시된 줄은 가져오지 않고 실패로 남습니다.
+              열 연결을 마친 파일 {confirming?.ready.length ?? 0}개를 고객, 매물, 계약 순서로 하나씩
+              실행합니다. 미리보기에서 오류로 표시된 줄은 가져오지 않고 실패로 남습니다.
             </p>
-            {summary.waitingMapping > 0 ? (
-              <p>열 연결이 남은 파일 {summary.waitingMapping}개는 실행하지 않습니다.</p>
+            {confirming && confirming.waiting > 0 ? (
+              <p>
+                열 연결이 남은 파일 {confirming.waiting}개는 실행하지 않습니다. 실행이 끝난 뒤 열
+                연결을 마치고 따로 실행해 주세요.
+              </p>
             ) : null}
             {typeof remaining === "number" ? <p>{IMPORT_COPY.quota(remaining)}</p> : null}
             {needsManager ? (
@@ -522,14 +608,16 @@ function SessionBody({
         confirmLabel="실행"
         isPending={actionMutation.isPending}
         guardConfirm
-        onConfirm={() =>
+        onConfirm={() => {
+          if (!confirming) return;
           actionMutation.mutate({
             action: "execute",
+            targets: confirming.ready,
             managingMembershipId: needsManager ? managerId : undefined,
-          })
-        }
+          });
+        }}
         onCancel={() => {
-          if (!actionMutation.isPending) setConfirming(false);
+          if (!actionMutation.isPending) setConfirming(null);
         }}
       />
       <ConfirmDialog
