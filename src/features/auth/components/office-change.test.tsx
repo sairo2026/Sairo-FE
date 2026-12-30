@@ -75,17 +75,25 @@ function ListScreen() {
   );
 }
 
+/** 사용자가 직접 다른 화면으로 옮긴 것처럼 주소를 바꾼다. */
+let moveTo: (pathname: string) => void;
+
 function renderOffice() {
   const queryClient = createQueryClient();
-  render(
+  const tree = () => (
     <QueryClientProvider client={queryClient}>
       <AuthEventsProvider>
         <OfficeAccessGate>
           <ListScreen />
         </OfficeAccessGate>
       </AuthEventsProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const view = render(tree());
+  moveTo = (pathname) => {
+    navigation.pathname = pathname;
+    view.rerender(tree());
+  };
   return queryClient;
 }
 
@@ -163,6 +171,28 @@ describe("사무소가 바뀌었을 때 이전 사무소의 목록", () => {
     // 새 사무소의 목록까지 다시 지우고 불러오지 않는다.
     expect(server.fetchList).toHaveBeenCalledTimes(2);
   });
+
+  it.each(["/customers", "/v/customer-link"])(
+    "내 정보를 확인하는 사이 %s(으)로 옮겼으면 첫 화면으로 끌어오지 않는다",
+    async (pathname) => {
+      const queryClient = await openFirstOffice();
+      let answerMe: (me: { userId: number }) => void = () => {};
+      server.fetchMe.mockReturnValue(new Promise((resolve) => (answerMe = resolve)));
+      server.fetchList.mockResolvedValue("둘째 사무소 목록");
+
+      await refetchAccess(queryClient, access({ officeId: SECOND }));
+      await screen.findByText("둘째 사무소 목록");
+      moveTo(pathname);
+      answerMe({ userId: 1 });
+      await vi.waitFor(() =>
+        expect(readConfirmedSessionPrincipal("member")?.officeId).toBe(SECOND),
+      );
+      await settle();
+
+      expect(navigation.replace).not.toHaveBeenCalled();
+      expect(screen.queryByText("첫 사무소 목록")).toBeNull();
+    },
+  );
 
   it("소속이 끝났다가 다른 사무소에 들어가도 그리지 않는다", async () => {
     const queryClient = await openFirstOffice();

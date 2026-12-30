@@ -61,6 +61,7 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
   const pathnameRef = useRef(pathname);
   // 조회 결과를 지워도 이미 떠 있는 화면은 받아 둔 값을 계속 그린다. 주체가 바뀌면 이 번호를 올려 화면을 새로 만든다.
   const [screenVersion, setScreenVersion] = useState(0);
+  const officeChangePathRef = useRef<string | null>(null);
 
   const finishStepUp = useCallback((request: StepUpRequest | null, isSuccess: boolean) => {
     if (!request || stepUpRequestRef.current !== request) return;
@@ -193,9 +194,11 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
   const resetForNewOffice = useCallback(
     (step: "changed" | "settled") => {
       if (step === "settled") {
-        if (!isOpsPath(pathnameRef.current)) router.replace(WORK_HOME_PATH);
+        // 확인을 기다리는 사이 다른 화면으로 옮겼으면 그 화면은 이미 새 사무소의 것이므로 끌어오지 않는다.
+        if (officeChangePathRef.current === pathnameRef.current) router.replace(WORK_HOME_PATH);
         return;
       }
+      officeChangePathRef.current = pathnameRef.current;
       clearSignupDraftForSessionChange();
       finishStepUp(stepUpRequestRef.current, false);
       setHasStepUpNotice(false);
