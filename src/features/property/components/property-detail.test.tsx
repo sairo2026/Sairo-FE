@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, screen, within } from "@testing-library/react";
+import { act, cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -12,6 +12,7 @@ import {
 } from "@/mocks/handlers/property";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
+import { customerKeys } from "@/features/customer/hooks/customer-queries";
 import { PropertyDetailScreen } from "./property-detail-screen";
 
 const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
@@ -235,6 +236,33 @@ describe("매물 상세", () => {
       expect(await screen.findByRole("alert")).not.toBeNull();
       await user.click(button);
       expect(await screen.findByText("02-123-4567")).not.toBeNull();
+    });
+
+    it.each([
+      { name: "권한을 잃으면 전에 받은 번호를 지운다", reply: mockErrors.forbidden, kept: false },
+      { name: "고객이 없어지면 전에 받은 번호를 지운다", reply: mockErrors.notFound, kept: false },
+      { name: "일시 오류면 전에 받은 번호를 남긴다", reply: mockErrors.server, kept: true },
+    ])("다시 읽을 때 $name", async ({ reply, kept }) => {
+      withProperty({ propertyId: 501, name: "연락처 매물", ownerOccupants: [owner] });
+      const user = userEvent.setup();
+      const { queryClient } = renderOffice(<PropertyDetailScreen propertyId={501} />, {
+        role: "AGENT",
+      });
+      await user.click(await screen.findByRole("tab", { name: "소유·점유·이력" }));
+      await user.click(screen.getByRole("button", { name: "박법인님 연락처 보기" }));
+      await screen.findByText("02-123-4567");
+      const asked = vi.fn();
+      server.use(
+        http.get("/api/customers/:customerId", () => {
+          asked();
+          return reply();
+        }),
+      );
+      await act(() => queryClient.invalidateQueries({ queryKey: customerKeys.detail(303) }));
+      expect(asked).toHaveBeenCalled();
+      expect(screen.queryByText("02-123-4567") !== null).toBe(kept);
+      expect(screen.queryByRole("link", { name: "박법인님께 전화" }) !== null).toBe(kept);
+      expect(screen.queryByRole("button", { name: "박법인님 연락처 보기" }) !== null).toBe(!kept);
     });
   });
 });
