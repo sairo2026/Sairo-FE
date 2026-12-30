@@ -6,7 +6,7 @@ import type { TaskWithScope } from "@/lib/api/contracts/work-sharing.schema";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { Chip } from "@/shared/components/ui/chip";
-import { DataTable } from "@/shared/components/ui/data-table";
+import { DataTable, readPageSize } from "@/shared/components/ui/data-table";
 import type { PageSize } from "@/shared/components/ui/data-table";
 import { ConfirmDialog } from "@/shared/components/ui/modal";
 import { PageHeader } from "@/shared/components/ui/page-header";
@@ -21,7 +21,6 @@ import { isFreshQuery } from "@/shared/lib/query-fresh";
 import { settleFocus } from "@/shared/lib/settle-focus";
 import { useApprovedMembers } from "@/shared/session/assignable-members";
 import { useMyMembership, useTasks } from "../hooks/home-queries";
-import { useSearchKeyword } from "../hooks/use-search-keyword";
 import { useWorkActions } from "../hooks/use-work-actions";
 import {
   TASK_SOURCE_LABEL,
@@ -32,22 +31,24 @@ import {
 import { describeWorkError } from "../model/messages";
 import { judgeTaskReload } from "../model/task-reload";
 import type { TaskReload } from "../model/task-reload";
-import { VIEW_FILTERS } from "../model/work-scope";
-import type { TaskListPreset, WorkAction, WorkOutcome } from "../model/work-scope";
+import {
+  MINE,
+  TASK_LIST_DEFAULTS,
+  VIEW_FILTERS,
+  readMemberFilter,
+  readWorkView,
+} from "../model/work-scope";
+import type { TaskListState, WorkAction, WorkOutcome } from "../model/work-scope";
 import { SharedTaskDialog } from "./shared-task-dialog";
 import { TaskDialog } from "./task-dialog";
 import type { TaskItem, TaskReassignment } from "./task-dialog";
 import { TaskWorkCell } from "./task-work-cell";
-
-const MINE = "me";
 
 const FILTERS = [
   { key: "TODO", label: "미완료" },
   { key: "DONE", label: "완료" },
   { key: "", label: "전체" },
 ] as const;
-
-const NO_PRESET: TaskListPreset = { assignee: "", view: "", participant: "" };
 
 /** 요청할 구성원 번호. 내 번호를 아직 모르면 waiting이고, 그동안은 조건 없이 목록을 부르지 않는다. */
 function resolveMember(value: string, myId: number | undefined) {
@@ -56,26 +57,33 @@ function resolveMember(value: string, myId: number | undefined) {
   return { id: Number(value), waiting: false };
 }
 
-export function TaskListScreen({ preset = NO_PRESET }: { preset?: TaskListPreset }) {
+export function TaskListScreen({
+  restored = TASK_LIST_DEFAULTS,
+  onStateChange,
+}: {
+  /** 뒤로 가기로 돌아왔거나 다른 화면이 넘긴 조건. 처음 그릴 때만 쓴다. */
+  restored?: TaskListState;
+  onStateChange?: (state: TaskListState) => void;
+}) {
   const { role, isReadOnly } = useOfficeAccess();
-  const [status, setStatus] = useState<string>("TODO");
-  const [page, setPage] = useState(1);
-  const [size, setSize] = useState<PageSize>(25);
+  const [status, setStatus] = useState<string>(
+    () => FILTERS.find((item) => item.key === restored.status)?.key ?? TASK_LIST_DEFAULTS.status,
+  );
+  const [page, setPage] = useState(restored.page);
+  const [size, setSize] = useState<PageSize>(() => readPageSize(restored.size));
   const [selected, setSelected] = useState<TaskItem | null>(null);
   const [creating, setCreating] = useState(false);
   // "" 전체, ME 내 업무, 그 밖에는 구성원 번호다.
-  const [assignee, setAssignee] = useState(preset.assignee);
-  const [view, setView] = useState(preset.view);
+  const [assignee, setAssignee] = useState(() => readMemberFilter(restored.assignee));
+  const [view, setView] = useState(() => readWorkView(restored.view));
   // 공유 업무에서만 쓰는 참여자 조건. 값의 뜻은 담당자와 같다.
-  const [participant, setParticipant] = useState(preset.participant);
-  const search = useSearchKeyword();
-  const { keyword } = search;
-  // 검색어가 바뀌면 이전 결과의 쪽 번호를 쓰지 않고 첫 쪽부터 다시 받는다.
-  const [pagedKeyword, setPagedKeyword] = useState(keyword);
-  if (pagedKeyword !== keyword) {
-    setPagedKeyword(keyword);
-    setPage(1);
-  }
+  const [participant, setParticipant] = useState(() => readMemberFilter(restored.participant));
+  // 검색어에는 고객 이름이나 전화번호가 들어갈 수 있어 주소에는 남기지 않는다.
+  const [draftKeyword, setDraftKeyword] = useState(restored.keyword);
+  const [keyword, setKeyword] = useState(restored.keyword.trim());
+  useEffect(() => {
+    onStateChange?.({ status, view, assignee, participant, keyword, size, page });
+  }, [status, view, assignee, participant, keyword, size, page, onStateChange]);
   const [sharing, setSharing] = useState(false);
   const [confirming, setConfirming] = useState<{ action: WorkAction; row: TaskWithScope } | null>(
     null,
@@ -145,6 +153,14 @@ export function TaskListScreen({ preset = NO_PRESET }: { preset?: TaskListPreset
     focusPending.current = true;
     setNoticeState(outcome);
   });
+
+  function applyKeyword(value: string) {
+    const next = value.trim();
+    if (next === keyword) return;
+    setKeyword(next);
+    setPage(1);
+    setNotice(undefined);
+  }
 
   const membersFresh = isFreshQuery(members);
   const membersFailed = canFilterAssignee && members.isError && !members.isFetching;
@@ -314,23 +330,14 @@ export function TaskListScreen({ preset = NO_PRESET }: { preset?: TaskListPreset
           </button>
         </FormAlert>
       ) : null}
-      <div className="flex flex-col gap-2">
-        <SearchField
-          label="업무 검색"
-          placeholder="업무 제목이나 메모로 찾기"
-          value={search.text}
-          onValueChange={(value) => {
-            search.setText(value);
-            setNotice(undefined);
-          }}
-          onSearch={search.searchNow}
-        />
-        {search.hint ? (
-          <p role="status" className="text-caption text-ink-2">
-            {search.hint}
-          </p>
-        ) : null}
-      </div>
+      <SearchField
+        label="업무 검색"
+        placeholder="업무 제목이나 메모로 찾기"
+        value={draftKeyword}
+        onValueChange={setDraftKeyword}
+        onSearch={() => applyKeyword(draftKeyword)}
+        onAutoSearch={applyKeyword}
+      />
       <div role="group" aria-label="업무 구분" className="flex flex-wrap gap-2">
         {VIEW_FILTERS.map((item) => (
           <Chip
