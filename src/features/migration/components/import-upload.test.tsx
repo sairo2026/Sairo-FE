@@ -67,7 +67,7 @@ describe("데이터 가져오기 업로드 화면", () => {
     expect(await screen.findByRole("link", { name: "고객목록.xlsx" })).not.toBeNull();
     expect(await screen.findByText("이번 달 직접 실행 3회 남음")).not.toBeNull();
     expect(screen.getByText("데이터 가져오기 업로드 안내")).not.toBeNull();
-    expect(screen.getByText("대표가 고객과 매물 자료를 파일로 옮깁니다.")).not.toBeNull();
+    expect(screen.getByText("고객과 매물 자료를 파일로 옮깁니다.")).not.toBeNull();
     expect(
       Array.from((screen.getByLabelText("가져올 자료") as HTMLSelectElement).options)
         .map((option) => option.value)
@@ -80,6 +80,54 @@ describe("데이터 가져오기 업로드 화면", () => {
     renderOffice(<ImportUploadScreen />, { role: "OWNER" });
     expect(await screen.findByText("이번 달 직접 실행 20회 남음")).not.toBeNull();
     expect(screen.queryByText(/매월 5회|월 5회/)).toBeNull();
+  });
+
+  it.each([
+    [21, undefined],
+    [1000, undefined],
+    [1000, false],
+    [1000, null],
+  ])(
+    "월 제한이 없다는 답이 아니면 남은 횟수 %i회를 그대로 표시한다 (필드 %s)",
+    async (remainingThisMonth, monthlyLimitUnlimited) => {
+      server.use(
+        http.get("/api/import-batches", () =>
+          HttpResponse.json({ items: [], remainingThisMonth, monthlyLimitUnlimited }),
+        ),
+      );
+      renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+      expect(
+        await screen.findByText(`이번 달 직접 실행 ${remainingThisMonth}회 남음`),
+      ).not.toBeNull();
+      expect(screen.getByText(/실행할 때마다 1회씩 사용합니다/)).not.toBeNull();
+    },
+  );
+
+  it("이력을 불러오는 중이거나 불러오지 못하면 횟수 제한이 있는지 단정하지 않는다", async () => {
+    const release = Promise.withResolvers<void>();
+    server.use(
+      http.get("/api/import-batches", async () => {
+        await release.promise;
+        return errorResponse(403, "FORBIDDEN", "권한이 없습니다.");
+      }),
+    );
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    expect(await screen.findByText("데이터 가져오기 업로드 안내")).not.toBeNull();
+    expect(document.body.textContent).not.toMatch(/회 남음|1회씩|횟수|이번 달/);
+    await act(async () => release.resolve());
+    await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull());
+    expect(document.body.textContent).not.toMatch(/회 남음|1회씩|횟수|이번 달/);
+  });
+
+  it("서버가 월 제한이 없다고 알리면 횟수 문구를 모두 숨기고 파일 한도 안내는 유지한다", async () => {
+    // 옛 화면을 위한 잔여 횟수는 판단에 쓰지 않으므로 0이어도 막힌 것처럼 보이지 않아야 한다.
+    migrationState.remainingThisMonth = 0;
+    migrationState.monthlyLimitUnlimited = true;
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    expect(await screen.findByRole("link", { name: "고객목록.xlsx" })).not.toBeNull();
+    expect(document.body.textContent).not.toMatch(/회 남음|1회씩|횟수|이번 달/);
+    expect(screen.getByLabelText(/최대 4MB/)).not.toBeNull();
+    expect(document.body.textContent).toMatch(/50개 시트/);
   });
 
   it("이력이 먼저 와도 가능 범위 확인이 끝날 때까지 짧은 안내로 바꿔 끼우지 않아 화면이 밀리지 않는다", async () => {

@@ -10,7 +10,7 @@ import { useAllApprovedMemberships } from "@/shared/session/assignable-members";
 import { ApiError } from "@/shared/api/api-error";
 import { useImportBatches } from "../hooks/migration-queries";
 import { activationKey, readActivation } from "../api/property-activation.api";
-import { IMPORT_COPY } from "../model/messages";
+import { IMPORT_COPY, remainingRuns } from "../model/messages";
 
 export function useActivationPage(batchId: number, enabled: boolean, page = 0, size = 25) {
   const { role, context } = useOfficeAccess();
@@ -47,7 +47,8 @@ export function useImportExecutionOptions(
   const selected = picked?.batchId === batchId ? picked.id : owner;
   const historyOk = batches.isSuccess && !batches.isFetching;
   const executing = batches.data?.items.some((item) => item.status === "EXECUTING");
-  const quotaOut = !retry && (batches.data?.remainingThisMonth ?? 0) <= 0;
+  const remaining = remainingRuns(batches);
+  const quotaOut = !retry && typeof remaining === "number" && remaining <= 0;
   const canRun =
     enabled &&
     (role === "OWNER" || (role === "AGENT" && canImport === true)) &&
@@ -110,7 +111,7 @@ export function useImportExecutionOptions(
       ) : null}
     </>
   ) : null;
-  return { options, canRun, managingMembershipId };
+  return { options, canRun, managingMembershipId, hasMonthlyLimit: typeof remaining === "number" };
 }
 
 function ManagerPicker({
