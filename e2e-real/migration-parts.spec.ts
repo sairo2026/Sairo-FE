@@ -16,13 +16,20 @@ const mime = {
 };
 function sample(ext: keyof typeof mime) {
   if (ext === "xls") return readFileSync(process.env.E2E_PARTS_XLS ?? "");
+  // 반복 문자열은 XLSX 압축 후 작아진다. 매번 같은 합성 바이트열로 전송 한도를 실제로 넘긴다.
+  let state = 20261231;
+  function memo(index: number) {
+    if (ext === "csv") return String(index) + "x".repeat(416);
+    const data = Buffer.alloc(512);
+    for (let offset = 0; offset < data.length; offset++) {
+      state = (Math.imul(1664525, state) + 1013904223) >>> 0;
+      data[offset] = state >>> 24;
+    }
+    return String(index) + data.toString("base64");
+  }
   const rows = [
     ["고객번호", "고객명", "고객메모"],
-    ...Array.from({ length: count }, (_, i) => [
-      "000" + (i + 1),
-      "합성" + (i + 1),
-      String(i + 1) + "x".repeat(416),
-    ]),
+    ...Array.from({ length: count }, (_, i) => ["000" + (i + 1), "합성" + (i + 1), memo(i + 1)]),
   ];
   return ext === "csv"
     ? Buffer.from("\ufeff" + rows.map((row) => row.join(",")).join("\r\n"))
