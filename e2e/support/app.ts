@@ -48,6 +48,19 @@ export async function useMockBulkProperties(page: Page, count: number): Promise<
   ] as const);
 }
 
+export const MOCK_VISIT_EXTRA_STORAGE_KEY = "sairo-mock-visit-extra";
+
+/** 모의 서버가 아직 켜지 않은 방문 기능을 제공하는 것처럼 응답하게 한다. 첫 화면이 열리기 전에 적용한다. */
+export async function useMockVisitExtra(
+  page: Page,
+  features: ReadonlyArray<"staff" | "cobrokerage" | "followup" | "direct" | "notices">,
+): Promise<void> {
+  await page.addInitScript(([key, value]) => window.localStorage.setItem(key, value), [
+    MOCK_VISIT_EXTRA_STORAGE_KEY,
+    features.join(","),
+  ] as const);
+}
+
 export const MOCK_WORK_SHARING_STORAGE_KEY = "sairo-mock-work-sharing";
 
 /** 모의 서버가 공유 업무 기능을 제공하게 하고, 대표가 만든 공유 업무 하나를 둔다. 첫 화면이 열리기 전에 적용한다. */

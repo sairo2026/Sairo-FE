@@ -9,7 +9,12 @@ import { legalReviewHandlers } from "./handlers/legal-review";
 import { setMockOfficeState } from "./handlers/office";
 import { setMockOperatorRepresentative } from "./handlers/ops-operators";
 import { setMockOperatorRoles, setMockTrustedDevices } from "./handlers/ops-session";
+import { getMockContractExtraState } from "./handlers/contract-extra";
+import { enableMockContractNotices } from "./handlers/contract-notices";
 import { buildMockProperty, getMockPropertyState, setMockPropertyState } from "./handlers/property";
+import { setMockVisitState } from "./handlers/visit";
+import { buildMockReceivedOffer, setMockCobrokerage } from "./handlers/visit-cobrokerage";
+import { setMockVisitStaff } from "./handlers/visit-staff";
 import { buildMockTask, setMockWorkState } from "./handlers/work";
 
 const ROLE_STORAGE_KEY = "sairo-mock-office-role";
@@ -17,6 +22,7 @@ const OPS_ROLES_STORAGE_KEY = "sairo-mock-ops-roles";
 const TRUSTED_DEVICE_STORAGE_KEY = "sairo-mock-trusted-device";
 const WORK_SHARING_STORAGE_KEY = "sairo-mock-work-sharing";
 const BULK_PROPERTIES_STORAGE_KEY = "sairo-mock-bulk-properties";
+const VISIT_EXTRA_STORAGE_KEY = "sairo-mock-visit-extra";
 
 /** 접근 상태를 점검할 때 쓰는 모의 역할. 저장소 값 하나로 접근 상태와 역할을 함께 정한다. */
 const ACCESS_STATE_ROLES: Record<string, Partial<AuthContextResponse>> = {
@@ -140,6 +146,43 @@ function applyStoredPhoneVerification(): void {
 }
 
 /**
+ * 아직 켜지 않은 방문 기능을 점검할 때 쓴다. 쉼표로 나눈 이름(staff, cobrokerage, followup, direct, notices)의 기능이 있는 서버처럼
+ * 응답한다. 기본은 모두 없다.
+ */
+function applyStoredVisitExtra(): void {
+  try {
+    const names = window.localStorage.getItem(VISIT_EXTRA_STORAGE_KEY)?.split(",") ?? [];
+    if (names.includes("staff")) setMockVisitStaff({ enabled: true });
+    if (names.includes("direct")) setMockVisitState({ directRecordEnabled: true });
+    if (names.includes("notices")) enableMockContractNotices();
+    if (names.includes("cobrokerage")) {
+      setMockCobrokerage({ enabled: true, received: [buildMockReceivedOffer({ offerId: 6001 })] });
+    }
+    if (names.includes("followup")) {
+      getMockContractExtraState().followupPlans = {
+        9101: {
+          extendedTasksEnabled: true,
+          balanceDateMismatch: true,
+          items: [
+            {
+              kind: "INTERIM",
+              sequenceNo: 1,
+              dueDate: "2026-11-20",
+              daysLeft: 10,
+              state: "UPCOMING",
+            },
+            { kind: "BALANCE", dueDate: "2026-12-15", daysLeft: 35, state: "UPCOMING" },
+          ],
+          settlementMonths: { agreedFee: "2026-12", leaseMaturity: null },
+        },
+      };
+    }
+  } catch {
+    return;
+  }
+}
+
+/**
  * 공유 업무 점검용. 값이 `OWNER`나 `AGENT`이면 공유 업무 기능을 제공하는 서버처럼 답하고,
  * 대표(1번)나 소속공인중개사(2번)로서 대표가 만든 공유 업무 하나를 볼 수 있게 한다. 기본은 꺼짐이다.
  */
@@ -181,6 +224,7 @@ applyStoredOpsRoles();
 applyStoredTrustedDevice();
 applyStoredBulkProperties();
 applyStoredPhoneVerification();
+applyStoredVisitExtra();
 
 export const worker = setupWorker(
   ...workSharingHandlersForCheck(),

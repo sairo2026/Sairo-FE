@@ -280,6 +280,7 @@ export function RequestsSection({
   suggestedStarts?: Record<number, string>;
 }) {
   const query = useVisitRequests(detail.coordinationId);
+  const candidates = detail.candidateProperties.filter((item) => item.skipped !== true);
   return (
     <section id="requests" className="flex flex-col gap-3" aria-labelledby="requests-title">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -302,7 +303,7 @@ export function RequestsSection({
         <FormAlert>신청 목록을 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.</FormAlert>
       ) : null}
       <ul className="flex flex-col">
-        {detail.candidateProperties.map((candidate) => (
+        {candidates.map((candidate) => (
           <CandidateRequests
             key={candidate.candidatePropertyId}
             detail={detail}

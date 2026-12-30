@@ -26,7 +26,7 @@ import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { listTasks, createTask, deleteTask, updateTask } from "../api/home.api";
 import { homeKeys, useMyMembership } from "../hooks/home-queries";
-import { TASK_SOURCE_LABEL, TASK_STATUS_LABEL, isAutoTask } from "../model/labels";
+import { TASK_SOURCE_LABEL, TASK_STATUS_LABEL, isAutoTask, isContractTask } from "../model/labels";
 import { describeWorkError } from "../model/messages";
 import type { TaskReload } from "../model/task-reload";
 import {
@@ -47,7 +47,7 @@ function autoAssigneeGuide(sourceType: string, isDeputy: boolean): string | null
       ? "담당자 변경은 대표에게 요청해 주세요."
       : "담당자를 바꾸려면 방문 조율 상세의 '담당자 변경'에서 바꿔 주세요.";
   }
-  if (sourceType === "CONTRACT_BALANCE" || sourceType === "CONTRACT_MATURITY") {
+  if (isContractTask(sourceType)) {
     return "담당자는 계약의 담당자를 따르며 이 화면에서 바꿀 수 없습니다.";
   }
   return null;

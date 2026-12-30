@@ -201,6 +201,7 @@ export const CustomerDetailResponseSchema = z.object({
   visits: z.array(
     z.object({
       coordinationId: z.number(),
+      directlyRecorded: z.boolean().optional(),
       status: z.enum([
         "TIME_COLLECTING",
         "COORDINATABLE",
@@ -361,6 +362,7 @@ export const CustomerUpdateResponseSchema = z.object({
   visits: z.array(
     z.object({
       coordinationId: z.number(),
+      directlyRecorded: z.boolean().optional(),
       status: z.enum([
         "TIME_COLLECTING",
         "COORDINATABLE",

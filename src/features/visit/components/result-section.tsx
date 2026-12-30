@@ -107,6 +107,7 @@ function ResultDialog({
   version,
   name,
   cancelOnly = false,
+  isDirectRecord = false,
   exclusionChanged = false,
   onClose,
   onRecorded,
@@ -115,6 +116,8 @@ function ResultDialog({
   version: number;
   name: string;
   cancelOnly?: boolean;
+  /** 직원이 직접 기록한 방문은 취소할 수 없고 완료와 불참만 바꿀 수 있다. */
+  isDirectRecord?: boolean;
   exclusionChanged?: boolean;
   onClose: () => void;
   onRecorded: () => void;
@@ -124,7 +127,9 @@ function ResultDialog({
   const options =
     notStarted || cancelOnly
       ? RESULT_OPTIONS.filter((option) => option.value === "CANCELLED")
-      : RESULT_OPTIONS;
+      : isDirectRecord
+        ? RESULT_OPTIONS.filter((option) => option.value !== "CANCELLED")
+        : RESULT_OPTIONS;
   const queryClient = useQueryClient();
   const [values, setValues] = useState<ResultFormValues>(() => {
     const scheduled = item.scheduledStartAt
@@ -467,10 +472,13 @@ export function ResultSection({
             tabIndex={-1}
             className="flex items-center gap-2 text-h3 font-semibold text-ink"
           >
-            <span>확정된 방문</span> <span className="text-primary">{items.length}건</span>
+            <span>{detail.directRecord ? "기록한 방문" : "확정된 방문"}</span>{" "}
+            <span className="text-primary">{items.length}건</span>
           </h2>
           <p className="text-caption text-ink-2">
-            매물마다 확정 시간, 변경, 방문 결과를 한곳에서 처리합니다.
+            {detail.directRecord
+              ? "방문 결과를 잘못 적었으면 여기서 고칩니다."
+              : "매물마다 확정 시간, 변경, 방문 결과를 한곳에서 처리합니다."}
           </p>
         </div>
       ) : (
@@ -558,6 +566,7 @@ export function ResultSection({
           version={exclusion?.version ?? detail.version}
           name={nameOf(activeTarget.candidatePropertyId)?.propertyName ?? ""}
           cancelOnly={Boolean(exclusion)}
+          isDirectRecord={Boolean(detail.directRecord)}
           exclusionChanged={exclusionChanged}
           onClose={closeResult}
           onRecorded={() => {

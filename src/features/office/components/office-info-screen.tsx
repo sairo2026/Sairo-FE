@@ -19,6 +19,7 @@ import { TextField } from "@/shared/components/ui/text-field";
 import { formatSeoulDateTime, normalizeContactNumber } from "@/shared/lib/format";
 import { createChangeRequest, updateOfficePhone } from "../api/office.api";
 import { SubprocessingLinkCard } from "@/features/subprocessing/components/subprocessing-link-card";
+import { ContractNoticeCard } from "./contract-notice-card";
 import { ExpiryNoticeCard } from "./expiry-notice-card";
 import { officeKeys, useChangeRequests, useCurrentOffice } from "../hooks/office-queries";
 import {
@@ -424,6 +425,8 @@ export function OfficeInfoScreen() {
             </Card>
 
             <ExpiryNoticeCard />
+
+            <ContractNoticeCard />
 
             <SubprocessingLinkCard />
 

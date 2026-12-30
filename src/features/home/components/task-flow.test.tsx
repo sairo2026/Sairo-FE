@@ -227,6 +227,27 @@ describe("업무 목록과 업무 팝업", () => {
     await waitFor(() => expect(getMockWorkState().tasks[0]?.memo).toBe("확인함"));
   });
 
+  it("서버가 새로 더한 출처의 업무가 섞여 있어도 목록을 열고 일반 업무로 보여준다", async () => {
+    setMockWorkState({
+      tasks: [
+        buildMockTask({ taskId: 31, title: "새 출처 업무", sourceType: "SOMETHING_NEW" }),
+        buildMockTask({ taskId: 32, title: "직접 만든 업무" }),
+      ],
+    });
+    const user = userEvent.setup();
+    renderOffice(<TaskListScreen />, { role: "OWNER" });
+    const opener = await screen.findByRole("button", { name: "업무 새 출처 업무 열기" });
+    expect(screen.getByRole("button", { name: "업무 직접 만든 업무 열기" })).not.toBeNull();
+    expect(within(opener.closest("tr") as HTMLElement).getByText("업무")).not.toBeNull();
+    expect(screen.queryByText(/SOMETHING_NEW/)).toBeNull();
+    // 자동으로 생긴 업무일 수 있어 서버가 거절할 제목 수정과 삭제는 열지 않는다.
+    await user.click(opener);
+    const dialog = await screen.findByRole("dialog");
+    expect((within(dialog).getByLabelText(/제목/) as HTMLInputElement).disabled).toBe(true);
+    expect(within(dialog).queryByRole("button", { name: "삭제" })).toBeNull();
+    expect(within(dialog).queryByText(/SOMETHING_NEW/)).toBeNull();
+  });
+
   it("계약에서 생긴 업무는 구분 칸에서 해당 계약으로 이동한다", async () => {
     setMockWorkState({
       tasks: [

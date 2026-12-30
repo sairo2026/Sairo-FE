@@ -465,7 +465,7 @@ export function TaskListScreen({ preset = NO_PRESET }: { preset?: TaskListPreset
               key: "source",
               header: "구분",
               render: (row) => {
-                const label = TASK_SOURCE_LABEL[row.sourceType] ?? row.sourceType;
+                const label = TASK_SOURCE_LABEL[row.sourceType] ?? "업무";
                 const href = taskContractHref(row.sourceType, row.sourceId);
                 return href ? (
                   <Link
