@@ -270,6 +270,75 @@ function evidence(step: string, status: number | string) {
   console.log(`SAIRO-EVIDENCE 동의 ${step} HTTP ${status}`);
 }
 
+// 실제 네트워크 응답을 검사한다. 기록에는 필드 수와 계약 종류만 남긴다.
+function onlyFields(value: unknown, allowed: string[]) {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new Error("응답 형태 불일치");
+  expect(Object.keys(value).filter((key) => !allowed.includes(key)).length).toBe(0);
+}
+function checkDisplay(value: Record<string, unknown>) {
+  onlyFields(value, [
+    "enabled",
+    "open",
+    "customerEmailGateEnforced",
+    "restricted",
+    "allowedTasks",
+    "canManage",
+    "current",
+    "copy",
+    "purposes",
+  ]);
+  onlyFields(value.copy, ["version", "status"]);
+  onlyFields(value.current, [
+    "noticeVersion",
+    "noticeBody",
+    "noticeEffectiveAt",
+    "providerListVersion",
+    "providerListBody",
+    "providerListEffectiveAt",
+  ]);
+  if (!Array.isArray(value.purposes) || value.purposes.length === 0)
+    throw new Error("동의 목적 누락");
+  for (const purpose of value.purposes)
+    onlyFields(purpose, [
+      "purposeCode",
+      "requirement",
+      "label",
+      "state",
+      "effective",
+      "consentedNoticeVersion",
+      "consentedProviderListVersion",
+      "recordedAt",
+      "recordedByName",
+    ]);
+}
+const compactViews = new WeakSet<Page>();
+async function verifyConsentViews(page: Page) {
+  const access = await pageApi<Record<string, unknown>>(
+    page,
+    "GET",
+    OFFICE_CONSENT_PATH + "?view=access",
+  );
+  expect(access.status).toBe(200);
+  const accessKeys = ["enabled", "open", "restricted", "canManage"];
+  if ("purposes" in access.body) {
+    evidence("구서버 응답 유지 · 응답 최소화 미확인", access.status);
+    return;
+  }
+  onlyFields(access.body, accessKeys);
+  for (const key of accessKeys) expect(typeof access.body[key]).toBe("boolean");
+  const shown = await pageApi<Record<string, unknown>>(
+    page,
+    "GET",
+    OFFICE_CONSENT_PATH + "?view=display",
+  );
+  expect(shown.status).toBe(200);
+  checkDisplay(shown.body);
+  for (const key of accessKeys) expect(shown.body[key]).toBe(access.body[key]);
+  compactViews.add(page);
+  evidence("업로드 4개 상태와 표시용 응답 확인", shown.status);
+}
+
 function responseFor(page: Page, method: string, path: string | RegExp) {
   return page.waitForResponse((r: Response) => {
     const pathname = new URL(r.url()).pathname;
@@ -316,6 +385,17 @@ async function clickAndExpect(
   evidence(step, response.status());
   expect(response.status(), step).toBe(expectedStatus);
   const url = new URL(response.url());
+  if (
+    method === "POST" &&
+    [OFFICE_CONSENT_PATH, OFFICE_CONSENT_PATH + "/withdrawals"].includes(url.pathname)
+  ) {
+    expect(url.searchParams.get("view")).toBe("display");
+    if (compactViews.has(page) && response.ok()) {
+      const change = await response.json();
+      onlyFields(change, ["changed", "status"]);
+      checkDisplay(change.status);
+    }
+  }
   if (url.pathname.startsWith(`${CUSTOMER_LINK_ACCESS}/`)) {
     expect(url.search).toBe("");
     const body = response.request().postDataJSON() as { token?: unknown };
@@ -369,6 +449,7 @@ test("재위탁 동의: 대표가 문서를 보고 필수 → 선택 동의, 이
 
     const before = await pageApi<OfficeConsent>(page, "GET", OFFICE_CONSENT_PATH);
     evidence("재위탁 상태 조회(동의 전)", before.status);
+    await verifyConsentViews(page);
     expect(before.status).toBe(200);
     expect(before.body).toMatchObject({
       enabled: true,
@@ -477,6 +558,27 @@ test("재위탁 동의: 대표가 문서를 보고 필수 → 선택 동의, 이
       `${OFFICE_CONSENT_PATH}/events`,
     );
     evidence("재위탁 이력 조회", events.status);
+    if (compactViews.has(page)) {
+      const shown = await pageApi<{ items: { eventType: string }[] }>(
+        page,
+        "GET",
+        OFFICE_CONSENT_PATH + "/events?view=display",
+      );
+      expect(shown.status).toBe(200);
+      onlyFields(shown.body, ["items"]);
+      expect(shown.body.items.map((item) => item.eventType)).toEqual(["CONSENT", "CONSENT"]);
+      for (const item of shown.body.items)
+        onlyFields(item, [
+          "requirementType",
+          "eventType",
+          "noticeVersion",
+          "providerListVersion",
+          "copyVersion",
+          "recordedByName",
+          "recordedAt",
+        ]);
+      evidence("이력 표시용 응답 확인", shown.status);
+    }
     expect(events.status).toBe(200);
     expect(events.body.items.map((item) => item.eventType)).toEqual(["CONSENT", "CONSENT"]);
 
