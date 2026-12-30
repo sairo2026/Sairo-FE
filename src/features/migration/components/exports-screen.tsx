@@ -24,6 +24,7 @@ import type { ExportAllowedTablesResponse } from "@/lib/api/contracts/migration.
 import {
   exportKeys,
   useAllowedExportTables,
+  useExportScope,
   useExportStatus,
   useExports,
 } from "../hooks/support-queries";
@@ -52,6 +53,69 @@ function ExportStatusBadge({ status }: { status: string }) {
 
 const RUNNING_EXPORT_STATUSES = ["PENDING", "PROCESSING"];
 const OPTIONS_POLL_INTERVAL_MS = 3000;
+/** 서버가 내려받기 주소를 열어 두는 가장 긴 시간 */
+const LINK_LIFETIME_MS = 10 * 60_000;
+
+/** 받은 때부터 주소를 쓸 수 있는 시간. PC 시계가 크게 어긋나 있으면 서버가 준 만료 시각 대신 10분으로 본다. */
+function linkLifetime(expiresAt: string | null | undefined, receivedAt: number): number {
+  const life = expiresAt ? new Date(expiresAt).getTime() - receivedAt : Number.NaN;
+  return life > 0 && life < LINK_LIFETIME_MS ? life : LINK_LIFETIME_MS;
+}
+
+/** 내려받기 주소. 시간이 지나면 눌러도 받을 수 없는 주소를 남기지 않고 새 주소를 받게 한다. */
+function DownloadLink({
+  href,
+  expiresAt,
+  receivedAt,
+  isRenewing,
+  renewError,
+  onRenew,
+}: {
+  href: string;
+  expiresAt: string | null | undefined;
+  receivedAt: number;
+  isRenewing: boolean;
+  renewError: string | undefined;
+  onRenew: () => void;
+}) {
+  const [isExpired, setIsExpired] = useState(false);
+  useEffect(() => {
+    const endsAt = receivedAt + linkLifetime(expiresAt, receivedAt);
+    const check = () => {
+      if (new Date().getTime() >= endsAt) setIsExpired(true);
+    };
+    const timer = setTimeout(check, Math.max(0, endsAt - new Date().getTime()));
+    // 절전이나 뒤로 간 탭에서는 타이머가 늦을 수 있어 다시 볼 때 확인한다.
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [expiresAt, receivedAt]);
+  if (isExpired) {
+    return (
+      <div className="flex flex-col items-start gap-2">
+        <FormNotice>{COPY.linkExpired}</FormNotice>
+        {renewError ? <FormAlert>{renewError}</FormAlert> : null}
+        <Button variant="outlined" guardDoubleClick isLoading={isRenewing} onClick={onRenew}>
+          {COPY.renewLink}
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-caption font-semibold text-primary">{COPY.completed}</p>
+      <a
+        href={href}
+        className="w-fit rounded-control bg-primary px-4 py-2 text-caption font-bold text-white hover:bg-primary-hover active:bg-primary-pressed"
+      >
+        {COPY.download}
+      </a>
+      <p className="text-caption text-ink-2">{COPY.downloadNote}</p>
+    </div>
+  );
+}
 
 function ExportStatusPanel({
   exportId,
@@ -66,12 +130,14 @@ function ExportStatusPanel({
 }) {
   const queryClient = useQueryClient();
   const query = useExportStatus(exportId, hasOptions ? OPTIONS_POLL_INTERVAL_MS : undefined);
+  const detailKey = [...exportKeys.detail(exportId), ...useExportScope()];
   const status = query.data?.status;
+  const isFileExpired = query.error instanceof ApiError && query.error.code === "EXPORT_EXPIRED";
   const needsIdentity = query.error instanceof ApiError && query.error.isStepUpRequired;
   const receive = useMutation({
     mutationFn: () => fetchExport(exportId, { withStepUp: true }),
     onSuccess: (result) => {
-      queryClient.setQueryData(exportKeys.detail(exportId), result);
+      queryClient.setQueryData(detailKey, result);
       void queryClient.invalidateQueries({ queryKey: exportKeys.events(exportId) });
     },
     onError: (caught) => {
@@ -99,18 +165,23 @@ function ExportStatusPanel({
     void queryClient.invalidateQueries({ queryKey: exportKeys.lists });
     void queryClient.invalidateQueries({ queryKey: exportKeys.schedule });
   }, [needsIdentity, queryClient]);
+  useEffect(() => {
+    // 보관 기간이 끝난 것을 여기서 알았으면 이력과 지난 실행도 받을 수 있는 것처럼 남기지 않는다.
+    if (!isFileExpired) return;
+    void queryClient.invalidateQueries({ queryKey: exportKeys.lists });
+    void queryClient.invalidateQueries({ queryKey: exportKeys.schedule });
+  }, [isFileExpired, queryClient]);
+  const receiveError = !receive.isError
+    ? undefined
+    : receive.error instanceof ApiError && receive.error.isStepUpRequired
+      ? SCHEDULE_COPY.fileIdentityNotDone
+      : describeMigrationError(receive.error, "파일을 받지 못했습니다.");
   if (query.isPending) return <p role="status">내보내기 상태를 확인하는 중입니다.</p>;
   if (needsIdentity) {
     return (
       <div className="flex flex-col items-start gap-3">
         <FormNotice>{SCHEDULE_COPY.fileIdentity}</FormNotice>
-        {receive.isError ? (
-          <FormAlert>
-            {receive.error instanceof ApiError && receive.error.isStepUpRequired
-              ? SCHEDULE_COPY.fileIdentityNotDone
-              : describeMigrationError(receive.error, "파일을 받지 못했습니다.")}
-          </FormAlert>
-        ) : null}
+        {receiveError ? <FormAlert>{receiveError}</FormAlert> : null}
         <Button guardDoubleClick isLoading={receive.isPending} onClick={() => receive.mutate()}>
           {SCHEDULE_COPY.fileIdentityAction}
         </Button>
@@ -118,15 +189,14 @@ function ExportStatusPanel({
     );
   }
   if (query.isError) {
-    const isExpired = query.error instanceof ApiError && query.error.code === "EXPORT_EXPIRED";
     const alert = (
       <FormAlert>
-        {isExpired
+        {isFileExpired
           ? COPY.expired
           : describeMigrationError(query.error, "내보내기 상태를 확인하지 못했습니다.")}
       </FormAlert>
     );
-    if (!hasOptions || !isOwner || !isExpired) return alert;
+    if (!hasOptions || !isOwner || !isFileExpired) return alert;
     return (
       <div className="flex flex-col gap-3">
         {alert}
@@ -153,16 +223,15 @@ function ExportStatusPanel({
         <p className="text-caption text-ink-2">{COPY.creating}</p>
       ) : null}
       {data.status === "COMPLETED" && data.downloadUrl ? (
-        <div className="flex flex-col gap-2">
-          <p className="text-caption font-semibold text-primary">{COPY.completed}</p>
-          <a
-            href={data.downloadUrl}
-            className="w-fit rounded-control bg-primary px-4 py-2 text-caption font-bold text-white hover:bg-primary-hover active:bg-primary-pressed"
-          >
-            {COPY.download}
-          </a>
-          <p className="text-caption text-ink-2">{COPY.downloadNote}</p>
-        </div>
+        <DownloadLink
+          key={query.dataUpdatedAt}
+          href={data.downloadUrl}
+          expiresAt={data.expiresAt}
+          receivedAt={query.dataUpdatedAt}
+          isRenewing={receive.isPending}
+          renewError={receiveError}
+          onRenew={() => receive.mutate()}
+        />
       ) : null}
       {data.status === "FAILED" ? (
         <FormAlert>
@@ -502,18 +571,22 @@ function History({
   );
 }
 
+/** 사무소나 역할이 바뀌면 열어 둔 파일과 고르던 내용까지 처음으로 돌린다. */
 export function ExportsScreen() {
-  const { role } = useOfficeAccess();
+  const { context, role } = useOfficeAccess();
+  if (role !== "OWNER" && role !== "AGENT") return <ErrorScreen kind="forbidden" />;
+  return <Exports key={`${context.officeId}-${role}`} isOwner={role === "OWNER"} />;
+}
+
+function Exports({ isOwner }: { isOwner: boolean }) {
   const tables = useAllowedExportTables();
   const options = useExportOptions();
   const schedule = useExportSchedule();
   const progressTitleRef = useRef<HTMLHeadingElement>(null);
   const queryClient = useQueryClient();
   const [exportId, setExportId] = useState<number | null>(null);
-  if (role !== "OWNER" && role !== "AGENT") return <ErrorScreen kind="forbidden" />;
-  const isOwner = role === "OWNER";
   const hasOptions = options.summary !== null;
-  const hasSchedule = hasOptions && schedule.isOn;
+  const hasSchedule = options.isOffered && schedule.isOn;
 
   /** 이력 아래에서 눌러도 위에 열린 결과로 바로 이어지게 한다. */
   function focusProgress() {
@@ -523,7 +596,7 @@ export function ExportsScreen() {
   function selectExport(selectedId: number) {
     void queryClient.invalidateQueries({ queryKey: exportKeys.detail(selectedId) });
     setExportId(selectedId);
-    if (hasOptions) focusProgress();
+    if (hasOptions || hasSchedule) focusProgress();
   }
 
   function openCreated(createdId: number) {
@@ -579,9 +652,9 @@ export function ExportsScreen() {
           />
         </section>
       ) : null}
-      {hasSchedule && tables.data ? (
+      {hasSchedule ? (
         <ExportSchedulePanel
-          tables={tables.data.tables}
+          tables={tables.data?.tables}
           onSelect={selectExport}
           onCreated={openCreated}
         />

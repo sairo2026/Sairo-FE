@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -9,7 +9,9 @@ import { resetSupportState, supportState } from "@/mocks/handlers/migration-supp
 import { resetMockWorkFeatures, setMockWorkFeatures } from "@/mocks/handlers/work-features";
 import { server, startMockServer } from "@/mocks/server";
 import { setStepUpHandler } from "@/shared/api/auth-events";
+import { forgetConfirmedSessionPrincipalInTab } from "@/shared/session/session-principal";
 import { renderOffice } from "@/shared/testing/office-render";
+import { exportKeys } from "../hooks/support-queries";
 import { ExportsScreen } from "./exports-screen";
 
 let stopServer: () => void;
@@ -59,6 +61,22 @@ function saveSchedule(overrides: Partial<typeof supportState.schedule> = {}) {
 /** 저장 버튼이 두 번 누름을 막는 시간(300ms)이 지나야 같은 버튼을 다시 누를 수 있다. */
 function waitDoubleClickGuard() {
   return new Promise((resolve) => setTimeout(resolve, 350));
+}
+
+/** 서버는 예약을 멈췄지만 응답이 오지 않은 상황 */
+function loseStopResponse() {
+  server.use(
+    http.put("/api/exports/schedule", () => {
+      supportState.schedule = {
+        ...supportState.schedule,
+        enabled: false,
+        nextRunAt: null,
+        stoppedReason: "OWNER_STOPPED",
+        version: supportState.schedule.version + 1,
+      };
+      return HttpResponse.error();
+    }),
+  );
 }
 
 async function openPanel() {
@@ -122,6 +140,72 @@ describe("정기 내보내기 노출", () => {
   });
 });
 
+describe("일부만 불러왔을 때", () => {
+  it("요약을 불러오지 못해도 예약을 보고 멈출 수 있다", async () => {
+    saveSchedule();
+    server.use(http.get("/api/exports/summary", () => mockErrors.forbidden()));
+    const user = userEvent.setup();
+    const panel = await openPanel();
+    expect(await screen.findByText(/쓸 수 있는지 확인하지 못했습니다/)).not.toBeNull();
+    await user.click(panel.getByRole("button", { name: "예약 멈추기" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "예약 멈추기" }));
+    expect(await panel.findByText("정기 내보내기를 멈췄습니다.")).not.toBeNull();
+    expect(supportState.schedule.enabled).toBe(false);
+  });
+
+  it("내보낼 표를 불러오지 못하면 바꾸기만 막고 멈추기는 남긴다", async () => {
+    saveSchedule();
+    server.use(http.get("/api/exports/allowed-tables", () => mockErrors.forbidden()));
+    const panel = await openPanel();
+    const isDisabled = (name: string) =>
+      panel.getByRole("button", { name }).getAttribute("aria-disabled");
+    expect(isDisabled("예약 바꾸기")).toBe("true");
+    expect(isDisabled("예약 멈추기")).toBeNull();
+  });
+});
+
+describe("내려받기 주소", () => {
+  it("주소가 만료되면 누를 수 없게 하고 새 주소를 받게 한다", async () => {
+    let issued = 0;
+    server.use(
+      http.get("/api/exports/:exportId", ({ params }) => {
+        if (!/^\d+$/.test(String(params.exportId))) return undefined;
+        issued += 1;
+        return HttpResponse.json({
+          exportId: Number(params.exportId),
+          status: "COMPLETED",
+          downloadUrl: `https://files.example.test/signed/${issued}`,
+          expiresAt: new Date(Date.now() + (issued === 1 ? 400 : 600_000)).toISOString(),
+          fileExpiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+        });
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<ExportsScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "내려받기 주소 받기" }));
+    const renew = await screen.findByRole("button", { name: "새 주소 받기" });
+    expect(screen.queryByRole("link", { name: "파일 내려받기" })).toBeNull();
+    await user.click(renew);
+    const link = await screen.findByRole("link", { name: "파일 내려받기" });
+    expect(link.getAttribute("href")).toBe("https://files.example.test/signed/2");
+  });
+
+  it("계정 확인이 풀리면 앞서 받은 주소를 바로 감춘다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<ExportsScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "내려받기 주소 받기" }));
+    await screen.findByRole("link", { name: "파일 내려받기" });
+    server.use(http.get("/api/exports/:exportId", () => mockErrors.forbidden()));
+    act(() => forgetConfirmedSessionPrincipalInTab("member"));
+    expect(screen.queryByRole("link", { name: "파일 내려받기" })).toBeNull();
+    await waitFor(() =>
+      expect(screen.queryByText("내보내기 상태를 확인하는 중입니다.")).toBeNull(),
+    );
+    expect(screen.queryByRole("link", { name: "파일 내려받기" })).toBeNull();
+  });
+});
+
 describe("정기 내보내기 예약", () => {
   it("대표가 주기와 표를 정해 예약하고 보관·알림·본인 확인 규칙을 본다", async () => {
     const user = userEvent.setup();
@@ -172,7 +256,7 @@ describe("정기 내보내기 예약", () => {
     expect(supportState.schedule.saved).toBe(false);
   });
 
-  it("다른 곳에서 바뀌었으면 최신 예약을 보여주고 다시 저장할 수 있다", async () => {
+  it("다른 곳에서 바뀌었으면 최신 예약을 보여주고, 다시 바꿀 때 그 내용에서 시작한다", async () => {
     saveSchedule();
     const user = userEvent.setup();
     const panel = await openPanel();
@@ -181,13 +265,59 @@ describe("정기 내보내기 예약", () => {
     await user.click(panel.getByRole("button", { name: "예약 저장" }));
     expect(await panel.findByText(/다른 곳에서 예약이 바뀌어/)).not.toBeNull();
     expect(await panel.findByText(/켜짐 · 분기 첫날/)).not.toBeNull();
-    await waitFor(() =>
-      expect(panel.getByRole("button", { name: "예약 저장" }).getAttribute("aria-busy")).toBeNull(),
-    );
-    await waitDoubleClickGuard();
+    expect(panel.queryByRole("button", { name: "예약 저장" })).toBeNull();
+    await user.click(panel.getByRole("button", { name: "예약 바꾸기" }));
+    expect(panel.getByRole<HTMLInputElement>("radio", { name: /분기 첫날/ }).checked).toBe(true);
     await user.click(panel.getByRole("button", { name: "예약 저장" }));
     expect(await panel.findByText("정기 내보내기를 예약했습니다.")).not.toBeNull();
-    expect(supportState.schedule.version).toBe(5);
+    expect(supportState.schedule).toMatchObject({ version: 5, frequency: "QUARTERLY" });
+  });
+
+  it("고치는 사이 화면이 새 예약을 읽어 와도 못 본 변경을 덮어쓰지 않는다", async () => {
+    saveSchedule();
+    const user = userEvent.setup();
+    const { queryClient } = renderOffice(<ExportsScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "예약 바꾸기" }));
+    supportState.schedule = { ...supportState.schedule, frequency: "QUARTERLY", version: 4 };
+    await act(() => queryClient.invalidateQueries({ queryKey: exportKeys.schedule }));
+    expect(await screen.findByText(/켜짐 · 분기 첫날/)).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "예약 저장" }));
+    expect(await screen.findByText(/다른 곳에서 예약이 바뀌어/)).not.toBeNull();
+    expect(supportState.schedule).toMatchObject({ version: 4, frequency: "QUARTERLY" });
+  });
+
+  it("멈춘 뒤 응답만 끊기면 다시 읽어 멈춘 것을 확인한다", async () => {
+    saveSchedule();
+    loseStopResponse();
+    const user = userEvent.setup();
+    const panel = await openPanel();
+    await user.click(panel.getByRole("button", { name: "예약 멈추기" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "예약 멈추기" }));
+    expect(await panel.findByText("정기 내보내기를 멈췄습니다.")).not.toBeNull();
+    expect(panel.getByText("대표가 멈췄습니다.")).not.toBeNull();
+  });
+
+  it("응답이 끊기고 다시 읽지도 못하면 이전 상태를 그대로 믿게 하지 않는다", async () => {
+    saveSchedule();
+    const user = userEvent.setup();
+    const panel = await openPanel();
+    loseStopResponse();
+    let isDown = true;
+    server.use(
+      http.get("/api/exports/schedule", () => (isDown ? mockErrors.forbidden() : undefined)),
+    );
+    await user.click(panel.getByRole("button", { name: "예약 멈추기" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "예약 멈추기" }));
+    expect(await panel.findByText(/마지막으로 확인한 것이라 실제와 다를 수/)).not.toBeNull();
+    expect(panel.getByText(/저장됐는지 확인하지 못했습니다/)).not.toBeNull();
+    expect(panel.queryByText("정기 내보내기를 멈췄습니다.")).toBeNull();
+    isDown = false;
+    await user.click(panel.getByRole("button", { name: "예약 상태 다시 확인" }));
+    expect(await panel.findByText("대표가 멈췄습니다.")).not.toBeNull();
+    expect(panel.queryByText(/저장됐는지 확인하지 못했습니다/)).toBeNull();
+    expect(panel.queryByRole("button", { name: "예약 상태 다시 확인" })).toBeNull();
   });
 
   it("저장 응답이 끊기면 실패로 단정하지 않는다", async () => {

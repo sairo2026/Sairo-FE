@@ -35,16 +35,30 @@ import { describeMigrationError } from "../model/messages";
 
 type Table = { code: string; label: string };
 
+/** 결과를 모르는 저장 뒤에 읽은 예약이, 보낸 내용대로 새로 바뀌었는지. 바뀌지 않았으면 저장됐다고 하지 않는다. */
+function isApplied(base: ExportSchedule, latest: ExportSchedule, input: ExportScheduleInput) {
+  if (!latest.saved || latest.version === base.version) return false;
+  if (latest.enabled !== input.enabled) return false;
+  if (!input.enabled) return true;
+  return (
+    latest.frequency === input.frequency &&
+    [...latest.tables].sort().join() === [...input.tables].sort().join()
+  );
+}
+
 function ScheduleForm({
   schedule,
   tables,
   isSaving,
+  isDisabled,
   onSave,
   onClose,
 }: {
   schedule: ExportSchedule;
   tables: Table[];
   isSaving: boolean;
+  /** 고치는 사이 읽기 전용으로 바뀌면 저장을 막는다. */
+  isDisabled: boolean;
   onSave: (input: ExportScheduleInput) => void;
   onClose: () => void;
 }) {
@@ -96,7 +110,7 @@ function ScheduleForm({
         ) : null}
       </fieldset>
       <div className="flex flex-wrap gap-3">
-        <Button guardDoubleClick isLoading={isSaving} onClick={submit}>
+        <Button guardDoubleClick disabled={isDisabled} isLoading={isSaving} onClick={submit}>
           {COPY.save}
         </Button>
         <Button variant="cancel" disabled={isSaving} onClick={onClose}>
@@ -211,7 +225,8 @@ export function ExportSchedulePanel({
   onSelect,
   onCreated,
 }: {
-  tables: Table[];
+  /** 내보낼 수 있는 표를 아직 읽지 못했으면 undefined. 이때도 예약을 보고 멈출 수 있다. */
+  tables: Table[] | undefined;
   onSelect: (exportId: number) => void;
   onCreated: (exportId: number) => void;
 }) {
@@ -221,14 +236,16 @@ export function ExportSchedulePanel({
   const schedule = query.data ?? null;
   const members = useApprovedMembers(schedule?.saved === true);
   const titleRef = useRef<HTMLHeadingElement>(null);
-  const [isEditing, setIsEditing] = useState(false);
-  const [isStopping, setIsStopping] = useState(false);
+  // 고치기·멈추기를 누른 때의 예약. 그 뒤에 새로 읽은 버전으로 저장하면 못 본 변경을 덮어쓰므로 이 버전을 보낸다.
+  const [editing, setEditing] = useState<ExportSchedule | null>(null);
+  const [stopping, setStopping] = useState<ExportSchedule | null>(null);
+  const isUnverified = schedule !== null && query.isError;
   const [notice, setNotice] = useState<string>();
   const [error, setError] = useState<string>();
 
   const save = useMutation({
-    mutationFn: (input: ExportScheduleInput) =>
-      saveExportSchedule(input, schedule?.saved ? schedule.version : null),
+    mutationFn: ({ input, base }: { input: ExportScheduleInput; base: ExportSchedule }) =>
+      saveExportSchedule(input, base.saved ? base.version : null),
     onMutate: () => {
       setNotice(undefined);
       setError(undefined);
@@ -237,30 +254,49 @@ export function ExportSchedulePanel({
     },
     onSuccess: (result) => {
       queryClient.setQueryData(queryKey, result);
-      setNotice(result.enabled ? COPY.saved : COPY.stopped);
-      setIsEditing(false);
-      setIsStopping(false);
-      settleFocus({ fallbacks: [() => titleRef.current] });
+      finish(result.enabled);
     },
-    onError: (caught, input) => {
-      setIsStopping(false);
+    onError: async (caught, { input, base }) => {
       const isConflict =
         isApiCode(caught, "VERSION_CONFLICT") || Boolean(fieldErrorMap(caught)["If-Match"]);
+      const isUnknown = isWriteOutcomeUnknown(caught);
+      if (isConflict || isUnknown) {
+        const latest = await query.refetch();
+        const now = latest.isError ? null : (latest.data ?? null);
+        if (isUnknown && now && isApplied(base, now, input)) {
+          finish(input.enabled);
+          return;
+        }
+        // 예약이 그대로일 때만 고르던 내용을 남긴다. 바뀌었거나 읽지 못했으면 지금 예약부터 다시 보게 한다.
+        if (now?.version !== base.version) setEditing(null);
+        setStopping(null);
+        setError(isConflict ? COPY.conflict : withWriteReference(COPY.saveUnknown, caught));
+        return;
+      }
+      setStopping(null);
       setError(
-        isConflict
-          ? COPY.conflict
-          : caught instanceof ApiError && caught.isStepUpRequired
-            ? COPY.identityNotDone
-            : isWriteOutcomeUnknown(caught)
-              ? withWriteReference(COPY.saveUnknown, caught)
-              : describeMigrationError(
-                  caught,
-                  input.enabled ? "예약을 저장하지 못했습니다." : "예약을 멈추지 못했습니다.",
-                ),
+        caught instanceof ApiError && caught.isStepUpRequired
+          ? COPY.identityNotDone
+          : describeMigrationError(
+              caught,
+              input.enabled ? "예약을 저장하지 못했습니다." : "예약을 멈추지 못했습니다.",
+            ),
       );
       void queryClient.invalidateQueries({ queryKey: exportKeys.schedule });
     },
   });
+
+  function finish(isEnabled: boolean) {
+    setNotice(isEnabled ? COPY.saved : COPY.stopped);
+    setEditing(null);
+    setStopping(null);
+    settleFocus({ fallbacks: [() => titleRef.current] });
+  }
+
+  async function verify() {
+    const latest = await query.refetch();
+    if (!latest.isError) setError(undefined);
+  }
 
   function memberName(membershipId: number | null) {
     if (membershipId === null) return null;
@@ -329,19 +365,33 @@ export function ExportSchedulePanel({
           />
           {isReadOnly ? <FormNotice>{COPY.restricted}</FormNotice> : null}
           {error ? <FormAlert>{error}</FormAlert> : null}
+          {isUnverified ? (
+            <div className="flex flex-col items-start gap-2">
+              <FormNotice>{COPY.unverified}</FormNotice>
+              <Button
+                variant="outlined"
+                size="sm"
+                isLoading={query.isFetching}
+                onClick={() => void verify()}
+              >
+                {COPY.verify}
+              </Button>
+            </div>
+          ) : null}
           {notice ? (
             <p role="status" className="text-caption font-semibold text-primary">
               {notice}
             </p>
           ) : null}
-          {isEditing ? (
+          {editing && tables ? (
             <ScheduleForm
-              schedule={schedule}
+              schedule={editing}
               tables={tables}
               isSaving={save.isPending}
-              onSave={(input) => save.mutate(input)}
+              isDisabled={isReadOnly}
+              onSave={(input) => save.mutate({ input, base: editing })}
               onClose={() => {
-                setIsEditing(false);
+                setEditing(null);
                 setError(undefined);
                 settleFocus({ fallbacks: [() => titleRef.current] });
               }}
@@ -350,17 +400,17 @@ export function ExportSchedulePanel({
             <div className="flex flex-wrap gap-3">
               <Button
                 variant="outlined"
-                disabled={isReadOnly}
+                disabled={isReadOnly || isUnverified || tables === undefined}
                 onClick={() => {
                   setNotice(undefined);
                   setError(undefined);
-                  setIsEditing(true);
+                  setEditing(schedule);
                 }}
               >
                 {!schedule.saved ? COPY.create : schedule.enabled ? COPY.change : COPY.restart}
               </Button>
               {schedule.enabled ? (
-                <Button variant="ghost" onClick={() => setIsStopping(true)}>
+                <Button variant="ghost" onClick={() => setStopping(schedule)}>
                   {COPY.stop}
                 </Button>
               ) : null}
@@ -380,20 +430,24 @@ export function ExportSchedulePanel({
             )}
           </div>
           <ConfirmDialog
-            isOpen={isStopping}
+            isOpen={stopping !== null}
             title={COPY.stopTitle}
             message={COPY.stopMessage}
             confirmLabel={COPY.stop}
             isPending={save.isPending}
             guardConfirm
-            onConfirm={() =>
+            onConfirm={() => {
+              if (!stopping) return;
               save.mutate({
-                enabled: false,
-                frequency: schedule.frequency ?? "MONTHLY",
-                tables: schedule.tables,
-              })
-            }
-            onCancel={() => setIsStopping(false)}
+                input: {
+                  enabled: false,
+                  frequency: stopping.frequency ?? "MONTHLY",
+                  tables: stopping.tables,
+                },
+                base: stopping,
+              });
+            }}
+            onCancel={() => setStopping(null)}
           />
         </>
       )}

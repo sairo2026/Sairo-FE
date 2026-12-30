@@ -15,7 +15,7 @@ import { useApprovedMembers } from "@/shared/session/assignable-members";
 import { cancelExport, retryExport } from "../api/export-options.api";
 import type { ExportDetailWire, ExportSummary } from "../api/export-options.api";
 import { useExportEvents, useExportRestricted } from "../hooks/export-options";
-import { exportKeys } from "../hooks/support-queries";
+import { exportKeys, useExportScope } from "../hooks/support-queries";
 import {
   ALL_PERIOD,
   EXPORT_OPTION_COPY as COPY,
@@ -129,7 +129,7 @@ export function ExportActions({
   const isRestricted = useExportRestricted();
   const containerRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string>();
-  const detailKey = exportKeys.detail(item.exportId);
+  const detailKey = [...exportKeys.detail(item.exportId), ...useExportScope()];
 
   const cancel = useMutation({
     mutationFn: () => cancelExport(item.exportId),
