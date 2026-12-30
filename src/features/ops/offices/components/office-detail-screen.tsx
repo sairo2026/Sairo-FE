@@ -1,5 +1,6 @@
 "use client";
 
+import { OfficeConsent } from "./office-consent";
 import { OfficeBillingAccess } from "./office-billing-access";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
@@ -423,6 +424,7 @@ function OfficeDetailBody({ detail }: { detail: Detail }) {
       <BasicInfo detail={detail} />
       <RevokeAction detail={detail} />
       <SubscriptionInfo detail={detail} />
+      <OfficeConsent officeId={officeId} />
       <Card tone="flat">
         <Tabs
           label="사무소 상세"
@@ -450,7 +452,13 @@ function OfficeDetailLoader({ officeId }: { officeId: number }) {
   });
   return (
     <QueryGate query={query} loadingLabel="사무소 정보를 불러오는 중입니다.">
-      {(detail) => <OfficeDetailBody detail={detail} />}
+      {(detail) =>
+        detail.officeId === officeId ? (
+          <OfficeDetailBody key={officeId} detail={detail} />
+        ) : (
+          <p role="alert">사무소 정보를 확인할 수 없습니다.</p>
+        )
+      }
     </QueryGate>
   );
 }
