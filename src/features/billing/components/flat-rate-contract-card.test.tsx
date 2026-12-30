@@ -446,6 +446,8 @@ describe("유료 정액 계약 확정 카드", () => {
       http.post(PATH, async ({ request }) => {
         expect(request.headers.get("Idempotency-Key")).toBeTruthy();
         sent = await request.json();
+        // 실제 서버처럼 확정한 뒤의 조회에는 확정 기록을 돌려준다.
+        status({ enabled: true, contract, offer: null, chargeEnabled: false });
         return HttpResponse.json(contract);
       }),
     );

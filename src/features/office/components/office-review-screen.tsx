@@ -154,7 +154,7 @@ function StatusBody({ registration }: { registration: OfficeRegistrationStatusRe
           <ReviewTargetNote extra={REREVIEW_NOTE} />
           <MutedNote>{RESULT_NOTE}</MutedNote>
           <MutedNote>
-            심사 승인 후 구독·결제에서 출시 혜택 적용 여부와 무료 종료일을 확인할 수 있습니다.
+            심사 승인 후 구독·결제에서 요금제와 그때 신청할 수 있는 혜택을 확인할 수 있습니다.
           </MutedNote>
           {notice ? <FormNotice>{notice}</FormNotice> : null}
           {error ? <FormAlert>{error}</FormAlert> : null}

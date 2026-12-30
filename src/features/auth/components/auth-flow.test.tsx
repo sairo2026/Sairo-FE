@@ -878,7 +878,9 @@ describe("AccessNoticeScreen", () => {
     await waitFor(() =>
       expect(screen.getByRole("heading", { name: "사무소 인증을 완료했습니다" })).not.toBeNull(),
     );
-    expect(screen.getByText(/출시 혜택 적용 여부, 무료 종료일/)).not.toBeNull();
+    expect(screen.getByText(/구독·결제에서 요금제와 이용을 시작하는 방법/)).not.toBeNull();
+    // 출시 프로모션이 끝난 뒤에도 나오는 안내라 무료 이용을 전제로 말하지 않는다.
+    expect(screen.queryByText(/무료/)).toBeNull();
     expect(screen.getByRole("link", { name: "구독·결제 시작" }).getAttribute("href")).toBe(
       "/billing",
     );

@@ -252,6 +252,96 @@ describe("출시 유료 프로모션 카드", () => {
     );
   });
 
+  describe("동의할 때의 카드 확인", () => {
+    const endpoint = "/api/subscriptions/launch-paid-promotion";
+    function serveConsent(initial: string | undefined) {
+      const state = { card: initial, bodies: [] as Record<string, unknown>[] };
+      const current = () => ({
+        enabled: true,
+        state: "READY_FOR_CONSENT",
+        contract: {
+          contractId: "2f83e704-1c91-4ddb-9545-49fc85aa4595",
+          policyRevisionId: 7,
+          planCode: "PRO",
+          planName: "프로",
+          memberLimit: 3,
+          monthlyAmountWon: 59000,
+          vatAmountWon: 5364,
+          vatIncluded: true,
+          discountPercent: 50,
+          firstPaymentAmountWon: 29500,
+          firstPaymentVatAmountWon: 2682,
+          discountAmountWon: 29500,
+          freeMonths: 3,
+          freeBenefitAmountWon: 177000,
+          termsVersion: "1.1",
+          statementVersion: "LAUNCH_PAID_PROMOTION_CONTRACT_V1",
+          statement: "신청 문구",
+          statementHash: "contract-hash",
+          confirmedAt: "2026-12-12T12:00:00+09:00",
+        },
+        consent: {
+          termsVersion: "1.1",
+          statementVersion: "LAUNCH_PAID_PROMOTION_CONSENT_V1",
+          statement: "등록된 카드로 결제하는 데 동의합니다.",
+          statementHash: "consent-hash",
+          consented: false,
+          ...(state.card ? { cardRegisteredAt: state.card } : {}),
+        },
+        cardReady: true,
+        reconsentRequired: false,
+        firstPaymentRequiresExplicitAction: true,
+      });
+      server.use(
+        http.get(endpoint, () => HttpResponse.json(current())),
+        http.post(`${endpoint}/consent`, async ({ request }) => {
+          const body = (await request.json()) as Record<string, unknown>;
+          state.bodies.push(body);
+          return body.expectedCardRegisteredAt === state.card
+            ? HttpResponse.json(current())
+            : errorResponse(409, "CONSENT_TERMS_MISMATCH", "카드 변경");
+        }),
+      );
+      return state;
+    }
+
+    it("서버가 준 등록 시각을 그대로 보내고, 문구가 같아도 카드가 바뀌었으면 다시 확인받는다", async () => {
+      const user = userEvent.setup();
+      prePayment(true);
+      const first = "2026-12-30T09:00:00.123456+09:00";
+      const second = "2026-12-30T10:00:00.654321+09:00";
+      const state = serveConsent(first);
+      show();
+      const card = within(await promotionCard());
+      const agree = () => card.findByRole("checkbox", { name: /동의 문구를 확인했고 동의합니다/ });
+      await user.click(await agree());
+      state.card = second;
+      await user.click(card.getByRole("button", { name: "결제 조건 동의 기록" }));
+      expect(await card.findByText(/최신 조건을 다시 불러왔으니/)).not.toBeNull();
+      expect(state.bodies.map((body) => body.expectedCardRegisteredAt)).toEqual([first]);
+      expect(await agree()).toHaveProperty("checked", false);
+      await user.click(await agree());
+      await user.click(card.getByRole("button", { name: "결제 조건 동의 기록" }));
+      await waitFor(() =>
+        expect(state.bodies.map((body) => body.expectedCardRegisteredAt)).toEqual([first, second]),
+      );
+    });
+
+    it("등록 시각을 주지 않는 이전 서버에는 새 값을 보내지 않는다", async () => {
+      const user = userEvent.setup();
+      prePayment(true);
+      const state = serveConsent(undefined);
+      show();
+      const card = within(await promotionCard());
+      await user.click(
+        await card.findByRole("checkbox", { name: /동의 문구를 확인했고 동의합니다/ }),
+      );
+      await user.click(card.getByRole("button", { name: "결제 조건 동의 기록" }));
+      await waitFor(() => expect(state.bodies).toHaveLength(1));
+      expect(state.bodies[0]).not.toHaveProperty("expectedCardRegisteredAt");
+    });
+  });
+
   it("요금제 선택→신청 확정→동의→첫 결제까지 서버 값으로 이어지고 첫 결제는 버튼을 눌러야만 진행된다", async () => {
     const user = userEvent.setup();
     prePayment(true);
