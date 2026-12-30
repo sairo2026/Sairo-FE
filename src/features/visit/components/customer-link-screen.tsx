@@ -4,7 +4,16 @@ import { OfficePhoneLink } from "@/shared/components/ui/call-link";
 
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useContext,
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type {
   AvailableTimesSubmitRequest,
   PublicConfirmedVisitResponse,
@@ -217,69 +226,42 @@ type CustomerPortalProps = {
   onApplyPreference?: (preference: CustomerPreference) => void;
 };
 
-function CustomerPortalPanel(props: CustomerPortalProps) {
+function useCodeDispatch(token: string) {
   const scope = useGuestLinkScope();
-  const consent = useGuestConsentStatus(props.token);
-  const email = findPurpose(consent.data, "CUSTOMER_EMAIL_VERIFICATION");
-  // 철회 전 입력·전송 결과는 버리되 서버의 재발송 대기는 재동의 후에도 지킨다.
-  const resend = useCountdown();
-  return (
-    <PortalVerification
-      key={JSON.stringify([scope, isEmailConsentBlocking(consent.data), email?.recordedAt])}
-      {...props}
-      consent={consent}
-      resend={resend}
-    />
-  );
-}
-
-function PortalVerification({
-  token,
-  contact,
-  onReuse,
-  onApplyPreference,
-  consent,
-  resend,
-}: CustomerPortalProps & {
-  consent: ReturnType<typeof useGuestConsentStatus>;
-  resend: ReturnType<typeof useCountdown>;
-}) {
   const queryClient = useQueryClient();
-  const [code, setCode] = useState("");
-  const [continuedWithout, setContinuedWithout] = useState(false);
-  const active = useRef(false);
-  useLayoutEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
-  // 재발송을 누르거나 재발송이 실패해도 이미 받은 번호를 입력할 수 있도록 마지막 발송 결과를 따로 둔다.
-  const [sent, setSent] = useState<Awaited<ReturnType<typeof sendCustomerPortalCode>> | null>(null);
-  const scope = useGuestLinkScope();
-  const portalKey = ["customer-visit-portal", scope] as const;
-  const consentBlocking = isEmailConsentBlocking(consent.data);
-  const existing = useQuery({
-    queryKey: portalKey,
-    queryFn: ({ signal }) => fetchCustomerPortalRequests(token, signal),
-    retry: false,
-    gcTime: 0,
-  });
-  const preference = useQuery({
-    queryKey: ["customer-visit-preference", scope],
-    queryFn: ({ signal }) => fetchCustomerLinkPreference(token, signal),
-    enabled: Boolean(onReuse) && existing.data?.verified === true,
-    retry: false,
-    gcTime: 0,
-  });
-  const availability = useLaunchAvailability();
-  const emailAllowed =
-    availability.data?.customerEmailVerification === true && !availability.isError;
+  const consent = useGuestConsentStatus(token);
+  const email = findPurpose(consent.data, "CUSTOMER_EMAIL_VERIFICATION");
+  const revision = JSON.stringify([
+    scope,
+    consent.data?.enabled,
+    isEmailConsentBlocking(consent.data),
+    email?.recordedAt,
+  ]);
+  // 탭 전환 중에는 발송 결과와 서버 대기만 유지한다. 코드 입력은 해당 화면에서만 다룬다.
+  const resend = useCountdown();
+  const [delivery, setDelivery] = useState<{
+    revision: string;
+    result: Awaited<ReturnType<typeof sendCustomerPortalCode>>;
+  } | null>(null);
+  if (delivery && delivery.revision !== revision) setDelivery(null);
   const send = useMutation({
-    mutationFn: () => sendCustomerPortalCode(token),
+    gcTime: 0,
+    mutationFn: (requested: string) => {
+      if (
+        requested !== revision ||
+        !consent.data ||
+        consent.isError ||
+        isEmailConsentBlocking(consent.data) ||
+        queryClient.isFetching({ queryKey: consent.queryKey, exact: true }) ||
+        queryClient.getQueryData(consent.queryKey) !== consent.data
+      ) {
+        throw new Error("이메일 인증 동의를 다시 확인해 주세요.");
+      }
+      return sendCustomerPortalCode(token);
+    },
     // 다시 받을 수 있는 시간은 서버가 준 값만 쓴다. 없으면 대기를 걸지 않는다.
-    onSuccess: (result) => {
-      setSent(result);
+    onSuccess: (result, requested) => {
+      setDelivery({ revision: requested, result });
       if (result.resendAvailableInSeconds) resend.start(result.resendAvailableInSeconds);
     },
     onError: (caught) => {
@@ -297,6 +279,74 @@ function PortalVerification({
       }
     },
   });
+
+  return {
+    consent,
+    revision,
+    resend,
+    send,
+    sent: delivery?.revision === revision ? delivery.result : null,
+    clear: () => setDelivery(null),
+  };
+}
+const PortalDispatch = createContext<ReturnType<typeof useCodeDispatch> | null>(null);
+
+function PortalProvider({ token, children }: { token: string; children: ReactNode }) {
+  const dispatch = useCodeDispatch(token);
+  return <PortalDispatch.Provider value={dispatch}>{children}</PortalDispatch.Provider>;
+}
+function CustomerPortalPanel(props: CustomerPortalProps) {
+  const dispatch = useContext(PortalDispatch);
+  if (!dispatch) throw new Error("방문 링크 인증 상태가 없습니다.");
+  return <PortalVerification key={dispatch.revision} {...props} dispatch={dispatch} />;
+}
+function PortalVerification({
+  token,
+  contact,
+  onReuse,
+  onApplyPreference,
+  dispatch,
+}: CustomerPortalProps & { dispatch: ReturnType<typeof useCodeDispatch> }) {
+  const { consent, resend, send, sent, revision, clear } = dispatch;
+  const queryClient = useQueryClient();
+  const [code, setCode] = useState("");
+  const [continuedWithout, setContinuedWithout] = useState(false);
+  const active = useRef(false);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
+  const scope = useGuestLinkScope();
+  const portalKey = ["customer-visit-portal", scope, revision] as const;
+  const consentBlocking = isEmailConsentBlocking(consent.data);
+  const existing = useQuery({
+    queryKey: portalKey,
+    refetchOnWindowFocus: "always",
+    refetchOnMount: "always",
+    queryFn: ({ signal }) => fetchCustomerPortalRequests(token, signal),
+    retry: false,
+    gcTime: 0,
+  });
+  const consentKnown = consent.data !== undefined && !consent.isError && !consent.isFetching;
+  const verified =
+    existing.data?.verified === true &&
+    !existing.isFetching &&
+    !existing.isError &&
+    consentKnown &&
+    !consentBlocking;
+  const preference = useQuery({
+    queryKey: ["customer-visit-preference", scope, revision],
+    refetchOnWindowFocus: "always",
+    queryFn: ({ signal }) => fetchCustomerLinkPreference(token, signal),
+    enabled: Boolean(onReuse) && verified,
+    retry: false,
+    gcTime: 0,
+  });
+  const availability = useLaunchAvailability();
+  const emailAllowed =
+    availability.data?.customerEmailVerification === true && !availability.isError;
   const loadTimes = useMutation({
     mutationFn: () => previewCustomerPortalTimes(token),
     onSuccess: (result) => {
@@ -309,9 +359,10 @@ function PortalVerification({
       if (!active.current) return;
       const requests = await fetchCustomerPortalRequests(token);
       if (!active.current) return;
-      const reusable = onReuse
-        ? await previewCustomerPortalTimes(token).catch(() => ({ timeSlots: [] }))
-        : { timeSlots: [] };
+      const reusable =
+        onReuse && requests.verified
+          ? await previewCustomerPortalTimes(token).catch(() => ({ timeSlots: [] }))
+          : { timeSlots: [] };
       return { requests, reusable };
     },
     onSuccess: (response) => {
@@ -325,7 +376,8 @@ function PortalVerification({
       queryClient.removeQueries({ queryKey: ["customer-portal-request"] });
       queryClient.removeQueries({ queryKey: ["customer-visit-preference"] });
       queryClient.setQueriesData({ queryKey: portalKey, exact: true }, requests);
-      onReuse?.(reusable.timeSlots);
+      if (requests.verified) onReuse?.(reusable.timeSlots);
+      clear();
       setCode("");
     },
   });
@@ -337,13 +389,12 @@ function PortalVerification({
       queryClient.removeQueries({ queryKey: ["customer-visit-portal-index"] });
       queryClient.removeQueries({ queryKey: ["customer-portal-request"] });
       queryClient.removeQueries({ queryKey: ["customer-visit-preference"] });
+      clear();
       setCode("");
     },
   });
   // 동의 기능이 켜져 있는데 이메일 인증 동의가 유효하지 않으면 인증된 상태 화면도 보이지 않는다.
-  const consentKnown = consent.data !== undefined && !consent.isError;
-  const items =
-    existing.data?.verified && consentKnown && !consentBlocking ? existing.data.items : undefined;
+  const items = verified ? existing.data?.items : undefined;
   if (!existing.data?.available) return null;
   return (
     <div className="rounded-control border border-line bg-surface px-3.5 py-3">
@@ -376,7 +427,7 @@ function PortalVerification({
           </ul>
           {onReuse ? (
             <>
-              {preference.data?.exists ? (
+              {preference.data?.exists && !preference.isFetching && !preference.isError ? (
                 <div className="space-y-2 text-caption text-ink-2">
                   <p>
                     저장한 기본 선호:{" "}
@@ -453,7 +504,9 @@ function PortalVerification({
           {continuedWithout ? (
             <FormNotice>{GUEST_EMAIL_GATE_COPY.continued(contact ?? null)}</FormNotice>
           ) : null}
-          {send.isError ? <FormAlert>{describeSendError(send.error)}</FormAlert> : null}
+          {send.isError && send.variables === revision ? (
+            <FormAlert>{describeSendError(send.error)}</FormAlert>
+          ) : null}
         </div>
       ) : emailAllowed ? (
         <div className="mt-3 flex flex-col gap-2">
@@ -462,7 +515,7 @@ function PortalVerification({
             variant="outlined"
             isLoading={send.isPending}
             disabled={resend.remaining > 0}
-            onClick={() => send.mutate()}
+            onClick={() => send.mutate(revision)}
           >
             {resend.remaining > 0
               ? EMAIL_CODE_COPY.resendWaiting(resend.remaining)
@@ -500,7 +553,9 @@ function PortalVerification({
               </Button>
             </>
           ) : null}
-          {send.isError ? <FormAlert>{describeSendError(send.error)}</FormAlert> : null}
+          {send.isError && send.variables === revision ? (
+            <FormAlert>{describeSendError(send.error)}</FormAlert>
+          ) : null}
           {verify.isError ? (
             <FormAlert>{describeEmailCodeVerifyError(verify.error)}</FormAlert>
           ) : null}
@@ -1285,32 +1340,34 @@ function CustomerLinkContent({ token: normalized }: { token: string }) {
         retentionDays={link.privacyNotice.retentionDays}
         noticeVersion={link.privacyNotice.noticeVersion}
       />
-      <Tabs
-        label="방문 안내"
-        activeKey={tab}
-        onActiveKeyChange={setTab}
-        items={[
-          {
-            key: "times",
-            label: "가능한 시간",
-            panel: <TimeForm token={normalized} link={link} linkState={linkState} />,
-          },
-          {
-            key: "confirmed",
-            label: "확정 일정",
-            panel: (
-              <ConfirmedTab
-                token={normalized}
-                contact={link.officeContactPhone}
-                isPartial={!isConfirmed}
-              />
-            ),
-          },
-        ]}
-      />
-      {isConfirmed || isArranging ? (
-        <CustomerPortalPanel token={normalized} contact={link.officeContactPhone} />
-      ) : null}
+      <PortalProvider token={normalized}>
+        <Tabs
+          label="방문 안내"
+          activeKey={tab}
+          onActiveKeyChange={setTab}
+          items={[
+            {
+              key: "times",
+              label: "가능한 시간",
+              panel: <TimeForm token={normalized} link={link} linkState={linkState} />,
+            },
+            {
+              key: "confirmed",
+              label: "확정 일정",
+              panel: (
+                <ConfirmedTab
+                  token={normalized}
+                  contact={link.officeContactPhone}
+                  isPartial={!isConfirmed}
+                />
+              ),
+            },
+          ]}
+        />
+        {isConfirmed || isArranging ? (
+          <CustomerPortalPanel token={normalized} contact={link.officeContactPhone} />
+        ) : null}
+      </PortalProvider>
       <GuestConsentSection
         token={normalized}
         requiredConsentActive={Boolean(link.privacyNotice.consent)}

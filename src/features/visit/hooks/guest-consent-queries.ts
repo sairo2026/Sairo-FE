@@ -25,7 +25,13 @@ export function useGuestConsentStatus(token: string | null | undefined, enabled 
     refetchOnMount: "always",
     refetchOnWindowFocus: (query) => !isWithinServerWait(query.state) && "always",
   });
-  return { data: query.data, isError: query.isError, refetch: query.refetch, queryKey };
+  return {
+    data: query.data,
+    isFetching: query.isFetching,
+    isError: query.isError,
+    refetch: query.refetch,
+    queryKey,
+  };
 }
 
 export function findPurpose(status: GuestConsentStatus | undefined, code: GuestConsentPurposeCode) {
@@ -48,6 +54,8 @@ export function setGuestConsentStatus(
   queryKey: ReturnType<typeof guestConsentKey>,
   status: GuestConsentStatus,
 ): void {
+  // 변경 전에 시작한 늦은 조회가 동의·철회 결과를 덮어쓰지 않게 한다.
+  void queryClient.cancelQueries({ queryKey, exact: true });
   queryClient.setQueriesData({ queryKey, exact: true }, status);
 }
 
