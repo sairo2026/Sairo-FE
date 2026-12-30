@@ -61,6 +61,7 @@ export function useSessionPrincipalSync(
   queryClient: QueryClient,
   onChangedInTab: (scope: SessionScope) => void,
   onOfficeChangedInTab: (step: "changed" | "settled") => void,
+  onLegacyCheck: (step: "pending" | "failed" | "idle") => void,
 ) {
   const inTab = useRef<Partial<Record<SessionScope, SessionPrincipal>>>({});
   const onChangedInTabRef = useRef(onChangedInTab);
@@ -140,8 +141,15 @@ export function useSessionPrincipalSync(
         lastLegacyUpdate.set(query, query.state.dataUpdateCount);
       } else if (previousFingerprint === fingerprint) return;
       // 같은 조회가 다른 값으로 바뀌었다면 새 주체의 확인이 끝나기 전에는 이전 주체를 이 탭의 확인값으로 쓰지 않는다.
-      if (previousFingerprint !== undefined && previousFingerprint !== fingerprint)
+      const rechecking =
+        legacy &&
+        previousFingerprint !== undefined &&
+        !isOfficeUnsettled &&
+        officeInTab !== null &&
+        officeInTab === (query.state.data as AuthContextResponse).officeId;
+      if (rechecking || (previousFingerprint !== undefined && previousFingerprint !== fingerprint))
         invalidateTabPrincipal(scope);
+      if (scope === "member") onLegacyCheck(rechecking ? "pending" : "idle");
       checked.set(query, fingerprint);
       if (scope === "member") checkOffice(query.state.data as AuthContextResponse);
       generation[scope] += 1;
@@ -150,13 +158,18 @@ export function useSessionPrincipalSync(
         .then((principal) => {
           if (!isActive || generation[scope] !== startedAt) return;
           apply(scope, principal);
+          if (rechecking) onLegacyCheck("idle");
           settleOffice(scope);
         })
         .catch(() => {
-          // 내 정보를 읽지 못하면 이번에는 비교하지 않는다. 다음 세션 조회에서 다시 확인한다.
+          // 같은 사무소의 기존 화면은 사용자를 확인하지 못한 채로 다시 열지 않는다.
           if (!isActive || generation[scope] !== startedAt) return;
           checked.delete(query);
           if (legacy) forgetConfirmedSessionPrincipalInTab(scope);
+          if (rechecking) {
+            delete inTab.current.member;
+            onLegacyCheck("failed");
+          }
           settleOffice(scope);
         });
     }
@@ -171,6 +184,7 @@ export function useSessionPrincipalSync(
         const scope = scopeOf(event.query);
         if (scope) invalidateTabPrincipal(scope);
         if (scope === "member") {
+          onLegacyCheck("idle");
           officeInTab = null;
           isOfficeUnsettled = false;
         }
@@ -188,6 +202,7 @@ export function useSessionPrincipalSync(
           invalidateTabPrincipal(scope);
           // 같은 값으로 회복해도 다음 성공에서 주체를 다시 읽도록 이전 확인 기록을 지운다.
           checked.delete(event.query);
+          if (scope === "member") onLegacyCheck("idle");
           return;
         }
       }
@@ -197,5 +212,5 @@ export function useSessionPrincipalSync(
       isActive = false;
       unsubscribe();
     };
-  }, [queryClient]);
+  }, [queryClient, onLegacyCheck]);
 }
