@@ -164,7 +164,8 @@ test("작은 화면에서도 고객과 매물 검색 안내와 검색 버튼이 
       document.body.append(span);
       const width = span.getBoundingClientRect().width;
       span.remove();
-      const button = element.form!.querySelector("button")!.getBoundingClientRect();
+      const button = element.form?.querySelector("button")?.getBoundingClientRect();
+      if (!button) throw new Error("검색 버튼이 없습니다.");
       const rect = element.getBoundingClientRect();
       return {
         width,
