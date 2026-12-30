@@ -58,7 +58,7 @@ for (const width of [390, 1440]) {
     await expect(hidden).toHaveCount(0);
     expect(urlSearchText(page)).not.toContain("성북");
 
-    await rows.first().getByRole("link", { name: "김수요" }).click();
+    await rows.first().getByRole("link", { name: "김수요", exact: true }).click();
     await expect(page).toHaveURL(/\/customers\/\d+/);
     await page.goBack();
     await expect(page.getByRole("button", { name: "상세 조건 2개 적용 중" })).toBeVisible();
