@@ -8,6 +8,10 @@ import { resetMockCustomerState } from "@/mocks/handlers/customer";
 import { resetMockWorkFeatures, setMockWorkFeatures } from "@/mocks/handlers/work-features";
 import { server, startMockServer } from "@/mocks/server";
 import {
+  confirmSessionPrincipalInTab,
+  resetConfirmedSessionPrincipalsForTest,
+} from "@/shared/session/session-principal";
+import {
   testUrlSearchText,
   trackHistoryReplace,
   visitTestUrl,
@@ -46,6 +50,7 @@ beforeEach(() => {
   filters = [];
   visitTestUrl("/customers");
   stopTracking = trackHistoryReplace();
+  confirmSessionPrincipalInTab("member", { userId: 7, officeId: 12 });
   setMockWorkFeatures({ listFilters: true });
 });
 afterEach(() => {
@@ -54,6 +59,7 @@ afterEach(() => {
   server.resetHandlers();
   resetMockWorkFeatures();
   resetMockCustomerState();
+  resetConfirmedSessionPrincipalsForTest();
 });
 afterAll(() => {
   server.events.removeListener("request:start", record);

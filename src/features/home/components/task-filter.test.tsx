@@ -8,6 +8,10 @@ import { buildMockTask, resetMockWorkState, setMockWorkState } from "@/mocks/han
 import { resetMockWorkFeatures, setMockWorkFeatures } from "@/mocks/handlers/work-features";
 import { server, startMockServer } from "@/mocks/server";
 import {
+  confirmSessionPrincipalInTab,
+  resetConfirmedSessionPrincipalsForTest,
+} from "@/shared/session/session-principal";
+import {
   testUrlSearchText,
   trackHistoryReplace,
   visitTestUrl,
@@ -46,6 +50,7 @@ beforeEach(() => {
   slices = [];
   visitTestUrl("/tasks");
   stopTracking = trackHistoryReplace();
+  confirmSessionPrincipalInTab("member", { userId: 7, officeId: 12 });
   setMockWorkFeatures({ listFilters: true });
   setMockWorkState({
     tasks: Array.from({ length: 30 }, (_, index) =>
@@ -63,6 +68,7 @@ afterEach(() => {
   server.resetHandlers();
   resetMockWorkFeatures();
   resetMockWorkState();
+  resetConfirmedSessionPrincipalsForTest();
 });
 afterAll(() => {
   server.events.removeListener("request:start", record);
