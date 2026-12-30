@@ -17,6 +17,8 @@ export type OfficeExtraMockState = {
   invitationsEnabled: boolean;
   invitations: SentInvitationItem[];
   coOwners: { enabled: boolean; myPermissions: string[]; items: CoOwner[] };
+  /** 해제한 공동 대표의 마지막 버전. 다시 지정하면 이어서 센다. */
+  removedCoOwnerVersions: Record<number, number>;
   /** undefined면 업무 연락처를 따로 정할 수 없는 서버다. */
   businessContactPhone: string | null | undefined;
   /** 메일 링크 상태. 토큰이나 보낸 쪽 티켓별로 정한다. */
@@ -32,6 +34,7 @@ function initialState(): OfficeExtraMockState {
     invitationsEnabled: false,
     invitations: [],
     coOwners: { enabled: false, myPermissions: [], items: [] },
+    removedCoOwnerVersions: {},
     businessContactPhone: undefined,
     emailLinkStates: {},
   };
@@ -263,8 +266,12 @@ export const officeExtraHandlers = [
       return mockErrors.validation([{ field: "permissions", message: "권한을 선택해 주세요." }]);
     }
     const found = state.coOwners.items.find((item) => item.membershipId === membershipId);
-    if (found && request.headers.get("If-Match") !== String(found.version)) {
-      return mockErrors.versionConflict(found.version);
+    const sentVersion = request.headers.get("If-Match");
+    if (found && sentVersion === null) {
+      return mockErrors.validation([{ field: "If-Match", message: "REQUIRED" }]);
+    }
+    if (sentVersion !== null && sentVersion !== String(found?.version)) {
+      return mockErrors.versionConflict(found?.version);
     }
     return replaceCoOwner({
       membershipId,
@@ -272,7 +279,7 @@ export const officeExtraHandlers = [
       status: found?.status ?? "ACTIVE",
       permissions,
       suspendedAt: found?.suspendedAt ?? null,
-      version: (found?.version ?? 0) + 1,
+      version: (found?.version ?? state.removedCoOwnerVersions[membershipId] ?? 0) + 1,
     });
   }),
 
@@ -295,6 +302,15 @@ export const officeExtraHandlers = [
   http.delete("/api/offices/current/co-owners/:membershipId", ({ params }) => {
     const denied = coOwnerDenied();
     if (denied) return denied;
+    const removed = state.coOwners.items.find(
+      (item) => String(item.membershipId) === params.membershipId,
+    );
+    if (removed) {
+      state.removedCoOwnerVersions = {
+        ...state.removedCoOwnerVersions,
+        [removed.membershipId]: removed.version,
+      };
+    }
     state.coOwners = {
       ...state.coOwners,
       items: state.coOwners.items.filter(

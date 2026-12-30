@@ -385,13 +385,95 @@ describe("공동 대표 권한이 다른 곳에서 바뀐 경우", () => {
   });
 
   it("그 사이 해제된 직원에게는 권한을 다시 저장하지 않는다", async () => {
-    const { user, dialog, save } = await openThenChange([]);
-    server.use(
-      http.put("/api/offices/current/co-owners/:membershipId", () => mockErrors.versionConflict(2)),
-    );
+    const { user, dialog, sent, save } = await openThenChange([]);
     await user.click(save());
     expect(await dialog.findByText(/다른 곳에서 공동 대표를 해제해/)).not.toBeNull();
     expect(save().hasAttribute("disabled")).toBe(true);
+    // 버전을 빼고 다시 보내면 서버가 새 지정으로 받아들인다.
+    expect(sent.map((item) => item.version)).toEqual(["1"]);
+    expect(getMockOfficeExtraState().coOwners.items).toEqual([]);
+  });
+
+  it("해제한 직원을 다시 지정하면 이어진 버전으로 권한을 바꾼다", async () => {
+    setMockOfficeExtra({
+      coOwners: { enabled: true, myPermissions: [], items: [{ ...OWNER_ROW, version: 4 }] },
+    });
+    const user = userEvent.setup();
+    renderOffice(<MembersScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "이중개 공동 대표 해제" }));
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "공동 대표 해제" }),
+    );
+    expect(await screen.findByText("지정한 공동 대표가 없습니다.")).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "공동 대표 지정" }));
+    const added = within(screen.getByRole("dialog", { name: "공동 대표 지정" }));
+    await user.selectOptions(await added.findByLabelText("직원"), "2");
+    await user.click(added.getByRole("checkbox", { name: "구성원 관리" }));
+    await user.click(added.getByRole("button", { name: "지정" }));
+    await user.click(await screen.findByRole("button", { name: "이중개 권한 변경" }));
+    const changed = within(screen.getByRole("dialog", { name: "공동 대표 권한 변경" }));
+    await user.click(changed.getByRole("checkbox", { name: "재위탁 동의" }));
+    await user.click(changed.getByRole("button", { name: "권한 저장" }));
+    await waitFor(() => expect(getMockOfficeExtraState().coOwners.items[0]?.version).toBe(6));
+  });
+
+  const SUSPENDED_ROW = { ...OWNER_ROW, status: "SUSPENDED", version: 3 };
+
+  /** 정지된 공동 대표가 보이는 목록을 연 뒤, 다른 화면에서 목록이 `items`로 바뀐 상태로 다시 열기를 누른다. */
+  async function pressResume(items: Array<typeof OWNER_ROW>) {
+    const resumed: string[] = [];
+    server.events.on("request:start", ({ request }) => {
+      if (request.url.endsWith("/resume")) resumed.push(request.url);
+    });
+    setMockOfficeExtra({ coOwners: { enabled: true, myPermissions: [], items: [SUSPENDED_ROW] } });
+    const user = userEvent.setup();
+    const { queryClient } = renderOffice(<MembersScreen />, { role: "OWNER" });
+    const button = await screen.findByRole("button", { name: "이중개 권한 다시 열기" });
+    setMockOfficeExtra({ coOwners: { enabled: true, myPermissions: [], items } });
+    return { user, queryClient, resumed, press: () => user.click(button) };
+  }
+
+  it("다시 열기 전에 지금 권한을 새로 읽어 보여준다", async () => {
+    const { user, resumed, press } = await pressResume([
+      { ...SUSPENDED_ROW, permissions: ["CONSENT"], version: 4 },
+    ]);
+    await press();
+    const dialog = within(await screen.findByRole("dialog", { name: "공동 대표 권한 다시 열기" }));
+    expect(dialog.getByText(/다시 열리는 권한은 재위탁 동의입니다/)).not.toBeNull();
+    expect(resumed).toHaveLength(0);
+    await user.click(dialog.getByRole("button", { name: "다시 열기" }));
+    expect(await screen.findByText("공동 대표 권한을 다시 열었습니다.")).not.toBeNull();
+    expect(resumed).toHaveLength(1);
+  });
+
+  it("확인창을 연 사이 설정이 바뀌면 다시 열지 않는다", async () => {
+    const { queryClient, resumed, press } = await pressResume([SUSPENDED_ROW]);
+    await press();
+    await screen.findByRole("dialog", { name: "공동 대표 권한 다시 열기" });
+    setMockOfficeExtra({
+      coOwners: { enabled: true, myPermissions: [], items: [{ ...SUSPENDED_ROW, version: 4 }] },
+    });
+    await act(() => queryClient.invalidateQueries({ queryKey: coOwnersKey }));
+    expect(await screen.findByText(/설정이 바뀌어 권한을 다시 열지 않았습니다/)).not.toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(resumed).toHaveLength(0);
+  });
+
+  it("그 사이 해제됐으면 다시 열지 않고 알린다", async () => {
+    const { resumed, press } = await pressResume([]);
+    await press();
+    expect(await screen.findByText(/이미 해제된 공동 대표입니다/)).not.toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(resumed).toHaveLength(0);
+  });
+
+  it("지금 설정을 읽지 못하면 다시 열지 않는다", async () => {
+    const { resumed, press } = await pressResume([SUSPENDED_ROW]);
+    server.use(http.get("/api/offices/current/co-owners", () => mockErrors.server()));
+    await press();
+    expect(await screen.findByText(/지금 설정을 확인하지 못해/)).not.toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(resumed).toHaveLength(0);
   });
 });
 

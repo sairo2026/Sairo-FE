@@ -270,6 +270,12 @@ function CoOwnerDialog({
           법에 따른 대표나 대표 등록을 뜻하지 않습니다. 결제, 해지, 사무소 종료, 대표 이전은 지금
           대표만 할 수 있습니다. 저장할 때 본인 확인을 한 번 더 할 수 있습니다.
         </MutedNote>
+        {isAlreadyOwner ? (
+          <FormAlert>
+            고른 직원은 이미 공동 대표로 지정돼 있습니다. 권한을 바꾸려면 이 창을 닫고 목록에서
+            [권한 변경]을 눌러 주세요.
+          </FormAlert>
+        ) : null}
         {error ? <FormAlert>{error}</FormAlert> : null}
       </div>
     </Modal>
@@ -310,6 +316,7 @@ export function CoOwnersCard({ isReadOnly }: { isReadOnly: boolean }) {
   const [changing, setChanging] = useState<AccessChange | null>(null);
   const [notice, setNotice] = useState<string>();
   const [error, setError] = useState<string>();
+  const [checkingId, setCheckingId] = useState<number | null>(null);
   const change = useMutation({
     retry: false,
     mutationFn: async ({ owner, action }: AccessChange) => {
@@ -326,6 +333,35 @@ export function CoOwnersCard({ isReadOnly }: { isReadOnly: boolean }) {
   });
   const data = query.data;
   if (!data?.canManage) return null;
+
+  const shown = changing?.action === "resume" && !change.isPending ? changing.owner : null;
+  if (
+    shown &&
+    data.items.find((item) => item.membershipId === shown.membershipId)?.version !== shown.version
+  ) {
+    // 다시 열기는 버전을 보내지 않으므로, 확인창에 보인 권한과 달라졌으면 그대로 열지 않는다.
+    setChanging(null);
+    setError(
+      "다른 곳에서 설정이 바뀌어 권한을 다시 열지 않았습니다. 목록에서 지금 설정을 확인해 주세요.",
+    );
+  }
+
+  /** 다시 열면 맡겼던 권한이 바로 살아나므로 지금 설정을 새로 읽어 보여준 뒤에 확인받는다. */
+  async function openResume({ membershipId }: CoOwner) {
+    setCheckingId(membershipId);
+    const latest = await query.refetch();
+    setCheckingId(null);
+    const owner = latest.data?.items.find((item) => item.membershipId === membershipId);
+    if (latest.isError) {
+      setError(
+        "지금 설정을 확인하지 못해 권한을 다시 열지 않았습니다. 잠시 후 다시 시도해 주세요.",
+      );
+    } else if (!owner) {
+      setError("이미 해제된 공동 대표입니다. 다시 맡기려면 공동 대표로 새로 지정해 주세요.");
+    } else if (!isSuspendedOwner(owner)) {
+      setNotice("이미 권한이 다시 열려 있습니다.");
+    } else setChanging({ owner, action: "resume" });
+  }
 
   function open(next: () => void) {
     setNotice(undefined);
@@ -369,6 +405,7 @@ export function CoOwnersCard({ isReadOnly }: { isReadOnly: boolean }) {
                       <Button
                         variant="outlined"
                         size="sm"
+                        disabled={checkingId !== null}
                         aria-label={`${owner.displayName} 권한 변경`}
                         onClick={() => open(() => setEditing(owner))}
                       >
@@ -377,10 +414,14 @@ export function CoOwnersCard({ isReadOnly }: { isReadOnly: boolean }) {
                       <Button
                         variant="ghost"
                         size="sm"
+                        isLoading={checkingId === owner.membershipId}
+                        disabled={checkingId !== null}
                         aria-label={`${owner.displayName} ${isSuspended ? "권한 다시 열기" : "권한 정지"}`}
                         onClick={() =>
                           open(() =>
-                            setChanging({ owner, action: isSuspended ? "resume" : "suspend" }),
+                            isSuspended
+                              ? void openResume(owner)
+                              : setChanging({ owner, action: "suspend" }),
                           )
                         }
                       >
@@ -389,6 +430,7 @@ export function CoOwnersCard({ isReadOnly }: { isReadOnly: boolean }) {
                       <Button
                         variant="ghost"
                         size="sm"
+                        disabled={checkingId !== null}
                         aria-label={`${owner.displayName} 공동 대표 해제`}
                         onClick={() => open(() => setChanging({ owner, action: "remove" }))}
                       >
@@ -406,6 +448,7 @@ export function CoOwnersCard({ isReadOnly }: { isReadOnly: boolean }) {
             variant="outlined"
             size="sm"
             className="self-start"
+            disabled={checkingId !== null}
             onClick={() => open(() => setEditing("new"))}
           >
             공동 대표 지정
@@ -429,7 +472,11 @@ export function CoOwnersCard({ isReadOnly }: { isReadOnly: boolean }) {
         <ConfirmDialog
           isOpen
           title={CHANGE_COPY[changing.action].title}
-          message={`${changing.owner.displayName}님에게 ${CHANGE_COPY[changing.action].message}`}
+          message={`${changing.owner.displayName}님에게 ${CHANGE_COPY[changing.action].message}${
+            changing.action === "resume"
+              ? ` 다시 열리는 권한은 ${permissionText(changing.owner.permissions)}입니다.`
+              : ""
+          }`}
           confirmLabel={CHANGE_COPY[changing.action].confirm}
           isPending={change.isPending}
           onConfirm={() => change.mutate(changing)}
