@@ -101,3 +101,11 @@ export async function useMockWorkFeatures(
     features === null ? "none" : features.join(","),
   ] as const);
 }
+
+/** 업무 범위를 좁힌 사무소의 중개사로 본다. 302번 고객을 보기만(view) 또는 수정까지(edit) 공유받은 상태다. */
+export async function useMockRecordScope(page: Page, share: "view" | "edit"): Promise<void> {
+  await page.addInitScript(
+    (value) => window.localStorage.setItem("sairo-mock-record-scope", value),
+    share,
+  );
+}

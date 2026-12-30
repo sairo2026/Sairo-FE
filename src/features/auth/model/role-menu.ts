@@ -201,6 +201,19 @@ export function getOfficeMenu(role: OfficeRole, canOpen?: CanOpen, canImport = f
   return items;
 }
 
+/** 업무 범위를 좁힌 사무소의 직원에게 서버가 막는 메뉴. */
+const NARROWED_BLOCKED_TABS: readonly string[] = ["import", "exports", "settlements"];
+
+/** 업무 범위를 좁힌 사무소의 직원에게는 쓸 수 없는 탭과, 그래서 탭이 하나도 남지 않는 메뉴를 숨긴다. */
+export function hideNarrowedMenu(items: MenuItem[]): MenuItem[] {
+  return items.flatMap((item) => {
+    if (!item.tabs) return [item];
+    const tabs = item.tabs.filter((tab) => !NARROWED_BLOCKED_TABS.includes(tab.key));
+    const first = tabs[0];
+    return first ? [{ ...item, href: first.href, tabs }] : [];
+  });
+}
+
 export type ActiveMenu = { sectionKey: string; tabKey: string | null };
 
 /**

@@ -10,6 +10,7 @@ import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
 import { useUnsavedChangesGuard } from "@/shared/hooks/use-unsaved-changes-guard";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
+import { RecordEditGate } from "@/shared/components/feedback/record-permission";
 import { PageSkeleton } from "@/shared/components/feedback/skeleton";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
@@ -22,7 +23,10 @@ import { RadioGroup, SelectField } from "@/shared/components/ui/select-field";
 import { TextField } from "@/shared/components/ui/text-field";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { useRecordPermission } from "@/shared/session/record-permission";
+import { useRecordScope } from "@/shared/session/record-scope";
 import { subscribeSessionChanges } from "@/shared/session/session-broadcast";
+import { OVERLAP_NOTICE, describeScopeDenied } from "@/shared/lib/record-scope-copy";
 import { normalizeContactNumber } from "@/shared/lib/format";
 import { createCustomer, updateCustomer } from "../api/customer.api";
 import { customerKeys, useCustomerDetail } from "../hooks/customer-queries";
@@ -134,13 +138,18 @@ const HINT_LIST_LIMIT = 5;
  * 이름과 연락처를 입력하는 중에 보이는 같은 고객 안내. 이름과 연락처가 모두 같은 고객만 찾으므로 없다는 것은 보여 주지 않는다
  * (조금이라도 다르면 찾지 못한다). 연락처는 방금 입력한 값이라 다시 보이지 않고, 자동으로 합치지 않는다.
  */
-function DuplicateHint({ items }: { items: DuplicateItem[] }) {
+function DuplicateHint({ items, isOverlapped }: { items: DuplicateItem[]; isOverlapped: boolean }) {
   const shown = items.slice(0, HINT_LIST_LIMIT);
   return (
     <>
       <p role="status" className="sr-only">
         {items.length > 0 ? `같은 이름·연락처의 고객이 ${items.length}명 있습니다.` : ""}
       </p>
+      {isOverlapped ? (
+        <div className="lg:col-span-2">
+          <FormNotice>{OVERLAP_NOTICE}</FormNotice>
+        </div>
+      ) : null}
       {items.length > 0 ? (
         <div className="flex flex-col gap-3 rounded-card-flat bg-surface px-5 py-4 lg:col-span-2">
           <p className="text-body font-semibold text-ink">같은 이름·연락처의 고객이 있습니다</p>
@@ -179,12 +188,14 @@ function DuplicateHint({ items }: { items: DuplicateItem[] }) {
 
 function DuplicateDialog({
   items,
+  isOverlapped,
   isPending,
   onUseExisting,
   onCreateNew,
   onClose,
 }: {
   items: DuplicateItem[];
+  isOverlapped: boolean;
   isPending: boolean;
   onUseExisting: (customerId: number) => void;
   onCreateNew: () => void;
@@ -194,7 +205,9 @@ function DuplicateDialog({
     <Modal
       size="notice"
       isOpen
-      title="같은 이름과 연락처의 고객이 있습니다"
+      title={
+        items.length > 0 ? "같은 이름과 연락처의 고객이 있습니다" : "다른 담당자의 기록과 겹칩니다"
+      }
       onClose={onClose}
       footer={
         <>
@@ -208,7 +221,10 @@ function DuplicateDialog({
       }
     >
       <div className="flex flex-col gap-3">
-        <p>자동으로 합치지 않습니다. 기존 고객을 쓰거나 별도 고객으로 새로 등록해 주세요.</p>
+        {isOverlapped ? <p>{OVERLAP_NOTICE}</p> : null}
+        {items.length > 0 ? (
+          <p>자동으로 합치지 않습니다. 기존 고객을 쓰거나 별도 고객으로 새로 등록해 주세요.</p>
+        ) : null}
         <ul className="flex flex-col gap-3">
           {items.map((item) => (
             <li
@@ -248,6 +264,7 @@ function CustomerFormFields(props: FormProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { isReadOnly } = useOfficeAccess();
+  const { isNarrowed } = useRecordScope();
   const detail = props.mode === "edit" ? props.detail : null;
   const isEdit = detail !== null;
   const live = useCustomerDetail(detail?.customerId ?? 0);
@@ -260,8 +277,14 @@ function CustomerFormFields(props: FormProps) {
   const [errors, setErrors] = useState<CustomerFormErrors>({});
   const [formError, setFormError] = useState<string>();
   const [isConflict, setIsConflict] = useState(false);
+  const permission = useRecordPermission(
+    "CUSTOMER",
+    detail?.customerId ?? null,
+    detail?.managingMembershipId,
+  );
   const [duplicates, setDuplicates] = useState<{
     items: DuplicateItem[];
+    isOverlapped: boolean;
     values: CustomerFormValues;
   } | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -336,7 +359,8 @@ function CustomerFormFields(props: FormProps) {
         setErrors((existing) => ({ ...existing, ...mapped }));
       }
       setFormError(
-        describeCustomerError(caught, "고객을 저장하지 못했습니다. 다시 시도해 주세요."),
+        (isEdit ? describeScopeDenied(caught, isNarrowed) : undefined) ??
+          describeCustomerError(caught, "고객을 저장하지 못했습니다. 다시 시도해 주세요."),
       );
     },
   });
@@ -372,8 +396,9 @@ function CustomerFormFields(props: FormProps) {
           // 같은 이름·연락처를 입력 중에 방금 확인했다면 그 결과를 쓰고, 아니면 지금 확인한다.
           const result = await duplicateHint.lookupForSubmit(name, phone, controller.signal);
           if (controller.signal.aborted) return;
-          if (result.items.length > 0) {
-            setDuplicates({ items: result.items, values: submittedValues });
+          const isOverlapped = result.otherManagerOverlap === true;
+          if (result.items.length > 0 || isOverlapped) {
+            setDuplicates({ items: result.items, isOverlapped, values: submittedValues });
             return;
           }
         } catch (caught) {
@@ -456,6 +481,7 @@ function CustomerFormFields(props: FormProps) {
               }))}
               onValueChange={(value) => setField("managingMembershipId", value)}
               error={errors.managingMembershipId}
+              disabled={!permission.canManage}
             />
             <TextField
               label={nameLabel}
@@ -475,7 +501,7 @@ function CustomerFormFields(props: FormProps) {
               onValueChange={(value) => setField("phone", value)}
               error={errors.phone}
             />
-            <DuplicateHint items={duplicateHint.items} />
+            <DuplicateHint items={duplicateHint.items} isOverlapped={duplicateHint.isOverlapped} />
             <TextField
               label="이메일 주소"
               placeholder="고객의 이메일 주소를 입력해 주세요."
@@ -576,6 +602,7 @@ function CustomerFormFields(props: FormProps) {
         {duplicates ? (
           <DuplicateDialog
             items={duplicates.items}
+            isOverlapped={duplicates.isOverlapped}
             isPending={isSubmitting}
             onUseExisting={(customerId) => router.push(`/customers/${customerId}`)}
             onCreateNew={() => {
@@ -595,6 +622,11 @@ export function CustomerCreateScreen() {
 
 export function CustomerEditScreen({ customerId }: { customerId: number }) {
   const query = useCustomerDetail(customerId);
+  const permission = useRecordPermission(
+    "CUSTOMER",
+    query.data ? customerId : null,
+    query.data?.managingMembershipId,
+  );
   const [resetKey, setResetKey] = useState(0);
   const queryClient = useQueryClient();
   return (
@@ -620,15 +652,17 @@ export function CustomerEditScreen({ customerId }: { customerId: number }) {
             </Link>
           </FormAlert>
         ) : (
-          <CustomerForm
-            key={`${customerId}-${resetKey}`}
-            mode="edit"
-            detail={detail}
-            onReload={() => {
-              void queryClient.invalidateQueries({ queryKey: customerKeys.detail(customerId) });
-              setResetKey((value) => value + 1);
-            }}
-          />
+          <RecordEditGate permission={permission} backHref={`/customers/${customerId}`}>
+            <CustomerForm
+              key={`${customerId}-${resetKey}`}
+              mode="edit"
+              detail={detail}
+              onReload={() => {
+                void queryClient.invalidateQueries({ queryKey: customerKeys.detail(customerId) });
+                setResetKey((value) => value + 1);
+              }}
+            />
+          </RecordEditGate>
         )
       }
     </QueryGate>

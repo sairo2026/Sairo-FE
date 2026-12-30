@@ -29,6 +29,7 @@ import { Toggle } from "@/shared/components/ui/select-field";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { subscribeTabPrincipalEpoch } from "@/shared/session/session-principal";
+import { useRecordScope } from "@/shared/session/record-scope";
 import type { PropertyListResponse } from "@/lib/api/contracts/property.schema";
 import { useExactCountJob } from "@/shared/hooks/use-exact-count-job";
 import { useSliceNavigation } from "@/shared/hooks/use-slice-navigation";
@@ -465,6 +466,7 @@ function PropertyListBody({
   }, [queryData, query.isError, query.error, query.isPlaceholderData, observe]);
   // 검색·필터 결과는 1만 건까지만 세어 목록과 함께 보여주고, 정확한 건수는 사용자가 요청할 때만 센다.
   const boundedCount = usePropertyCount(countCriteria, true, SEARCH_COUNT_LIMIT);
+  const { isNarrowed } = useRecordScope();
   const exactCount = useExactCountJob({
     kind: "properties",
     criteria: countCriteria,
@@ -912,6 +914,11 @@ function PropertyListBody({
         onDismiss={slice.dismissNotice}
         approximate={sliceApproximate(slice.nav)}
       />
+      {isNarrowed && canSelect ? (
+        <p className="text-caption text-ink-2">
+          공유받은 매물은 보관하거나 활성 등록할 수 없습니다. 담당하는 매물만 선택해 주세요.
+        </p>
+      ) : null}
       <DataTable
         caption="매물 목록"
         columns={columns}
@@ -926,6 +933,7 @@ function PropertyListBody({
               bounded={boundedCount}
               job={exactCount}
               unit="건"
+              exactAvailable={!isNarrowed}
               totalHidden={slice.nav.label.kind === "end"}
             />
           ) : null

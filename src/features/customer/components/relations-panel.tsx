@@ -1,10 +1,10 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import Link from "next/link";
 import { useState } from "react";
 import type { CustomerDetail } from "../api/wire";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
+import { RecordNameLink } from "@/shared/components/feedback/record-permission";
 import { Badge } from "@/shared/components/ui/badge";
 import type { BadgeTone } from "@/shared/components/ui/badge";
 import {
@@ -18,6 +18,7 @@ import type { EntityChoice } from "@/shared/components/ui/entity-combobox";
 import { SelectField } from "@/shared/components/ui/select-field";
 import { TextField } from "@/shared/components/ui/text-field";
 import { formatSeoulDate } from "@/shared/lib/format";
+import { isHiddenRecordName } from "@/shared/lib/hidden-record";
 import {
   createOwnerOccupant,
   createPropertyInterest,
@@ -116,12 +117,10 @@ function RelationRow({
           <Badge tone={ROLE_TONE[relation.role]} className="h-8 min-w-[56px] px-3 text-caption">
             {RELATION_ROLE_LABEL[relation.role]}
           </Badge>
-          <Link
+          <RecordNameLink
+            name={relation.propertyName}
             href={`/properties/${relation.propertyId}`}
-            className="font-semibold text-primary hover:underline"
-          >
-            {relation.propertyName}
-          </Link>
+          />
           <span className="text-caption text-ink-2">
             {formatSeoulDate(relation.startDate)} ~{" "}
             {relation.endDate ? formatSeoulDate(relation.endDate) : "현재"}
@@ -292,7 +291,11 @@ export function RelationsPanel({
               key={`${relation.role}-${relation.linkId ?? relation.interestId}-${relation.endDate ?? ""}-${relation.note ?? ""}`}
               customer={customer}
               relation={relation}
-              isEditable={canEdit}
+              // 소유·점유 관계는 매물의 기록이라 볼 수 없는 매물이면 고칠 수 없다.
+              isEditable={
+                canEdit &&
+                (relation.role === "INTEREST" || !isHiddenRecordName(relation.propertyName))
+              }
               onChanged={setNotice}
             />
           ))}

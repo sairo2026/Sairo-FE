@@ -20,11 +20,12 @@ import { describeGrace } from "../model/access-notice";
 import { landingPathFor } from "../model/landing";
 import { consumeReturnPath } from "../model/return-path";
 import { decideAccess, isOfficeRole, isStaffImportPath } from "../model/access-policy";
-import { getOfficeMenu, resolveActiveMenu } from "../model/role-menu";
+import { getOfficeMenu, hideNarrowedMenu, resolveActiveMenu } from "../model/role-menu";
 import { LinkTabs } from "@/shared/components/ui/link-tabs";
 import { RoleChangeNoticeHost } from "@/shared/legal-notices/role-change-notice-dialog";
 import { OfficeHeaderActions } from "./office-header-actions";
 import { OfficeAccessProvider, useOfficeAccess } from "@/shared/session/office-access-context";
+import { useRecordScope } from "@/shared/session/record-scope";
 import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
 
 /** 접근 상태 판정 결과대로 화면을 보여주거나 안내 화면으로 보낸다. */
@@ -247,13 +248,15 @@ function OptionalShellFrame({ children, activeKey }: { children: ReactNode; acti
 function OfficeShellFrame({ children, activeKey }: { children: ReactNode; activeKey?: string }) {
   const { context, role, isReadOnly, canImport } = useOfficeAccess();
   const pathname = usePathname();
-  const menu = role
+  const { isNarrowed } = useRecordScope();
+  const roleMenu = role
     ? getOfficeMenu(
         role,
         (href) => decideAccess(context, href, canImport).kind === "allow",
         canImport,
       )
     : undefined;
+  const menu = roleMenu && isNarrowed ? hideNarrowedMenu(roleMenu) : roleMenu;
   const active = resolveActiveMenu(pathname, activeKey);
   const activeSection = menu?.find((item) => item.key === active?.sectionKey);
   const tabs = activeSection?.tabs ?? [];

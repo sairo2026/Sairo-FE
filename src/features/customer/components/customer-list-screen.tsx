@@ -23,6 +23,7 @@ import { Checkbox, SelectField, Toggle } from "@/shared/components/ui/select-fie
 import { formatSeoulDate } from "@/shared/lib/format";
 import { useLaunchAvailability } from "@/shared/components/feedback/launch-availability";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { useRecordScope } from "@/shared/session/record-scope";
 import { useExactCountJob } from "@/shared/hooks/use-exact-count-job";
 import { useSliceNavigation } from "@/shared/hooks/use-slice-navigation";
 import {
@@ -143,6 +144,7 @@ export function CustomerListScreen({
 
   // 검색·필터 결과는 1만 명까지만 세어 목록과 함께 보여주고, 정확한 건수는 사용자가 요청할 때만 센다.
   const boundedCount = useCustomerCount(filters, true, SEARCH_COUNT_LIMIT);
+  const { isNarrowed } = useRecordScope();
   const exactCount = useExactCountJob({
     kind: "customers",
     criteria: filters,
@@ -352,6 +354,7 @@ export function CustomerListScreen({
               bounded={boundedCount}
               job={exactCount}
               unit="명"
+              exactAvailable={!isNarrowed}
               totalHidden={slice.nav.label.kind === "end"}
             />
           ) : null

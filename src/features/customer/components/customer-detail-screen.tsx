@@ -11,6 +11,7 @@ import type { CustomerDetail } from "../api/wire";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { DetailList, MutedNote } from "@/shared/components/feedback/page-parts";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
+import { RecordPermissionNotice } from "@/shared/components/feedback/record-permission";
 import { Badge } from "@/shared/components/ui/badge";
 import { Breadcrumb } from "@/shared/components/ui/breadcrumb";
 import { Button } from "@/shared/components/ui/button";
@@ -22,6 +23,7 @@ import { formatSeoulDate } from "@/shared/lib/format";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { useWorkFeature } from "@/shared/session/work-features";
+import { useRecordPermission } from "@/shared/session/record-permission";
 import { CONTRACT_STATUS_LABEL } from "@/features/contract/model/labels";
 import { CoordinationStatusBadge } from "@/features/visit/components/coordination-status-badge";
 import { coordinationListPath } from "@/features/visit/model/visit-routes";
@@ -320,7 +322,12 @@ function DetailBody({ customer }: { customer: CustomerDetail }) {
   const [error, setError] = useState<string>();
   const isArchived = Boolean(customer.deletedAt) || customer.status === "ARCHIVED";
   const intake = useCustomerIntake();
-  const canEdit = intake.allowed && !isReadOnly && !isArchived;
+  const permission = useRecordPermission(
+    "CUSTOMER",
+    customer.customerId,
+    customer.managingMembershipId,
+  );
+  const canEdit = intake.allowed && !isReadOnly && !isArchived && permission.canEdit;
   function openConsultations() {
     setTab("consultations");
     // 누른 버튼이 이력과 함께 사라지므로 포커스를 열린 탭에 둔다.
@@ -366,13 +373,15 @@ function DetailBody({ customer }: { customer: CustomerDetail }) {
             목록
           </Link>
           {isArchived ? (
-            <Button
-              isLoading={restoreMutation.isPending}
-              disabled={isReadOnly}
-              onClick={() => restoreMutation.mutate()}
-            >
-              복원
-            </Button>
+            permission.canManage ? (
+              <Button
+                isLoading={restoreMutation.isPending}
+                disabled={isReadOnly}
+                onClick={() => restoreMutation.mutate()}
+              >
+                복원
+              </Button>
+            ) : null
           ) : (
             <>
               <Link
@@ -389,21 +398,28 @@ function DetailBody({ customer }: { customer: CustomerDetail }) {
                   수정
                 </Link>
               ) : null}
-              <Button variant="ghost" disabled={isReadOnly} onClick={() => setIsRemoveOpen(true)}>
-                {customer.deletable ? "오입력 삭제" : "보관"}
-              </Button>
+              {permission.canManage ? (
+                <Button variant="ghost" disabled={isReadOnly} onClick={() => setIsRemoveOpen(true)}>
+                  {customer.deletable ? "오입력 삭제" : "보관"}
+                </Button>
+              ) : null}
             </>
           )}
         </div>
       </header>
       {intake.notice && !isArchived ? <FormNotice>{intake.notice}</FormNotice> : null}
+      <RecordPermissionNotice permission={permission} />
       {notice ? <FormNotice>{notice}</FormNotice> : null}
       {error ? <FormAlert>{error}</FormAlert> : null}
       {isArchived ? (
         <FormNotice>보관된 고객입니다. 수정하려면 먼저 복원해 주세요.</FormNotice>
       ) : null}
       {!isArchived ? (
-        <WorkShares targetType="CUSTOMER" targetId={customer.customerId} disabled={!canEdit} />
+        <WorkShares
+          targetType="CUSTOMER"
+          targetId={customer.customerId}
+          disabled={!canEdit || !permission.canManage}
+        />
       ) : null}
       <Card>
         <Tabs

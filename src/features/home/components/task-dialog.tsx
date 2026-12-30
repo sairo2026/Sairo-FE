@@ -8,6 +8,7 @@ import type { TaskListResponse } from "@/lib/api/contracts/work.schema";
 import { CustomerCombobox } from "@/features/customer/components/customer-combobox";
 import { PropertyCombobox } from "@/features/property/components/property-combobox";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
+import { RecordPermissionNotice } from "@/shared/components/feedback/record-permission";
 import { Button } from "@/shared/components/ui/button";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
 import type { EntityChoice } from "@/shared/components/ui/entity-combobox";
@@ -16,7 +17,9 @@ import { MemberSelectField } from "@/shared/components/ui/member-select-field";
 import { TextField } from "@/shared/components/ui/text-field";
 import { useInlineAlertDialog } from "@/shared/hooks/use-inline-alert-dialog";
 import { fieldErrorMap, isApiCode } from "@/shared/lib/api-messages";
+import { isHiddenRecordName, withoutHiddenLinks } from "@/shared/lib/hidden-record";
 import { isFreshQuery } from "@/shared/lib/query-fresh";
+import { describeScopeDenied } from "@/shared/lib/record-scope-copy";
 import {
   blockHeldKeyRepeat,
   describeWriteOutcomeUnknown,
@@ -24,6 +27,8 @@ import {
 } from "@/shared/lib/write-outcome";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { useRecordPermission } from "@/shared/session/record-permission";
+import { useRecordScope } from "@/shared/session/record-scope";
 import { listTasks, createTask, deleteTask, updateTask } from "../api/home.api";
 import { homeKeys, useMyMembership } from "../hooks/home-queries";
 import { TASK_SOURCE_LABEL, TASK_STATUS_LABEL, isAutoTask } from "../model/labels";
@@ -96,6 +101,14 @@ export type TaskDialogProps = {
   onReassigned?: (change: TaskReassignment) => void;
 };
 
+function HiddenLinkHint() {
+  return (
+    <p className="text-caption text-ink-2">
+      볼 수 없는 기록이라 바꿀 수 없습니다. 저장해도 지금 연결은 그대로 유지됩니다.
+    </p>
+  );
+}
+
 export function TaskDialog(props: TaskDialogProps) {
   if (!props.isOpen) return null;
   return <TaskDialogBody key={props.task?.taskId ?? "new"} {...props} />;
@@ -111,6 +124,14 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
   const members = useAssignableMembers();
   const me = useMyMembership();
   const isEdit = task !== null;
+  const { isNarrowed } = useRecordScope();
+  const permission = useRecordPermission(
+    "TASK",
+    task?.taskId ?? null,
+    task?.assigneeMembershipId ?? null,
+  );
+  const isCustomerHidden = isHiddenRecordName(task?.relatedCustomerName);
+  const isPropertyHidden = isHiddenRecordName(task?.relatedPropertyName);
   const auto = task ? isAutoTask(task.sourceType) : false;
   const [values, setValues] = useState<TaskFormValues>(() =>
     task ? fromTask(task) : emptyTaskForm("", seoulToday()),
@@ -184,7 +205,10 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
 
   function onFail(error: unknown, fallback: string) {
     setErrors((current) => ({ ...current, ...fieldErrorMap(error) }));
-    setFormError(describeWorkError(error, fallback));
+    setFormError(
+      (task ? describeScopeDenied(error, isNarrowed) : undefined) ??
+        describeWorkError(error, fallback),
+    );
     if (isApiCode(error, "VERSION_CONFLICT")) {
       // 이 창이 쥔 version은 낡았다. 그대로 다시 저장하면 같은 거절이 반복되므로 최신 내용을 확인하게 한다.
       setIsConflict(true);
@@ -232,7 +256,7 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
     mutationFn: async ({ request }: SaveInput) => {
       if (!task) return createTask(request);
       if (auto) return updateTask(task.taskId, task.version, { memo: request.memo });
-      return updateTask(task.taskId, task.version, request);
+      return updateTask(task.taskId, task.version, withoutHiddenLinks(request, task));
     },
     onSuccess: async (_result, { notify }) => {
       if (notify) onReassigned?.(notify);
@@ -279,7 +303,9 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
   });
 
   function submit() {
-    if (isConflict || isCreateUnconfirmed || saving.current || isReadOnly) return;
+    if (isConflict || isCreateUnconfirmed || saving.current || isReadOnly || !permission.canEdit) {
+      return;
+    }
     const next = validateTaskForm({ ...values, assigneeMembershipId: assignee });
     if (auto) {
       delete next.title;
@@ -361,12 +387,12 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
       onClose={busy ? () => undefined : onClose}
       footer={
         <>
-          {task && !auto ? (
+          {task && !auto && permission.canManage ? (
             <Button variant="ghost" onClick={() => setConfirmDelete(true)} disabled={locked}>
               삭제
             </Button>
           ) : null}
-          {task ? (
+          {task && permission.canEdit ? (
             <Button
               variant="outlined"
               onClick={() => toggle.mutate()}
@@ -379,21 +405,28 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
           <Button variant="cancel" onClick={onClose} disabled={busy}>
             취소
           </Button>
-          <Button
-            onClick={submit}
-            onKeyDown={blockHeldKeyRepeat}
-            isLoading={save.isPending}
-            disabled={locked}
-          >
-            {isEdit ? "저장" : "업무 생성"}
-          </Button>
+          {permission.canEdit ? (
+            <Button
+              onClick={submit}
+              onKeyDown={blockHeldKeyRepeat}
+              isLoading={save.isPending}
+              disabled={locked}
+            >
+              {isEdit ? "저장" : "업무 생성"}
+            </Button>
+          ) : null}
         </>
       }
     >
       <div className="flex flex-col gap-8">
         {task && !auto && task.status === "TODO" ? (
-          <WorkShares targetType="TASK" targetId={task.taskId} disabled={locked} />
+          <WorkShares
+            targetType="TASK"
+            targetId={task.taskId}
+            disabled={locked || !permission.canManage}
+          />
         ) : null}
+        <RecordPermissionNotice permission={permission} />
         {formError ? <FormAlert>{formError}</FormAlert> : null}
         {isCreateUnconfirmed ? (
           <WriteReview
@@ -465,7 +498,7 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
               layout="block"
               onValueChange={(v) => choose("assigneeMembershipId", v, memberOptions)}
               error={errors.assigneeMembershipId}
-              disabled={auto || isDeputy}
+              disabled={auto || isDeputy || !permission.canManage}
             />
             {membersFailed ? (
               <p role="status" className="text-caption text-ink-2">
@@ -498,35 +531,41 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
             disabled={auto}
           />
           {isDeputy ? null : (
-            <CustomerCombobox
-              label="관련 고객(선택)"
-              value={customerValue}
-              onSelect={(item) =>
-                choose("relatedCustomerId", String(item.customerId), [
-                  { value: String(item.customerId), label: item.name },
-                ])
-              }
-              onClear={() => set("relatedCustomerId", "")}
-              emptyGuide="관련 고객 없이 저장할 수 있습니다. 새 고객은 고객 관리에서 먼저 등록해 주세요."
-              disabled={auto}
-            />
+            <div className="flex min-w-0 flex-col gap-2">
+              <CustomerCombobox
+                label="관련 고객(선택)"
+                value={customerValue}
+                onSelect={(item) =>
+                  choose("relatedCustomerId", String(item.customerId), [
+                    { value: String(item.customerId), label: item.name },
+                  ])
+                }
+                onClear={() => set("relatedCustomerId", "")}
+                emptyGuide="관련 고객 없이 저장할 수 있습니다. 새 고객은 고객 관리에서 먼저 등록해 주세요."
+                disabled={auto || isCustomerHidden}
+              />
+              {isCustomerHidden ? <HiddenLinkHint /> : null}
+            </div>
           )}
         </div>
         {isDeputy ? (
           <FormNotice>이 계정은 본인 업무만 만들고 고칠 수 있습니다.</FormNotice>
         ) : (
-          <PropertyCombobox
-            label="관련 매물(선택)"
-            value={propertyValue}
-            onSelect={(item) =>
-              choose("relatedPropertyId", String(item.propertyId), [
-                { value: String(item.propertyId), label: item.name },
-              ])
-            }
-            onClear={() => set("relatedPropertyId", "")}
-            emptyGuide="관련 매물 없이 저장할 수 있습니다. 새 매물은 매물 관리에서 먼저 등록해 주세요."
-            disabled={auto}
-          />
+          <div className="flex min-w-0 flex-col gap-2">
+            <PropertyCombobox
+              label="관련 매물(선택)"
+              value={propertyValue}
+              onSelect={(item) =>
+                choose("relatedPropertyId", String(item.propertyId), [
+                  { value: String(item.propertyId), label: item.name },
+                ])
+              }
+              onClear={() => set("relatedPropertyId", "")}
+              emptyGuide="관련 매물 없이 저장할 수 있습니다. 새 매물은 매물 관리에서 먼저 등록해 주세요."
+              disabled={auto || isPropertyHidden}
+            />
+            {isPropertyHidden ? <HiddenLinkHint /> : null}
+          </div>
         )}
         <TextField
           label="메모(선택)"
