@@ -8,6 +8,7 @@ import { MOCK_ACTIVE_CONTEXT, resetMockAuthState, setMockAuthContext } from "@/m
 import {
   addMockSession,
   addMockSessionFile,
+  MOCK_FILLED_SHEETS,
   addMockUpload,
   enableMockImportSessions,
   importSessionState,
@@ -801,6 +802,69 @@ describe("큰 파일", () => {
     await press(user, "고객.csv 올리기 취소");
     await waitFor(() => expect(screen.queryByText(/조각 중 1개를 받았습니다/)).toBeNull());
     expect(importSessionState.uploads[0]?.status).toBe("CANCELLED");
+  });
+
+  /** 서버가 시트를 고르라고 한 상태를 화면으로 돌아와 다시 읽고, 고를 수 있을 때까지 기다린다. */
+  async function sheetSelect() {
+    await waitFor(() => {
+      window.dispatchEvent(new Event("visibilitychange"));
+      expect(screen.getByLabelText("가져올 시트").hasAttribute("disabled")).toBe(false);
+    });
+    return screen.getByLabelText<HTMLSelectElement>("가져올 시트");
+  }
+
+  it("자료가 든 시트가 여럿이면 고른 시트만 받은 조각으로 이어서 나눈다", async () => {
+    addMockSession();
+    const parts = vi.fn();
+    const bodies: string[] = [];
+    server.use(
+      http.put("/api/import-uploads/:uploadId/parts/:index", () => void parts()),
+      http.post("/api/import-uploads/:uploadId/complete", async ({ request }) => {
+        bodies.push(await request.clone().text());
+      }),
+    );
+    importSessionState.splitReads = 0;
+    const user = userEvent.setup();
+    open();
+    await pick(user, [new File([new Uint8Array(4_000_001)], "여러시트.xlsx")]);
+    await press(user, "올리기");
+    const sheet = await sheetSelect();
+    // 어느 시트인지 짐작해 미리 고르지 않는다.
+    expect(sheet.value).toBe("");
+    expect(screen.getByText("시트 선택 필요")).not.toBeNull();
+    expect(
+      screen.getByRole("button", { name: "고른 시트로 이어서 나누기" }).hasAttribute("disabled"),
+    ).toBe(true);
+    expect(screen.queryByRole("button", { name: "이어서 나누기" })).toBeNull();
+    const sent = parts.mock.calls.length;
+    await user.selectOptions(sheet, "고객");
+    await press(user, "고른 시트로 이어서 나누기");
+    expect(await screen.findByText(/파일 2개로 나누어 묶음에 넣었습니다/)).not.toBeNull();
+    expect(screen.getByText(/고객 시트$/)).not.toBeNull();
+    expect(bodies).toEqual(["", JSON.stringify({ sheetName: "고객" })]);
+    expect(parts).toHaveBeenCalledTimes(sent);
+    expect(importSessionState.uploads).toHaveLength(1);
+  });
+
+  it("시트를 고르다 닫았다 다시 열어도 이어서 고를 수 있고, 시트 이름은 받은 그대로 보낸다", async () => {
+    const session = addMockSession();
+    addMockUpload({
+      sessionId: session.sessionId,
+      fileName: "여러시트.xlsx",
+      status: "FAILED",
+      failureCode: "SHEET_REQUIRED",
+      retryable: true,
+      receivedParts: [0, 1, 2],
+      filledSheets: MOCK_FILLED_SHEETS,
+      sheetNames: MOCK_FILLED_SHEETS,
+    });
+    const user = userEvent.setup();
+    open();
+    const last = MOCK_FILLED_SHEETS[1] ?? "";
+    await user.selectOptions(await sheetSelect(), last);
+    await press(user, "고른 시트로 이어서 나누기");
+    await finishSplit();
+    expect(importSessionState.uploads[0]?.selectedSheetName).toBe(last);
   });
 
   it("다시 이어 할 수 없는 실패는 이유만 알리고 이어서 나누기를 보이지 않는다", async () => {

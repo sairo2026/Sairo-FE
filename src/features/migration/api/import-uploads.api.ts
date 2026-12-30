@@ -23,6 +23,9 @@ export const ImportUploadSchema = z.object({
   createdRows: z.number().nullish(),
   failureCode: z.string().nullish(),
   retryable: z.boolean().nullish(),
+  /** 가져올 시트. 고르지 않았는데 자료가 든 시트가 여럿이면 failureCode가 SHEET_REQUIRED이고 sheetNames에서 골라야 한다. */
+  selectedSheetName: z.string().nullish(),
+  sheetNames: z.array(z.string()).nullish(),
   expiresAt: z.string().nullish(),
 });
 export type ImportUpload = z.infer<typeof ImportUploadSchema>;
@@ -41,10 +44,22 @@ export function fetchImportUpload(uploadId: number, signal?: AbortSignal) {
   return apiFetch(`${base}/${uploadId}`, { schema: ImportUploadSchema, cache: "no-store", signal });
 }
 
-/** 다 받은 조각을 나누기 시작하고 지금 상태를 돌려준다. 여러 번 불러도 한 번만 나누므로 결과를 모르면 다시 불러도 된다. */
-export function completeImportUpload(uploadId: number, signal?: AbortSignal) {
+/** 자료가 든 시트가 여럿이라 하나를 골라야 나눌 수 있는 올리기인지. */
+export function needsSheet(upload: ImportUpload): boolean {
+  return upload.status === "FAILED" && upload.failureCode === "SHEET_REQUIRED";
+}
+
+/**
+ * 다 받은 조각을 나누기 시작하고 지금 상태를 돌려준다. 여러 번 불러도 한 번만 나누므로 결과를 모르면 다시 불러도 된다.
+ * 시트를 골라야 하는 올리기는 고른 이름을 함께 보낸다. 받은 조각은 다시 보내지 않는다.
+ */
+export function completeImportUpload(
+  uploadId: number,
+  { sheetName, signal }: { sheetName?: string; signal?: AbortSignal } = {},
+) {
   return apiFetch(`${base}/${uploadId}/complete`, {
     method: "POST",
+    body: sheetName === undefined ? undefined : { sheetName },
     signal,
     timeoutMs: 30_000,
     schema: ImportUploadSchema,
@@ -202,8 +217,12 @@ export async function sendLargeFile(request: {
       report();
     }
   }
-  if (upload.status === "UPLOADING" || (upload.status === "FAILED" && upload.retryable === true)) {
-    return completeImportUpload(upload.uploadId, signal);
+  // 시트를 골라야 하는 올리기는 사용자가 고르기 전에 나누기를 부르지 않는다. 상태 목록이 고르게 한다.
+  if (
+    upload.status === "UPLOADING" ||
+    (upload.status === "FAILED" && upload.retryable === true && !needsSheet(upload))
+  ) {
+    return completeImportUpload(upload.uploadId, { signal });
   }
   return upload;
 }

@@ -47,6 +47,8 @@ const UPLOAD_FAILURE: Record<string, string> = {
   UNSUPPORTED_FILE: "읽을 수 없는 파일입니다. XLSX나 CSV로 다시 저장해 올려 주세요.",
   ENCRYPTED_FILE: "암호가 걸린 파일입니다. 암호를 풀고 다시 올려 주세요.",
   TOO_LARGE: "한 번에 나눌 수 있는 범위를 넘었습니다. CSV로 저장하거나 파일을 나누어 올려 주세요.",
+  SHEET_REQUIRED:
+    "자료가 든 시트가 여러 개라 나누지 않았습니다. 받은 내용은 그대로 있으니 가져올 시트를 골라 이어서 나눠 주세요.",
   NO_ROWS: "가져올 자료 줄이 없습니다. 파일 내용을 확인해 주세요.",
   PERMISSION_REVOKED: "가져오기 권한이 없어져 멈췄습니다. 대표에게 권한을 확인해 주세요.",
   OFFICE_WRITE_RESTRICTED: "사무소가 읽기만 가능한 상태라 멈췄습니다. 이용 상태를 확인해 주세요.",
