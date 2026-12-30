@@ -110,9 +110,11 @@ describe("사용법 화면", () => {
     renderOffice(<HelpScreen />, { role: "OWNER" });
     const region = screen.getByRole("region", { name: /쓰던 엑셀 자료 옮기기/ });
     const text = region.textContent ?? "";
-    expect(text).toContain("가져오기 메뉴가 보이는 소속공인중개사 직원이 할 수 있습니다");
+    expect(text).toContain("가져오기 메뉴가 보이는 직원이 할 수 있습니다");
     expect(text).toContain("'직원 가져오기 권한'에서 허용하거나 회수합니다");
-    expect(text).toContain("중개보조원은 자료를 가져올 수 없습니다");
+    expect(text).toContain(
+      "중개보조원은 대표가 허용한 사람만 고객과 매물 자료를 가져올 수 있습니다",
+    );
     expect(text).not.toContain("사무소 대표만 할 수 있습니다");
     expect(text).toContain("XLS, XLSX, CSV");
     expect(text).toContain("최대 4MB");
@@ -186,6 +188,12 @@ describe("사용법 화면", () => {
     expect(hrefOf("구성원 보기")).toBe("/members");
     expect(hrefOf("설치 화면 열기")).toBe("/install");
     expect(screen.getByRole("region", { name: /월말결산/ })).not.toBeNull();
+  });
+
+  it("가져오기가 허용된 중개보조원에게는 가져오기 바로 가기를 보인다", () => {
+    renderOffice(<HelpScreen />, { role: "DEPUTY", canImport: true });
+    expect(hrefOf("가져오기 열기")).toBe("/import");
+    expect(hasLink("내보내기 열기")).toBe(false);
   });
 
   it("사무소 인증 전 사용자에게는 시작 화면만 보이고 업무 화면 바로 가기는 없다", () => {

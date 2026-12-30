@@ -147,7 +147,7 @@ export const FAQ_COPY: { title: string; items: readonly FaqItem[] } = {
     {
       question: "기존에 쓰던 엑셀 자료를 옮길 수 있나요?",
       answer:
-        "대표와 가져오기 권한이 있는 소속공인중개사 직원이 XLS, XLSX, CSV 파일을 올려 고객과 매물 자료를 옮길 수 있습니다. 반영하기 전에 미리보기에서 내용을 확인합니다.",
+        "대표와 가져오기 권한이 있는 직원이 XLS, XLSX, CSV 파일을 올려 고객과 매물 자료를 옮길 수 있습니다. 반영하기 전에 미리보기에서 내용을 확인합니다.",
     },
     {
       question: "요금은 어떻게 정해지나요?",

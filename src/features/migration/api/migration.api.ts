@@ -20,7 +20,7 @@ import {
 } from "./wire";
 import type { MappingConfirmWire } from "./wire";
 import { ApiError } from "@/shared/api/api-error";
-import { fetchImportPermission } from "./import-permission";
+import { fetchImportPermission, reportImportForbidden } from "./import-permission";
 
 export type PageParams = { page: number; size: number };
 
@@ -60,6 +60,7 @@ export async function uploadImportFile(
   signal?.throwIfAborted();
   if (!availability.customerIntake) throw new ImportUploadAccessError("closed");
   if (request.asStaff ? !permission?.allowed : !office.canManage) {
+    if (request.asStaff) reportImportForbidden();
     throw new ImportUploadAccessError(request.asStaff ? "staff" : "office");
   }
   if (office.restricted || (office.enabled && !office.open)) {
@@ -426,6 +427,7 @@ export async function fetchFailedRowsCsv(
       cache: "no-store",
       signal: controller.signal,
     });
+    if (response.status === 403) reportImportForbidden();
     if (!response.ok) throw new FailedRowsDownloadError("status", response.status);
     const type = (response.headers.get("content-type") ?? "").toLowerCase();
     if (type.split(";")[0]?.trim() !== "text/csv") throw new FailedRowsDownloadError("not-csv");

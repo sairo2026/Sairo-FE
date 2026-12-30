@@ -3,6 +3,7 @@
 import { useQuery, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { ApiError } from "@/shared/api/api-error";
 import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
+import { isImportStaff } from "@/shared/session/import-access";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import {
   fetchImportBatch,
@@ -32,8 +33,8 @@ export function useImportBatches() {
   const { context, role } = useOfficeAccess();
   const key = [...migrationKeys.batches, context.officeId];
   return useQuery({
-    queryKey: role === "AGENT" ? [...key, role, readTabPrincipalEpoch("member")] : key,
-    gcTime: role === "AGENT" ? 0 : undefined,
+    queryKey: isImportStaff(role) ? [...key, role, readTabPrincipalEpoch("member")] : key,
+    gcTime: isImportStaff(role) ? 0 : undefined,
     refetchOnMount: "always",
     queryFn: async ({ signal }) => {
       const list = await listImportBatches(signal);
@@ -68,7 +69,7 @@ const FILE_READ_REFETCH = {
 /** 이 화면이 쓰는 배치 조회의 키. 직원은 사무소·세션별로 나눈다. */
 export function useBatchKey(batchId: number): QueryKey {
   const { role, context } = useOfficeAccess();
-  return role === "AGENT"
+  return isImportStaff(role)
     ? [...migrationKeys.batch(batchId), role, context.officeId, readTabPrincipalEpoch("member")]
     : migrationKeys.batch(batchId);
 }
@@ -76,9 +77,9 @@ export function useBatchKey(batchId: number): QueryKey {
 export function useImportBatch(batchId: number) {
   const { role } = useOfficeAccess();
   return useQuery({
-    refetchOnMount: role === "AGENT" ? "always" : true,
+    refetchOnMount: isImportStaff(role) ? "always" : true,
     queryKey: useBatchKey(batchId),
-    gcTime: role === "AGENT" ? 0 : undefined,
+    gcTime: isImportStaff(role) ? 0 : undefined,
     queryFn: () => fetchImportBatch(batchId),
     refetchOnWindowFocus: "always",
     refetchOnReconnect: "always",

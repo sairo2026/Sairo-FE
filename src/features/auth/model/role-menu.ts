@@ -1,3 +1,4 @@
+import { isImportStaff } from "@/shared/session/import-access";
 import type { OfficeRole } from "./access-policy";
 
 const ALL_ROLES: readonly OfficeRole[] = ["OWNER", "AGENT", "DEPUTY"];
@@ -153,7 +154,8 @@ function visibleTabs(
 ): MenuTab[] {
   return (section.tabs ?? [])
     .filter(
-      (tab) => tab.roles.includes(role) || (role === "AGENT" && tab.key === "import" && canImport),
+      (tab) =>
+        tab.roles.includes(role) || (isImportStaff(role) && tab.key === "import" && canImport),
     )
     .filter((tab) => (canOpen ? canOpen(tab.href) : true))
     .map(({ key, label, href }) => ({ key, label, href }));

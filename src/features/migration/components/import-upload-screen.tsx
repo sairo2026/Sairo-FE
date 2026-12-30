@@ -21,6 +21,7 @@ import { PageHeader } from "@/shared/components/ui/page-header";
 import { SelectField } from "@/shared/components/ui/select-field";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import { DataMigrationUploadNotice } from "@/shared/legal/data-rights-notices";
+import { canUseImport, isImportStaff } from "@/shared/session/import-access";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { ImportUploadAccessError, uploadImportFile } from "../api/migration.api";
 import { ImportPermissions } from "./import-permissions";
@@ -134,7 +135,7 @@ function UploadForm({
             targetType: target,
             signal,
             idempotencyKey: receipt.key,
-            asStaff: role === "AGENT",
+            asStaff: isImportStaff(role),
           },
           (loaded, total) => {
             if (!signal.aborted && attempt.current?.file === file && total > 0) {
@@ -533,7 +534,7 @@ function History({ items }: { items: Item[] }) {
 
 export function ImportUploadScreen() {
   const { context, role, canImport } = useOfficeAccess();
-  if (role !== "OWNER" && !(role === "AGENT" && canImport)) return <ErrorScreen kind="forbidden" />;
+  if (!canUseImport(role, canImport)) return <ErrorScreen kind="forbidden" />;
   return <ImportWorkspace key={`${context.officeId}:${role}:${context.accessCondition}`} />;
 }
 

@@ -26,7 +26,7 @@ describe("데이터 이전과 내보내기 안내", () => {
     ).not.toBeNull();
     expect(
       screen.getByText(
-        /가져오기 권한이 있는 소속공인중개사 직원도 직접 실행할 수 있으며, 대표는 직원별로 권한을 허용하거나 회수할 수 있습니다/,
+        /가져오기 권한이 있는 직원도 직접 실행할 수 있으며, 대표는 직원별로 권한을 허용하거나 회수할 수 있습니다/,
       ),
     ).not.toBeNull();
     rerender(<DataMigrationUploadNotice hasMonthlyLimit={false} />);

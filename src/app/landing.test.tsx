@@ -161,7 +161,7 @@ describe("서비스 첫 화면", () => {
     expect(screen.getByText(/엑셀이나 CSV로 관리하던 고객과 매물 자료/)).not.toBeNull();
     expect(
       screen.getByText(
-        /대표와 가져오기 권한이 있는 소속공인중개사 직원이 XLS, XLSX, CSV 파일을 올려 고객과 매물 자료/,
+        /대표와 가져오기 권한이 있는 직원이 XLS, XLSX, CSV 파일을 올려 고객과 매물 자료/,
       ),
     ).not.toBeNull();
     expect(hrefOf("요금 안내 보기")).toBe("/pricing");

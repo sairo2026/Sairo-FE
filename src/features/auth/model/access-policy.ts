@@ -1,5 +1,6 @@
 import type { AuthContextResponse } from "@/lib/api/contracts/common.schema";
 import type { OfficeRole } from "@/shared/session/office-access-context";
+import { isImportStaff } from "@/shared/session/import-access";
 import { canJoinAfterResigning } from "@/shared/session/office-membership";
 import { AUTH_ROUTES } from "./routes";
 
@@ -123,7 +124,7 @@ export function decideAccess(
     }
     case "business":
       if (accessCondition === "ACTIVE" || accessCondition === "PAYMENT_OVERDUE") {
-        const staffImport = canImport && role === "AGENT" && isStaffImportPath(pathname);
+        const staffImport = canImport && isImportStaff(role) && isStaffImportPath(pathname);
         if (!staffImport && !canUseBusinessRoute(pathname, role)) return { kind: "forbidden" };
         return { kind: "allow", isReadOnly: accessCondition === "PAYMENT_OVERDUE" };
       }

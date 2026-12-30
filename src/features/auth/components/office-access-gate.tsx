@@ -1,9 +1,13 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
-import { fetchImportPermission } from "@/features/migration/api/import-permission";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  fetchImportPermission,
+  isImportForbidden,
+  subscribeImportForbidden,
+} from "@/features/migration/api/import-permission";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { ApiError } from "@/shared/api/client";
 import { isTemporaryFailure, toErrorScreenKind } from "@/shared/api/error-kind";
@@ -23,8 +27,46 @@ import { getOfficeMenu, resolveActiveMenu } from "../model/role-menu";
 import { LinkTabs } from "@/shared/components/ui/link-tabs";
 import { RoleChangeNoticeHost } from "@/shared/legal-notices/role-change-notice-dialog";
 import { OfficeHeaderActions } from "./office-header-actions";
+import { isImportStaff } from "@/shared/session/import-access";
 import { OfficeAccessProvider, useOfficeAccess } from "@/shared/session/office-access-context";
 import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
+
+/**
+ * 가져오기 화면을 쓰는 동안 권한이 없다는 답(403)을 받으면 화면을 멈추고 지금 권한을 다시 읽는다.
+ * 돌려주는 값이 true인 동안은 실행, 다시 처리, 결과 파일 받기를 누를 수 없어야 한다.
+ */
+function useImportForbiddenCheck(enabled: boolean): boolean {
+  const client = useQueryClient();
+  const [isChecking, setIsChecking] = useState(false);
+  useEffect(() => {
+    if (!enabled) return;
+    let isRunning = false;
+    async function check() {
+      if (isRunning) return;
+      isRunning = true;
+      setIsChecking(true);
+      await client.refetchQueries({ queryKey: ["import-permission", "me"], type: "active" });
+      isRunning = false;
+      setIsChecking(false);
+    }
+    const unsubscribes = [
+      subscribeImportForbidden(() => void check()),
+      client.getMutationCache().subscribe((event) => {
+        if (event.type !== "updated" || event.action.type !== "error") return;
+        if (isImportForbidden(event.action.error)) void check();
+      }),
+      client.getQueryCache().subscribe((event) => {
+        if (event.type !== "updated" || event.action.type !== "error") return;
+        if (event.query.queryKey[0] !== "migration") return;
+        if (isImportForbidden(event.action.error)) void check();
+      }),
+    ];
+    return () => {
+      for (const unsubscribe of unsubscribes) unsubscribe();
+    };
+  }, [client, enabled]);
+  return enabled && isChecking;
+}
 
 /** 접근 상태 판정 결과대로 화면을 보여주거나 안내 화면으로 보낸다. */
 export function OfficeAccessGate({ children }: { children: ReactNode }) {
@@ -42,7 +84,7 @@ export function OfficeAccessGate({ children }: { children: ReactNode }) {
   const officeId = query.data?.officeId;
   const staff =
     (query.isSuccess || keepsLastState) &&
-    query.data?.role === "AGENT" &&
+    isImportStaff(query.data?.role) &&
     !!officeId &&
     !query.data.reconsentRequired &&
     (query.data.accessCondition === "ACTIVE" || query.data.accessCondition === "PAYMENT_OVERDUE");
@@ -69,7 +111,14 @@ export function OfficeAccessGate({ children }: { children: ReactNode }) {
   const canImport =
     retained ||
     (staff && permission.isFetchedAfterMount && permission.isSuccess && permission.data.allowed);
-  const pauseImport = retained || (staff && importPage && keepsLastState);
+  const isRechecking = useImportForbiddenCheck(staff && importPage);
+  const isUnconfirmed = retained || (staff && importPage && keepsLastState);
+  const pauseImport = isUnconfirmed || isRechecking;
+  // 쓰던 중에 권한이 없어졌는지. 처음부터 권한이 없던 사람과 안내를 나눈다.
+  const grantKey = `${officeId}:${epoch}`;
+  const [grantedKey, setGrantedKey] = useState<string>();
+  if (canImport && importPage && grantedKey !== grantKey) setGrantedKey(grantKey);
+  const lostImport = staff && importPage && !canImport && grantedKey === grantKey;
   const decision =
     query.isPending || blocksOnError
       ? null
@@ -157,7 +206,18 @@ export function OfficeAccessGate({ children }: { children: ReactNode }) {
       />
     );
   }
-  if (decision.kind === "forbidden") return <ErrorScreen kind="forbidden" />;
+  if (decision.kind === "forbidden") {
+    return (
+      <ErrorScreen
+        kind="forbidden"
+        description={
+          lostImport
+            ? "가져오기 권한이 없어져 실행, 다시 처리, 결과 파일 받기를 멈췄습니다. 이미 시작한 가져오기의 결과와 권한은 사무소 대표에게 확인해 주세요."
+            : undefined
+        }
+      />
+    );
+  }
   if (!query.data) return <PageSkeleton label="접근 상태를 확인하는 중입니다." />;
 
   const role = isOfficeRole(query.data.role) ? query.data.role : null;
@@ -170,7 +230,12 @@ export function OfficeAccessGate({ children }: { children: ReactNode }) {
         isReadOnly: decision.isReadOnly || pauseImport,
       }}
     >
-      {pauseImport ? (
+      {isRechecking && !isUnconfirmed ? (
+        <p role="status" className="text-body text-ink-2">
+          가져오기 권한을 다시 확인하고 있습니다. 확인될 때까지 실행과 파일 받기를 멈춥니다.
+        </p>
+      ) : null}
+      {isUnconfirmed ? (
         <div className="flex flex-wrap items-center gap-3">
           <FormAlert>
             가져오기 권한을 확인하지 못했습니다. 입력한 내용은 이 창에 남아 있습니다.

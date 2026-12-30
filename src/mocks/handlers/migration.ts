@@ -8,6 +8,8 @@ import type {
   PreviewRow,
 } from "@/features/migration/api/wire";
 import { errorResponse, mockErrors } from "../error-responses";
+import { getMockAuthContext } from "./auth";
+import { getMockOfficeState } from "./office";
 
 const NOW = "2026-11-10T09:00:00+09:00";
 
@@ -26,6 +28,8 @@ export type MockBatch = {
   /** 마지막으로 저장한 매핑(보존·제외 열 포함). 결과 화면의 보존 현황을 만드는 데 쓴다. */
   mapping: { mappings: Array<{ sourceColumn: string; targetField: string }> } | null;
   executeTicks: number;
+  /** 요청한 직원이 올린 파일인지. 직원은 본인이 올린 파일만 본다. */
+  isStaffUpload?: boolean;
   /** 실패한 줄의 파일 줄 번호. */
   failedRows: number[];
   /** 앱에서 고쳐 저장한 값(줄 번호, 항목, 값). */
@@ -33,7 +37,11 @@ export type MockBatch = {
 };
 
 export type MockMigrationState = {
-  callerRole: "OWNER" | "AGENT";
+  callerRole: "OWNER" | "AGENT" | "DEPUTY";
+  /** 요청한 직원에게 대표가 가져오기를 허용했는지. 대표에게는 쓰지 않는다. */
+  callerImportAllowed: boolean;
+  /** 대표가 직원마다 바꾼 가져오기 권한(소속 번호별). 바꾼 적이 없으면 중개보조원만 허용하지 않는다. */
+  importGrants: Record<number, boolean>;
   remainingThisMonth: number;
   /** 월 제한이 없는 서버의 응답을 흉내 낸다. 없으면 이 필드를 주지 않는 서버다. */
   monthlyLimitUnlimited?: boolean;
@@ -107,6 +115,8 @@ function withFailedRows(batch: MockBatch): MockBatch {
 function initialState(): MockMigrationState {
   return {
     callerRole: "OWNER",
+    callerImportAllowed: false,
+    importGrants: {},
     remainingThisMonth: 3,
     monthlyLimitUnlimited: false,
     batches: [
@@ -380,11 +390,33 @@ function mockPreservation(
 }
 
 function findBatch(id: string | readonly string[] | undefined): MockBatch | undefined {
-  return migrationState.batches.find((batch) => String(batch.detail.batchId) === String(id));
+  return visibleBatches().find((batch) => String(batch.detail.batchId) === String(id));
+}
+
+function isOwnerCaller() {
+  return migrationState.callerRole === "OWNER";
+}
+
+function visibleBatches(): MockBatch[] {
+  if (isOwnerCaller()) return migrationState.batches;
+  return migrationState.batches.filter((batch) => batch.isStaffUpload);
 }
 
 function denied() {
-  return migrationState.callerRole === "OWNER" ? null : mockErrors.forbidden();
+  return isOwnerCaller() || migrationState.callerImportAllowed ? null : mockErrors.forbidden();
+}
+
+/** 대표만 직원의 가져오기 권한을 읽고 바꾼다. 거절할 때는 거절 응답을, 아니면 직원을 돌려준다. */
+function permissionTarget(id: string | readonly string[] | undefined) {
+  if (!isOwnerCaller()) return { refused: mockErrors.forbidden() };
+  const member = getMockOfficeState().members.find(
+    (item) => String(item.membershipId) === String(id) && item.status === "APPROVED",
+  );
+  if (!member) return { refused: mockErrors.notFound() };
+  if (member.role !== "AGENT" && member.role !== "DEPUTY") {
+    return { refused: errorResponse(400, "INVALID_REQUEST", "직원이 아닙니다.") };
+  }
+  return { member };
 }
 
 function toListItem(batch: MockBatch): ImportBatchListResponse["items"][number] {
@@ -441,12 +473,30 @@ function advanceExecution(batch: MockBatch) {
 const EDITABLE = ["UPLOADED", "MAPPING", "PREVIEW"];
 
 export const migrationHandlers = [
-  http.get("/api/import-permissions/me", () => HttpResponse.json({ allowed: false })),
+  http.get("/api/import-permissions/me", () =>
+    HttpResponse.json({
+      allowed: getMockAuthContext()?.role === "OWNER" || migrationState.callerImportAllowed,
+    }),
+  ),
+  http.get("/api/import-permissions/:membershipId", ({ params }) => {
+    const { member, refused } = permissionTarget(params.membershipId);
+    if (!member) return refused;
+    return HttpResponse.json({
+      allowed: migrationState.importGrants[member.membershipId] ?? member.role === "AGENT",
+    });
+  }),
+  http.put("/api/import-permissions/:membershipId", async ({ params, request }) => {
+    const { member, refused } = permissionTarget(params.membershipId);
+    if (!member) return refused;
+    const { allowed } = (await request.json()) as { allowed: boolean };
+    migrationState.importGrants[member.membershipId] = allowed;
+    return HttpResponse.json({ allowed });
+  }),
   http.get("/api/import-batches", () => {
     const blocked = denied();
     if (blocked) return blocked;
     const body: ImportBatchListResponse = {
-      items: migrationState.batches.map(toListItem),
+      items: visibleBatches().map(toListItem),
       remainingThisMonth: migrationState.remainingThisMonth,
       ...(migrationState.monthlyLimitUnlimited ? { monthlyLimitUnlimited: true } : {}),
     };
@@ -469,6 +519,7 @@ export const migrationHandlers = [
       fileName,
       targetType,
     });
+    batch.isStaffUpload = !isOwnerCaller();
     migrationState.nextBatchId += 1;
     migrationState.batches.unshift(batch);
     return HttpResponse.json(

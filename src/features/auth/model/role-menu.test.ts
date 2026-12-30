@@ -76,6 +76,20 @@ describe("활성 상태의 역할별 메뉴와 탭", () => {
   });
 });
 
+describe("가져오기 권한이 확인된 직원의 메뉴", () => {
+  const dataTabs = (role: OfficeRole, canImport: boolean) =>
+    getOfficeMenu(role, undefined, canImport)
+      .find((item) => item.key === "data")
+      ?.tabs?.map((tab) => tab.key);
+
+  it("허용된 직원에게만 가져오기 탭을 더하고 내보내기는 역할대로 둔다", () => {
+    expect(dataTabs("AGENT", true)).toEqual(["import", "exports"]);
+    expect(dataTabs("AGENT", false)).toEqual(["exports"]);
+    expect(dataTabs("DEPUTY", true)).toEqual(["import"]);
+    expect(dataTabs("DEPUTY", false)).toBeUndefined();
+  });
+});
+
 describe("이용 상태별 탭", () => {
   const cases: Array<[AccessCondition, OfficeRole, string[]]> = [
     [

@@ -15,6 +15,7 @@ import { Card } from "@/shared/components/ui/card";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { SelectField } from "@/shared/components/ui/select-field";
 import { DataMigrationUploadNotice } from "@/shared/legal/data-rights-notices";
+import { canUseImport, isImportStaff } from "@/shared/session/import-access";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { selectImportSheet } from "../api/migration.api";
 import { useFocusRescue } from "../hooks/use-focus-rescue";
@@ -89,7 +90,7 @@ function SheetSelector({ batch, isLocked }: { batch: ImportBatchDetail; isLocked
 }
 
 function Body({ batch }: { batch: ImportBatchDetail }) {
-  const { isReadOnly, role } = useOfficeAccess();
+  const { isReadOnly } = useOfficeAccess();
   const intake = useCustomerIntake();
   const list = useImportBatches();
   const remaining = remainingRuns(list);
@@ -250,9 +251,7 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
           isLocked={isInputLocked}
         />
       ) : null}
-      {role === "OWNER" && isFinished && batch.targetType === "PROPERTY" && (
-        <PropertyActivationPanel batch={batch} isLocked={isInputLocked} />
-      )}
+      {isFinished && <PropertyActivationPanel batch={batch} isLocked={isInputLocked} />}
       {!isEditable ? (
         <ResultPanel batch={batch} isLocked={isLocked} isInputLocked={isInputLocked} />
       ) : null}
@@ -262,7 +261,7 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
 
 export function ImportBatchScreen({ batchId }: { batchId: number }) {
   const { role, canImport, context } = useOfficeAccess();
-  if (role !== "OWNER" && !(role === "AGENT" && canImport)) return <ErrorScreen kind="forbidden" />;
+  if (!canUseImport(role, canImport)) return <ErrorScreen kind="forbidden" />;
   return <AuthorizedBatch key={`${context.officeId}:${role}:${batchId}`} batchId={batchId} />;
 }
 
@@ -270,10 +269,10 @@ function AuthorizedBatch({ batchId }: { batchId: number }) {
   const { context, role } = useOfficeAccess();
   const query = useImportBatch(batchId);
   // 허용받은 직원도 자신이 올린 파일만 볼 수 있다. 대표 세션의 이전 캐시를 먼저 그리지 않는다.
-  if (role === "AGENT" && !query.isFetchedAfterMount) {
+  if (isImportStaff(role) && !query.isFetchedAfterMount) {
     return <PageSkeleton label="가져오기 정보를 불러오는 중입니다." />;
   }
-  if (role === "AGENT" && query.data && (!query.isError || isTemporaryFailure(query.error))) {
+  if (isImportStaff(role) && query.data && (!query.isError || isTemporaryFailure(query.error))) {
     if (query.data.officeId !== context.officeId || query.data.batchId !== batchId)
       return <ErrorScreen kind="forbidden" />;
     return (
@@ -299,7 +298,7 @@ function AuthorizedBatch({ batchId }: { batchId: number }) {
       </>
     );
   }
-  if (role === "AGENT" && query.isError) {
+  if (isImportStaff(role) && query.isError) {
     return (
       <ErrorScreen
         kind={toErrorScreenKind(query.error)}
