@@ -83,3 +83,16 @@ export async function settle(page: Page): Promise<void> {
     .catch(() => undefined);
   await page.waitForTimeout(300);
 }
+
+export const MOCK_WORK_FEATURES_STORAGE_KEY = "sairo-mock-work-features";
+
+/** 모의 서버가 고른 업무 기능만 제공하게 한다. null이면 기능 묶음이 없는 이전 서버처럼 404로 답한다. */
+export async function useMockWorkFeatures(
+  page: Page,
+  features: readonly string[] | null,
+): Promise<void> {
+  await page.addInitScript(([key, value]) => window.localStorage.setItem(key, value), [
+    MOCK_WORK_FEATURES_STORAGE_KEY,
+    features === null ? "none" : features.join(","),
+  ] as const);
+}

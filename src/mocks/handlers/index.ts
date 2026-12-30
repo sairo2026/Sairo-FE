@@ -1,6 +1,7 @@
 import { http, HttpResponse } from "msw";
 import { billingHandlers } from "./billing";
 import { accountHandlers } from "./account";
+import { calendarHandlers } from "./calendar";
 import { authHandlers } from "./auth";
 import { customerHandlers } from "./customer";
 import { migrationHandlers } from "./migration";
@@ -10,6 +11,7 @@ import { officeHandlers } from "./office";
 import { addressHandlers } from "./address";
 import { propertyHandlers } from "./property";
 import { settingsHandlers } from "./settings";
+import { workFeatureHandlers } from "./work-features";
 import { subprocessingConsentHandlers } from "./subprocessing-consent";
 import { supportHandlers } from "./support";
 import { visitHandlers } from "./visit";
@@ -52,6 +54,7 @@ export const handlers = [
 
   ...billingHandlers,
   ...authHandlers,
+  ...calendarHandlers,
   ...accountHandlers,
   ...settingsHandlers,
   ...officeHandlers,
@@ -59,6 +62,7 @@ export const handlers = [
   ...subprocessingConsentHandlers,
   ...migrationHandlers,
   ...migrationSupportHandlers,
+  ...workFeatureHandlers,
   ...supportHandlers,
   ...addressHandlers,
   ...propertyHandlers,
