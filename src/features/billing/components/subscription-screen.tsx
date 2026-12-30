@@ -98,6 +98,17 @@ type PromotionCheck = "pending" | "error" | null;
 
 const CANCELLABLE_STATUSES = ["TRIAL", "ACTIVE", ...IMMEDIATE_END_STATUSES];
 
+/** 이용 기간이 이미 지났는지. 이때 해지하면 예약이 아니라 바로 종료된다. */
+function isPeriodPassed(subscription: SubscriptionCurrent): boolean {
+  const end = subscription.currentPeriodEnd;
+  return end !== null && new Date(end).getTime() <= new Date().getTime();
+}
+
+/** 지금 해지하면 예약이 아니라 바로 종료되는지. */
+function endsImmediatelyNow(subscription: SubscriptionCurrent): boolean {
+  return IMMEDIATE_END_STATUSES.includes(subscription.status) || isPeriodPassed(subscription);
+}
+
 function cardText(subscription: SubscriptionCurrent): string | null {
   const card = subscription.paymentMethod;
   return card ? cardLabel(card.cardIssuer, card.cardLast4) : null;
@@ -502,6 +513,11 @@ function StatusBody({
     nextSplit && typeof subscription.nextChargeAmount === "number"
       ? amountWithSplitText(subscription.nextChargeAmount, nextSplit)
       : `${formatKrw(subscription.nextChargeAmount)}(부가세 포함)`;
+  // 이용 기간이 지났는데 다음 결제일이 없는 이용 중 구독은 자동 결제가 잡혀 있지 않다. 이용은 계속된다.
+  const noChargeNote =
+    status === "ACTIVE" && !subscription.nextChargeAt && isPeriodPassed(subscription)
+      ? COPY.noScheduledCharge
+      : null;
   return (
     <div className="flex flex-col gap-2">
       {subscription.cancellationEffectiveAt ? (
@@ -512,10 +528,10 @@ function StatusBody({
         <p className="text-body text-ink">
           {subscription.nextChargeAt
             ? `다음 결제일 ${formatSeoulDate(subscription.nextChargeAt)} · 예정 금액 ${nextChargeText}`
-            : (normalPaymentNotice ?? "다음 결제 정보가 없습니다.")}
+            : (normalPaymentNotice ?? noChargeNote ?? "다음 결제 정보가 없습니다.")}
         </p>
       )}
-      {subscription.nextChargeAt || !normalPaymentNotice ? (
+      {subscription.nextChargeAt || !(normalPaymentNotice ?? noChargeNote) ? (
         <MutedNote>
           결제일이 없는 달에는 그 달 마지막 날에 결제되고, 다음 달에는 원래 결제일로 돌아갑니다.
         </MutedNote>
@@ -678,14 +694,16 @@ function SubscriptionActions({
     },
   });
   const { status } = subscription;
-  const endsImmediately = IMMEDIATE_END_STATUSES.includes(status);
+  const endsImmediately = endsImmediatelyNow(subscription);
+  // 해지 창을 연 때의 방식. 창을 열어 둔 사이 이용 기간이 끝나도 읽고 있는 문구를 몰래 바꾸지 않는다.
+  const [shownImmediate, setShownImmediate] = useState(false);
   const cancel = useMutation({
     mutationFn: cancelSubscription,
     onSuccess: async (result) => {
       setDialog(null);
       setError(undefined);
       setNotice(
-        endsImmediately
+        shownImmediate || new Date(result.effectiveAt).getTime() <= new Date().getTime()
           ? COPY.cancelImmediateDone
           : COPY.cancelDone(formatSeoulDateTime(result.effectiveAt)),
       );
@@ -693,6 +711,21 @@ function SubscriptionActions({
     },
     onError,
   });
+  function openCancel() {
+    setShownImmediate(endsImmediatelyNow(subscription));
+    setDialog("cancel");
+  }
+  function submitCancel() {
+    // 동의한 방식과 지금 처리될 방식이 다르면 보내지 않는다. 연달아 누른 단추로 바로 종료되지 않도록 창을 닫고 다시 열게 한다.
+    if (endsImmediatelyNow(subscription) !== shownImmediate) {
+      setDialog(null);
+      setNotice(undefined);
+      setError(COPY.cancelTermsChanged);
+      void refresh();
+      return;
+    }
+    cancel.mutate();
+  }
   const withdraw = useMutation({
     mutationFn: withdrawCancellation,
     onSuccess: async () => {
@@ -775,7 +808,11 @@ function SubscriptionActions({
       ) : null}
       {error ? <FormAlert>{error}</FormAlert> : null}
       {isPaying ? <MutedNote>{COPY.payProcessing}</MutedNote> : null}
-      {verifying && !isPaying ? <MutedNote>{COPY.payBlockedVerifying}</MutedNote> : null}
+      {verifying && !isPaying ? (
+        <MutedNote>
+          {COPY.payBlockedVerifying} <TextLink href="/support">결제 확인 문의하기</TextLink>
+        </MutedNote>
+      ) : null}
       {status === "PRE_PAYMENT" && !promotionFirstPayment && promotionCheck === "pending" ? (
         <MutedNote>
           출시 프로모션 적용 여부를 확인하고 있습니다. 확인이 끝나면 결제할 수 있습니다.
@@ -883,7 +920,7 @@ function SubscriptionActions({
           </Button>
         ) : null}
         {canCancel ? (
-          <Button variant="ghost" onClick={() => setDialog("cancel")}>
+          <Button variant="ghost" onClick={openCancel}>
             {/* 아직 결제한 적이 없는 사무소에 '구독 해지'만 보이면 이미 유료 구독 중이라고 오해한다. */}
             {status === "PRE_PAYMENT"
               ? "결제하지 않고 해지"
@@ -964,7 +1001,7 @@ function SubscriptionActions({
         title={
           status === "PRE_PAYMENT"
             ? "결제하지 않고 해지하시겠습니까?"
-            : endsImmediately
+            : shownImmediate
               ? "구독을 해지하시겠습니까?"
               : "구독 해지를 예약하시겠습니까?"
         }
@@ -974,21 +1011,21 @@ function SubscriptionActions({
             <Button variant="cancel" onClick={() => setDialog(null)}>
               취소
             </Button>
-            <Button variant="submit" isLoading={cancel.isPending} onClick={() => cancel.mutate()}>
-              {endsImmediately ? "지금 해지" : "해지 예약"}
+            <Button variant="submit" isLoading={cancel.isPending} onClick={submitCancel}>
+              {shownImmediate ? "지금 해지" : "해지 예약"}
             </Button>
           </>
         }
       >
         <div className="flex flex-col gap-3">
           <p>
-            {endsImmediately
+            {shownImmediate
               ? COPY.cancelImmediateConfirm
               : COPY.cancelConfirm(
                   endDate ? formatSeoulDateTime(endDate) : "현재 이용 기간이 끝나는 시점",
                 )}
           </p>
-          {endsImmediately ? null : (
+          {shownImmediate ? null : (
             <p className="text-caption text-ink-2">
               기간이 끝나기를 기다리지 않고 사무소를 바로 종료하려면{" "}
               <TextLink href="/office/close">지금 바로 종료</TextLink>를 이용해 주세요.
