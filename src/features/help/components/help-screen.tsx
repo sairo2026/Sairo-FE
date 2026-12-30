@@ -4,6 +4,7 @@ import Link from "next/link";
 import { decideAccess } from "@/features/auth/model/access-policy";
 import { TextLink } from "@/shared/components/feedback/page-parts";
 import { PageHeader } from "@/shared/components/ui/page-header";
+import { useIsNativeApp } from "@/shared/lib/native-app";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { HELP_COPY, HELP_SECTIONS } from "../model/help-content";
 import type { HelpLink, HelpSection } from "../model/help-content";
@@ -93,6 +94,11 @@ function HelpSectionCard({
 export function HelpScreen() {
   const { context, canImport } = useOfficeAccess();
   const hasWorkspace = decideAccess(context, "/home").kind === "allow";
+  // 앱에서 연 화면에는 브라우저 설치 안내가 맞지 않는다.
+  const isNativeApp = useIsNativeApp();
+  const sections = isNativeApp
+    ? HELP_SECTIONS.filter((section) => section.id !== "install")
+    : HELP_SECTIONS;
   const canOpen = (link: HelpLink) =>
     link.access === "open" || decideAccess(context, pathOf(link.href), canImport).kind === "allow";
 
@@ -111,7 +117,7 @@ export function HelpScreen() {
       >
         <h2 className="mb-3 text-h3 font-semibold text-ink">{HELP_COPY.tocTitle}</h2>
         <ol className="grid grid-cols-1 gap-x-8 gap-y-1 sm:grid-cols-2">
-          {HELP_SECTIONS.map((section, index) => (
+          {sections.map((section, index) => (
             <li key={section.id}>
               <a
                 href={`#${sectionDomId(section)}`}
@@ -129,7 +135,7 @@ export function HelpScreen() {
           </TextLink>
         </p>
       </nav>
-      {HELP_SECTIONS.map((section, index) => (
+      {sections.map((section, index) => (
         <HelpSectionCard key={section.id} section={section} index={index} canOpen={canOpen} />
       ))}
       <p className="text-caption text-ink-2">{HELP_COPY.linkHidden}</p>

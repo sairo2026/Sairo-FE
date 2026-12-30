@@ -3,7 +3,7 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ImportBatchStatusResponse } from "@/lib/api/contracts/migration.schema";
-import { FormAlert } from "@/shared/components/feedback/form-frame";
+import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { StatusBadge } from "@/shared/components/feedback/page-parts";
 import { PageSkeleton } from "@/shared/components/feedback/skeleton";
@@ -36,6 +36,7 @@ import {
   excludeReasonOptions,
   initialState,
   isSensitiveColumn,
+  missingDealFields,
   rowHint,
   rowStatus,
   selectableFields,
@@ -259,6 +260,7 @@ function MappingForm({
   }
 
   const preserves = supportsExtraInfo(data);
+  const dealFields = missingDealFields(data);
   const fields = selectableFields(data);
   const reasonOptions = excludeReasonOptions(data);
 
@@ -305,6 +307,11 @@ function MappingForm({
       <p className="text-caption text-ink-2">
         {preserves ? IMPORT_COPY.preserveDefaultHint : IMPORT_COPY.legacyUnmappedHint}
       </p>
+      {dealFields.length > 0 ? (
+        <FormNotice announce={false}>
+          {IMPORT_COPY.propertyFieldsMissing(dealFields, preserves)}
+        </FormNotice>
+      ) : null}
       <div className="overflow-x-auto rounded-control border border-line">
         <table className="w-full min-w-[40rem] border-collapse text-left text-caption">
           <caption className="sr-only">원본 열과 사이로 항목 연결</caption>

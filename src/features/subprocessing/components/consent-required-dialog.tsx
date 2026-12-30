@@ -6,6 +6,7 @@ import { Button, ButtonLink } from "@/shared/components/ui/button";
 import { Modal } from "@/shared/components/ui/modal";
 import { SUBPROCESSING_COPY as COPY, SUBPROCESSING_PATH } from "../model/copy";
 import { ALLOWED_TASKS_TITLE, allowedTaskLabels } from "../model/restriction";
+import { AllowedTaskList } from "./allowed-task-list";
 
 /**
  * 서버가 403 SUBPROCESSING_CONSENT_REQUIRED로 요청을 막았을 때 일반 권한 오류 대신 띄우는 안내.
@@ -52,11 +53,7 @@ export function ConsentRequiredDialog({
           {tasks.length > 0 ? (
             <>
               <p>{ALLOWED_TASKS_TITLE}</p>
-              <ul className="flex list-disc flex-col gap-0.5 pl-5">
-                {tasks.map((task) => (
-                  <li key={task}>{task}</li>
-                ))}
-              </ul>
+              <AllowedTaskList labels={tasks} />
             </>
           ) : null}
         </div>

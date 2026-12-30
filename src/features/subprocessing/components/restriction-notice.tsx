@@ -7,6 +7,7 @@ import {
   allowedTaskLabels,
   isRestricted,
 } from "../model/restriction";
+import { AllowedTaskList } from "./allowed-task-list";
 
 /**
  * 서버가 restricted=true로 알려 준 경우에만 보이는 제한 안내. 제한 사실과 제한 중에도 쓸 수 있는 업무를 보인다.
@@ -29,11 +30,7 @@ export function RestrictionNotice({ status }: { status: SubprocessingStatus }) {
       {labels.length > 0 ? (
         <>
           <p className="font-semibold">{ALLOWED_TASKS_TITLE}</p>
-          <ul className="flex list-disc flex-col gap-0.5 pl-5">
-            {labels.map((task) => (
-              <li key={task}>{task}</li>
-            ))}
-          </ul>
+          <AllowedTaskList labels={labels} />
         </>
       ) : null}
     </section>

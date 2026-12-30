@@ -2,7 +2,10 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { CustomerCombobox } from "@/features/customer/components/customer-combobox";
+import {
+  CUSTOMER_SEARCH_AGAIN,
+  CustomerCombobox,
+} from "@/features/customer/components/customer-combobox";
 import { cn } from "@/shared/lib/cn";
 import { Button } from "@/shared/components/ui/button";
 import {
@@ -138,7 +141,7 @@ export function CustomerNamePicker({
       value={selected ? { id: String(selected.customerId), label: selected.name } : null}
       onSelect={(item) => onSelect({ customerId: item.customerId, name: item.name })}
       onClear={() => onSelect(null)}
-      emptyGuide="고객 관리에서 먼저 등록한 뒤 연결해 주세요."
+      emptyGuide={`${CUSTOMER_SEARCH_AGAIN} 등록한 적이 없으면 고객 관리에서 먼저 등록한 뒤 연결해 주세요.`}
     />
   );
 }

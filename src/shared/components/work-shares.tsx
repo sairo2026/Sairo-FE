@@ -7,6 +7,7 @@ import { apiFetch, ApiError, withQuery } from "@/shared/api/client";
 import { useLaunchAvailability } from "@/shared/components/feedback/launch-availability";
 import { normalizeName } from "@/shared/components/ui/member-select-field";
 import { Button } from "@/shared/components/ui/button";
+import { includesHangul } from "@/shared/lib/hangul";
 import { useAllApprovedMemberships } from "@/shared/session/assignable-members";
 import { subscribeApiAuthEvents } from "@/shared/api/auth-events";
 import { subscribeSessionChanges } from "@/shared/session/session-broadcast";
@@ -181,7 +182,7 @@ function ShareEditor({
   for (const person of [...(draft?.base ?? []), ...current])
     if (!people.has(person.membershipId)) people.set(person.membershipId, person.name);
   const term = normalizeName(search);
-  const options = [...people].filter(([, name]) => normalizeName(name).includes(term));
+  const options = [...people].filter(([, name]) => includesHangul(normalizeName(name), term));
   const disabled =
     locked ||
     pending ||
