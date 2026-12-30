@@ -11,6 +11,7 @@ import { SESSION_CHANNEL_NAME } from "@/shared/session/session-broadcast";
 import {
   consumeSessionChangeAnnounced,
   readConfirmedSessionPrincipal,
+  readTabPrincipalEpoch,
   resetConfirmedSessionPrincipalsForTest,
 } from "@/shared/session/session-principal";
 import type * as AccountApi from "../api/account.api";
@@ -261,6 +262,40 @@ describe("같은 계정·사무소로 이어질 때", () => {
 });
 
 describe("접근 응답의 사용자 번호로 이전 화면 보호", () => {
+  it.each(["실패", "지연"])(
+    "첫 사용자 확인 %s 뒤 같은 사무소를 다시 읽으면 확인 전 목록을 버린다",
+    async (mode) => {
+      let answer: (v: { userId: number }) => void = () => {};
+      if (mode === "실패") server.fetchMe.mockRejectedValueOnce(new Error("첫 조회 실패"));
+      else
+        server.fetchMe.mockReturnValueOnce(
+          new Promise((resolve) => {
+            answer = resolve;
+          }),
+        );
+      const client = renderOffice();
+      await screen.findByText("첫 사무소 목록");
+      fireEvent.change(screen.getByLabelText("메모"), { target: { value: "이전 메모" } });
+      server.fetchList.mockResolvedValue("새 목록");
+      server.fetchMe.mockResolvedValue({ userId: 2 });
+      await refetchAccess(client, access());
+      await screen.findByText("새 목록");
+      answer({ userId: 1 });
+      await settle();
+      expect(screen.queryByText("첫 사무소 목록")).toBeNull();
+      expect(screen.getByLabelText("메모")).toHaveProperty("value", "");
+      expect(readConfirmedSessionPrincipal("member")?.userId).toBe(2);
+    },
+  );
+  it("구서버 같은 계정 재조회는 편집 입력을 지우는 세대 변경을 만들지 않는다", async () => {
+    const client = await openFirstOffice();
+    const before = readTabPrincipalEpoch("member");
+    fireEvent.change(screen.getByLabelText("메모"), { target: { value: "편집 중" } });
+    await refetchAccess(client, access({ officeName: "변경된 이름" }));
+    await settle();
+    expect(readTabPrincipalEpoch("member")).toBe(before);
+    expect(screen.getByLabelText("메모")).toHaveProperty("value", "편집 중");
+  });
   it.each([401, 503])(
     "같은 사무소의 구서버 계정 확인이 지연되거나 %i로 실패하면 이전 화면을 열지 않는다",
     async (status) => {

@@ -12,6 +12,7 @@ import {
   consumeSessionChangeAnnounced,
   forgetConfirmedSessionPrincipalInTab,
   isDifferentPrincipal,
+  pauseSessionPrincipalCheck,
   rememberSessionPrincipal,
 } from "@/shared/session/session-principal";
 import type { SessionPrincipal } from "@/shared/session/session-principal";
@@ -113,8 +114,10 @@ export function useSessionPrincipalSync(
         context.userId !== undefined &&
         (known ? context.userId !== known.userId : officeInTab !== null);
       const changedOffice = officeId !== null && officeInTab !== null && officeId !== officeInTab;
+      const unconfirmedOffice = !known && officeInTab !== null && officeId === officeInTab;
       if (officeId !== null || changedUser) officeInTab = officeId;
-      if (!changedUser && !changedOffice) return;
+      // 최초 확인이 실패하거나 지연된 동안 목록이 이미 그려졌다면 같은 사무소라도 이전 계정을 신뢰하지 않는다.
+      if (!changedUser && !changedOffice && !unconfirmedOffice) return;
       // 이전 주체의 화면은 여기서 모두 정리하므로 사용자 확인이 끝난 뒤 같은 변화로 다시 정리하지 않는다.
       delete inTab.current.member;
       isOfficeUnsettled = true;
@@ -143,11 +146,13 @@ export function useSessionPrincipalSync(
       // 같은 조회가 다른 값으로 바뀌었다면 새 주체의 확인이 끝나기 전에는 이전 주체를 이 탭의 확인값으로 쓰지 않는다.
       const rechecking =
         legacy &&
-        previousFingerprint !== undefined &&
-        !isOfficeUnsettled &&
         officeInTab !== null &&
         officeInTab === (query.state.data as AuthContextResponse).officeId;
-      if (rechecking || (previousFingerprint !== undefined && previousFingerprint !== fingerprint))
+      if (rechecking && inTab.current.member) pauseSessionPrincipalCheck(scope);
+      else if (
+        rechecking ||
+        (previousFingerprint !== undefined && previousFingerprint !== fingerprint)
+      )
         invalidateTabPrincipal(scope);
       if (scope === "member") onLegacyCheck(rechecking ? "pending" : "idle");
       checked.set(query, fingerprint);
@@ -157,6 +162,9 @@ export function useSessionPrincipalSync(
       principalOf(scope, query.state.data)
         .then((principal) => {
           if (!isActive || generation[scope] !== startedAt) return;
+          const previous = inTab.current[scope];
+          if (rechecking && previous && isDifferentPrincipal(previous, principal))
+            forgetConfirmedSessionPrincipalInTab(scope);
           apply(scope, principal);
           if (rechecking) onLegacyCheck("idle");
           settleOffice(scope);

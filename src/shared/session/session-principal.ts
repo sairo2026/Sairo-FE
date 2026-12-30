@@ -69,7 +69,18 @@ export function confirmSessionPrincipalInTab(
   scope: SessionScope,
   principal: SessionPrincipal,
 ): void {
+  verifying.delete(scope);
   confirmedInTab[scope] = principal;
+}
+
+// 같은 사용자의 재조회는 화면과 입력을 버릴 이유가 아니다. 확인 전에는 과거 주체를 근거로 사용하지 않는다.
+const verifying = new Set<SessionScope>();
+export function pauseSessionPrincipalCheck(scope: SessionScope): void {
+  verifying.add(scope);
+  delete confirmedInTab[scope];
+}
+export function isSessionPrincipalPending(scope: SessionScope): boolean {
+  return verifying.has(scope);
 }
 
 // 이 탭이 확인한 주체를 무효화한 횟수. 주체 확인 요청을 보낸 뒤 이 값이 바뀌었다면 세션이 바뀐 것이므로 응답을 쓰지 않는다.
@@ -95,6 +106,7 @@ export function subscribeTabPrincipalEpoch(scope: SessionScope, listener: () => 
 
 /** 이 탭이 확인해 둔 주체를 지운다. 로그아웃·세션 만료·주체 전환 때 이전 주체가 새 세션에 쓰이지 않게 한다. */
 export function forgetConfirmedSessionPrincipalInTab(scope: SessionScope): void {
+  verifying.delete(scope);
   tabPrincipalEpoch[scope] += 1;
   delete confirmedInTab[scope];
   for (const listener of [...epochListeners[scope]]) listener();
@@ -107,6 +119,7 @@ export function readConfirmedSessionPrincipal(scope: SessionScope): SessionPrinc
 
 /** 시험에서 탭 상태를 비운다. */
 export function resetConfirmedSessionPrincipalsForTest(): void {
+  verifying.clear();
   delete confirmedInTab.member;
   delete confirmedInTab.operator;
 }
