@@ -67,3 +67,33 @@ export function mappingWarning(data: MappingSuggestionWire, state: MappingState,
   }
   return null;
 }
+
+/** 제목 전체가 일치할 때 사용자가 명시적으로 요청한 빈 연결만 채운다. */
+export function completeStandardMapping(
+  data: MappingSuggestionWire,
+  state: MappingState,
+  type: string,
+): MappingState | null {
+  const title = type === "CUSTOMER" ? "고객" : type === "PROPERTY" ? "매물" : null;
+  if (!title) return null;
+  const headers = workbook[title];
+  if (headers.length !== data.sourceColumns.length) return null;
+  const selection = { ...state.selection };
+  let changed = false;
+  for (const [i, header] of headers.entries()) {
+    const target = columns[title][i];
+    const source = data.sourceColumns.find((column) => column.name === header);
+    if (
+      !source ||
+      source.disposition === "EXCLUDED" ||
+      !target ||
+      !data.availableTargetFields.some((field) => field.field === target)
+    )
+      return null;
+    if (selection[header] === target) continue;
+    if (selection[header] !== UNMAPPED && selection[header] !== EXTRA_INFO) return null;
+    selection[header] = target;
+    changed = true;
+  }
+  return changed ? { ...state, selection } : null;
+}

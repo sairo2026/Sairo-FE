@@ -12,6 +12,7 @@ import {
 } from "@/mocks/handlers/migration";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
+import workbook from "../model/workbook.json";
 import { ImportBatchScreen } from "./import-batch-screen";
 
 vi.mock("next/navigation", () => ({
@@ -52,6 +53,79 @@ function captureMapping() {
 }
 
 describe("미연결 열 보존(서버가 지원할 때)", () => {
+  it("표준 제목에서 사용자가 빈 연결을 채워도 확정 전에는 저장하지 않는다", async () => {
+    const data = mockSuggestion("PROPERTY");
+    const fields = [
+      "propertySourceId",
+      "propertyName",
+      "propertyAddress",
+      "propertyAddressDetail",
+      "exclusiveAreaSqm",
+      "commonAreaSqm",
+      "supplyAreaSqm",
+      "landAreaSqm",
+      "grossFloorAreaSqm",
+      "moveInDate",
+      "moveInNegotiable",
+      "maintenanceFeeAmount",
+      "maintenanceFeeItems",
+      "occupancyStatus",
+      "propertyDescription",
+      "propertyMemo",
+    ];
+    const response = {
+      ...data,
+      sourceColumns: workbook.매물.map((name) => ({
+        name,
+        sampleValues: [],
+        mappedTargetField: null,
+      })),
+      availableTargetFields: fields.map((field, i) => ({
+        field,
+        label: workbook.매물[i],
+        type: "string",
+        required: field === "propertyName",
+      })),
+      suggestedMappings: [],
+    };
+    server.use(
+      http.get("/api/import-batches/:batchId/mapping-suggestion", () =>
+        HttpResponse.json(response),
+      ),
+    );
+    const seen = captureMapping();
+    const user = userEvent.setup();
+    openBatch(302);
+    const fill = await screen.findByRole("button", { name: "표준 양식의 미연결 열 채우기" });
+    await user.click(fill);
+    expect(
+      (screen.getByLabelText("매물번호 열에 연결할 사이로 항목") as HTMLSelectElement).value,
+    ).toBe("propertySourceId");
+    expect(screen.queryByText("표준 양식의 미연결 열 채우기")).toBeNull();
+    expect(seen).toHaveLength(0);
+  });
+
+  it("열 연결 조회가 실패하면 저장된 미리보기가 있어도 실행을 막는다", async () => {
+    const batch = buildMockBatch({
+      batchId: 380,
+      targetType: "PROPERTY",
+      status: "MAPPING",
+      version: 2,
+    });
+    batch.mappingSaved = true;
+    migrationState.batches.push(batch);
+    server.use(
+      http.get(
+        "/api/import-batches/380/mapping-suggestion",
+        () => new HttpResponse(null, { status: 503 }),
+      ),
+    );
+    openBatch(380);
+    const run = await screen.findByRole("button", { name: "가져오기 실행" });
+    await screen.findByText(/열 연결과 출처를 확인하고/);
+    expect(run.hasAttribute("disabled")).toBe(true);
+  });
+
   it("미리보기 후 연결을 바꾸면 이전 내용으로 실행할 수 없다", async () => {
     const user = userEvent.setup();
     openBatch(302);

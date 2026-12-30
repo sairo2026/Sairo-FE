@@ -141,7 +141,8 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
                 tone: "green" as const,
               }
             : BATCH_STATUS[batch.status];
-  const [draftBlocked, setDraftBlocked] = useState(false);
+  // 저장된 미리보기부터 도착해도 열 연결을 읽기 전에는 실행할 수 없다.
+  const [draftBlocked, setDraftBlocked] = useState(true);
   const expectedSheet =
     batch.targetType === "CUSTOMER" ? "고객" : batch.targetType === "PROPERTY" ? "매물" : null;
   const selected = batch.sheets?.find((sheet) => sheet.name === batch.selectedSheetName);
