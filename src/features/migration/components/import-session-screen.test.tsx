@@ -650,7 +650,8 @@ describe("확인한 파일 목록과 버전 보내기", () => {
       else
         server.use(
           http.get("/api/import-batches/:batchId/preview", () => {
-            if (scenario === "조회 실패") return mockErrors.forbidden();
+            if (scenario === "조회 실패")
+              return errorResponse(403, "FORBIDDEN", "INTERNAL_TEST_MARKER");
             item.detail.version += 1;
             return undefined;
           }),
@@ -664,6 +665,7 @@ describe("확인한 파일 목록과 버전 보내기", () => {
             ? /열 연결 또는 미리보기를 확인하지 못해/
             : /확인 도중 파일이 바뀌었습니다/,
       );
+      expect(screen.queryByText(/INTERNAL_TEST_MARKER/)).toBeNull();
       expect(screen.queryByRole("dialog")).toBeNull();
       expect(sent).toHaveLength(0);
     },

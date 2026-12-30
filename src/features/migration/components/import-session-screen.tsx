@@ -595,7 +595,7 @@ function SessionBody({
       if (!active.current) return;
       setFeedback({
         tone: "alert",
-        text: error instanceof FileCheckError ? error.message : sessionNotSent("실행"),
+        text: error instanceof FileCheckError ? error.notice : sessionNotSent("실행"),
         changes:
           error instanceof FileCheckError && error.changedFile
             ? [error.changedFile + " · " + changedFileReason("VERSION_CHANGED", "실행")]

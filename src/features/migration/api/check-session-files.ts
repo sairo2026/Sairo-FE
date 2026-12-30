@@ -12,10 +12,10 @@ import type { ImportSessionFile } from "./import-sessions.api";
 
 export class FileCheckError extends Error {
   constructor(
-    message: string,
+    readonly notice: string,
     readonly changedFile?: string,
   ) {
-    super(message);
+    super("IMPORT_FILE_CHECK_FAILED");
   }
 }
 
