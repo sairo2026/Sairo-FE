@@ -243,36 +243,51 @@ describe("데이터 내보내기", () => {
     expect(urls).toEqual([]);
   });
 
-  it("창을 떠나면 대기 중인 재확인 요청을 취소한다", async () => {
-    const user = userEvent.setup();
-    renderOffice(<ExportsScreen />, { role: "OWNER" });
-    await user.click(await screen.findByRole("button", { name: "파일 상태 보기" }));
-    const button = await screen.findByRole("button", { name: "파일 내려받기" });
-    const urls = downloads();
-    let attempts = 0;
-    let aborted = false;
-    server.use(
-      http.get("/api/exports/901", async ({ request }) => {
-        attempts += 1;
-        await new Promise<void>((resolve) =>
-          request.signal.addEventListener(
-            "abort",
-            () => {
-              aborted = true;
-              resolve();
-            },
-            { once: true },
-          ),
-        );
-        return mockErrors.server();
-      }),
-    );
-    await user.dblClick(button);
-    await waitFor(() => expect(attempts).toBe(1));
-    window.dispatchEvent(new Event("pagehide"));
-    await waitFor(() => expect(aborted).toBe(true));
-    expect(urls).toEqual([]);
-  });
+  it.each(["pagehide", "visibilitychange"])(
+    "%s 시 재확인을 중단하고 복귀 후 직접 요청할 때만 다시 받는다",
+    async (event) => {
+      const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+      const user = userEvent.setup();
+      renderOffice(<ExportsScreen />, { role: "OWNER" });
+      await user.click(await screen.findByRole("button", { name: "파일 상태 보기" }));
+      const button = await screen.findByRole("button", { name: "파일 내려받기" });
+      const urls = downloads();
+      let attempts = 0;
+      let aborted = false;
+      server.use(
+        http.get("/api/exports/901", async ({ request }) => {
+          attempts += 1;
+          if (attempts > 1) return undefined;
+          await new Promise<void>((resolve) =>
+            request.signal.addEventListener(
+              "abort",
+              () => {
+                aborted = true;
+                resolve();
+              },
+              { once: true },
+            ),
+          );
+          return mockErrors.server();
+        }),
+      );
+      await user.dblClick(button);
+      await waitFor(() => expect(attempts).toBe(1));
+      if (event === "pagehide") window.dispatchEvent(new Event("pagehide"));
+      else {
+        visibility.mockReturnValue("hidden");
+        document.dispatchEvent(new Event("visibilitychange"));
+      }
+      await waitFor(() => expect(aborted).toBe(true));
+      await screen.findByText(/화면을 떠나 내려받기를 중단/);
+      visibility.mockReturnValue("visible");
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(urls).toEqual([]);
+      expect(attempts).toBe(1);
+      await user.click(button);
+      await waitFor(() => expect(urls).toEqual(["https://files.example.test/signed/901"]));
+    },
+  );
 
   it("진행 중이던 내보내기가 끝나면 이력도 다시 불러온다", async () => {
     supportState.nextExportId = 920;

@@ -53,17 +53,24 @@ function ExportDownload({ exportId }: { exportId: number }) {
       request.current = null;
     };
     const hide = () => {
+      if (!request.current) return;
       cancel();
+      setError("화면을 떠나 내려받기를 중단했습니다. 다시 받으려면 파일 내려받기를 눌러 주세요.");
       setBusy(false);
     };
+    const visibility = () => {
+      if (document.visibilityState !== "visible") hide();
+    };
+    document.addEventListener("visibilitychange", visibility);
     window.addEventListener("pagehide", hide);
     return () => {
       window.removeEventListener("pagehide", hide);
+      document.removeEventListener("visibilitychange", visibility);
       cancel();
     };
   }, []);
   async function download() {
-    if (request.current) return;
+    if (request.current || document.visibilityState !== "visible") return;
     if (readTabPrincipalEpoch("member") !== epoch) {
       setError("로그인 상태가 바뀌었습니다. 이력을 다시 확인하세요.");
       return;
@@ -75,7 +82,11 @@ function ExportDownload({ exportId }: { exportId: number }) {
     try {
       const latest = await fetchExport(exportId, controller.signal);
       if (controller.signal.aborted) return;
-      if (readTabPrincipalEpoch("member") !== epoch || !startExportDownload(latest, exportId)) {
+      if (
+        document.visibilityState !== "visible" ||
+        readTabPrincipalEpoch("member") !== epoch ||
+        !startExportDownload(latest, exportId)
+      ) {
         setError("현재 이 파일을 받을 수 없습니다. 계정과 파일 상태를 다시 확인하세요.");
       }
     } catch (caught) {
