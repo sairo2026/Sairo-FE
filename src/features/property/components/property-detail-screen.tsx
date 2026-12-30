@@ -33,6 +33,7 @@ import {
 import { CONTRACT_STATUS_LABEL } from "@/features/contract/model/labels";
 import { CoordinationStatusBadge } from "@/features/visit/components/coordination-status-badge";
 import { isCoordinationStatus, statusLabel } from "@/features/visit/model/labels";
+import { useCanFindMatchingCustomers } from "../hooks/matching-customers";
 import { propertyKeys, usePropertyDetail } from "../hooks/property-queries";
 import { dealTypeLabel, daysUntil } from "../model/format";
 import {
@@ -46,6 +47,7 @@ import {
   toneOf,
 } from "../model/labels";
 import { describePropertyError } from "../model/messages";
+import { MatchingCustomersPanel } from "./matching-customers-panel";
 import { OffersPanel } from "./offers-panel";
 
 const RELATED_ROW_CLASS =
@@ -464,7 +466,10 @@ function ArchiveDialog({
 function DetailBody({ property }: { property: PropertyDetailResponse }) {
   const queryClient = useQueryClient();
   const { isReadOnly } = useOfficeAccess();
-  const [tab, setTab] = useState("info");
+  const [selectedTab, setTab] = useState("info");
+  const canFindCustomers = useCanFindMatchingCustomers();
+  // 찾기를 더 제공하지 않게 되면 빈 탭에 남지 않고 기본 정보로 돌아간다.
+  const tab = selectedTab === "matching" && !canFindCustomers ? "info" : selectedTab;
   const [isArchiveOpen, setIsArchiveOpen] = useState(false);
   const [notice, setNotice] = useState<string>();
   const [error, setError] = useState<string>();
@@ -597,6 +602,15 @@ function DetailBody({ property }: { property: PropertyDetailResponse }) {
                 panel: <RelationPanel property={property} />,
               },
               { key: "photos", label: "사진", panel: <PhotosPanel property={property} /> },
+              ...(canFindCustomers
+                ? [
+                    {
+                      key: "matching",
+                      label: "맞는 고객",
+                      panel: <MatchingCustomersPanel propertyId={property.propertyId} />,
+                    },
+                  ]
+                : []),
             ]}
           />
         </section>
