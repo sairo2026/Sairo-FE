@@ -46,6 +46,7 @@ import {
 } from "../model/labels";
 import { LIST_SORT_OPTIONS, readListSort } from "@/shared/lib/list-sort";
 import { describeCustomerError } from "../model/messages";
+import { PropertyCustomerMatches } from "./property-customer-matches";
 
 type Row = CustomerListResponse["items"][number];
 
@@ -330,6 +331,13 @@ export function CustomerListScreen({
         onDismiss={slice.dismissNotice}
         approximate={sliceApproximate(slice.nav)}
       />
+      {archived || !query.data ? null : (
+        <PropertyCustomerMatches
+          keyword={keyword}
+          role={roleFilter}
+          shownIds={new Set(query.data.items.map((item) => item.customerId))}
+        />
+      )}
       <DataTable
         caption="고객 목록"
         columns={columns}

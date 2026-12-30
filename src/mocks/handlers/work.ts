@@ -8,12 +8,14 @@ import type {
 } from "@/lib/api/contracts/work.schema";
 import { isPageSize } from "@/lib/api/contracts/pagination";
 import { errorResponse, mockErrors } from "../error-responses";
+import { getMockCustomerState, setMockCustomerState } from "./customer";
 import { getMockOfficeState } from "./office";
 import { getMockPropertyState } from "./property";
+import { hasMockWorkFeature } from "./work-features";
 
 const NOW = "2026-11-10T09:00:00+09:00";
 
-export type MockTask = TaskListResponse["items"][number];
+export type MockTask = TaskListResponse["items"][number] & { taskKind?: string | null };
 export type MockNotification = NotificationListResponse["items"][number];
 export type MockWorkRole = "OWNER" | "AGENT" | "DEPUTY";
 type StatusCount = HomeSummaryResponse["coordinationStatusCounts"][number];
@@ -237,6 +239,19 @@ export function addMockContractTasks(contract: {
   };
   if (contract.balanceDueDate) add("CONTRACT_BALANCE", "잔금 예정 · ", contract.balanceDueDate);
   if (contract.maturityDate) add("CONTRACT_MATURITY", "임대 만기 · ", contract.maturityDate);
+}
+
+/** 고객 상세는 관련 업무를 함께 돌려주므로 고객을 고른 업무를 그 고객에도 이어 둔다. */
+function linkTaskToCustomer(customerId: number | null | undefined, task: MockTask): void {
+  if (!customerId) return;
+  const { taskId, title, dueDate } = task;
+  setMockCustomerState({
+    customers: getMockCustomerState().customers.map((customer) =>
+      customer.customerId === customerId
+        ? { ...customer, tasks: [...customer.tasks, { taskId, title, dueDate, status: "TODO" }] }
+        : customer,
+    ),
+  });
 }
 
 export function resetMockWorkState(): void {
@@ -570,6 +585,7 @@ export const workHandlers = [
       "relatedCustomerId",
       "relatedPropertyId",
       "memo",
+      ...(hasMockWorkFeature("contactDetails") ? ["taskKind"] : []),
     ];
     const extra = Object.keys(body).find((key) => !allowedKeys.includes(key));
     if (extra)
@@ -591,6 +607,7 @@ export const workHandlers = [
       dueDate: body.dueDate ?? todayKst(),
       dueTime: body.dueTime ?? null,
       memo: body.memo ?? null,
+      ...(body.taskKind ? { taskKind: body.taskKind } : {}),
     });
     state.tasks = [...state.tasks, created];
     // 백엔드는 다른 사람에게 맡긴 업무만 배정 이력을 남긴다.
@@ -602,6 +619,7 @@ export const workHandlers = [
         toId: created.assigneeMembershipId,
       });
     }
+    linkTaskToCustomer(body.relatedCustomerId, created);
     return HttpResponse.json({ ...created, sourceId: null }, { status: 201 });
   }),
 

@@ -48,6 +48,17 @@ export const CONSULTATION_TYPE_LABEL: Record<ConsultationType, string> = {
   FOLLOWUP: "후속상담",
 };
 
+export const CONTACT_METHOD_LABEL: Record<string, string> = {
+  PHONE: "전화",
+  SMS: "문자",
+  MESSENGER: "메신저",
+  IN_PERSON: "대면",
+};
+
+export function contactMethodLabel(value: string): string {
+  return CONTACT_METHOD_LABEL[value] ?? "확인 필요";
+}
+
 export const RELATION_ROLE_LABEL = {
   OWNER: "소유",
   OCCUPANT: "점유",
