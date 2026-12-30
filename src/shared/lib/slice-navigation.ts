@@ -10,11 +10,12 @@ export type SlicePosition =
 /** 화면에 보이는 현재 위치. 끝으로 이동한 뒤에는 총 건수가 바뀔 수 있어 쪽 번호 대신 끝에서의 거리로 표시한다. */
 export type SliceLabel = { kind: "number"; n: number } | { kind: "end"; back: number };
 
-export type SliceNavSnapshot = {
+/** 목록 안의 위치. 뒤로 가기로 돌아왔을 때 같은 쪽을 다시 여는 데 쓴다. */
+export type SlicePlace = { position: SlicePosition; label: SliceLabel };
+
+export type SliceNavSnapshot = SlicePlace & {
   key: string;
   size: number;
-  position: SlicePosition;
-  label: SliceLabel;
   /** 처음 쪽으로 돌아가면서 사용자에게 알릴 안내 */
   notice?: string;
   /** 이동할 때마다 늘어난다. 응답 관찰을 이동과 짝지을 때 쓴다. */
@@ -58,8 +59,8 @@ export class SliceNavigationController {
   private handledVersion = -1;
   private readonly listeners = new Set<() => void>();
 
-  constructor(key: string, size: number) {
-    this.snapshot = initialSliceNav(key, size);
+  constructor(key: string, size: number, restored?: SlicePlace) {
+    this.snapshot = { ...initialSliceNav(key, size), ...restored };
   }
 
   subscribe = (listener: () => void) => {

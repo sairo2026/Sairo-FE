@@ -13,6 +13,9 @@ export const EXPORT_COPY = {
   creating: "내보내기를 만들고 있습니다. 완료되면 이 화면에서 내려받을 수 있습니다.",
   completed: "내보내기가 완료되었습니다.",
   download: "파일 내려받기",
+  linkExpired:
+    "내려받기 주소가 만료되었습니다. 파일을 보관하는 동안에는 새 주소를 받을 수 있습니다.",
+  renewLink: "새 주소 받기",
   downloadNote: "이 주소는 10분 뒤 만료됩니다. 만료되면 이력에서 새 주소를 받을 수 있습니다.",
   failed: (reason: string | null | undefined) =>
     `내보내기를 만들지 못했습니다.${reason ? ` ${reason}` : ""} 다시 만들어 주세요.`,
