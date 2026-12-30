@@ -20,11 +20,22 @@ const privateValues = new Map<string, { owner: Owner; values: ListReturnValues }
 
 /**
  * 목록 상태를 남긴 계정과 사무소. 주소에는 넣지 않고 방문 기록의 state에만 둔다. 다른 계정이나 다른 사무소로 이 방문
- * 기록에 돌아오면 주소에 남은 조건까지 쓰지 않는다. userId는 이 탭이 계정을 확인하기 전이면 null이다.
+ * 기록에 돌아오면 주소에 남은 조건까지 쓰지 않는다. userId는 이 탭이 계정을 확인하기 전이면 null이다. 화면이 떠 있는
+ * 동안 확인되면 그 계정으로 채우고, 확인하기 전에 떠난 기록은 누구 것인지 알 수 없으므로 되살리지 않는다.
  */
 type Owner = { userId: number | null; officeId: number | null };
 const OWNER_STATE_KEY = "sairoListOwner";
 
+/** 남아 있던 기록을 지금 주체에게 되살려도 되는지. 어느 쪽이든 계정을 모르면 되살리지 않는다. */
+function isOwnRecord(record: Owner, current: Owner): boolean {
+  return (
+    record.userId !== null &&
+    record.userId === current.userId &&
+    record.officeId === current.officeId
+  );
+}
+
+/** 떠 있는 화면의 주체가 바뀌었는지. 아직 확인하지 못한 계정은 바뀐 것으로 보지 않고 확인을 기다린다. */
 function isOtherOwner(a: Owner, b: Owner): boolean {
   return (
     a.officeId !== b.officeId || (a.userId !== null && b.userId !== null && a.userId !== b.userId)
@@ -85,7 +96,7 @@ type View<T> = {
   restored: T;
   memoryId: string;
   owner: Owner;
-  /** 다른 계정이나 사무소가 남긴 주소라 처음 상태로 열었는지. 처음 저장할 때 주소에 남은 값을 모두 지운다. */
+  /** 다른 계정이나 사무소가 남겼거나 누가 남겼는지 확인하지 못한 기록이라 처음 상태로 열었는지. 처음 저장할 때 주소에 남은 값을 모두 지운다. */
   isDiscarded: boolean;
   /** 마지막으로 본 주소의 검색 문자열 */
   seen: string;
@@ -112,11 +123,11 @@ function createView<T extends ListReturnValues>(
     window.location.pathname === path &&
     new URLSearchParams(window.location.search).toString() === search;
   const entryOwner = isCurrentEntry ? readEntryOwner() : null;
-  const isDiscarded = entryOwner !== null && isOtherOwner(entryOwner, current);
+  const isDiscarded = entryOwner !== null && !isOwnRecord(entryOwner, current);
   const params = new URLSearchParams(isDiscarded ? "" : search);
   const memoryId = params.get(MEMORY_PARAM);
   const memory = memoryId ? privateValues.get(memoryId) : undefined;
-  const isOwnMemory = memory !== undefined && !isOtherOwner(memory.owner, current);
+  const isOwnMemory = memory !== undefined && isOwnRecord(memory.owner, current);
   return {
     key,
     restored: restore(params, isOwnMemory ? memory.values : {}, defaults, privateKeys),
@@ -139,7 +150,7 @@ function createView<T extends ListReturnValues>(
  *   로그아웃·계정 전환 때 지운다.
  * - 돌려준 `key`를 목록 화면의 React key로 쓰고 `restored`를 처음 값으로 쓴다. 메뉴를 다시 눌러 조건 없는
  *   주소로 오면 key가 바뀌어 처음 상태로 다시 그린다.
- * - 상태를 남긴 계정·사무소와 지금 주체가 다르면 검색어·위치·쪽·조건을 모두 처음 상태로 열고 `isDiscarded`를
+ * - 상태를 남긴 계정·사무소가 지금 주체와 다르거나 누구였는지 확인하지 못했으면 검색어·위치·쪽·조건을 모두 처음 상태로 열고 `isDiscarded`를
  *   true로 돌려준다. 화면이 주소에서 따로 읽는 값이 있으면 이때 함께 버린다. 표시가 없는 주소(공유받은 주소, 메뉴와
  *   링크)는 누구 것인지 알 수 없으므로 조건을 그대로 연다. 볼 수 있는 자료인지는 서버가 가린다.
  * - 조건이 바뀔 때마다 effect에서 `save`를 부른다. 주소의 값은 사용자가 고칠 수 있으므로 화면에서 허용 값인지 확인한다.

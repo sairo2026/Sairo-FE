@@ -43,21 +43,30 @@ afterEach(() => {
 });
 afterAll(() => stopServer());
 
-async function openAs(userId: number) {
+/** userId가 null이면 내 정보 조회가 끝나지 않아 계정을 확인하지 못한 상태다. */
+async function openAs(userId: number | null) {
   cleanup();
   searches = [];
   forgetConfirmedSessionPrincipalInTab("member");
-  confirmSessionPrincipalInTab("member", { userId, officeId: 12 });
+  if (userId !== null) confirmSessionPrincipalInTab("member", { userId, officeId: 12 });
   renderOffice(<CoordinationListRoute />, { role: "AGENT" });
   await screen.findByRole("heading", { level: 1 });
   await waitFor(() => expect(searches.length).toBeGreaterThan(0));
 }
 
-it("다른 계정이 남긴 주소로 돌아오면 고객 번호와 상태를 모두 버리고 조회한다", async () => {
+it("같은 계정으로 돌아오면 고객 번호와 상태를 그대로 조회한다", async () => {
+  await openAs(7);
   await openAs(7);
   expect(searches[0]?.get("customerId")).toBe("301");
-  await openAs(7);
-  expect(searches.map((search) => search.get("customerId"))).not.toContain(null);
+  expect(searches[0]?.get("status")).toBe("COORDINATABLE");
+});
+
+it.each([
+  ["다른 계정이", 7],
+  ["계정을 확인하기 전에", null],
+])("%s 남긴 주소로 돌아오면 고객 번호와 상태를 모두 버리고 조회한다", async (_, previous) => {
+  await openAs(previous);
+  expect(searches[0]?.get("customerId")).toBe("301");
 
   await openAs(8);
   for (const search of searches) {
