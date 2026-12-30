@@ -17,6 +17,11 @@ export function useTestSearchParams(): URLSearchParams {
   return new URLSearchParams(useSyncExternalStore(subscribe, () => window.location.search));
 }
 
+/** 주소의 조건 이름과 값을 사람이 읽는 글자로 풀어 돌려준다. 공백을 뜻하는 `+`도 공백으로 푼다. */
+export function testUrlSearchText(): string {
+  return [...new URLSearchParams(window.location.search)].flat().join("\n");
+}
+
 /** 주소를 바꾸고 useTestSearchParams를 쓰는 화면에 알린다. */
 export function visitTestUrl(url: string): void {
   window.history.pushState(null, "", url);

@@ -11,6 +11,7 @@ import { ApiError } from "@/shared/api/client";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { Button } from "@/shared/components/ui/button";
 import { Checkbox } from "@/shared/components/ui/select-field";
+import { isIncompleteCopy } from "@/shared/legal/placeholders";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import { recordGuestConsent, withdrawGuestConsents } from "../api/guest-privacy.api";
 import { logoutCustomerPortal } from "../api/follow.api";
@@ -154,7 +155,16 @@ export function GuestConsentSection({
   const email = findPurpose(data, EMAIL);
   const preference = findPurpose(data, PREFERENCE);
   const busy = record.isPending || withdraw.isPending;
-  const emailCheckId = email ? `${data.noticeVersion}|${email.copy.version}|${email.state}` : null;
+  // 보이는 문구가 바뀌면 이전 체크를 쓰지 않도록 문구까지 묶는다.
+  const emailCheckId = email
+    ? `${data.noticeVersion}|${email.copy.version}|${email.state}|${email.copy.text}`
+    : null;
+  // 마지막 조회가 실패했거나 문구·버전이 비었거나 채우지 않은 자리가 남았으면 동의를 받지 않는다. 철회는 막지 않는다.
+  const isEmailCopyReady =
+    email !== undefined &&
+    !status.isError &&
+    [data.noticeVersion, email.copy.version].every((text) => text.trim()) &&
+    !isIncompleteCopy(email.copy.text);
   const isEmailChecked = emailCheckId !== null && checkedFor === emailCheckId;
   const preferenceWithdrawable = preference !== undefined && isWithdrawable(preference);
 
@@ -179,10 +189,13 @@ export function GuestConsentSection({
               <Checkbox
                 label={email.copy.text}
                 checked={isEmailChecked}
-                disabled={busy}
+                disabled={busy || !isEmailCopyReady}
                 onCheckedChange={(next) => setCheckedFor(next ? emailCheckId : null)}
                 className="items-start"
               />
+            )}
+            {email.effective || isEmailCopyReady ? null : (
+              <FormAlert>{COPY.errors.copyUnavailable}</FormAlert>
             )}
             <StateLine purpose={email} />
             <div className="flex flex-wrap gap-2">
@@ -191,7 +204,7 @@ export function GuestConsentSection({
                   size="sm"
                   variant="outlined"
                   isLoading={record.isPending}
-                  disabled={!isEmailChecked || busy}
+                  disabled={!isEmailChecked || !isEmailCopyReady || busy}
                   onClick={() =>
                     record.mutate({
                       token,

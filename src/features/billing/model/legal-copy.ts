@@ -1,5 +1,5 @@
 import { formatKrw, formatSeoulDate } from "@/shared/lib/format";
-import { cardIssuerName, cardLabel } from "./card-issuer";
+import { cardIssuerName, cardLabel, cardTail } from "./card-issuer";
 
 export const CARD_NOTICE_COPY = {
   body: "카드 정보는 결제대행사 결제창에서 직접 입력되며 사이로 서버에 저장되지 않습니다. 사이로는 카드사, 카드 끝 4자리, 결제대행사가 발급한 연결 키만 보관합니다. 지금 등록해도 결제는 시작되지 않습니다. 유료 전환 전에 금액과 결제일을 다시 안내하고 동의를 받은 뒤에만 결제합니다. 등록은 사무소 대표가 사무소를 대표해 하는 것이며 카드는 언제든 해제할 수 있습니다.",
@@ -49,6 +49,7 @@ export function billingDayLabel(value: string): string {
 }
 
 export function consentSummaryLine(input: ConsentSummaryInput): string {
+  const tail = cardTail(input.cardLast4);
   const parts = [
     ...(input.officeName ? [input.officeName] : []),
     "사이로 월 구독",
@@ -57,7 +58,7 @@ export function consentSummaryLine(input: ConsentSummaryInput): string {
     ...(input.firstBillingAt ? [`첫 결제 ${formatSeoulDate(input.firstBillingAt)}`] : []),
     `이후 매월 ${billingDayLabel(input.firstBillingAt ?? input.nextChargeAt)} 자동 결제`,
     input.cardIssuer || input.cardLast4
-      ? `결제수단 ${cardIssuerName(input.cardIssuer)}(끝자리 ${input.cardLast4 ?? "----"})`
+      ? `결제수단 ${cardIssuerName(input.cardIssuer)}${tail ? `(${tail})` : ""}`
       : "결제수단 등록 전",
   ];
   return parts.join(" · ");

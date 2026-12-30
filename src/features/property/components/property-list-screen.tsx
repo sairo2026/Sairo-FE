@@ -350,6 +350,7 @@ export function PropertyListScreen({
   restored = PROPERTY_LIST_DEFAULTS,
   onStateChange,
 }: ListReturnProps) {
+  // 뒤로 가기로 돌아와도 선택은 되살리지 않는다. 그 사이 목록이 바뀌었으면 일괄 변경 대상을 잘못 잡을 수 있다.
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
   // 활성 등록이나 보관 뒤 목록을 다시 읽지 못해 오류 화면으로 바뀌어도 처리 결과가 사라지지 않게 목록 밖에 둔다.
   // 대상은 여는 순간의 매물로 고정한다.

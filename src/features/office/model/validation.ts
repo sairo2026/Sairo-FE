@@ -57,7 +57,7 @@ export function validateRegistration(values: RegistrationValues): FieldErrors<Re
   const errors: FieldErrors<RegistrationField> = {};
   const checks: Array<[RegistrationField, string | undefined]> = [
     ["registrationAuthority", requiredText(values.registrationAuthority, 100, "등록관청")],
-    ["realEstateLicenseNumber", requiredText(values.realEstateLicenseNumber, 30, "개설등록번호")],
+    ["realEstateLicenseNumber", licenseProblem(values.realEstateLicenseNumber)],
     ["requestedOfficeName", requiredText(values.requestedOfficeName, 100, "사무소명")],
     [
       "requestedRepresentativeName",
@@ -88,10 +88,21 @@ export type LookupField = "registrationAuthority" | "realEstateLicenseNumber";
 export function validateLookup(values: Record<LookupField, string>): FieldErrors<LookupField> {
   const errors: FieldErrors<LookupField> = {};
   const authority = requiredText(values.registrationAuthority, 100, "등록관청");
-  const license = requiredText(values.realEstateLicenseNumber, 30, "개설등록번호");
+  const license = licenseProblem(values.realEstateLicenseNumber);
   if (authority) errors.registrationAuthority = authority;
   if (license) errors.realEstateLicenseNumber = license;
   return errors;
+}
+
+export const LICENSE_WITHOUT_DIGIT =
+  "개설등록번호에는 숫자가 들어 있어야 합니다. 개설등록증에 적힌 번호를 그대로 입력해 주세요.";
+
+/** 옛 등록증은 번호 모양이 지역마다 달라 정해진 자릿수로 막지 않는다. 숫자가 하나도 없는 값만 거른다. */
+function licenseProblem(value: string): string | undefined {
+  return (
+    requiredText(value, 30, "개설등록번호") ??
+    (/\d/.test(value) ? undefined : LICENSE_WITHOUT_DIGIT)
+  );
 }
 
 export const LICENSE_IS_BUSINESS_NUMBER =
