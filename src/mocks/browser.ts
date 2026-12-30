@@ -4,6 +4,7 @@ import { toOpsRoles } from "@/features/ops/model/roles";
 import type { AuthContextResponse } from "@/lib/api/contracts/common.schema";
 import { handlers, launchAvailabilityFixture } from "./handlers";
 import { setMockPhoneVerificationRequired } from "./handlers/account";
+import { setMockBulkJobsEnabled } from "./handlers/bulk-jobs";
 import { MOCK_ACTIVE_CONTEXT, setMockAuthContext } from "./handlers/auth";
 import { legalReviewHandlers } from "./handlers/legal-review";
 import { setMockOfficeState } from "./handlers/office";
@@ -138,6 +139,8 @@ function applyStoredPhoneVerification(): void {
     return;
   }
 }
+
+setMockBulkJobsEnabled(true);
 
 /**
  * 공유 업무 점검용. 값이 `OWNER`나 `AGENT`이면 공유 업무 기능을 제공하는 서버처럼 답하고,
