@@ -5,7 +5,9 @@ import type { AuthContextResponse } from "@/lib/api/contracts/common.schema";
 import { handlers, launchAvailabilityFixture } from "./handlers";
 import { setMockPhoneVerificationRequired } from "./handlers/account";
 import { MOCK_ACTIVE_CONTEXT, setMockAuthContext } from "./handlers/auth";
+import { enableMockImportSessions } from "./handlers/import-sessions";
 import { legalReviewHandlers } from "./handlers/legal-review";
+import { migrationState } from "./handlers/migration";
 import { setMockOfficeState } from "./handlers/office";
 import { setMockOperatorRepresentative } from "./handlers/ops-operators";
 import { setMockOperatorRoles, setMockTrustedDevices } from "./handlers/ops-session";
@@ -17,6 +19,8 @@ const OPS_ROLES_STORAGE_KEY = "sairo-mock-ops-roles";
 const TRUSTED_DEVICE_STORAGE_KEY = "sairo-mock-trusted-device";
 const WORK_SHARING_STORAGE_KEY = "sairo-mock-work-sharing";
 const BULK_PROPERTIES_STORAGE_KEY = "sairo-mock-bulk-properties";
+const IMPORT_CONTRACTS_STORAGE_KEY = "sairo-mock-import-contracts";
+const IMPORT_SESSIONS_STORAGE_KEY = "sairo-mock-import-sessions";
 
 /** 접근 상태를 점검할 때 쓰는 모의 역할. 저장소 값 하나로 접근 상태와 역할을 함께 정한다. */
 const ACCESS_STATE_ROLES: Record<string, Partial<AuthContextResponse>> = {
@@ -128,12 +132,36 @@ function applyStoredBulkProperties(): void {
   }
 }
 
+/** 값이 `enabled`이면 여러 파일 묶음과 큰 파일 올리기를 받는 서버처럼 응답한다. 기본은 지금 운영과 같은 꺼짐이다. */
+function applyStoredImportSessions(): void {
+  try {
+    if (window.localStorage.getItem(IMPORT_SESSIONS_STORAGE_KEY) === "enabled") {
+      enableMockImportSessions();
+    }
+  } catch {
+    return;
+  }
+}
+
 /** 화면 대조용 캡처에서만 쓴다. 휴대폰 인증을 요구하는 가입 화면을 열 때 저장소 값으로 켠다. */
 function applyStoredPhoneVerification(): void {
   try {
     if (window.localStorage.getItem("sairo-mock-phone-verification") === "required") {
       setMockPhoneVerificationRequired(true);
     }
+  } catch {
+    return;
+  }
+}
+
+/** 계약·매물 거래 조건 가져오기와 전화번호 제안 점검용. 값이 `enabled`이면 서버가 이 기능을 지원하는 것처럼 응답한다. 기본은 꺼짐이다. */
+function applyStoredImportContracts(): void {
+  try {
+    if (window.localStorage.getItem(IMPORT_CONTRACTS_STORAGE_KEY) !== "enabled") return;
+    migrationState.targetTypes = ["CUSTOMER", "PROPERTY", "CONTRACT"];
+    migrationState.dealFieldsSupported = true;
+    migrationState.sessions = true;
+    migrationState.phoneSuggestion = true;
   } catch {
     return;
   }
@@ -177,9 +205,11 @@ function workSharingHandlersForCheck() {
 }
 
 applyStoredRole();
+applyStoredImportContracts();
 applyStoredOpsRoles();
 applyStoredTrustedDevice();
 applyStoredBulkProperties();
+applyStoredImportSessions();
 applyStoredPhoneVerification();
 
 export const worker = setupWorker(

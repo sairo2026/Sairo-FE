@@ -1,11 +1,83 @@
 import { z } from "zod";
 import {
   ImportBatchDetailResponseSchema,
+  ImportBatchListResponseSchema,
   ImportMappingSuggestionResponseSchema,
   ImportPreviewResponseSchema,
   ImportSupportRequestDetailResponseSchema,
 } from "@/lib/api/contracts/migration.schema";
 import type { ImportMappingConfirmRequest } from "@/lib/api/contracts/migration.schema";
+
+/**
+ * 가져오기 목록의 한 줄. 처리 전 건수(unprocessedCount)와 다시 처리 가능 여부(retryable)는 새 서버만 보낸다.
+ * 여러 파일 묶음의 파일도 같은 모양이다.
+ */
+export const ImportBatchItemSchema = ImportBatchListResponseSchema.shape.items.element.extend({
+  unprocessedCount: z.number().nullish(),
+  retryable: z.boolean().nullish(),
+});
+export type ImportBatchItem = z.infer<typeof ImportBatchItemSchema>;
+
+/** 큰 파일을 조각으로 올릴 수 있을 때만 서버가 보내는 한도. */
+export const LargeUploadLimitsSchema = z.object({
+  partBytes: z.number().int().positive(),
+  maxBytes: z.number().int().positive(),
+  maxRows: z.number().int().positive(),
+  extensions: z.array(z.string()),
+});
+export type LargeUploadLimits = z.infer<typeof LargeUploadLimitsSchema>;
+
+export const ImportBatchListWireSchema = ImportBatchListResponseSchema.extend({
+  items: z.array(ImportBatchItemSchema),
+  /** 이 사용자가 가져올 수 있는 자료 종류. 구버전 서버는 보내지 않으며 그때는 고객과 매물뿐이다. */
+  targetTypes: z.array(z.string()).nullish().catch(null),
+  /** 여러 파일을 한 묶음으로 가져올 수 있는 서버만 true를 보낸다. 원본 대조도 이 서버에만 있다. */
+  sessions: z.boolean().nullish(),
+  // 한도를 읽을 수 없으면 큰 파일을 받지 않는 서버로 본다. 이력까지 못 보게 하지 않는다.
+  largeUpload: LargeUploadLimitsSchema.nullish().catch(null),
+});
+export type ImportBatchList = z.infer<typeof ImportBatchListWireSchema>;
+
+const DealAmountsSchema = z.object({
+  salePrice: z.number(),
+  depositAmount: z.number(),
+  monthlyRentAmount: z.number(),
+});
+export type DealAmounts = z.infer<typeof DealAmountsSchema>;
+
+/** 저장에 성공한 줄을 원본 파일에서 다시 읽은 건수·합계와 처음 저장한 값의 비교. */
+export const ImportReconciliationSchema = z.object({
+  executed: z.boolean(),
+  matched: z.boolean(),
+  savedRecords: z.number(),
+  contracts: z
+    .array(
+      z.object({
+        dealType: z.string(),
+        sourceRows: z.number(),
+        savedContracts: z.number(),
+        endedContracts: z.number(),
+        sellerLinked: z.number(),
+        buyerLinked: z.number(),
+        source: DealAmountsSchema,
+        saved: DealAmountsSchema,
+      }),
+    )
+    .nullish(),
+  offers: z
+    .array(
+      z.object({
+        dealType: z.string(),
+        sourceRows: z.number(),
+        savedOffers: z.number(),
+        source: DealAmountsSchema,
+        saved: DealAmountsSchema,
+      }),
+    )
+    .nullish(),
+  managers: z.object({ sourceRows: z.number(), savedRows: z.number() }).nullish(),
+});
+export type ImportReconciliation = z.infer<typeof ImportReconciliationSchema>;
 
 /** 서버가 원본 열을 어떻게 다루는지(연결됨·추가 정보로 보존·제외). 구버전 서버는 보내지 않는다. */
 export const ColumnDispositionSchema = z.enum(["MAPPED", "EXTRA_INFO", "EXCLUDED"]);
@@ -106,6 +178,8 @@ const PreviewRowSchema = z.object({
         field: z.string().nullable(),
         message: z.string(),
         severity: z.string(),
+        /** 서버가 제안하는 고친 값. 스스로 저장하지 않으며, 제안할 수 없으면 null이다. */
+        suggestedValue: z.string().nullish(),
       }),
     )
     .nullish(),
@@ -152,6 +226,10 @@ export const BatchDetailWireSchema = ImportBatchDetailResponseSchema.extend({
   preservation: PreservationSchema.nullish(),
   /** 미처리 업무정보가 있으면 COMPLETE가 아니다. 구버전 서버는 보내지 않는다. */
   completeness: z.string().nullish(),
+  /** 실패했거나 처리하지 못한 줄을 다시 처리할 수 있는지. 이 값을 보내는 서버는 실행 멈추기도 받는다. */
+  retryable: z.boolean().nullish(),
+  /** 들어 있는 묶음. 묶음에 없으면 null이고, 이 값을 보내지 않는 서버도 있다. */
+  sessionId: z.number().int().positive().nullish(),
   counts: z
     .object({
       total: z.number(),
@@ -199,6 +277,8 @@ const RowFieldSchema = z.object({
   label: z.string(),
   value: z.string().nullish(),
   corrected: z.boolean(),
+  /** 서버가 제안하는 고친 값. 사용자가 확인해 저장해야 반영된다. */
+  suggestedValue: z.string().nullish(),
 });
 
 export const ImportRowSchema = z.object({
@@ -214,6 +294,8 @@ export const ImportRowSchema = z.object({
 });
 export type ImportRow = z.infer<typeof ImportRowSchema>;
 export type ImportRowIssue = z.infer<typeof RowIssueSchema>;
+
+export const ContractEndDatesSchema = z.object({ applied: z.number(), skipped: z.number() });
 
 export const ImportRowResultsSchema = z.object({
   rows: z.array(ImportRowSchema),

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +8,13 @@ import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import { MOCK_ACTIVE_CONTEXT, resetMockAuthState, setMockAuthContext } from "@/mocks/handlers/auth";
 import { buildMockBatch, migrationState, resetMigrationState } from "@/mocks/handlers/migration";
 import { launchAvailabilityFixture } from "@/mocks/handlers";
+import {
+  addMockSession,
+  addMockSessionFile,
+  enableMockImportSessions,
+  importSessionState,
+  resetImportSessionState,
+} from "@/mocks/handlers/import-sessions";
 import { server, startMockServer } from "@/mocks/server";
 import { createQueryClient } from "@/shared/api/query-client";
 import { LAUNCH_AVAILABILITY_QUERY_KEY } from "@/shared/components/feedback/launch-availability";
@@ -45,6 +52,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   server.resetHandlers();
   resetMigrationState();
+  resetImportSessionState();
   resetMockAuthState();
   push.mockClear();
   sentBodies = [];
@@ -67,7 +75,7 @@ describe("데이터 가져오기 업로드 화면", () => {
     expect(await screen.findByRole("link", { name: "고객목록.xlsx" })).not.toBeNull();
     expect(await screen.findByText("이번 달 직접 실행 3회 남음")).not.toBeNull();
     expect(screen.getByText("데이터 가져오기 업로드 안내")).not.toBeNull();
-    expect(screen.getByText("대표가 고객과 매물 자료를 파일로 옮깁니다.")).not.toBeNull();
+    expect(screen.getByText("고객과 매물 자료를 파일로 옮깁니다.")).not.toBeNull();
     expect(
       Array.from((screen.getByLabelText("가져올 자료") as HTMLSelectElement).options)
         .map((option) => option.value)
@@ -80,6 +88,136 @@ describe("데이터 가져오기 업로드 화면", () => {
     renderOffice(<ImportUploadScreen />, { role: "OWNER" });
     expect(await screen.findByText("이번 달 직접 실행 20회 남음")).not.toBeNull();
     expect(screen.queryByText(/매월 5회|월 5회/)).toBeNull();
+  });
+
+  it.each([
+    [21, undefined],
+    [1000, undefined],
+    [1000, false],
+    [1000, null],
+  ])(
+    "월 제한이 없다는 답이 아니면 남은 횟수 %i회를 그대로 표시한다 (필드 %s)",
+    async (remainingThisMonth, monthlyLimitUnlimited) => {
+      server.use(
+        http.get("/api/import-batches", () =>
+          HttpResponse.json({ items: [], remainingThisMonth, monthlyLimitUnlimited }),
+        ),
+      );
+      renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+      expect(
+        await screen.findByText(`이번 달 직접 실행 ${remainingThisMonth}회 남음`),
+      ).not.toBeNull();
+      expect(screen.getByText(/실행할 때마다 1회씩 사용합니다/)).not.toBeNull();
+    },
+  );
+
+  it("이력을 불러오는 중이거나 불러오지 못하면 횟수 제한이 있는지 단정하지 않는다", async () => {
+    const release = Promise.withResolvers<void>();
+    server.use(
+      http.get("/api/import-batches", async () => {
+        await release.promise;
+        return errorResponse(403, "FORBIDDEN", "권한이 없습니다.");
+      }),
+    );
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    expect(await screen.findByText("데이터 가져오기 업로드 안내")).not.toBeNull();
+    expect(document.body.textContent).not.toMatch(/회 남음|1회씩|횟수|이번 달/);
+    await act(async () => release.resolve());
+    await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull());
+    expect(document.body.textContent).not.toMatch(/회 남음|1회씩|횟수|이번 달/);
+  });
+
+  it("서버가 월 제한이 없다고 알리면 횟수 문구를 모두 숨기고 파일 한도 안내는 유지한다", async () => {
+    // 옛 화면을 위한 잔여 횟수는 판단에 쓰지 않으므로 0이어도 막힌 것처럼 보이지 않아야 한다.
+    migrationState.remainingThisMonth = 0;
+    migrationState.monthlyLimitUnlimited = true;
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    expect(await screen.findByRole("link", { name: "고객목록.xlsx" })).not.toBeNull();
+    expect(document.body.textContent).not.toMatch(/회 남음|1회씩|횟수|이번 달/);
+    expect(screen.getByLabelText(/최대 4MB/)).not.toBeNull();
+    expect(document.body.textContent).toMatch(/50개 시트/);
+  });
+
+  it("묶음을 받지 않는 서버에서는 묶음 구역을 보이지 않고 묶음 조회도 보내지 않는다", async () => {
+    const requested = vi.fn();
+    server.use(http.get("/api/import-sessions", requested));
+    const user = userEvent.setup();
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    await choose(user, new File([new Uint8Array(4_000_001)], "큰자료.csv"));
+    await user.click(screen.getByRole("button", { name: "올리고 매핑하러 가기" }));
+    expect(await screen.findByText(/이 화면은 4MB 이하 파일만 올릴 수 있습니다/)).not.toBeNull();
+    expect(screen.queryByRole("heading", { name: "여러 파일 묶음" })).toBeNull();
+    expect(requested).not.toHaveBeenCalled();
+  });
+
+  it("묶음과 큰 파일을 받는 서버에서만 큰 파일을 올릴 곳을 안내하고 새 묶음을 연다", async () => {
+    enableMockImportSessions();
+    const user = userEvent.setup();
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    await choose(user, new File([new Uint8Array(4_000_001)], "큰자료.csv"));
+    await user.click(screen.getByRole("button", { name: "올리고 매핑하러 가기" }));
+    expect(await screen.findByText(/여러 파일 묶음에서 올릴 수 있습니다/)).not.toBeNull();
+    expect(sentBodies).toHaveLength(0);
+    await user.type(await screen.findByLabelText("묶음 이름 (선택)"), "12월 자료");
+    await user.click(screen.getByRole("button", { name: "새 묶음 만들기" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/import/sessions/7"));
+    expect(importSessionState.sessions[0]?.name).toBe("12월 자료");
+  });
+
+  it("묶음 만들기의 응답을 못 받으면 목록을 확인하게 하고, 같은 이름으로 다시 눌러도 하나만 만든다", async () => {
+    enableMockImportSessions();
+    const keys: Array<string | null> = [];
+    server.use(
+      http.post("/api/import-sessions", ({ request }) => {
+        keys.push(request.headers.get("Idempotency-Key"));
+      }),
+    );
+    importSessionState.lostResponses = 1;
+    const user = userEvent.setup();
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    await user.type(await screen.findByLabelText("묶음 이름 (선택)"), "만들어진 묶음");
+    await user.click(screen.getByRole("button", { name: "새 묶음 만들기" }));
+    expect(await screen.findByText(/묶음이 만들어졌는지 확인하지 못했습니다/)).not.toBeNull();
+    expect((await screen.findByRole("link", { name: "만들어진 묶음" })).getAttribute("href")).toBe(
+      "/import/sessions/7",
+    );
+    expect(push).not.toHaveBeenCalled();
+    // 더블 클릭으로 보지 않게 잠시 뒤에 다시 누른다.
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    await user.click(screen.getByRole("button", { name: "새 묶음 만들기" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/import/sessions/7"));
+    expect(keys[1]).toBe(keys[0]);
+    expect(importSessionState.sessions).toHaveLength(1);
+  });
+
+  it("끝난 파일에 실패한 줄이 남아 있으면 남은 작업으로 알리고 묶음으로 이어 준다", async () => {
+    enableMockImportSessions();
+    const failed = addMockSession({ name: "실패 있는 묶음" });
+    addMockSessionFile(failed, {
+      status: "COMPLETED",
+      counts: { total: 60, succeeded: 57, failed: 3, skippedDuplicate: 0, unprocessed: 0 },
+    });
+    const done = addMockSession({ name: "모두 끝난 묶음" });
+    addMockSessionFile(done, {
+      status: "COMPLETED",
+      counts: { total: 60, succeeded: 60, failed: 0, skippedDuplicate: 0, unprocessed: 0 },
+    });
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    const row = (await screen.findByRole("link", { name: "실패 있는 묶음" })).closest(
+      "li",
+    ) as HTMLElement;
+    expect(within(row).getByText(/실패한 줄 3건/)).not.toBeNull();
+    expect(within(row).queryByText(/남은 파일이 없습니다/)).toBeNull();
+    expect(
+      within(row)
+        .getByRole("link", { name: "실패 있는 묶음의 실패한 줄 확인" })
+        .getAttribute("href"),
+    ).toBe(`/import/sessions/${failed.sessionId}`);
+    const doneRow = screen
+      .getByRole("link", { name: "모두 끝난 묶음" })
+      .closest("li") as HTMLElement;
+    expect(within(doneRow).getByText(/남은 파일이 없습니다/)).not.toBeNull();
+    expect(within(doneRow).queryByRole("link", { name: /실패한 줄 확인/ })).toBeNull();
   });
 
   it("이력이 먼저 와도 가능 범위 확인이 끝날 때까지 짧은 안내로 바꿔 끼우지 않아 화면이 밀리지 않는다", async () => {

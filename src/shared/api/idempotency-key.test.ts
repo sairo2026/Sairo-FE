@@ -28,11 +28,14 @@ describe("createIdempotencyKeyHolder", () => {
     expect(key).toMatch(/^\S{1,100}$/);
   });
 
-  it("보안 컨텍스트가 아니어도 키를 만든다", () => {
+  it("https가 아니어서 randomUUID가 없어도 추측할 수 없는 서로 다른 키를 만든다", () => {
     const original = globalThis.crypto;
-    Object.defineProperty(globalThis, "crypto", { value: undefined, configurable: true });
+    const insecure = { getRandomValues: original.getRandomValues.bind(original) };
+    Object.defineProperty(globalThis, "crypto", { value: insecure, configurable: true });
     try {
-      expect(createIdempotencyKeyHolder().keyFor({})).toMatch(/^\S{1,100}$/);
+      const keys = [1, 2].map((name) => createIdempotencyKeyHolder().keyFor({ name }));
+      for (const key of keys) expect(key).toMatch(/^req-[0-9a-f]{32}$/);
+      expect(keys[0]).not.toBe(keys[1]);
     } finally {
       Object.defineProperty(globalThis, "crypto", { value: original, configurable: true });
     }

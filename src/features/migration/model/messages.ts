@@ -17,14 +17,25 @@ const UPLOAD_ACCESS_MESSAGE = {
   consent: "필수 재위탁 동의를 확인해 주세요. 파일은 전송되지 않았습니다.",
 } as const;
 
+/**
+ * 이번 달 남은 실행 횟수. 서버가 월 제한이 없다고 알릴 때만 null이며, 그 밖에는 횟수가 많아도 그대로 알린다.
+ * 목록을 아직 받지 못했거나 다시 읽지 못했으면 제한이 있는지 모르므로 undefined다.
+ */
+export function remainingRuns(query: {
+  isError: boolean;
+  data?: { remainingThisMonth: number; monthlyLimitUnlimited?: boolean | null };
+}): number | null | undefined {
+  if (query.isError || !query.data) return undefined;
+  return query.data.monthlyLimitUnlimited === true ? null : query.data.remainingThisMonth;
+}
+
 export const IMPORT_COPY = {
   uploadTitle: "가져오기",
   intakeChecking: "자료 입력 가능 범위를 확인하는 중입니다.",
-  uploadDescription: "대표가 고객과 매물 자료를 파일로 옮깁니다.",
+  uploadDescription: "고객과 매물 자료를 파일로 옮깁니다.",
   // 구·신 서버의 월 한도가 다르며 목록 응답에는 이 사무소의 잔여 횟수만 있다.
   quota: (remaining: number) => `이번 달 직접 실행 ${remaining}회 남음`,
   quotaExhausted: "이번 달 직접 실행 횟수를 모두 사용했습니다. 다음 달에 다시 실행할 수 있습니다.",
-  ownerOnly: "데이터 가져오기는 사무소 대표만 할 수 있습니다.",
   fileRequired: "올릴 파일을 선택해 주세요.",
   targetRequired: "가져올 자료의 종류를 선택해 주세요.",
   targetNotAllowed:
@@ -63,6 +74,9 @@ export const IMPORT_COPY = {
   guidePickTarget: "가져올 자료를 선택하면 필요한 열과 샘플 파일을 보여 줍니다.",
   tooLarge:
     "이 화면은 4MB 이하 파일만 올릴 수 있습니다. 큰 자료는 시트를 나누어 올리거나 이전 지원을 요청해 주세요.",
+  /** 서버가 큰 파일을 나누어 받을 때만 위 안내 대신 쓴다. */
+  largeInSession:
+    "4MB가 넘는 파일은 여러 파일 묶음에서 올릴 수 있습니다. 아래에서 새 묶음을 만든 뒤 그 화면에서 선택해 주세요.",
   uploaded: "파일을 올렸습니다. 매핑을 확인해 주세요.",
   historyTitle: "가져오기 이력",
   historyEmpty: "아직 올린 파일이 없습니다.",
@@ -78,6 +92,10 @@ export const IMPORT_COPY = {
     "예시 · 기존 매물 장부, 사무소 고객 관리 프로그램. 같은 출처는 파일명과 날짜가 바뀌어도 처음 정한 이름을 그대로 쓰세요. 원본 번호가 없거나 연결하지 않으면 같은 자료인지 확인하기 어려워 중복 등록될 수 있습니다.",
   mappingRequiredHint:
     "(필수) 표시 항목은 꼭 연결해야 합니다. 원본 번호 열은 선택입니다. 연결하지 않거나 칸이 비어 있으면 사이로가 번호를 붙여 새로 등록합니다.",
+  mappingLockedByRun:
+    "이 파일이 든 묶음을 실행하고 있습니다. 실행할 파일이 도중에 바뀌면 그 파일부터 멈추므로, 묶음 실행이 끝나거나 멈춘 뒤 저장해 주세요.",
+  mappingLockUnknown:
+    "묶음이 실행 중인지 확인하지 못해 열 연결을 잠시 막았습니다. 다시 확인하면 이어서 진행할 수 있습니다.",
   mappingSaved: "매핑을 저장했습니다. 미리보기를 확인해 주세요.",
   sensitiveNotPreserved: (names: string) =>
     `${names} 열은 주민등록번호·카드·계좌·비밀번호 같은 민감한 정보일 수 있어 어떤 항목에도 연결하거나 보존할 수 없습니다. '제외'를 선택해 주세요.`,
@@ -104,10 +122,10 @@ export const IMPORT_COPY = {
   previewIntro: "이 단계에서는 아무 데이터도 만들어지지 않습니다.",
   errorRowNotice:
     "오류가 있는 행은 실행할 때 가져오지 않고 실패 건수로 남습니다. 실행 전에는 원본 파일을 고쳐 새로 올릴 수 있고, 실행 후에는 결과 화면에서 실패한 줄만 고쳐 다시 처리합니다.",
-  executeConfirm: (newCount: number, errors: number, skipped: number) =>
+  executeConfirm: (newCount: number, errors: number, skipped: number, hasMonthlyLimit: boolean) =>
     `${newCount}개 행을 새로 가져옵니다. 오류 행 ${errors}개${
       skipped > 0 ? `와 중복으로 제외되는 행 ${skipped}개` : ""
-    }는 가져오지 않습니다. 직접 실행은 이번 달 횟수를 사용하며 실행 전 대표의 확인이 필요합니다.`,
+    }는 가져오지 않습니다.${hasMonthlyLimit ? " 직접 실행은 이번 달 횟수를 사용합니다." : ""}`,
   nothingToImport:
     "새로 가져올 행이 없어 실행할 수 없습니다. 모든 행이 오류이거나 이미 사이로에 있는 자료와 겹칩니다. 원본 파일을 확인해 주세요.",
   skippedHint: "중복으로 제외된 행은 새로 만들지 않고 건너뜁니다.",
@@ -123,6 +141,16 @@ export const IMPORT_COPY = {
   failedGuide:
     "실패한 줄은 아래에서 원인을 보고 값을 고쳐 저장한 뒤 '실패한 줄만 다시 처리'를 눌러 주세요. 이미 성공한 줄은 다시 만들지 않습니다. 파일 전체를 다시 올리면 이미 가져온 고객·매물이 중복될 수 있으니 올리지 마세요.",
   readyToRetry: "고친 값을 저장했습니다. 위의 '실패한 줄만 다시 처리'를 누르면 이 줄을 가져옵니다.",
+  /** 실행 전에는 제안만 보인다. 서버는 제안값을 스스로 저장하지 않는다. */
+  suggestedLater: (value: string) =>
+    `이 줄은 지금 가져오지 않습니다. 실행한 뒤 실패한 줄에서 ${value}로 고칠지 확인할 수 있습니다.`,
+  suggestedNow:
+    "맨 앞 0이 빠진 번호로 보입니다. 아래 두 값을 비교해 맞을 때만 고쳐 주세요. 이 줄만 고칩니다.",
+  /** 서버가 다시 처리할 수 없다고 알렸을 때 버튼 대신 보인다. */
+  retryClosed:
+    "지금은 남은 줄을 이 화면에서 다시 처리할 수 없습니다. 위의 '실패' 목록에서 줄마다 원인을 확인해 주세요. 더 가져와야 하면 실패한 줄만 내려받아 고친 뒤 새 파일로 올려 주세요.",
+  retryClosedUnprocessed:
+    "처리하지 못한 줄이 남아 있지만 지금은 이어서 처리할 수 없습니다. 위의 '성공' 목록과 원본을 비교해 주세요. 더 가져와야 하면 빠진 줄만 담은 새 파일을 올려 주세요.",
   correctionNothing: "바꾼 값이 없습니다. 값을 고친 뒤 저장해 주세요.",
   hiddenValueField:
     "저장할 수 없는 정보로 보여 값을 가렸습니다. 새 값을 입력하거나 이 칸을 비워 주세요. 가려진 문구를 그대로 저장할 수는 없습니다.",
@@ -171,7 +199,8 @@ export const IMPORT_COPY = {
     FAILED: "실패한 줄이 없습니다. 모든 줄이 처리됐습니다.",
     SKIPPED: "제외한 줄이 없습니다.",
   },
-  retryDone: "실패한 줄을 다시 처리하고 있습니다. 이번 달 실행 횟수는 더 사용하지 않습니다.",
+  retryDone: (hasMonthlyLimit: boolean) =>
+    `실패한 줄을 다시 처리하고 있습니다.${hasMonthlyLimit ? " 이번 달 실행 횟수는 더 사용하지 않습니다." : ""}`,
   /** 요청은 보냈지만 서버가 처리했는지 알 수 없을 때. 같은 요청을 서둘러 다시 보내지 않게 한다. */
   outcomeUnconfirmed: (action: string) =>
     `${action} 요청의 처리 결과를 확인하지 못했습니다. 서버에서 가져오기 상태를 다시 확인하고 있으며, 확인되기 전에는 같은 요청을 다시 보내지 말아 주세요.`,
@@ -207,6 +236,24 @@ export const MIGRATION_ERROR_BY_CODE: Record<string, string> = {
     "직전 결제 결과를 확인하고 있습니다. 확인이 끝날 때까지 다시 결제할 수 없습니다.",
 };
 
+/** 한도를 넘은 까닭. 서버가 무엇이 넘었는지 알려 주지 않으면 위의 전체 안내를 쓴다. */
+const LIMIT_BY_FIELD: Record<string, string> = {
+  sessionId: "한 묶음에는 파일을 200개까지 넣을 수 있습니다. 새 묶음을 만들어 주세요.",
+  rows: "시트 하나에 자료를 1만 줄까지 올릴 수 있습니다. 파일을 나누어 다시 선택해 주세요.",
+  columns: "열은 100개까지 올릴 수 있습니다. 필요 없는 열을 지운 뒤 다시 선택해 주세요.",
+  sheets:
+    "시트는 50개까지 올릴 수 있습니다. 필요한 시트만 남기거나 파일을 나누어 다시 선택해 주세요.",
+  cell: "한 칸에는 32,767자까지 넣을 수 있습니다. 내용이 너무 긴 칸을 줄인 뒤 다시 선택해 주세요.",
+  content:
+    "파일 안의 내용이 너무 큽니다. 필요 없는 시트와 서식을 지우거나 파일을 나누어 다시 선택해 주세요.",
+};
+
+/** 한도를 넘은 오류이면 넘은 항목을, 서버가 알려 주지 않았으면 빈 문자열을 돌려준다. */
+export function exceededLimit(error: unknown): string | undefined {
+  if (!(error instanceof ApiError) || error.code !== "IMPORT_LIMIT_EXCEEDED") return undefined;
+  return error.fieldErrors?.[0]?.field ?? "";
+}
+
 /** 요청이 서버에 닿았는지·처리됐는지 알 수 없는 오류인지. 서버가 거절한 4xx는 해당하지 않는다. */
 export function isOutcomeUncertain(error: unknown): boolean {
   if (error instanceof ApiNetworkError) return error.kind !== "aborted";
@@ -225,6 +272,8 @@ export function describeMigrationError(error: unknown, fallback: string): string
   ) {
     return IMPORT_COPY.targetNotAllowed;
   }
+  const limit = LIMIT_BY_FIELD[exceededLimit(error) ?? ""];
+  if (limit) return limit;
   return describeApiError(error, fallback, MIGRATION_ERROR_BY_CODE);
 }
 

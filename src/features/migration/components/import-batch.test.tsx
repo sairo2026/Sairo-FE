@@ -1499,6 +1499,22 @@ describe("미리보기와 실행", () => {
     ).toBe("true");
   });
 
+  it("서버가 월 제한이 없다고 알리면 잔여 횟수가 0이어도 실행할 수 있고 횟수를 말하지 않는다", async () => {
+    migrationState.remainingThisMonth = 0;
+    migrationState.monthlyLimitUnlimited = true;
+    const user = userEvent.setup();
+    await toPreview(user);
+    const execute = await screen.findByRole("button", { name: "가져오기 실행" });
+    await waitFor(() => expect(execute.hasAttribute("disabled")).toBe(false));
+    await user.click(execute);
+    expect(await screen.findByText(/새로 가져옵니다/)).not.toBeNull();
+    expect(document.body.textContent).not.toMatch(/회 남음|이번 달/);
+    await user.click(screen.getByRole("button", { name: "실행" }));
+    await waitFor(() =>
+      expect(migrationState.batches.some((item) => item.detail.status === "EXECUTING")).toBe(true),
+    );
+  });
+
   it("실행 자리가 없으면 월 한도 초과와 구분해 가져오기 이력을 안내한다", async () => {
     server.use(
       http.post("/api/import-batches/:batchId/execute", () =>
@@ -1720,6 +1736,17 @@ describe("실행 결과", () => {
     await user.click(retry);
     expect(await screen.findByText(/이번 달 실행 횟수는 더 사용하지 않습니다/)).not.toBeNull();
     expect(migrationState.remainingThisMonth).toBe(3);
+  });
+
+  it("월 제한이 없으면 실패한 줄을 다시 처리할 때도 횟수를 말하지 않는다", async () => {
+    migrationState.monthlyLimitUnlimited = true;
+    const user = userEvent.setup();
+    openBatch(301);
+    const retry = await screen.findByRole("button", { name: "실패한 줄만 다시 처리" });
+    await waitFor(() => expect(retry.hasAttribute("disabled")).toBe(false));
+    await user.click(retry);
+    expect(await screen.findByText(/실패한 줄을 다시 처리하고 있습니다/)).not.toBeNull();
+    expect(document.body.textContent).not.toMatch(/회 남음|횟수|이번 달/);
   });
 
   it("취소하면 취소되지 않은 항목과 사유를 함께 보여준다", async () => {
@@ -1950,5 +1977,136 @@ describe("실행 결과", () => {
     expect(
       screen.getByRole("button", { name: "가져오기 취소" }).getAttribute("aria-disabled"),
     ).toBe("true");
+  });
+});
+
+describe("실행 멈추기와 이어하기", () => {
+  /**
+   * 실행 중인 파일. 모의 서버는 읽을 때마다 진행을 올려 몇 번 읽으면 끝나므로, 여기서는 시험이 바꾸기 전까지
+   * 같은 상태를 돌려준다. 실행 상태를 알려 주는 서버(tellsStatus)만 다시 처리 가능 여부를 보낸다.
+   */
+  function executing(tellsStatus: boolean) {
+    const batch = buildMockBatch({
+      batchId: 310,
+      status: "EXECUTING",
+      counts: { total: 60, succeeded: 20, failed: 0, skippedDuplicate: 0, unprocessed: 40 },
+    });
+    migrationState.batches.unshift(batch);
+    migrationState.liveStatus = tellsStatus;
+    server.use(
+      http.get("/api/import-batches/310", () =>
+        HttpResponse.json({
+          ...batch.detail,
+          ...(tellsStatus ? { retryable: batch.detail.status === "FAILED" } : {}),
+        }),
+      ),
+    );
+    return batch;
+  }
+
+  it("다시 처리 가능 여부를 보내지 않는 서버에는 멈추기 버튼을 보이지 않는다", async () => {
+    executing(false);
+    openBatch(310);
+    expect(await screen.findByRole("progressbar", { name: "가져오기 진행률" })).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "실행 멈추기" })).toBeNull();
+  });
+
+  it("실행을 멈추면 저장한 줄을 남기고 남은 줄을 이어서 처리하게 한다", async () => {
+    executing(true);
+    const user = userEvent.setup();
+    openBatch(310);
+    await user.click(await screen.findByRole("button", { name: "실행 멈추기" }));
+    expect(
+      await screen.findByText("실행을 멈췄습니다. 저장한 줄은 그대로 있습니다.", {
+        selector: "p[role=status].text-primary",
+      }),
+    ).not.toBeNull();
+    expect(await screen.findByRole("button", { name: "남은 줄 이어서 처리" })).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "실행 멈추기" })).toBeNull();
+  });
+
+  it("멈춘 뒤 이어서 처리하면 저장한 줄은 그대로 두고 처리하지 않은 줄만 처리한다", async () => {
+    const batch = executing(true);
+    const user = userEvent.setup();
+    openBatch(310);
+    await user.click(await screen.findByRole("button", { name: "실행 멈추기" }));
+    const resume = await screen.findByRole("button", { name: "남은 줄 이어서 처리" });
+    const stopped = { total: 60, succeeded: 20, failed: 0, skippedDuplicate: 0, unprocessed: 40 };
+    expect(batch.detail.counts).toEqual(stopped);
+    await waitFor(() => expect(resume.hasAttribute("disabled")).toBe(false));
+    await user.click(resume);
+    // 이어서 실행하는 동안에도 저장한 줄은 줄지 않고, 처리하지 않은 40줄만 남아 있다.
+    expect(await screen.findByRole("progressbar", { name: "가져오기 진행률" })).not.toBeNull();
+    expect(batch.detail).toMatchObject({ status: "EXECUTING", counts: stopped });
+    expect(screen.getByText("성공").nextElementSibling?.textContent).toBe("20건");
+    // 여기서부터 모의 서버가 읽을 때마다 남은 줄을 처리한다.
+    const seen: number[] = [];
+    server.resetHandlers();
+    server.use(
+      http.get("/api/import-batches/310", () => {
+        seen.push(batch.detail.counts?.succeeded ?? 0);
+      }),
+    );
+    await waitFor(() => {
+      window.dispatchEvent(new Event("visibilitychange"));
+      expect(screen.queryByRole("progressbar")).toBeNull();
+      expect(screen.getByText("성공").nextElementSibling?.textContent).toBe("60건");
+    });
+    expect(Math.min(...seen)).toBe(20);
+    expect(batch.detail.counts).toEqual({ ...stopped, succeeded: 60, unprocessed: 0 });
+    expect(screen.queryByRole("button", { name: "남은 줄 이어서 처리" })).toBeNull();
+  });
+
+  it("멈추기 경로가 없으면 버튼을 숨기고 실행이 이어진다고 알린다", async () => {
+    executing(true);
+    server.use(http.post("/api/import-batches/:batchId/stop", () => mockErrors.notFound()));
+    const user = userEvent.setup();
+    openBatch(310);
+    await user.click(await screen.findByRole("button", { name: "실행 멈추기" }));
+    expect(await screen.findByText(/지금은 실행을 멈출 수 없습니다/)).not.toBeNull();
+    expect(screen.getByRole("progressbar", { name: "가져오기 진행률" })).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "실행 멈추기" })).toBeNull();
+  });
+
+  it("서버가 다시 처리할 수 없다고 알리면 실패가 있어도 다시 처리 버튼을 보이지 않는다", async () => {
+    server.use(
+      http.get("/api/import-batches/:batchId", () =>
+        HttpResponse.json({
+          ...buildMockBatch({
+            batchId: 311,
+            status: "COMPLETED",
+            counts: { total: 10, succeeded: 8, failed: 2, skippedDuplicate: 0, unprocessed: 0 },
+          }).detail,
+          retryable: false,
+        }),
+      ),
+    );
+    openBatch(311);
+    expect(await screen.findByText("실행 결과")).not.toBeNull();
+    expect(screen.queryByRole("button", { name: /다시 처리$/ })).toBeNull();
+    // 버튼 대신 이유와 확인할 곳을 알리고, 고쳐도 소용없는 칸은 보이지 않는다.
+    expect(screen.getByText(/지금은 남은 줄을 이 화면에서 다시 처리할 수 없습니다/)).not.toBeNull();
+    expect(screen.queryByText(/값을 고쳐 저장한 뒤 '실패한 줄만 다시 처리'를/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "고친 값 저장" })).toBeNull();
+  });
+
+  it("읽기만 가능한 사무소에서도 실행을 멈출 수 있다", async () => {
+    executing(true);
+    renderOffice(<ImportBatchScreen batchId={310} />, { role: "OWNER", isReadOnly: true });
+    const stop = await screen.findByRole("button", { name: "실행 멈추기" });
+    expect(stop.hasAttribute("disabled")).toBe(false);
+  });
+
+  it("서버가 알려 준 묶음으로 돌아가고, 묶음에서 뺀 파일이면 주소의 번호를 쓰지 않는다", async () => {
+    const batch = executing(true);
+    batch.detail.sessionId = 9;
+    renderOffice(<ImportBatchScreen batchId={310} />, { role: "OWNER" });
+    const link = await screen.findByRole("link", { name: "묶음으로 돌아가기" });
+    expect(link.getAttribute("href")).toBe("/import/sessions/9");
+    cleanup();
+    batch.detail.sessionId = null;
+    renderOffice(<ImportBatchScreen batchId={310} sessionId={9} />, { role: "OWNER" });
+    expect(await screen.findByRole("button", { name: "실행 멈추기" })).not.toBeNull();
+    expect(screen.queryByRole("link", { name: "묶음으로 돌아가기" })).toBeNull();
   });
 });

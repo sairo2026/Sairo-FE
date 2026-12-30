@@ -10,6 +10,10 @@ const fixture = vi.hoisted(() => ({
   officeId: 1,
   push: vi.fn(),
   upload: vi.fn(),
+  batches: { isError: false, data: { remainingThisMonth: 1 } } as {
+    isError: boolean;
+    data?: { remainingThisMonth: number; monthlyLimitUnlimited?: boolean };
+  },
 }));
 
 import type * as migrationQueries from "../hooks/migration-queries";
@@ -29,7 +33,7 @@ vi.mock("@/shared/components/feedback/launch-availability", () => ({
 }));
 vi.mock("../hooks/migration-queries", async (importOriginal) => ({
   ...(await importOriginal<typeof migrationQueries>()),
-  useImportBatches: () => ({ data: { remainingThisMonth: 1 } }),
+  useImportBatches: () => fixture.batches,
 }));
 vi.mock("../api/migration.api", async (importOriginal) => ({
   ...(await importOriginal<typeof migrationApi>()),
@@ -44,6 +48,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   fixture.officeId = 1;
+  fixture.batches = { isError: false, data: { remainingThisMonth: 1 } };
   fixture.push.mockReset();
   fixture.upload.mockReset();
 });
@@ -160,6 +165,47 @@ describe("종이 자료 검수 사무소 경계", () => {
     await act(async () => finishUpload({ batchId: 77 }));
     expect(client.getQueryData(migrationKeys.sheets(77))).toBeUndefined();
     expect(fixture.push).not.toHaveBeenCalled();
+  });
+
+  function confirmProperty() {
+    fireEvent.change(screen.getByRole("textbox", { name: "매물명 *" }), {
+      target: { value: "확인한 시험 매물" },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: "기본주소 *" }), {
+      target: { value: "서울시 모형로 1" },
+    });
+    fireEvent.click(screen.getByRole("checkbox", { name: /원본과 입력값을 직접 대조했습니다/ }));
+    fireEvent.click(screen.getByRole("button", { name: "확인한 행 추가" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /확인한 매물만 한 CSV/ }));
+    fireEvent.click(screen.getByRole("button", { name: "확인한 묶음 업로드·매핑으로 이동" }));
+  }
+
+  it("월 제한이 없으면 잔여 횟수가 0이어도 횟수를 말하지 않고 올린다", async () => {
+    fixture.batches = {
+      isError: false,
+      data: { remainingThisMonth: 0, monthlyLimitUnlimited: true },
+    };
+    fixture.upload.mockResolvedValue({ batchId: 91 });
+    render(withReview(new QueryClient()));
+    await loadReview();
+    expect(document.body.textContent).not.toMatch(/횟수|이번 달/);
+    confirmProperty();
+    await waitFor(() => expect(fixture.push).toHaveBeenCalledWith("/import/91"));
+  });
+
+  it("제한 필드가 없고 남은 횟수가 0이면 이유를 알리고 올리지 않는다", async () => {
+    fixture.batches = { isError: false, data: { remainingThisMonth: 0 } };
+    render(withReview(new QueryClient()));
+    await loadReview();
+    expect(screen.getByText("이번 달 가져오기 가능 횟수가 없습니다.")).toBeTruthy();
+    confirmProperty();
+    expect(fixture.upload).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])("이력을 아직 모르면 횟수를 단정하지 않는다 (실패 %s)", (isError) => {
+    fixture.batches = { isError };
+    render(withReview(new QueryClient()));
+    expect(document.body.textContent).not.toMatch(/횟수|이번 달/);
   });
 
   it("사람이 확인한 고객 행만 올리고 응답 유실 시 동일 접수로 다시 확인한다", async () => {

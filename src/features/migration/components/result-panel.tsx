@@ -9,36 +9,58 @@ import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
 import { ConfirmDialog } from "@/shared/components/ui/modal";
 import { formatSeoulDateTime } from "@/shared/lib/format";
-import { cancelImport, retryFailedImport } from "../api/migration.api";
+import { cancelImport, retryFailedImport, stopImport } from "../api/migration.api";
 import type { ImportBatchDetail } from "../api/wire";
-import { migrationKeys, useImportPreservation } from "../hooks/migration-queries";
+import { migrationKeys, useImportBatches, useImportPreservation } from "../hooks/migration-queries";
 import { useUncertainLock } from "../hooks/use-uncertain-lock";
 import { PreservationSummary } from "./preservation-summary";
+import { ReconciliationPanel } from "./reconciliation-panel";
 import { RowResults } from "./row-results";
 import { useImportExecutionOptions } from "./import-execution-options";
-import { ENTITY_TYPE_LABEL, NOT_CANCELLED_REASONS, SKIP_REASON_LABEL } from "../model/labels";
+import { ENTITY_TYPE_LABEL, SKIP_REASON_LABEL, notCancelledReason } from "../model/labels";
+import { CONTRACT_IMPORT_COPY } from "../model/contract-import";
 import {
   IMPORT_COPY,
   describeExecutionError,
   describeMigrationError,
   isOutcomeUncertain,
+  remainingRuns,
 } from "../model/messages";
 
-type Props = { batch: ImportBatchDetail; isLocked: boolean; isInputLocked: boolean };
+type Props = {
+  batch: ImportBatchDetail;
+  /** 이전 지원 신청에 연결돼 직접 실행하거나 멈출 수 없는 파일. */
+  isManaged: boolean;
+  isLocked: boolean;
+  isInputLocked: boolean;
+};
 
 const CLOCK_REFRESH_MS = 30_000;
 
 const CREATED_LIST_LINK: Record<string, { href: string; label: string }> = {
   CUSTOMER: { href: "/customers", label: "고객 목록 보기" },
   PROPERTY: { href: "/properties", label: "매물 목록 보기" },
+  CONTRACT: { href: "/contracts", label: "계약 목록 보기" },
 };
 
-function SkippedReasons({ counts }: { counts: NonNullable<ImportBatchDetail["counts"]> }) {
+function SkippedReasons({
+  counts,
+  targetType,
+}: {
+  counts: NonNullable<ImportBatchDetail["counts"]>;
+  targetType: string;
+}) {
   const reasons = counts.skippedByReason;
   if (!reasons || counts.skippedDuplicate === 0) return null;
   const items = (Object.keys(SKIP_REASON_LABEL) as Array<keyof typeof SKIP_REASON_LABEL>)
     .filter((key) => reasons[key] > 0)
-    .map((key) => ({ label: SKIP_REASON_LABEL[key], value: `${reasons[key]}건` }));
+    .map((key) => ({
+      label:
+        targetType === "CONTRACT" && key === "duplicateExisting"
+          ? "이미 있는 계약과 겹침"
+          : SKIP_REASON_LABEL[key],
+      value: `${reasons[key]}건`,
+    }));
   if (items.length === 0) return null;
   return (
     <section aria-label={IMPORT_COPY.skippedReasonsTitle} className="flex flex-col gap-2">
@@ -116,8 +138,13 @@ function Progress({ batch }: { batch: ImportBatchDetail }) {
   );
 }
 
-export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
+export function ResultPanel({ batch, isManaged, isLocked, isInputLocked }: Props) {
   const queryClient = useQueryClient();
+  const batches = useImportBatches();
+  const hasMonthlyLimit = typeof remainingRuns(batches) === "number";
+  // 묶음을 받는 서버는 모든 자료 종류의 원본 대조를 받는다.
+  const canReconcile = batches.data?.sessions === true;
+  const isContract = batch.targetType === "CONTRACT";
   // 확인 창을 연 시점의 배치 버전. 열어 둔 사이 결과가 바뀌면 서버가 취소를 거절한다.
   const [cancelVersion, setCancelVersion] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -147,6 +174,7 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
     await queryClient.invalidateQueries({ queryKey: migrationKeys.batches });
     await queryClient.invalidateQueries({ queryKey: migrationKeys.preservation(batch.batchId) });
     await queryClient.invalidateQueries({ queryKey: migrationKeys.rowsAll(batch.batchId) });
+    await queryClient.invalidateQueries({ queryKey: migrationKeys.reconciliation(batch.batchId) });
   }
 
   const cancelMutation = useMutation({
@@ -189,7 +217,7 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
     onMutate: (variables) => lock.markPending("실패한 줄 다시 처리", variables.stateKey),
     onSuccess: async (_result, variables) => {
       setError(undefined);
-      setMessage(IMPORT_COPY.retryDone);
+      setMessage(IMPORT_COPY.retryDone(hasMonthlyLimit));
       await lock.settle("실패한 줄 다시 처리", variables.stateKey, refresh);
     },
     onError: async (caught, variables) => {
@@ -207,19 +235,56 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
     },
   });
 
+  // 멈추기 경로가 없는 서버(404)로 확인되면 버튼을 숨긴다.
+  const [stopUnavailable, setStopUnavailable] = useState(false);
+  const stopMutation = useMutation({
+    mutationFn: stopImport,
+    onSuccess: async () => {
+      setError(undefined);
+      setMessage("실행을 멈췄습니다. 저장한 줄은 그대로 있습니다.");
+      await refresh();
+    },
+    onError: async (caught) => {
+      setUncertainAt(null);
+      setMessage(undefined);
+      const unavailable = caught instanceof ApiError && caught.status === 404;
+      if (unavailable) setStopUnavailable(true);
+      setError(
+        isOutcomeUncertain(caught)
+          ? IMPORT_COPY.outcomeUnconfirmed("실행 멈추기")
+          : unavailable
+            ? "지금은 실행을 멈출 수 없습니다. 실행은 그대로 이어집니다."
+            : describeMigrationError(caught, "실행을 멈추지 못했습니다."),
+      );
+      if (isOutcomeUncertain(caught)) await recheck();
+      else await refresh();
+    },
+  });
+
   const counts = batch.counts;
   const isExecuting = batch.status === "EXECUTING";
+  // 다시 처리할 수 있는지를 알려 주는 서버는 실행 멈추기와, 멈춘 실행의 취소도 받는다.
+  const tellsRetryable = typeof batch.retryable === "boolean";
   const isCompleted = batch.status === "COMPLETED";
   const isFailed = batch.status === "FAILED";
-  const canRetryRows =
-    !!counts &&
+  const canRetryRows = tellsRetryable
+    ? batch.retryable === true && !isExecuting
+    : !!counts &&
+      (isCompleted || isFailed) &&
+      (counts.failed > 0 || (isFailed && counts.unprocessed > 0));
+  // 이전 지원에 연결된 파일은 화면 위에서 이유를 따로 알린다.
+  const isRetryClosed =
+    batch.retryable === false &&
+    !isManaged &&
     (isCompleted || isFailed) &&
-    (counts.failed > 0 || (isFailed && counts.unprocessed > 0));
+    (counts?.failed ?? 0) + (counts?.unprocessed ?? 0) > 0;
+  const onlyUnprocessed = tellsRetryable && counts?.failed === 0 && counts.unprocessed > 0;
   const execution = useImportExecutionOptions(
     batch.batchId,
     batch.targetType === "PROPERTY",
     true,
     canRetryRows && !isInputLocked,
+    isContract,
   );
   // 열별 보존 현황은 대표만 읽을 수 있고 새 서버에만 있다. 없거나 못 읽으면 보존 현황과 완료 문구를 그리지 않는다.
   const preservation = useImportPreservation(batch.batchId, isCompleted || isFailed);
@@ -231,12 +296,12 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
   const isWindowOpen = cancellableUntil !== null && new Date(cancellableUntil).getTime() > now;
 
   useEffect(() => {
-    if (!isCompleted || !isWindowOpen) return;
+    if (!isWindowOpen) return;
     const timer = window.setInterval(() => setNow(Date.now()), CLOCK_REFRESH_MS);
     return () => window.clearInterval(timer);
-  }, [isCompleted, isWindowOpen]);
+  }, [isWindowOpen]);
 
-  const canCancel = isCompleted && isWindowOpen;
+  const canCancel = (isCompleted || (isFailed && tellsRetryable)) && isWindowOpen;
   const visibleError = uncertainAt !== null && uncertainAt !== stateKey ? undefined : error;
   const createdLink = CREATED_LIST_LINK[batch.targetType];
 
@@ -244,6 +309,24 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
     <Card title="실행 결과">
       <div className="flex flex-col gap-5">
         {isExecuting ? <Progress batch={batch} /> : null}
+        {isExecuting && tellsRetryable && !stopUnavailable ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              variant="outlined"
+              size="sm"
+              guardDoubleClick
+              // 읽기만 가능한 사무소에서도 멈추기는 할 수 있다.
+              disabled={isManaged || isRechecking}
+              isLoading={stopMutation.isPending}
+              onClick={() => stopMutation.mutate(batch.batchId)}
+            >
+              실행 멈추기
+            </Button>
+            <p className="text-caption text-ink-2">
+              저장한 줄은 그대로 남고, 남은 줄은 나중에 이어서 처리할 수 있습니다.
+            </p>
+          </div>
+        ) : null}
         {counts ? (
           <DetailList
             items={[
@@ -255,17 +338,28 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
             ]}
           />
         ) : null}
-        {counts ? <SkippedReasons counts={counts} /> : null}
+        {counts ? <SkippedReasons counts={counts} targetType={batch.targetType} /> : null}
         {!isExecuting && (isCompleted || isFailed) ? (
           <PreservationSummary
             preservation={preservationData}
             completeness={preservationData?.completeness}
             counts={counts}
+            isContract={isContract}
             mode="result"
           />
         ) : null}
+        {canReconcile && (isCompleted || isFailed) ? (
+          <ReconciliationPanel batchId={batch.batchId} />
+        ) : null}
         {counts && !isExecuting && (isCompleted || batch.status === "FAILED") ? (
-          <RowResults batch={batch} counts={counts} isLocked={isInputLocked} />
+          <div id="import-row-results">
+            <RowResults
+              batch={batch}
+              counts={counts}
+              isLocked={isInputLocked}
+              isRetryClosed={isRetryClosed}
+            />
+          </div>
         ) : null}
         {batch.failureReason && !isExecuting ? (
           <FormNotice>{batch.failureReason}</FormNotice>
@@ -275,7 +369,7 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
             실행 시각 {formatSeoulDateTime(batch.executedAt)}
           </p>
         ) : null}
-        {isCompleted ? (
+        {isCompleted || canCancel ? (
           <p className="text-caption text-ink-2">
             {canCancel && cancellableUntil
               ? IMPORT_COPY.cancelWindow(formatSeoulDateTime(cancellableUntil))
@@ -294,7 +388,7 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
                   {batch.cancelSummary.notCancelled.map((item) => (
                     <li key={`${item.entityType}-${item.entityId}`}>
                       {ENTITY_TYPE_LABEL[item.entityType] ?? item.entityType} {item.entityId}:{" "}
-                      {NOT_CANCELLED_REASONS[item.reason] ?? item.reason}
+                      {notCancelledReason(item.entityType, item.reason)}
                     </li>
                   ))}
                 </ul>
@@ -324,6 +418,14 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
         {(isCompleted || isFailed) && createdLink && (counts?.succeeded ?? 0) > 0 ? (
           <TextLink href={createdLink.href}>{createdLink.label}</TextLink>
         ) : null}
+        {isRetryClosed ? (
+          <FormNotice>
+            {(counts?.failed ?? 0) > 0
+              ? IMPORT_COPY.retryClosed
+              : IMPORT_COPY.retryClosedUnprocessed}
+            {batch.sessionId ? " 묶음을 실행하는 중이면 끝난 뒤 다시 확인해 주세요." : null}
+          </FormNotice>
+        ) : null}
         {execution.options}
         {isCompleted || isFailed ? (
           <div className="flex flex-wrap gap-3">
@@ -343,10 +445,10 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
                     });
                 }}
               >
-                실패한 줄만 다시 처리
+                {onlyUnprocessed ? "남은 줄 이어서 처리" : "실패한 줄만 다시 처리"}
               </Button>
             ) : null}
-            {isCompleted ? (
+            {isCompleted || canCancel ? (
               <Button
                 variant="ghost"
                 disabled={isLocked || !canCancel || isActionBlocked}
@@ -360,7 +462,7 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
         <ConfirmDialog
           isOpen={cancelVersion !== null}
           title="가져오기를 취소하시겠습니까?"
-          message={IMPORT_COPY.cancelConfirm}
+          message={isContract ? CONTRACT_IMPORT_COPY.cancelConfirm : IMPORT_COPY.cancelConfirm}
           confirmLabel="가져오기 취소"
           isPending={cancelMutation.isPending}
           onConfirm={() => {
