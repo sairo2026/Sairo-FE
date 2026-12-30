@@ -20,11 +20,10 @@ const UPLOAD_ACCESS_MESSAGE = {
 export const IMPORT_COPY = {
   uploadTitle: "가져오기",
   intakeChecking: "자료 입력 가능 범위를 확인하는 중입니다.",
-  uploadDescription: "대표가 고객과 매물 자료를 파일로 옮깁니다.",
+  uploadDescription: "고객과 매물 자료를 파일로 옮깁니다.",
   // 구·신 서버의 월 한도가 다르며 목록 응답에는 이 사무소의 잔여 횟수만 있다.
   quota: (remaining: number) => `이번 달 직접 실행 ${remaining}회 남음`,
   quotaExhausted: "이번 달 직접 실행 횟수를 모두 사용했습니다. 다음 달에 다시 실행할 수 있습니다.",
-  ownerOnly: "데이터 가져오기는 사무소 대표만 할 수 있습니다.",
   fileRequired: "올릴 파일을 선택해 주세요.",
   targetRequired: "가져올 자료의 종류를 선택해 주세요.",
   targetNotAllowed:
@@ -107,7 +106,7 @@ export const IMPORT_COPY = {
   executeConfirm: (newCount: number, errors: number, skipped: number) =>
     `${newCount}개 행을 새로 가져옵니다. 오류 행 ${errors}개${
       skipped > 0 ? `와 중복으로 제외되는 행 ${skipped}개` : ""
-    }는 가져오지 않습니다. 직접 실행은 이번 달 횟수를 사용하며 실행 전 대표의 확인이 필요합니다.`,
+    }는 가져오지 않습니다. 직접 실행은 이번 달 횟수를 사용합니다.`,
   nothingToImport:
     "새로 가져올 행이 없어 실행할 수 없습니다. 모든 행이 오류이거나 이미 사이로에 있는 자료와 겹칩니다. 원본 파일을 확인해 주세요.",
   skippedHint: "중복으로 제외된 행은 새로 만들지 않고 건너뜁니다.",

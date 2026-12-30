@@ -24,6 +24,11 @@ describe("데이터 이전과 내보내기 안내", () => {
     expect(
       screen.getByText(/이번 달 남은 직접 실행 횟수는 파일 올리기 화면에서 확인/),
     ).not.toBeNull();
+    expect(
+      screen.getByText(
+        /직원도 직접 실행할 수 있으며, 대표는 직원별로 가져오기 권한을 끌 수 있습니다/,
+      ),
+    ).not.toBeNull();
   });
 
   it("내보내기 안내는 만료 시간과 탈퇴한 구성원 표시를 알린다", () => {
