@@ -176,7 +176,7 @@ describe("내려받기 주소", () => {
           exportId: Number(params.exportId),
           status: "COMPLETED",
           downloadUrl: `https://files.example.test/signed/${issued}`,
-          expiresAt: new Date(Date.now() + (issued === 1 ? 400 : 600_000)).toISOString(),
+          expiresAt: new Date(Date.now() + (issued === 1 ? 1_500 : 600_000)).toISOString(),
           fileExpiresAt: new Date(Date.now() + 3_600_000).toISOString(),
         });
       }),
@@ -184,7 +184,9 @@ describe("내려받기 주소", () => {
     const user = userEvent.setup();
     renderOffice(<ExportsScreen />, { role: "OWNER" });
     await user.click(await screen.findByRole("button", { name: "내려받기 주소 받기" }));
-    const renew = await screen.findByRole("button", { name: "새 주소 받기" });
+    const first = await screen.findByRole("link", { name: "파일 내려받기" });
+    expect(first.getAttribute("href")).toBe("https://files.example.test/signed/1");
+    const renew = await screen.findByRole("button", { name: "새 주소 받기" }, { timeout: 5_000 });
     expect(screen.queryByRole("link", { name: "파일 내려받기" })).toBeNull();
     await user.click(renew);
     const link = await screen.findByRole("link", { name: "파일 내려받기" });

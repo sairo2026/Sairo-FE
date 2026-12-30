@@ -108,3 +108,26 @@ export function exportPeriodText(item: Conditions): string | null {
   if (!item.from) return `등록일 ${item.to}까지`;
   return `등록일 ${item.from} ~ ${item.to}`;
 }
+
+/** 서버가 내려받기 주소를 열어 두는 가장 긴 시간 */
+const LINK_LIFETIME_MS = 10 * 60_000;
+
+/**
+ * 내려받기 주소를 받은 때부터 쓸 수 있는 시간(ms). 주소와 파일 보관 가운데 먼저 끝나는 쪽을 따른다.
+ * 서버는 상세를 읽을 때마다 새 주소를 주고 보관이 끝난 파일에는 주소 대신 만료(410)로 답한다. 그래서 방금
+ * 받은 주소가 이미 만료됐거나 10분보다 길어 보이면 PC 시계가 어긋난 것이다. 이때는 서버가 준 두 시각의
+ * 차이만 쓰고, 시계가 빠르다는 이유로 받을 수 있는 파일을 막지 않는다.
+ */
+export function downloadLinkLifetime(
+  item: { expiresAt?: string | null; fileExpiresAt: string | null },
+  receivedAt: number,
+): number {
+  const link = item.expiresAt ? new Date(item.expiresAt).getTime() : null;
+  const file = item.fileExpiresAt ? new Date(item.fileExpiresAt).getTime() : null;
+  const cutByFile = link !== null && file !== null ? Math.max(0, link - file) : 0;
+  const longest = Math.max(0, LINK_LIFETIME_MS - cutByFile);
+  const endsAt = link === null ? file : link - cutByFile;
+  if (endsAt === null) return longest;
+  const life = endsAt - receivedAt;
+  return life > 0 && life <= longest ? life : longest;
+}

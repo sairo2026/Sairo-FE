@@ -31,6 +31,7 @@ import {
 import { useExportOptions, useExportRestricted, useExportSchedule } from "../hooks/export-options";
 import {
   ALL_PERIOD,
+  downloadLinkLifetime,
   EXPORT_OPTION_COPY as OPTION_COPY,
   exportPeriodText,
   exportTablesText,
@@ -53,26 +54,18 @@ function ExportStatusBadge({ status }: { status: string }) {
 
 const RUNNING_EXPORT_STATUSES = ["PENDING", "PROCESSING"];
 const OPTIONS_POLL_INTERVAL_MS = 3000;
-/** 서버가 내려받기 주소를 열어 두는 가장 긴 시간 */
-const LINK_LIFETIME_MS = 10 * 60_000;
-
-/** 받은 때부터 주소를 쓸 수 있는 시간. PC 시계가 크게 어긋나 있으면 서버가 준 만료 시각 대신 10분으로 본다. */
-function linkLifetime(expiresAt: string | null | undefined, receivedAt: number): number {
-  const life = expiresAt ? new Date(expiresAt).getTime() - receivedAt : Number.NaN;
-  return life > 0 && life < LINK_LIFETIME_MS ? life : LINK_LIFETIME_MS;
-}
-
 /** 내려받기 주소. 시간이 지나면 눌러도 받을 수 없는 주소를 남기지 않고 새 주소를 받게 한다. */
 function DownloadLink({
   href,
-  expiresAt,
+  lifetime,
   receivedAt,
   isRenewing,
   renewError,
   onRenew,
 }: {
   href: string;
-  expiresAt: string | null | undefined;
+  /** 받은 때부터 쓸 수 있는 시간(ms) */
+  lifetime: number;
   receivedAt: number;
   isRenewing: boolean;
   renewError: string | undefined;
@@ -80,7 +73,7 @@ function DownloadLink({
 }) {
   const [isExpired, setIsExpired] = useState(false);
   useEffect(() => {
-    const endsAt = receivedAt + linkLifetime(expiresAt, receivedAt);
+    const endsAt = receivedAt + lifetime;
     const check = () => {
       if (new Date().getTime() >= endsAt) setIsExpired(true);
     };
@@ -91,7 +84,7 @@ function DownloadLink({
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", check);
     };
-  }, [expiresAt, receivedAt]);
+  }, [lifetime, receivedAt]);
   if (isExpired) {
     return (
       <div className="flex flex-col items-start gap-2">
@@ -226,7 +219,7 @@ function ExportStatusPanel({
         <DownloadLink
           key={query.dataUpdatedAt}
           href={data.downloadUrl}
-          expiresAt={data.expiresAt}
+          lifetime={downloadLinkLifetime(data, query.dataUpdatedAt)}
           receivedAt={query.dataUpdatedAt}
           isRenewing={receive.isPending}
           renewError={receiveError}
