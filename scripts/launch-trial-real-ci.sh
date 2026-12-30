@@ -13,7 +13,7 @@ printf 'FE commit: %s\nFE tree: %s\nBE commit: %s\nBE tree: %s\n' \
   "$LAUNCH_BE_REF" "$(git -C "$backend_path" rev-parse 'HEAD^{tree}')"
 
 # 동의 전 상태부터 대조하는 시험과 실제로 동의를 기록하는 시험은 격리 DB를 공유할 수 없다.
-if [[ ( "${E2E_PRIVACY_CONSENT:-0}" == 1 || "${E2E_PRIVACY_RESTRICTION:-0}" == 1 ) && ( "${E2E_VERIFY_MIGRATION_PRESERVE:-0}" == 1 || "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ) ]]; then
+if [[ ( "${E2E_PRIVACY_CONSENT:-0}" == 1 || "${E2E_PRIVACY_RESTRICTION:-0}" == 1 ) && ( "${E2E_IMPORT_PARTS:-0}" == 1 || "${E2E_VERIFY_MIGRATION_PRESERVE:-0}" == 1 || "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ) ]]; then
   echo 'Use a separate disposable office for the initial consent scenario.' >&2
   exit 1
 fi
@@ -39,7 +39,7 @@ export E2E_BOOTSTRAP_INVITATION_FILE="$private_dir/invitation.txt"
 export E2E_OPERATOR_STATE="$private_dir/operator.json"
 # 개인정보 동의 시험과 대규모 성능 측정은 launch-trial이 만든 0원 격리 사무소(journey world)를 이어 쓴다.
 # 이 파일이 없으면 ensureWorld가 결제 시험용 유료 사무소를 새로 만들어 무과금 점검이 깨진다.
-if [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 || "${E2E_PRIVACY_CONSENT:-0}" == 1 \
+if [[ "${E2E_IMPORT_PARTS:-0}" == 1 || "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 || "${E2E_PRIVACY_CONSENT:-0}" == 1 \
   || "${E2E_PRIVACY_RESTRICTION:-0}" == 1 || "${E2E_BROWSER_SCALE:-0}" == 1 \
   || "${E2E_MANUAL_SCREENSHOTS:-0}" == 1 || "${E2E_VERIFY_MIGRATION_PRESERVE:-0}" == 1 ]]; then
   export E2E_JOURNEY_WORLD="$private_dir/journey-world.json"
@@ -252,6 +252,37 @@ fi
 
 mapfile -t boot_jars < <(find "$backend_path/build/libs" -maxdepth 1 -type f -name '*.jar' ! -name '*-plain.jar')
 [[ "${#boot_jars[@]}" == 1 ]]
+if [[ "${E2E_IMPORT_PARTS:-0}" == 1 ]]; then
+  # 격리 BE가 사용하는 POI를 그대로 써서 합성 XLS를 만든다. 파일은 검사가 끝나면 폐기된다.
+  export E2E_PARTS_XLS="$private_dir/example.xls"
+  unzip -q "${boot_jars[0]}" 'BOOT-INF/lib/*.jar' -d "$private_dir"
+  cat >"$private_dir/WriteSample.java" <<'JAVA'
+import java.io.FileOutputStream;
+import org.apache.poi.hssf.usermodel.HSSFWorkbook;
+class WriteSample {
+  public static void main(String[] args) throws Exception {
+    try (var book = new HSSFWorkbook(); var out = new FileOutputStream(args[0])) {
+      var first = book.createSheet("다른자료");
+      first.createRow(0).createCell(0).setCellValue("고객명");
+      first.createRow(1).createCell(0).setCellValue("제외");
+      var sheet = book.createSheet("고객");
+      var head = sheet.createRow(0);
+      head.createCell(0).setCellValue("고객번호");
+      head.createCell(1).setCellValue("고객명");
+      head.createCell(2).setCellValue("고객메모");
+      for (int n=1;n<=10001;n++) {
+        var row = sheet.createRow(n);
+        row.createCell(0).setCellValue("000" + n);
+        row.createCell(1).setCellValue("합성" + n);
+        row.createCell(2).setCellValue(n + "x".repeat(416));
+      }
+      book.write(out);
+    }
+  }
+}
+JAVA
+  java -cp "$private_dir/BOOT-INF/lib/*" "$private_dir/WriteSample.java" "$E2E_PARTS_XLS"
+fi
 
 (
   cd "$backend_path"
@@ -265,6 +296,9 @@ mapfile -t boot_jars < <(find "$backend_path/build/libs" -maxdepth 1 -type f -na
   export SAIRO_BOOTSTRAP_OPERATOR_EMAIL=bootstrap@launch-e2e.example.invalid
   export SAIRO_BOOTSTRAP_OPERATOR_INVITATION_FILE="$E2E_BOOTSTRAP_INVITATION_FILE"
   export SAIRO_BILLING_CHARGING_STARTED=false
+  if [[ "${E2E_IMPORT_PARTS:-0}" == 1 ]]; then
+    export SAIRO_MIGRATION_SESSIONS_ENABLED=true SAIRO_IMPORT_LARGE_UPLOAD_ENABLED=true SAIRO_IMPORT_XLS_CHUNKS_ENABLED=true
+  fi
   if [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
     export SAIRO_BILLING_WITHDRAWAL_ORIGINALS_ENABLED=true
     export SAIRO_BILLING_WITHDRAWAL_ORIGINALS_SYNTHETIC_SCHEDULES=true
@@ -450,6 +484,11 @@ if ((baseline_status == 0)) && [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
   run_browser_specs e2e-real/ops-legal-withdrawal-originals.spec.ts || status=$?
   # 합성 방문·알림을 넣고 지우므로 업무 여정의 맨 끝에 돌린다.
   run_browser_specs e2e-real/home-visit-limit.spec.ts || status=$?
+fi
+if ((baseline_status == 0)) && [[ "${E2E_IMPORT_PARTS:-0}" == 1 ]]; then
+  [[ -s "$E2E_JOURNEY_WORLD" && -s "$E2E_PARTS_XLS" ]] || exit 1
+  run_browser_specs e2e-real/migration-parts.spec.ts || status=$?
+  jq -e '.stats.expected == 3 and .stats.unexpected == 0 and .stats.flaky == 0 and .stats.skipped == 0 and ([.. | objects | .stdout[]?.text? | strings | select(startswith("SAIRO-EVIDENCE PARTS "))] | length == 3)' "$private_dir/playwright.json" >/dev/null || exit 1
 fi
 # 미연결 열 보존 시험은 합성 매물 1건만 넣고 확인한다. 동의 철회 시험보다 먼저 돌려 동의 상태가 유지되게 한다.
 if ((baseline_status == 0)) && [[ "${E2E_VERIFY_MIGRATION_PRESERVE:-0}" == 1 ]]; then
