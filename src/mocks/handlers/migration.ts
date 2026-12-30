@@ -1248,9 +1248,7 @@ function failedRow(batch: MockBatch, row: number) {
         label: target.label,
         value: draft ?? (missingZero ? `10${digits}` : target.bad),
         corrected: draft !== undefined,
-        ...(missingZero
-          ? { suggestedValue: `010-${digits.slice(0, 4)}-${digits.slice(4)}` }
-          : {}),
+        ...(missingZero ? { suggestedValue: `010-${digits.slice(0, 4)}-${digits.slice(4)}` } : {}),
       },
     ],
     readyToRetry: fixed,
