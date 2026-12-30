@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { isTemporaryFailure } from "@/shared/api/error-kind";
 import { EmptyState } from "@/shared/components/feedback/empty-state";
 import { FormNotice } from "@/shared/components/feedback/form-frame";
 import { MutedNote } from "@/shared/components/feedback/page-parts";
@@ -34,6 +35,9 @@ export function InquiryPanel({
   const query = useInquiries(customer.customerId);
   const [editing, setEditing] = useState<Inquiry | "new" | null>(null);
   const [notice, setNotice] = useState<string>();
+  // 권한이 거두어졌거나 고객이 없어진 오류면 적던 창도 닫고 입력을 버린다. 잠시 실패한 재조회로는 닫지 않는다.
+  const isBlocked = query.isError && !isTemporaryFailure(query.error);
+  if (isBlocked && editing !== null) setEditing(null);
 
   function open(target: Inquiry | "new") {
     setNotice(undefined);
@@ -47,7 +51,7 @@ export function InquiryPanel({
           문의마다 진행 상태를 따로 적습니다. 방문이나 계약을 등록해도 상태가 자동으로 바뀌지
           않습니다.
         </MutedNote>
-        {canEdit ? (
+        {canEdit && !isBlocked ? (
           <Button variant="outlined" size="sm" onClick={() => open("new")}>
             문의 추가
           </Button>

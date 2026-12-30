@@ -19,6 +19,7 @@ import { server, startMockServer } from "@/mocks/server";
 import { SESSION_CHANNEL_NAME } from "@/shared/session/session-broadcast";
 import { renderOffice } from "@/shared/testing/office-render";
 import type { RenderOptions } from "@/shared/testing/office-render";
+import { activityKeys } from "../hooks/customer-activity-queries";
 import { CustomerDetailScreen } from "./customer-detail-screen";
 import { CustomerListScreen } from "./customer-list-screen";
 
@@ -679,6 +680,43 @@ describe("문의 건수", () => {
     expect(await within(dialog).findByText(/아직 저장되지 않았습니다/)).not.toBeNull();
     expect(cursors).toEqual([null, "next", null, "next"]);
   });
+});
+
+describe("문의 권한 회수", () => {
+  it.each([
+    ["역삼 전세 상태 바꾸기", /메모/],
+    ["문의 추가", /메모/],
+  ])(
+    "%s 창은 잠시 실패한 재조회로는 남고, 권한이 거두어지면 닫혀 다시 열리지 않는다",
+    async (name, field) => {
+      setMockCustomerActivity({
+        inquiries: [buildMockInquiry({ inquiryId: 4, customerId: 301, title: "역삼 전세" })],
+      });
+      let answer: () => Response | undefined = () => undefined;
+      server.use(http.get("/api/customers/301/inquiries", () => answer()));
+      const user = userEvent.setup();
+      const { queryClient } = renderDetail();
+      await openTab(user, "문의");
+      await screen.findByRole("button", { name: "역삼 전세 상태 바꾸기" });
+      await user.click(screen.getByRole("button", { name }));
+      const note = within(await screen.findByRole("dialog")).getByLabelText(field);
+      await user.clear(note);
+      await user.type(note, "잔금일 협의");
+      const refresh = () =>
+        act(() => queryClient.invalidateQueries({ queryKey: activityKeys.inquiries(301) }));
+      answer = () => mockErrors.server();
+      await refresh();
+      expect(screen.getByDisplayValue("잔금일 협의")).toBe(note);
+      answer = () => mockErrors.forbidden();
+      await refresh();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(screen.queryByRole("button", { name: "문의 추가" })).toBeNull();
+      answer = () => undefined;
+      await refresh();
+      expect(await screen.findByRole("button", { name: "문의 추가" })).not.toBeNull();
+      expect(screen.queryByRole("dialog")).toBeNull();
+    },
+  );
 });
 
 describe("연락 가능 시간", () => {
