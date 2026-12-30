@@ -14,6 +14,7 @@ import { fetchMe, linkKakaoLoginMethod, mergeKakaoAccount } from "../api/account
 import {
   ACCOUNT_MERGE_COPY,
   KAKAO_LINK_COPY,
+  describeKakaoTaken,
   clearStoredKakaoMergeConsent,
   readKakaoMergeOffer,
 } from "../model/account-merge";
@@ -99,7 +100,7 @@ export function useKakaoLink(code: string | null, state: string | null, hasError
         } else if (isWriteOutcomeUnknown(caught)) {
           await settleFromList(isSameSession, withWriteReference(KAKAO_LINK_COPY.unknown, caught));
         } else if (isApiCode(caught, "KAKAO_ALREADY_LINKED")) {
-          finish("failed", KAKAO_LINK_COPY.unmergeable);
+          finish("failed", describeKakaoTaken(caught));
         } else {
           finish("failed", describeAuthError(caught, KAKAO_LINK_COPY.failed));
         }
@@ -127,7 +128,7 @@ export function useKakaoLink(code: string | null, state: string | null, hasError
     } else if (isApiCode(caught, "TOKEN_EXPIRED")) {
       finish("failed", KAKAO_LINK_COPY.expired);
     } else if (isApiCode(caught, "KAKAO_ALREADY_LINKED")) {
-      finish("failed", KAKAO_LINK_COPY.unmergeable);
+      finish("failed", describeKakaoTaken(caught));
     } else {
       finish("failed", describeAuthError(caught, KAKAO_LINK_COPY.restart));
     }

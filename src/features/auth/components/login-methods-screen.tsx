@@ -25,6 +25,7 @@ import { useKakaoLink } from "../hooks/use-kakao-link";
 import {
   ACCOUNT_MERGE_COPY,
   EMAIL_LINK_COPY,
+  KAKAO_LINK_COPY,
   clearStoredKakaoMergeConsent,
   describeMergeAccount,
   readMergeAccount,
@@ -163,6 +164,13 @@ export function LoginMethodsScreen() {
     setError(undefined);
     setIsKakaoBusy(true);
     try {
+      // 다른 탭에서 이미 연결했으면 이동한 주소가 오류 응답을 그대로 보여 주므로 먼저 확인한다.
+      const latest = await meQuery.refetch();
+      if (latest.isError) return;
+      if (latest.data?.loginMethods.includes("KAKAO")) {
+        setError(KAKAO_LINK_COPY.ownLinked);
+        return;
+      }
       if (await ensureStepUp()) window.location.assign(KAKAO_LINK_START_PATH);
     } catch (caught) {
       setError(describeAuthError(caught, "카카오 연결을 시작하지 못했습니다. 다시 시도해 주세요."));

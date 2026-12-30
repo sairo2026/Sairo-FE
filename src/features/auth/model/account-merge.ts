@@ -21,11 +21,20 @@ export const KAKAO_LINK_COPY = {
     "이미 다른 계정에 연결된 카카오 계정이라 아직 연결하지 않았습니다. 합치려면 카카오 연결을 처음부터 다시 해 주세요.",
   unmergeable:
     "이미 다른 계정에 연결된 카카오 계정이라 지금 계정과 합칠 수 없습니다. 그 카카오 계정으로 로그인해 사용해 주세요.",
+  ownLinked:
+    "이 계정에는 이미 카카오 로그인이 연결되어 있습니다. 다른 카카오로 바꾸려면 로그인 방식에서 지금 카카오를 먼저 해제해 주세요. 카카오가 유일한 로그인 방식이면 이메일을 먼저 연결해야 합니다.",
   expired: "합치기를 확인할 수 있는 10분이 지났습니다. 카카오 연결을 처음부터 다시 해 주세요.",
   restart: "카카오가 연결되지 않았습니다. 카카오 연결을 처음부터 다시 해 주세요.",
   unknown:
     "카카오 연결 결과를 확인하지 못했습니다. 잠시 뒤 로그인 방식에서 연결됐는지 먼저 확인하고, 연결되지 않았으면 처음부터 다시 해 주세요.",
 };
+
+/** 합칠 수 없는 409의 안내. 서버는 본인 계정 쪽 사유만 알려 주고, 상대 계정의 상태는 구분해 주지 않는다. */
+export function describeKakaoTaken(error: unknown): string {
+  return error instanceof ApiError && error.reason === "OWN_KAKAO_LINKED"
+    ? KAKAO_LINK_COPY.ownLinked
+    : KAKAO_LINK_COPY.unmergeable;
+}
 
 export const EMAIL_LINK_COPY = {
   failed: "연결하지 못했습니다. 잠시 뒤에 다시 시도해 주세요.",

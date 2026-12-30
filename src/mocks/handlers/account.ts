@@ -272,7 +272,9 @@ function mergeMockKakao(ticketId: string) {
     return unprocessable("TOKEN_EXPIRED", "합치기를 확인할 수 있는 시간이 지났습니다.");
   }
   ticket.isUsed = true;
-  return state.me.loginMethods.includes("KAKAO") ? kakaoTaken() : linkMockMethod("KAKAO");
+  return state.me.loginMethods.includes("KAKAO")
+    ? kakaoTaken({ reason: "OWN_KAKAO_LINKED" })
+    : linkMockMethod("KAKAO");
 }
 
 const NEW_ACCOUNT_CONTEXT = {
@@ -556,7 +558,8 @@ export const accountHandlers = [
         { field: "code", code: "REQUIRED", message: "카카오 인증 결과가 없습니다." },
       ]);
     }
-    if (body.code === "taken-code" || state.me.loginMethods.includes("KAKAO")) return kakaoTaken();
+    if (state.me.loginMethods.includes("KAKAO")) return kakaoTaken({ reason: "OWN_KAKAO_LINKED" });
+    if (body.code === "taken-code") return kakaoTaken();
     const account = state.merge.kakao[body.code];
     if (account) {
       const expiresAt = Date.now() + state.merge.ticketLifetimeMs;

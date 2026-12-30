@@ -195,6 +195,22 @@ describe("로그인 방식 연결", () => {
     await waitFor(() => expect(assign).toHaveBeenCalledWith("/api/me/login-methods/kakao/start"));
   });
 
+  it("다른 탭에서 이미 카카오를 연결했으면 이동하지 않고 알린다", async () => {
+    const assign = vi.fn();
+    vi.stubGlobal("location", { ...window.location, assign });
+    const stepUp = vi.fn(async () => true);
+    setStepUpHandler(stepUp);
+    const user = userEvent.setup();
+    renderWithQuery(<LoginMethodsScreen />);
+    const button = await screen.findByRole("button", { name: "카카오 연결" });
+    setMockMe(BOTH);
+    await user.click(button);
+    expect(await screen.findByText(/이미 카카오 로그인이 연결되어 있습니다/)).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "카카오 연결" })).toBeNull();
+    expect(stepUp).not.toHaveBeenCalled();
+    expect(assign).not.toHaveBeenCalled();
+  });
+
   it("재인증을 취소하면 이동하지 않는다", async () => {
     const assign = vi.fn();
     vi.stubGlobal("location", { ...window.location, assign });
