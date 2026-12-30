@@ -571,6 +571,7 @@ function ImportWorkspace() {
               {data.sessions === true ? (
                 <ImportSessionsSection
                   canCreate={intake.allowed}
+                  contracts={contracts}
                   largeUpload={data.largeUpload ?? null}
                 />
               ) : null}

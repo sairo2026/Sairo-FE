@@ -39,9 +39,12 @@ function remainingWork({ summary }: ImportSessionListItem): string {
 /** 여러 파일 묶음의 목록과 새로 만들기. 서버가 묶음을 받을 때만 그린다. */
 export function ImportSessionsSection({
   canCreate,
+  contracts,
   largeUpload,
 }: {
   canCreate: boolean;
+  /** 서버가 계약 파일을 받는지. */
+  contracts: boolean;
   largeUpload: LargeUploadLimits | null;
 }) {
   const router = useRouter();
@@ -83,7 +86,8 @@ export function ImportSessionsSection({
         여러 파일 묶음
       </h2>
       <p className="text-caption text-ink-2">
-        고객과 매물 파일을 한 묶음에 넣고, 열 연결을 마친 파일부터 차례대로 실행합니다.
+        {contracts ? "고객, 매물, 계약" : "고객과 매물"} 파일을 한 묶음에 넣고, 열 연결을 마친
+        파일부터 차례대로 실행합니다.
         {largeUpload
           ? ` 4MB가 넘는 XLSX·CSV 파일도 ${megabytes(largeUpload.maxBytes)}MB까지 나누어 올릴 수 있습니다.`
           : null}

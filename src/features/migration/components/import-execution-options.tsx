@@ -142,9 +142,12 @@ export function ManagerPicker({
   disabled,
   onChange,
   contract = false,
+  property = !contract,
   keepsManager = false,
 }: {
   contract?: boolean;
+  /** 여러 파일 묶음에서는 매물과 계약의 담당자를 한 번에 고를 수 있다. */
+  property?: boolean;
   /** 고르지 않으면 처음 실행할 때의 담당자를 그대로 쓰는 다시 처리인지. */
   keepsManager?: boolean;
   owner?: number | null;
@@ -166,7 +169,13 @@ export function ManagerPicker({
   return (
     <div className="grid gap-2">
       <MemberSelectField
-        label={contract ? "가져올 계약의 담당자" : "가져올 매물의 기본 담당자"}
+        label={
+          contract
+            ? property
+              ? "가져올 매물과 계약의 담당자"
+              : "가져올 계약의 담당자"
+            : "가져올 매물의 기본 담당자"
+        }
         value={displayValue === null || displayValue === undefined ? "" : String(displayValue)}
         disabled={disabled || !members.isSuccess}
         options={[
@@ -207,11 +216,18 @@ export function ManagerPicker({
           다시 처리한 사람이 담당합니다.
         </p>
       ) : null}
-      <p className="text-caption text-ink-2">
-        {contract
-          ? `${keepsManager ? "" : "가져온 계약을 이 담당자로 저장합니다. "}${CONTRACT_IMPORT_COPY.noOfferChange}`
-          : "주소와 유효한 담당자가 있는 매물은 사무소 안에서 활성 등록됩니다. 나머지는 임시저장되어 가져오기 결과에서 보완할 수 있습니다. 외부에 공개되지 않습니다."}
-      </p>
+      {contract ? (
+        <p className="text-caption text-ink-2">
+          {keepsManager ? "" : "가져온 계약을 이 담당자로 저장합니다. "}
+          {CONTRACT_IMPORT_COPY.noOfferChange}
+        </p>
+      ) : null}
+      {property ? (
+        <p className="text-caption text-ink-2">
+          주소와 유효한 담당자가 있는 매물은 사무소 안에서 활성 등록됩니다. 나머지는 임시저장되어
+          가져오기 결과에서 보완할 수 있습니다. 외부에 공개되지 않습니다.
+        </p>
+      ) : null}
     </div>
   );
 }

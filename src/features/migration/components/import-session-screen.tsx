@@ -45,6 +45,7 @@ import { migrationKeys, useImportBatches } from "../hooks/migration-queries";
 import { useImportUploadSession } from "../hooks/use-import-upload-session";
 import type { ImportUploadSession } from "../hooks/use-import-upload-session";
 import { EDITABLE_BATCH_STATUSES, targetTypeLabel } from "../model/labels";
+import { CONTRACT_IMPORT_COPY, supportsContractImport } from "../model/contract-import";
 import {
   addClosedReason,
   describeSessionActionError,
@@ -167,7 +168,9 @@ function SessionBody({
   // 실행 확인 창을 연 순간의 대상. 창을 열어 둔 사이 목록이 바뀌어도 확인받는 범위는 바뀌지 않는다.
   const [confirming, setConfirming] = useState<{
     ready: ImportSessionFile[];
+    /** 열 연결이 남은 파일 수와, 그중 계약보다 먼저 가져와야 할 고객·매물 파일 수. */
     waiting: number;
+    waitingBeforeContract: number;
   } | null>(null);
   const [managerId, setManagerId] = useState<number>();
   const [fileRequest, setFileRequest] = useState<FileRequest | null>(null);
@@ -318,9 +321,11 @@ function SessionBody({
   const pending = actionMutation.isPending || fileMutation.isPending;
   const blocked = inputLocked || pending || unconfirmed;
   const retryable = files.filter(isRetryable);
-  const needsManager =
-    role === "OWNER" &&
-    (confirming?.ready ?? []).some(({ batch }) => batch.targetType === "PROPERTY");
+  const confirmingType = (type: string) =>
+    (confirming?.ready ?? []).some(({ batch }) => batch.targetType === type);
+  const hasContract = confirmingType("CONTRACT");
+  const hasProperty = confirmingType("PROPERTY");
+  const needsManager = role === "OWNER" && (hasProperty || hasContract);
   const stoppedFile = files.find(({ batch }) => batch.batchId === session.stoppedBatchId)?.batch;
   const mappingTargets = (file: ImportSessionFile) =>
     files.filter(
@@ -429,7 +434,14 @@ function SessionBody({
               <Button
                 disabled={blocked || busy || summary.ready === 0}
                 onClick={() =>
-                  setConfirming({ ready: files.filter(isReady), waiting: summary.waitingMapping })
+                  setConfirming({
+                    ready: files.filter(isReady),
+                    waiting: summary.waitingMapping,
+                    waitingBeforeContract: files.filter(
+                      (file) =>
+                        isEditable(file) && !isReady(file) && file.batch.targetType !== "CONTRACT",
+                    ).length,
+                  })
                 }
               >
                 차례대로 실행
@@ -564,6 +576,7 @@ function SessionBody({
         fileCount={files.length}
         uploads={serverUploads}
         limits={limits}
+        contracts={supportsContractImport(list.data)}
         uploadSession={uploadSession}
         // 큰 파일을 받는 서버인지 알기 전에는 4MB 한도로 잘못 막지 않도록 기다린다.
         disabled={inputLocked || list.isPending}
@@ -594,10 +607,15 @@ function SessionBody({
                 연결을 마치고 따로 실행해 주세요.
               </p>
             ) : null}
+            {confirming && hasContract && confirming.waitingBeforeContract > 0 ? (
+              <p>{CONTRACT_IMPORT_COPY.sessionMissingBefore(confirming.waitingBeforeContract)}</p>
+            ) : null}
             {typeof remaining === "number" ? <p>{IMPORT_COPY.quota(remaining)}</p> : null}
             {needsManager ? (
               <ManagerPicker
                 serverDefault
+                contract={hasContract}
+                property={hasProperty}
                 value={managerId}
                 disabled={blocked}
                 onChange={setManagerId}

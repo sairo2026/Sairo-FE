@@ -486,6 +486,73 @@ describe("확인받은 파일만 실행", () => {
   });
 });
 
+describe("묶음의 계약", () => {
+  it.each([
+    ["자료 종류를 보내지 않는 서버", null],
+    ["계약을 받지 않는 서버", ["CUSTOMER", "PROPERTY"]],
+  ])("%s에서는 묶음에서도 계약을 고를 수 없다", async (_, targetTypes) => {
+    migrationState.targetTypes = targetTypes;
+    addMockSession();
+    open();
+    const target = await screen.findByLabelText("더할 자료");
+    await waitFor(() => expect(target.hasAttribute("disabled")).toBe(false));
+    expect(within(target).queryByRole("option", { name: "계약" })).toBeNull();
+    expect(within(target).getByRole("option", { name: "매물" })).not.toBeNull();
+  });
+
+  it("계약을 받는 서버에서는 계약을 골라 묶음에 넣고 실행 순서를 알린다", async () => {
+    migrationState.targetTypes = ["CUSTOMER", "PROPERTY", "CONTRACT"];
+    const session = addMockSession();
+    const user = userEvent.setup();
+    open();
+    await pick(user, [new File(["거래유형"], "계약.csv")], "계약");
+    expect(screen.getByText(/묶음은 고객, 매물, 계약 순서로 실행합니다/)).not.toBeNull();
+    await press(user, "올리기");
+    expect(await screen.findByRole("heading", { name: "파일 1개" })).not.toBeNull();
+    const added = migrationState.batches.find(
+      ({ detail }) => detail.batchId === session.batchIds[0],
+    );
+    expect(added?.detail).toMatchObject({ fileName: "계약.csv", targetType: "CONTRACT" });
+  });
+
+  it("매물과 계약의 담당자를 함께 고르고, 먼저 가져올 파일이 남았으면 알린다", async () => {
+    migrationState.targetTypes = ["CUSTOMER", "PROPERTY", "CONTRACT"];
+    const session = addMockSession();
+    addMockSessionFile(session, { fileName: "계약.csv", targetType: "CONTRACT" }, true);
+    addMockSessionFile(session, { fileName: "매물.csv", targetType: "PROPERTY" }, true);
+    addMockSessionFile(session, { fileName: "남은매물.csv", targetType: "PROPERTY" });
+    const bodies: unknown[] = [];
+    server.use(
+      http.post("/api/import-sessions/:sessionId/execute", async ({ request }) => {
+        bodies.push(await request.clone().json());
+      }),
+    );
+    const user = userEvent.setup();
+    open();
+    await press(user, "차례대로 실행");
+    const dialog = screen.getByRole("dialog");
+    expect(
+      within(dialog).getByText(/계약보다 먼저 가져와야 할 고객·매물 파일 1개의 열 연결이 남았/),
+    ).not.toBeNull();
+    expect(within(dialog).getByText(/활성 등록됩니다/)).not.toBeNull();
+    expect(within(dialog).getByText(/거래 조건은 바꾸지 않습니다/)).not.toBeNull();
+    const manager = within(dialog).getByLabelText("가져올 매물과 계약의 담당자");
+    await waitFor(() => expect(manager.hasAttribute("disabled")).toBe(false));
+    const choice = Array.from(manager.querySelectorAll("option")).find(
+      ({ value }) => value !== "" && value !== (manager as HTMLSelectElement).value,
+    );
+    await user.selectOptions(manager, choice?.value ?? "");
+    await user.click(within(dialog).getByRole("button", { name: "실행" }));
+    expect(await screen.findByRole("button", { name: "다음 파일부터 멈추기" })).not.toBeNull();
+    expect(bodies).toEqual([{ managingMembershipId: Number(choice?.value) }]);
+    const statusOf = (name: string) =>
+      migrationState.batches.find(({ detail }) => detail.fileName === name)?.detail.status;
+    // 먼저 넣었어도 계약은 매물 뒤에 실행한다.
+    expect(statusOf("매물.csv")).not.toBe("MAPPING");
+    expect(statusOf("계약.csv")).toBe("MAPPING");
+  });
+});
+
 describe("접수 결과를 모르는 파일", () => {
   const response = {
     rateLimited: () => mockErrors.rateLimited(60),

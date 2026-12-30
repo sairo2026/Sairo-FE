@@ -22,11 +22,13 @@ import { importSessionKeys } from "../hooks/import-session-queries";
 import { migrationKeys } from "../hooks/migration-queries";
 import type { ImportUploadSession } from "../hooks/use-import-upload-session";
 import {
+  CONTRACT_TARGET_TYPE,
   IMPORT_ACCEPTED_EXTENSIONS,
   IMPORT_MAX_FILE_BYTES,
   IMPORT_UPLOAD_RECEIPT_WINDOW_MS,
   TARGET_TYPES,
 } from "../model/labels";
+import { CONTRACT_IMPORT_COPY } from "../model/contract-import";
 import {
   SESSION_MAX_FILES,
   canSplit,
@@ -125,6 +127,7 @@ export function SessionFileUploader({
   fileCount,
   uploads,
   limits,
+  contracts,
   uploadSession,
   disabled,
   closedReason,
@@ -135,6 +138,8 @@ export function SessionFileUploader({
   fileCount: number;
   uploads: ImportUpload[];
   limits: LargeUploadLimits | null;
+  /** 서버가 계약 파일을 받는지. */
+  contracts: boolean;
   uploadSession: ImportUploadSession;
   disabled: boolean;
   /** 더는 파일을 더할 수 없는 이유. 이미 고른 파일은 그대로 남겨 올리던 것을 끊지 않는다. */
@@ -163,7 +168,10 @@ export function SessionFileUploader({
   }, [cancelUpload]);
 
   const locked = disabled || running;
-  const options = TARGET_TYPES.map((item) => ({ value: item.value, label: item.label }));
+  const options = [...TARGET_TYPES, ...(contracts ? [CONTRACT_TARGET_TYPE] : [])].map((item) => ({
+    value: item.value,
+    label: item.label,
+  }));
 
   function patch(id: string, change: Partial<QueueItem>) {
     setItems((current) => current.map((item) => (item.id === id ? { ...item, ...change } : item)));
@@ -433,6 +441,11 @@ export function SessionFileUploader({
             4MB가 넘는 XLSX·CSV 파일은 나누어 보내고, 서버가 1만 줄 이하 파일 여러 개로 만들어 이
             묶음에 넣습니다. 결과의 줄 번호는 나눈 파일 기준입니다.
           </p>
+        ) : null}
+        {contracts &&
+        (target === CONTRACT_TARGET_TYPE.value ||
+          items.some((item) => item.target === CONTRACT_TARGET_TYPE.value)) ? (
+          <FormNotice>{CONTRACT_IMPORT_COPY.sessionOrder}</FormNotice>
         ) : null}
         {resumable && !running && !closedReason ? (
           <FormNotice>
