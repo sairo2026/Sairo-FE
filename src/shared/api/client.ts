@@ -63,10 +63,10 @@ export async function ensureCsrfToken(): Promise<string | null> {
 }
 
 export function createRequestId(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  return `req-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  // randomUUID는 https에서만 쓸 수 있다. 멱등 키로도 쓰이므로 그 밖에서도 추측할 수 없는 난수로 만든다.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return `req-${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
 
 type QueryValue = string | number | boolean | readonly string[] | null | undefined;

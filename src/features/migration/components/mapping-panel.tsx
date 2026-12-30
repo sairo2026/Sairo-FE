@@ -43,12 +43,15 @@ import {
   supportsExtraInfo,
   validateMapping,
 } from "../model/mapping-model";
+import { SessionRunningError } from "../api/import-sessions.api";
 import type { MappingProblems, MappingState, RowStatus } from "../model/mapping-model";
 
 type Props = {
   batchId: number;
   version: number;
   isLocked: boolean;
+  /** 매핑을 보내기 직전의 확인. 지금 저장하면 안 되면 오류를 던져 보내지 않게 한다. */
+  beforeSave?: () => Promise<void>;
 };
 
 /** 같은 배치에 같은 원본 시스템·열 연결을 저장하는지 비교하는 값이다. 열 순서와 상관없이 같으면 같다. */
@@ -108,6 +111,7 @@ function MappingForm({
   batchId,
   version,
   isLocked,
+  beforeSave,
   initial,
   baseVersion,
   sourceSystem,
@@ -154,7 +158,10 @@ function MappingForm({
 
   const mutation = useMutation({
     mutationKey: mappingSaveKey(batchId),
-    mutationFn: confirmImportMapping,
+    mutationFn: async (request: Parameters<typeof confirmImportMapping>[0]) => {
+      await beforeSave?.();
+      return confirmImportMapping(request);
+    },
     onSuccess: async (saved, request) => {
       lastSaved.current = { key: mappingKey(request), version: saved.version };
       setDraftVersion(saved.version);
@@ -165,8 +172,10 @@ function MappingForm({
     onError: async (caught, request) => {
       setMessage(undefined);
       setError(
-        sensitiveSaveMessage(caught, request, data) ??
-          describeMigrationError(caught, "매핑을 저장하지 못했습니다."),
+        caught instanceof SessionRunningError
+          ? IMPORT_COPY.mappingLockedByRun
+          : (sensitiveSaveMessage(caught, request, data) ??
+              describeMigrationError(caught, "매핑을 저장하지 못했습니다.")),
       );
       // 다른 탭·사용자가 먼저 바꿨으면 지금 서버의 상세와 미리보기를 다시 받아 그 내용으로 다시 확인받는다.
       if (caught instanceof ApiError && caught.code === "VERSION_CONFLICT") {
@@ -473,7 +482,7 @@ function useSheetChanging(batchId: number): boolean {
   return useIsMutating({ predicate: isSheetChangeOf(batchId) }) > 0;
 }
 
-export function MappingPanel({ batchId, version, isLocked }: Props) {
+export function MappingPanel({ batchId, version, isLocked, beforeSave }: Props) {
   const query = useMappingSuggestion(batchId, true);
   const ownSheetVersion = useOwnSheetChangeVersion(batchId);
   // 패널이 열릴 때 이미 캐시에 있던 값(업로드 응답 등)은 이 화면의 시트 변경이 아니므로 기다리는 기준으로 쓰지 않는다.
@@ -607,6 +616,7 @@ export function MappingPanel({ batchId, version, isLocked }: Props) {
                   batchId={batchId}
                   version={version}
                   isLocked={isLocked || sheetChanging}
+                  beforeSave={beforeSave}
                   initial={initial}
                   baseVersion={sheetChanged ? ownSheetVersion : initial.batch.version}
                   sourceSystem={sourceSystem}

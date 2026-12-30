@@ -48,6 +48,16 @@ export async function useMockBulkProperties(page: Page, count: number): Promise<
   ] as const);
 }
 
+export const MOCK_IMPORT_SESSIONS_STORAGE_KEY = "sairo-mock-import-sessions";
+
+/** 모의 서버가 여러 파일 묶음과 큰 파일 올리기를 받는 것처럼 응답하게 한다. 첫 화면이 열리기 전에 적용한다. */
+export async function useMockImportSessions(page: Page): Promise<void> {
+  await page.addInitScript(
+    (key) => window.localStorage.setItem(key, "enabled"),
+    MOCK_IMPORT_SESSIONS_STORAGE_KEY,
+  );
+}
+
 export const MOCK_WORK_SHARING_STORAGE_KEY = "sairo-mock-work-sharing";
 
 /** 모의 서버가 공유 업무 기능을 제공하게 하고, 대표가 만든 공유 업무 하나를 둔다. 첫 화면이 열리기 전에 적용한다. */

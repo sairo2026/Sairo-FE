@@ -48,6 +48,8 @@ export const ApiErrorBodySchema = z.object({
   lockMinutes: z.number().optional(),
   currentVersion: z.number().optional(),
   changedItems: z.array(z.record(z.string(), z.unknown())).optional(),
+  /** 여러 파일 묶음의 409에서만: 확인한 뒤 바뀌었거나 실행할 수 없는 파일. 읽을 수 없는 값이면 없는 것으로 본다. */
+  changedFiles: z.array(z.record(z.string(), z.unknown())).optional().catch(undefined),
   violatedRules: z.array(z.string()).optional(),
   candidatePropertyIds: z.array(z.number()).optional(),
   affectedItems: z.array(z.record(z.string(), z.unknown())).optional(),
