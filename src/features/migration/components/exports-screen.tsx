@@ -35,7 +35,10 @@ import { describeMigrationError } from "../model/messages";
 import { EXPORT_COPY as COPY } from "../model/support-copy";
 import { ApiError } from "@/shared/api/client";
 
-import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
+import {
+  isSessionPrincipalPending,
+  readTabPrincipalEpoch,
+} from "@/shared/session/session-principal";
 import { startExportDownload } from "../model/export-download";
 
 type Row = ExportListResponse["items"][number];
@@ -76,7 +79,7 @@ function ExportDownload({ exportId }: { exportId: number }) {
   }, []);
   async function download() {
     if (request.current || document.visibilityState !== "visible") return;
-    if (readTabPrincipalEpoch("member") !== epoch) {
+    if (isSessionPrincipalPending("member") || readTabPrincipalEpoch("member") !== epoch) {
       setError("로그인 상태가 바뀌었습니다. 이력을 다시 확인하세요.");
       return;
     }
@@ -89,6 +92,7 @@ function ExportDownload({ exportId }: { exportId: number }) {
       if (controller.signal.aborted) return;
       if (
         document.visibilityState !== "visible" ||
+        isSessionPrincipalPending("member") ||
         readTabPrincipalEpoch("member") !== epoch ||
         !startExportDownload(latest, exportId)
       ) {
@@ -209,7 +213,13 @@ function CreateForm({
   }
 
   function submit() {
-    if (exportRestricted || unavailable || allowed.length !== selected.length || mutation.isPending)
+    if (
+      isSessionPrincipalPending("member") ||
+      exportRestricted ||
+      unavailable ||
+      allowed.length !== selected.length ||
+      mutation.isPending
+    )
       return;
     setError(undefined);
     if (scope === "FULL") {
@@ -325,6 +335,7 @@ function PolicyPanel({
       const latest = await fetchAllowedExportTables();
       if (
         !mounted.current ||
+        isSessionPrincipalPending("member") ||
         readTabPrincipalEpoch("member") !== epoch ||
         basis !== policyKey(latest.tables)
       ) {
@@ -336,7 +347,12 @@ function PolicyPanel({
       sending.current = false;
     },
     onSuccess: async (result) => {
-      if (!mounted.current || readTabPrincipalEpoch("member") !== epoch) return;
+      if (
+        !mounted.current ||
+        isSessionPrincipalPending("member") ||
+        readTabPrincipalEpoch("member") !== epoch
+      )
+        return;
       if (!result) {
         setMessage(undefined);
         setError("허용 목록이 바뀌어 저장하지 않았습니다. 최신 목록을 확인하세요.");
@@ -424,6 +440,7 @@ function PolicyPanel({
                 conflict ||
                 unavailable ||
                 sending.current ||
+                isSessionPrincipalPending("member") ||
                 readTabPrincipalEpoch("member") !== epoch
               )
                 return;

@@ -17,7 +17,10 @@ import { PageHeader } from "@/shared/components/ui/page-header";
 import { ScrollArea } from "@/shared/components/ui/scroll-more-hint";
 import { formatCount } from "@/shared/lib/format";
 import { DataMigrationUploadNotice } from "@/shared/legal/data-rights-notices";
-import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
+import {
+  isSessionPrincipalPending,
+  readTabPrincipalEpoch,
+} from "@/shared/session/session-principal";
 import { checkSessionFiles, FileCheckError } from "../api/check-session-files";
 import { canUseImport } from "@/shared/session/import-access";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
@@ -391,9 +394,18 @@ function SessionBody({
   async function run(request: Exclude<ActionRequest, { action: "stop" }>) {
     const { action, targets, managingMembershipId } = request;
     const epoch = readTabPrincipalEpoch("member");
-    if (action === "execute" && confirming?.epoch !== epoch) throw new NotSentError();
+    if (
+      isSessionPrincipalPending("member") ||
+      (action === "execute" && confirming?.epoch !== epoch)
+    )
+      throw new NotSentError();
     await confirmTargets(action, targets);
-    if (!active.current || epoch !== readTabPrincipalEpoch("member")) throw new NotSentError();
+    if (
+      !active.current ||
+      isSessionPrincipalPending("member") ||
+      epoch !== readTabPrincipalEpoch("member")
+    )
+      throw new NotSentError();
     const files: ConfirmedFile[] = targets
       .map(({ batch }) => ({ batchId: batch.batchId, version: batch.version }))
       .sort((left, right) => left.batchId - right.batchId);
@@ -559,7 +571,12 @@ function SessionBody({
       checkSessionFiles(targets, context.officeId, session.sessionId, () => active.current),
     onMutate: () => setFeedback(undefined),
     onSuccess: ({ reports, epoch }, targets) => {
-      if (!active.current || epoch !== readTabPrincipalEpoch("member")) return;
+      if (
+        !active.current ||
+        isSessionPrincipalPending("member") ||
+        epoch !== readTabPrincipalEpoch("member")
+      )
+        return;
       setConfirming({
         ready: targets,
         reports,

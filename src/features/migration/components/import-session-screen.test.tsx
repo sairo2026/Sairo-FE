@@ -18,6 +18,10 @@ import {
 import { migrationState, resetMigrationState } from "@/mocks/handlers/migration";
 import { server, startMockServer } from "@/mocks/server";
 import * as sessionBroadcast from "@/shared/session/session-broadcast";
+import {
+  pauseSessionPrincipalCheck,
+  resetConfirmedSessionPrincipalsForTest,
+} from "@/shared/session/session-principal";
 import { renderOffice } from "@/shared/testing/office-render";
 import { PART_RETRY_DELAYS_MS } from "../api/import-uploads.api";
 import { applyTermEndDates } from "../api/migration.api";
@@ -62,6 +66,7 @@ afterEach(() => {
   resetMigrationState();
   resetImportSessionState();
   resetMockAuthState();
+  resetConfirmedSessionPrincipalsForTest();
 });
 
 afterAll(() => {
@@ -664,6 +669,22 @@ describe("확인한 파일 목록과 버전 보내기", () => {
     },
   );
 
+  it("미리보기 도중 같은 사무소 계정을 다시 확인하면 실행하지 않는다", async () => {
+    const session = addMockSession();
+    addMockSessionFile(session, { fileName: "보류.csv" }, true);
+    const sent = record("execute");
+    server.use(
+      http.get("/api/import-batches/:batchId/preview", () => {
+        pauseSessionPrincipalCheck("member");
+        return undefined;
+      }),
+    );
+    open();
+    await userEvent.setup().click(await screen.findByRole("button", { name: "차례대로 실행" }));
+    await screen.findByText(/계정이 변경되어 확인을 멈췄습니다/);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(sent).toHaveLength(0);
+  });
   it("확인 창에 보인 파일과 그 버전만 보낸다", async () => {
     const session = addMockSession();
     const customer = addMockSessionFile(session, { fileName: "고객.csv", version: 4 }, true);

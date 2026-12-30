@@ -1,4 +1,7 @@
-import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
+import {
+  isSessionPrincipalPending,
+  readTabPrincipalEpoch,
+} from "@/shared/session/session-principal";
 import { initialState, validateMapping, EXCLUDE } from "../model/mapping-model";
 import { IMPORT_COPY } from "../model/messages";
 import { previewNewCount } from "../model/preview-counts";
@@ -26,7 +29,11 @@ export async function checkSessionFiles(
   const epoch = readTabPrincipalEpoch("member");
   const reports: Record<number, string> = {};
   const check = () => {
-    if (!current() || epoch !== readTabPrincipalEpoch("member"))
+    if (
+      !current() ||
+      isSessionPrincipalPending("member") ||
+      epoch !== readTabPrincipalEpoch("member")
+    )
       throw new FileCheckError(
         "계정이 변경되어 확인을 멈췄습니다. 현재 사무소에서 다시 확인하세요.",
       );

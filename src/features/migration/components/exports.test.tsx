@@ -7,6 +7,10 @@ import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import { migrationState, resetMigrationState } from "@/mocks/handlers/migration";
 import { resetSupportState, supportState } from "@/mocks/handlers/migration-support";
 import { server, startMockServer } from "@/mocks/server";
+import {
+  pauseSessionPrincipalCheck,
+  resetConfirmedSessionPrincipalsForTest,
+} from "@/shared/session/session-principal";
 import { renderOffice } from "@/shared/testing/office-render";
 import { ExportsScreen } from "./exports-screen";
 
@@ -22,6 +26,7 @@ afterEach(() => {
   server.resetHandlers();
   resetMigrationState();
   resetSupportState();
+  resetConfirmedSessionPrincipalsForTest();
 });
 
 afterAll(() => stopServer());
@@ -275,6 +280,22 @@ describe("데이터 내보내기", () => {
     expect(urls).toEqual([]);
   });
 
+  it("내려받기 재인가 중 로그인 확인이 시작되면 이전 주소로 이동하지 않는다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<ExportsScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "파일 상태 보기" }));
+    const button = await screen.findByRole("button", { name: "파일 내려받기" });
+    const urls = downloads();
+    server.use(
+      http.get("/api/exports/901", () => {
+        pauseSessionPrincipalCheck("member");
+        return undefined;
+      }),
+    );
+    await user.click(button);
+    await screen.findByText(/현재 이 파일을 받을 수 없습니다/);
+    expect(urls).toHaveLength(0);
+  });
   it.each(["pagehide", "visibilitychange"])(
     "%s 시 재확인을 중단하고 복귀 후 직접 요청할 때만 다시 받는다",
     async (event) => {
