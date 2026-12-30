@@ -321,6 +321,42 @@ describe("이메일 인증번호 요청", () => {
     expect(requested).toBe(1);
   });
 
+  it("철회 후 재동의해도 이전 인증번호·수신처와 재발송 대기를 혼동하지 않는다", async () => {
+    enableConsent();
+    setMockGuestPurpose(EMAIL, { state: "CONSENTED", recordedAt: RECORDED });
+    let sends = 0;
+    server.use(
+      portalAvailable(),
+      http.post("*/api/public/customer-visit-links/:token/portal/otp", () => {
+        sends++;
+        return HttpResponse.json({
+          accepted: true,
+          maskedEmail: "a***@example.test",
+          expiresInSeconds: 300,
+          resendAvailableInSeconds: 60,
+        });
+      }),
+      http.post(
+        "*/api/public/customer-visit-links/:token/portal/logout",
+        () => new HttpResponse(null, { status: 204 }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderLink();
+    await user.click(await screen.findByRole("button", { name: "인증번호 받기" }));
+    await user.type(await screen.findByLabelText("인증번호"), "123");
+    await user.click(screen.getByRole("button", { name: "동의 철회" }));
+    await screen.findByText(/이메일 인증 동의를 철회했습니다/);
+    const section = screen.getByRole("region", { name: "선택 동의" });
+    await user.click(within(section).getByRole("checkbox"));
+    await user.click(within(section).getByRole("button", { name: "동의 저장" }));
+    const wait = await screen.findByRole("button", { name: /초 뒤 다시 받기/ });
+    expect(wait.hasAttribute("disabled")).toBe(true);
+    expect(screen.queryByLabelText("인증번호")).toBeNull();
+    expect(screen.queryByText(/a\*\*\*@example.test로 보낸/)).toBeNull();
+    expect(sends).toBe(1);
+  });
+
   it("동의가 유효하면 철회하는 즉시 인증번호 요청이 다시 막힌다", async () => {
     enableConsent();
     setMockGuestPurpose(EMAIL, { state: "CONSENTED", recordedAt: RECORDED });

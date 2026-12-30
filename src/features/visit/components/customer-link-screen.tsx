@@ -4,7 +4,7 @@ import { OfficePhoneLink } from "@/shared/components/ui/call-link";
 
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type {
   AvailableTimesSubmitRequest,
   PublicConfirmedVisitResponse,
@@ -61,7 +61,11 @@ import {
 import type { LinkNoticeContext } from "../model/legal-copy";
 import { describeVisitError, isApiCode } from "../model/messages";
 import { describeEmailCodeVerifyError, EMAIL_CODE_COPY } from "../model/email-code-copy";
-import { isEmailConsentBlocking, useGuestConsentStatus } from "../hooks/guest-consent-queries";
+import {
+  findPurpose,
+  isEmailConsentBlocking,
+  useGuestConsentStatus,
+} from "../hooks/guest-consent-queries";
 import {
   keepsFormOnRefetchError,
   queryFreshness,
@@ -205,25 +209,53 @@ function describeSendError(error: unknown): string {
   return "인증번호를 보내지 못했습니다. 잠시 후 다시 시도하거나 사무소에 문의해 주세요.";
 }
 
-function CustomerPortalPanel({
-  token,
-  contact,
-  onReuse,
-  onApplyPreference,
-}: {
+type CustomerPortalProps = {
   token: string;
   /** 사무소 연락처. 이메일 인증 없이 계속할 때 직접 문의할 곳으로 안내한다. */
   contact?: string | null;
   onReuse?: (slots: ReusableSlot[]) => void;
   onApplyPreference?: (preference: CustomerPreference) => void;
+};
+
+function CustomerPortalPanel(props: CustomerPortalProps) {
+  const scope = useGuestLinkScope();
+  const consent = useGuestConsentStatus(props.token);
+  const email = findPurpose(consent.data, "CUSTOMER_EMAIL_VERIFICATION");
+  // 철회 전 입력·전송 결과는 버리되 서버의 재발송 대기는 재동의 후에도 지킨다.
+  const resend = useCountdown();
+  return (
+    <PortalVerification
+      key={JSON.stringify([scope, isEmailConsentBlocking(consent.data), email?.recordedAt])}
+      {...props}
+      consent={consent}
+      resend={resend}
+    />
+  );
+}
+
+function PortalVerification({
+  token,
+  contact,
+  onReuse,
+  onApplyPreference,
+  consent,
+  resend,
+}: CustomerPortalProps & {
+  consent: ReturnType<typeof useGuestConsentStatus>;
+  resend: ReturnType<typeof useCountdown>;
 }) {
   const queryClient = useQueryClient();
   const [code, setCode] = useState("");
   const [continuedWithout, setContinuedWithout] = useState(false);
-  const resend = useCountdown();
+  const active = useRef(false);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
   // 재발송을 누르거나 재발송이 실패해도 이미 받은 번호를 입력할 수 있도록 마지막 발송 결과를 따로 둔다.
   const [sent, setSent] = useState<Awaited<ReturnType<typeof sendCustomerPortalCode>> | null>(null);
-  const consent = useGuestConsentStatus(token);
   const scope = useGuestLinkScope();
   const portalKey = ["customer-visit-portal", scope] as const;
   const consentBlocking = isEmailConsentBlocking(consent.data);
@@ -267,18 +299,24 @@ function CustomerPortalPanel({
   });
   const loadTimes = useMutation({
     mutationFn: () => previewCustomerPortalTimes(token),
-    onSuccess: (result) => onReuse?.(result.timeSlots),
+    onSuccess: (result) => {
+      if (active.current) onReuse?.(result.timeSlots);
+    },
   });
   const verify = useMutation({
     mutationFn: async () => {
       await verifyCustomerPortalCode(token, code);
+      if (!active.current) return;
       const requests = await fetchCustomerPortalRequests(token);
+      if (!active.current) return;
       const reusable = onReuse
         ? await previewCustomerPortalTimes(token).catch(() => ({ timeSlots: [] }))
         : { timeSlots: [] };
       return { requests, reusable };
     },
-    onSuccess: ({ requests, reusable }) => {
+    onSuccess: (response) => {
+      if (!active.current || !response) return;
+      const { requests, reusable } = response;
       queryClient.removeQueries({
         queryKey: ["customer-visit-portal"],
         predicate: (query) => query.queryKey[1] !== scope,
@@ -294,10 +332,10 @@ function CustomerPortalPanel({
   const leave = useMutation({
     mutationFn: () => logoutCustomerPortal(token),
     onSuccess: () => {
+      if (!active.current) return;
       queryClient.removeQueries({ queryKey: ["customer-visit-portal"] });
       queryClient.removeQueries({ queryKey: ["customer-visit-portal-index"] });
       queryClient.removeQueries({ queryKey: ["customer-portal-request"] });
-      queryClient.removeQueries({ queryKey: ["customer-visit-portal-index"] });
       queryClient.removeQueries({ queryKey: ["customer-visit-preference"] });
       setCode("");
     },

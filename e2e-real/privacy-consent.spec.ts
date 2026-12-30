@@ -330,6 +330,7 @@ async function verifyOpsConsent(browser: Browser) {
     const { page } = operator;
     await operatorStepUp(operator);
     const before = counts();
+    if (!before) throw new Error("감사와 동의 원장의 최초 건수를 확인하지 못했습니다.");
     await page.goto(`/ops/offices/${officeId}`);
     const read = page.getByRole("button", { name: "재위탁 동의 상태 조회" });
     await expect(read).toBeVisible();
@@ -959,7 +960,10 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
       "비회원 이메일 인증 재동의 기록",
       200,
     );
-    await expect(sendCode).toBeEnabled();
+    // 철회 전 번호와 입력값은 폐기하되 서버가 알려 준 재발송 간격은 지킨다.
+    await expect(page.getByLabel("인증번호", { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "내 방문 요청 모아보기" })).toHaveCount(0);
+    await expect(sendCode).toBeEnabled({ timeout: 75_000 });
 
     // 8) 내 정보 요청하기: 동의 철회 요청을 접수하고 확인 코드로 처리 상태를 조회한다.
     await page.getByRole("button", { name: "내 정보 요청하기" }).first().click();
