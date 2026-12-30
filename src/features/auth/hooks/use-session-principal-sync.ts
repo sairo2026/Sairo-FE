@@ -3,7 +3,7 @@
 import type { Query, QueryClient } from "@tanstack/react-query";
 import { ApiError } from "@/shared/api/client";
 import { useEffect, useRef } from "react";
-import type { AuthContextResponse } from "@/lib/api/contracts/common.schema";
+import type { SessionContext as AuthContextResponse } from "../api/auth-context.api";
 import type { OpsMeResponse } from "@/lib/api/contracts/ops-session.schema";
 import { announceDetectedSignIn } from "@/shared/session/session-broadcast";
 import type { SessionScope } from "@/shared/session/session-broadcast";
@@ -12,6 +12,7 @@ import {
   consumeSessionChangeAnnounced,
   forgetConfirmedSessionPrincipalInTab,
   isDifferentPrincipal,
+  pauseSessionPrincipalCheck,
   rememberSessionPrincipal,
 } from "@/shared/session/session-principal";
 import type { SessionPrincipal } from "@/shared/session/session-principal";
@@ -30,6 +31,7 @@ function fingerprintOf(scope: SessionScope, data: unknown): string {
   if (scope === "operator") return String((data as OpsMeResponse).operatorId);
   const context = data as AuthContextResponse;
   return JSON.stringify([
+    context.userId ?? null,
     context.accessCondition,
     context.officeId ?? null,
     context.role ?? null,
@@ -40,7 +42,11 @@ function fingerprintOf(scope: SessionScope, data: unknown): string {
 
 async function principalOf(scope: SessionScope, data: unknown): Promise<SessionPrincipal> {
   if (scope === "operator") return { userId: (data as OpsMeResponse).operatorId, officeId: null };
-  // 회원 세션 조회 응답에는 사용자 ID가 없어서 내 정보에서 읽는다.
+  const context = data as AuthContextResponse;
+  if (context.userId !== undefined) {
+    return { userId: context.userId, officeId: context.officeId ?? null };
+  }
+  // 이전 서버와 병행하는 동안에는 기존 조회를 유지한다.
   const me = await fetchMe();
   return { userId: me.userId, officeId: (data as AuthContextResponse).officeId ?? null };
 }
@@ -56,6 +62,7 @@ export function useSessionPrincipalSync(
   queryClient: QueryClient,
   onChangedInTab: (scope: SessionScope) => void,
   onOfficeChangedInTab: (step: "changed" | "settled") => void,
+  onLegacyCheck: (step: "pending" | "failed" | "idle") => void,
 ) {
   const inTab = useRef<Partial<Record<SessionScope, SessionPrincipal>>>({});
   const onChangedInTabRef = useRef(onChangedInTab);
@@ -69,6 +76,7 @@ export function useSessionPrincipalSync(
   useEffect(() => {
     const cache = queryClient.getQueryCache();
     const checked = new WeakMap<Query, string>();
+    const lastLegacyUpdate = new WeakMap<Query, number>();
     // 주체 확인은 비동기라, 확인하는 사이 세션이 바뀌었다면 늦게 도착한 결과를 버리기 위한 세대 번호다.
     const generation: Record<SessionScope, number> = { member: 0, operator: 0 };
     // 이 탭의 조회 결과가 속한 사무소. 소속이 잠시 비어도 남겨 두어 다른 사무소로 이어지는 것을 알아본다.
@@ -99,10 +107,17 @@ export function useSessionPrincipalSync(
     // 캐시 알림은 화면이 다시 그려지기 전에 온다. 여기서 바로 정리해야 새 사무소 화면에 이전 목록이 섞이지 않는다.
     function checkOffice(context: AuthContextResponse) {
       const officeId = context.officeId ?? null;
-      if (officeId === null || officeId === officeInTab) return;
-      const isMoved = officeInTab !== null;
-      officeInTab = officeId;
-      if (!isMoved) return;
+      const known = inTab.current.member;
+      // 같은 사무소 안에서도 계정이 바뀌면 목록과 입력을 함께 버린다.
+      // 구 서버 조회가 끝나지 않아 직전 사용자가 불명확한 경우도 포함한다.
+      const changedUser =
+        context.userId !== undefined &&
+        (known ? context.userId !== known.userId : officeInTab !== null);
+      const changedOffice = officeId !== null && officeInTab !== null && officeId !== officeInTab;
+      const unconfirmedOffice = !known && officeInTab !== null && officeId === officeInTab;
+      if (officeId !== null || changedUser) officeInTab = officeId;
+      // 최초 확인이 실패하거나 지연된 동안 목록이 이미 그려졌다면 같은 사무소라도 이전 계정을 신뢰하지 않는다.
+      if (!changedUser && !changedOffice && !unconfirmedOffice) return;
       // 이전 주체의 화면은 여기서 모두 정리하므로 사용자 확인이 끝난 뒤 같은 변화로 다시 정리하지 않는다.
       delete inTab.current.member;
       isOfficeUnsettled = true;
@@ -120,9 +135,26 @@ export function useSessionPrincipalSync(
       if (!scope || query.state.status !== "success" || query.state.data === undefined) return;
       const fingerprint = fingerprintOf(scope, query.state.data);
       const previousFingerprint = checked.get(query);
-      if (previousFingerprint === fingerprint) return;
+      // 구서버 응답은 같은 사무소에서 바뀐 계정을 구분할 수 없다.
+      // 한 번의 실제 성공마다 한 번만 확인하고, 같은 응답의 캐시 알림은 무시한다.
+      const legacy =
+        scope === "member" && (query.state.data as AuthContextResponse).userId === undefined;
+      if (legacy) {
+        if (lastLegacyUpdate.get(query) === query.state.dataUpdateCount) return;
+        lastLegacyUpdate.set(query, query.state.dataUpdateCount);
+      } else if (previousFingerprint === fingerprint) return;
       // 같은 조회가 다른 값으로 바뀌었다면 새 주체의 확인이 끝나기 전에는 이전 주체를 이 탭의 확인값으로 쓰지 않는다.
-      if (previousFingerprint !== undefined) invalidateTabPrincipal(scope);
+      const rechecking =
+        legacy &&
+        officeInTab !== null &&
+        officeInTab === (query.state.data as AuthContextResponse).officeId;
+      if (rechecking && inTab.current.member) pauseSessionPrincipalCheck(scope);
+      else if (
+        rechecking ||
+        (previousFingerprint !== undefined && previousFingerprint !== fingerprint)
+      )
+        invalidateTabPrincipal(scope);
+      if (scope === "member") onLegacyCheck(rechecking ? "pending" : "idle");
       checked.set(query, fingerprint);
       if (scope === "member") checkOffice(query.state.data as AuthContextResponse);
       generation[scope] += 1;
@@ -130,13 +162,23 @@ export function useSessionPrincipalSync(
       principalOf(scope, query.state.data)
         .then((principal) => {
           if (!isActive || generation[scope] !== startedAt) return;
+          const previous = inTab.current[scope];
+          if (rechecking && previous && isDifferentPrincipal(previous, principal))
+            forgetConfirmedSessionPrincipalInTab(scope);
           apply(scope, principal);
+          if (rechecking) onLegacyCheck("idle");
           settleOffice(scope);
         })
         .catch(() => {
-          // 내 정보를 읽지 못하면 이번에는 비교하지 않는다. 다음 세션 조회에서 다시 확인한다.
+          // 같은 사무소의 기존 화면은 사용자를 확인하지 못한 채로 다시 열지 않는다.
+          if (!isActive || generation[scope] !== startedAt) return;
           checked.delete(query);
-          if (isActive && generation[scope] === startedAt) settleOffice(scope);
+          if (legacy) forgetConfirmedSessionPrincipalInTab(scope);
+          if (rechecking) {
+            delete inTab.current.member;
+            onLegacyCheck("failed");
+          }
+          settleOffice(scope);
         });
     }
 
@@ -150,6 +192,7 @@ export function useSessionPrincipalSync(
         const scope = scopeOf(event.query);
         if (scope) invalidateTabPrincipal(scope);
         if (scope === "member") {
+          onLegacyCheck("idle");
           officeInTab = null;
           isOfficeUnsettled = false;
         }
@@ -167,6 +210,7 @@ export function useSessionPrincipalSync(
           invalidateTabPrincipal(scope);
           // 같은 값으로 회복해도 다음 성공에서 주체를 다시 읽도록 이전 확인 기록을 지운다.
           checked.delete(event.query);
+          if (scope === "member") onLegacyCheck("idle");
           return;
         }
       }
@@ -176,5 +220,5 @@ export function useSessionPrincipalSync(
       isActive = false;
       unsubscribe();
     };
-  }, [queryClient]);
+  }, [queryClient, onLegacyCheck]);
 }
