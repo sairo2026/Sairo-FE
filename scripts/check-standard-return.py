@@ -121,6 +121,12 @@ def main():
         check(path in marked and archive.read(path) == base64.b64decode(expected["png"], validate=True))
         missing = len(report["attachments"]) - len(marked)
         check(report["attachmentSummary"] == {"included":len(marked), "missing":missing})
+        recorded = []
+        for titles, sheet in zip(headers.values(), sheets):
+            for i, title in enumerate(titles):
+                recorded.append(title + " " + format(sum(chr(65+i) in r for r in sheet), ",") + "건")
+        check(len(recorded) == 23)
+        (base / "recorded.json").write_text(json.dumps(recorded), encoding="utf-8")
         (base / "manifest.json").write_bytes(raw)
         print(json.dumps([len(sheets[0]), len(sheets[1]), len(volumes), len(marked), missing]))
 

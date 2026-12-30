@@ -694,7 +694,14 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)},
               "건",
           ),
         ).toBeVisible();
-        expect(await page.getByText("열별 셀 기록 행 수", { exact: false }).count()).toBe(2);
+        const recorded = JSON.parse(readFileSync(join(dir, "recorded.json"), "utf8")) as string[];
+        expect(recorded).toHaveLength(23);
+        const columns = page.getByText("열별 셀 기록 행 수", { exact: false });
+        await expect(columns).toHaveCount(2);
+        await columns.nth(0).click();
+        await columns.nth(1).click();
+        const results = page.locator("details").filter({ has: panel }).getByRole("listitem");
+        await expect(results).toHaveText(recorded);
         console.log(
           "SAIRO-EVIDENCE RETURN " +
             JSON.stringify({ customers, properties, volumes, attachments, missing }),

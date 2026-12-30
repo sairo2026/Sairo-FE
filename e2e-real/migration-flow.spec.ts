@@ -447,8 +447,21 @@ test("올릴 수 없는 파일: 확장자·빈 파일·용량은 보내기 전�
 }) => {
   const { context, page } = await loginAs(browser, world.b.owner.email);
   try {
-    const historyBefore = (await pageApi<{ items: unknown[] }>(page, "GET", "/api/import-batches"))
-      .body.items.length;
+    const history = await pageApi<{
+      items: unknown[];
+      sessions?: boolean;
+      largeUpload?: { maxBytes: number; extensions: string[] };
+    }>(page, "GET", "/api/import-batches");
+    expect(history.status).toBe(200);
+    const historyBefore = history.body.items.length;
+    const { sessions, largeUpload } = history.body;
+    const csvParts =
+      sessions === true &&
+      !!largeUpload &&
+      largeUpload.maxBytes >= 4_000_001 &&
+      largeUpload.extensions.some((ext) => ext.toLowerCase().replace(/^\./, "") === "csv");
+    expect(csvParts).toBe(process.env.E2E_IMPORT_PARTS === "1");
+    const quota = await readQuota(page);
 
     // 1) 화면이 보내기 전에 막는다: 요청이 한 건도 나가지 않아야 한다.
     const blocked: { label: string; file: UploadFile; message: string }[] = [
@@ -469,7 +482,9 @@ test("올릴 수 없는 파일: 확장자·빈 파일·용량은 보내기 전�
           mimeType: "text/csv",
           buffer: Buffer.alloc(4_000_001, "a"),
         },
-        message: TOO_LARGE_MESSAGE,
+        message: csvParts
+          ? "4MB가 넘는 파일은 여러 파일 묶음에서 올릴 수 있습니다. 아래에서 새 묶음을 만든 뒤 그 화면에서 선택해 주세요."
+          : TOO_LARGE_MESSAGE,
       },
     ];
     for (const item of blocked) {
@@ -483,6 +498,17 @@ test("올릴 수 없는 파일: 확장자·빈 파일·용량은 보내기 전�
       };
       page.on("request", onRequest);
       await chooseFile(page, "CUSTOMER", item.file);
+      if (withoutMonthlyLimit) {
+        await expect(page.getByText(/이번 달 직접 실행 [0-9,]+회 남음/)).toHaveCount(0);
+      } else {
+        await expect(
+          page
+            .getByText("이번 달 직접 실행 " + quota.toLocaleString("ko-KR") + "회 남음", {
+              exact: true,
+            })
+            .first(),
+        ).toBeVisible();
+      }
       await page.getByRole("button", { name: "올리고 매핑하러 가기" }).click();
       await expect(
         page.getByRole("alert").filter({ hasText: item.message }),

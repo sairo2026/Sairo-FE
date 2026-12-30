@@ -26,20 +26,17 @@ fi
 if [[ -f "$domain/legal/controller/OfficeSubprocessingConsentController.java" ]] && grep -q 'enum StatusView' "$domain/legal/controller/OfficeSubprocessingConsentController.java"; then
   export E2E_CONSENT_VIEWS=1
 fi
-export E2E_UNLIMITED_MONTH=0 E2E_IMPORT_LIMIT_FIELD=0
-if [[ -f "$domain/migration/service/ImportMonthlyPolicy.java" ]] && grep -Fq 'sairo.import.monthly-limit:0' "$domain/migration/service/ImportMonthlyPolicy.java"; then
-  export E2E_UNLIMITED_MONTH=1
-fi
-if grep -Fq 'limitExceeded("rows"' "$domain/migration/service/parser/SheetAccumulator.java"; then
-  export E2E_IMPORT_LIMIT_FIELD=1
-fi
-export E2E_IMPORT_GRANTS=0 E2E_AGENT_IMPORT_DEFAULT=0
-if [[ -f "$domain/migration/service/ImportPermissions.java" ]]; then
-  export E2E_IMPORT_GRANTS=1
-  if grep -Fq 'orElse(new Decision(agent, false))' "$domain/migration/service/ImportPermissions.java"; then
-    export E2E_AGENT_IMPORT_DEFAULT=1
-  fi
-fi
+# 두 운영 기준본의 구계약만 명시한다. 새 서버가 이전 정책으로 돌아가도 기대치를 같이 바꾸지 않는다.
+case "$LAUNCH_BE_REF" in
+  c5d3b4d84199eb1ed2e3afc37f32a50d40fecb22|bf9c6783e2e18ba5ef289673babe8ef5fbc8fcb1)
+    export E2E_UNLIMITED_MONTH=0 E2E_IMPORT_LIMIT_FIELD=0 E2E_IMPORT_GRANTS=0 E2E_AGENT_IMPORT_DEFAULT=0
+    png_allowlist=0
+    ;;
+  *)
+    export E2E_UNLIMITED_MONTH=1 E2E_IMPORT_LIMIT_FIELD=1 E2E_IMPORT_GRANTS=1 E2E_AGENT_IMPORT_DEFAULT=1
+    png_allowlist=1
+    ;;
+esac
 private_dir=$(mktemp -d "$RUNNER_TEMP/sairo-launch.XXXXXXXX")
 export E2E_PORT=3000 E2E_API_ORIGIN=http://127.0.0.1:8080
 # 동의 제한 정책 시험은 동의 시험과 같은 BE에서 함께 돌리지 않는다. 동의 시험이 필수 동의를 철회한 사무소로 고객을 만들기 때문이다.
@@ -140,10 +137,6 @@ if [[ "${E2E_VERIFY_PHOTO_PARTS:-0}" == 1 ]]; then
   [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 && "${NEXT_PUBLIC_PROPERTY_PHOTO_PARTS_ENABLED:-}" == true ]]
   export E2E_PHOTO_DIR="$private_dir/photos"
   mkdir "$E2E_PHOTO_DIR"
-  png_allowlist=0
-  if grep -Fq 'PNG_KEPT.contains(type)' "$domain/property/service/PhotoSanitizer.java"; then
-    png_allowlist=1
-  fi
   python3 - "$E2E_PHOTO_DIR" "$png_allowlist" <<'PY'
 import hashlib, pathlib, struct, sys, zlib
 

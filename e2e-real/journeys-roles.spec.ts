@@ -1,4 +1,4 @@
-import type { Page, Response } from "@playwright/test";
+import type { Browser, Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
 import { loginViaUi, pageApi, PASSWORD, type Member } from "./support/flows";
 import { addMember } from "./support/office-setup";
@@ -55,6 +55,93 @@ async function passStepUpIfAsked(page: Page) {
 async function expectForbiddenScreen(page: Page, path: string) {
   await page.goto(path);
   await expect(page.getByRole("heading", { name: FORBIDDEN_TITLE }), path).toBeVisible();
+}
+
+async function checkImportIsolation(browser: Browser, agentPage: Page) {
+  const owner = await loginAs(browser, world.a.owner.email);
+  const deputy = await loginAs(browser, world.deputy.email);
+  try {
+    const permissions = async (member: Member) => {
+      await owner.page.goto("/members");
+      const href = await owner.page
+        .getByRole("link", { name: member.name + " 상세" })
+        .getAttribute("href");
+      if (!href || !/^\/members\/\d+$/.test(href)) throw new Error("소속 조회 실패");
+      return "/api/import-permissions/" + href.split("/").at(-1);
+    };
+    const change = async (path: string, allowed: boolean) => {
+      const update = await pageApi<{ allowed: boolean }>(owner.page, "PUT", path, { allowed });
+      expect(update.status).toBe(200);
+      expect(update.body.allowed).toBe(allowed);
+    };
+    const upload = async (page: Page, tag: string) => {
+      await page.goto("/import");
+      await page.getByLabel("가져올 자료").selectOption("CUSTOMER");
+      await page
+        .locator("#import-file")
+        .setInputFiles({
+          name: tag + ".csv",
+          mimeType: "text/csv",
+          buffer: Buffer.from("고객번호,고객명\n" + tag + ",합성검수\n"),
+        });
+      const sent = responseFor(page, "POST", "/api/import-batches");
+      await page.getByRole("button", { name: "올리고 매핑하러 가기" }).click();
+      const response = await sent;
+      expect(response.ok()).toBe(true);
+      const { batchId } = (await response.json()) as { batchId: number };
+      expect(Number.isSafeInteger(batchId) && batchId > 0).toBe(true);
+      await expect(page).toHaveURL(new RegExp("/import/" + batchId + "$"));
+      return batchId;
+    };
+    const detail = async (page: Page, id: number) =>
+      (await pageApi(page, "GET", "/api/import-batches/" + id)).status;
+    const ownOnly = async (page: Page, id: number) => {
+      const list = await pageApi<{ items: { batchId: number }[] }>(
+        page,
+        "GET",
+        "/api/import-batches",
+      );
+      expect(list.status).toBe(200);
+      expect(list.body.items.map((item) => item.batchId)).toEqual([id]);
+      expect(await detail(page, id)).toBe(200);
+    };
+    const revoked = async (page: Page, id: number) => {
+      const result = await pageApi<{ allowed: boolean }>(page, "GET", "/api/import-permissions/me");
+      expect(result.status).toBe(200);
+      expect(result.body.allowed).toBe(false);
+      expect(await detail(page, id)).toBe(403);
+      expect((await pageApi(page, "GET", "/api/import-batches")).status).toBe(403);
+      await expectForbiddenScreen(page, "/import");
+    };
+    const staffPath = await permissions(agent);
+    const deputyPath = await permissions(world.deputy);
+    expect(staffPath === deputyPath).toBe(false);
+    expect((await pageApi(agentPage, "PUT", deputyPath, { allowed: true })).status).toBe(403);
+    const primary = await upload(owner.page, "office");
+    const mine = await upload(agentPage, "agent");
+    await ownOnly(agentPage, mine);
+    expect(await detail(agentPage, primary)).toBe(404);
+    expect(await detail(owner.page, mine)).toBe(200);
+    await change(deputyPath, true);
+    const third = await upload(deputy.page, "assistant");
+    await ownOnly(deputy.page, third);
+    await ownOnly(agentPage, mine);
+    expect(await detail(deputy.page, primary)).toBe(404);
+    expect(await detail(agentPage, third)).toBe(404);
+    expect(await detail(deputy.page, mine)).toBe(404);
+    expect((await pageApi(deputy.page, "GET", "/api/exports")).status).toBe(403);
+    await change(deputyPath, false);
+    await revoked(deputy.page, third);
+    await change(staffPath, false);
+    await revoked(agentPage, mine);
+    expect(await detail(owner.page, third)).toBe(200);
+    console.log(
+      "SAIRO-EVIDENCE STAFF three uploads, own list and detail, grant and revocations verified",
+    );
+  } finally {
+    await deputy.context.close();
+    await owner.context.close();
+  }
 }
 
 test.beforeAll(async ({ browser, request }) => {
@@ -170,7 +257,7 @@ test("여정 7 중개보조원과 소속공인중개사는 대표 전용 화면�
         const own = await pageApi<{ items: unknown[] }>(page, "GET", "/api/import-batches");
         expect(own.status).toBe(200);
         expect(own.body.items).toHaveLength(0);
-        console.log("SAIRO-EVIDENCE AGENT import self only, DEPUTY blocked");
+        await checkImportIsolation(browser, page);
       } else {
         await expectForbiddenScreen(page, "/import");
         expect((await pageApi(page, "GET", "/api/import-batches")).status).toBe(403);
