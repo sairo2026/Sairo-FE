@@ -74,6 +74,7 @@ export function useSessionPrincipalSync(
   useEffect(() => {
     const cache = queryClient.getQueryCache();
     const checked = new WeakMap<Query, string>();
+    const lastLegacyUpdate = new WeakMap<Query, number>();
     // 주체 확인은 비동기라, 확인하는 사이 세션이 바뀌었다면 늦게 도착한 결과를 버리기 위한 세대 번호다.
     const generation: Record<SessionScope, number> = { member: 0, operator: 0 };
     // 이 탭의 조회 결과가 속한 사무소. 소속이 잠시 비어도 남겨 두어 다른 사무소로 이어지는 것을 알아본다.
@@ -130,9 +131,17 @@ export function useSessionPrincipalSync(
       if (!scope || query.state.status !== "success" || query.state.data === undefined) return;
       const fingerprint = fingerprintOf(scope, query.state.data);
       const previousFingerprint = checked.get(query);
-      if (previousFingerprint === fingerprint) return;
+      // 구서버 응답은 같은 사무소에서 바뀐 계정을 구분할 수 없다.
+      // 한 번의 실제 성공마다 한 번만 확인하고, 같은 응답의 캐시 알림은 무시한다.
+      const legacy =
+        scope === "member" && (query.state.data as AuthContextResponse).userId === undefined;
+      if (legacy) {
+        if (lastLegacyUpdate.get(query) === query.state.dataUpdateCount) return;
+        lastLegacyUpdate.set(query, query.state.dataUpdateCount);
+      } else if (previousFingerprint === fingerprint) return;
       // 같은 조회가 다른 값으로 바뀌었다면 새 주체의 확인이 끝나기 전에는 이전 주체를 이 탭의 확인값으로 쓰지 않는다.
-      if (previousFingerprint !== undefined) invalidateTabPrincipal(scope);
+      if (previousFingerprint !== undefined && previousFingerprint !== fingerprint)
+        invalidateTabPrincipal(scope);
       checked.set(query, fingerprint);
       if (scope === "member") checkOffice(query.state.data as AuthContextResponse);
       generation[scope] += 1;
@@ -145,8 +154,10 @@ export function useSessionPrincipalSync(
         })
         .catch(() => {
           // 내 정보를 읽지 못하면 이번에는 비교하지 않는다. 다음 세션 조회에서 다시 확인한다.
+          if (!isActive || generation[scope] !== startedAt) return;
           checked.delete(query);
-          if (isActive && generation[scope] === startedAt) settleOffice(scope);
+          if (legacy) forgetConfirmedSessionPrincipalInTab(scope);
+          settleOffice(scope);
         });
     }
 

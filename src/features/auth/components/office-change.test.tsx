@@ -260,6 +260,24 @@ describe("같은 계정·사무소로 이어질 때", () => {
 });
 
 describe("접근 응답의 사용자 번호로 이전 화면 보호", () => {
+  it("구서버가 같은 접근 상태를 다시 보내도 계정이 바뀌면 이전 목록과 메모를 지운다", async () => {
+    const client = await openFirstOffice();
+    fireEvent.change(screen.getByLabelText("메모"), { target: { value: "쓰던 메모" } });
+    server.fetchMe.mockResolvedValue({ userId: 2 });
+    server.fetchList.mockResolvedValue("구서버 새 계정 목록");
+    await refetchAccess(client, access());
+    await screen.findByText("구서버 새 계정 목록");
+    expect(screen.queryByText("첫 사무소 목록")).toBeNull();
+    expect(screen.getByLabelText("메모")).toHaveProperty("value", "");
+    await vi.waitFor(() => expect(readConfirmedSessionPrincipal("member")?.userId).toBe(2));
+  });
+  it("같은 구서버 응답의 중복 캐시 알림은 내 정보 조회를 반복하지 않는다", async () => {
+    const client = await openFirstOffice();
+    const before = server.fetchMe.mock.calls.length;
+    await refetchAccess(client, access());
+    await settle();
+    expect(server.fetchMe).toHaveBeenCalledTimes(before + 1);
+  });
   it("같은 사무소·역할이어도 계정이 달라지면 목록과 입력을 지운다", async () => {
     server.fetchAuthContext.mockResolvedValue(access({ userId: 1 }));
     const client = await openFirstOffice();
