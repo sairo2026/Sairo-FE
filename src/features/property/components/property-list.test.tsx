@@ -202,13 +202,14 @@ describe("매물 목록", () => {
     const user = userEvent.setup();
     renderOffice(<PropertyListScreen />, { role: "OWNER" });
     await screen.findByText(/등록된 매물이 없습니다/);
-    await user.type(screen.getByRole("searchbox"), "아직 적용하지 않은 검색");
+    // 두 글자부터는 자동으로 찾으므로, 아직 적용하지 않은 검색어는 한 글자다.
+    await user.type(screen.getByRole("searchbox"), "검");
     await user.type(screen.getByLabelText("면적 하한(㎡)"), "50");
     await user.selectOptions(screen.getByLabelText("거래유형"), "SALE");
     await waitFor(() => expect(requests.at(-1)?.dealType).toBe("SALE"));
     expect(requests.at(-1)?.keyword).toBeUndefined();
     expect(requests.at(-1)?.areaMin).toBeUndefined();
-    expect(screen.getByRole("searchbox")).toHaveProperty("value", "아직 적용하지 않은 검색");
+    expect(screen.getByRole("searchbox")).toHaveProperty("value", "검");
     expect(screen.getByLabelText("면적 하한(㎡)")).toHaveProperty("value", "50");
   });
 
@@ -523,6 +524,24 @@ describe("매물 목록", () => {
       expect(screen.getByRole("button", { name: "보관" }).getAttribute("aria-disabled")).toBeNull();
       await user.click(screen.getByLabelText("전체 선택"));
       expect((screen.getByLabelText("정릉 상가 선택") as HTMLInputElement).checked).toBe(false);
+    });
+
+    it("전체 선택은 그때의 조건에 묶이므로 조건을 바꾸면 비운다", async () => {
+      const user = userEvent.setup();
+      renderOffice(<PropertyListScreen />, { role: "OWNER" });
+      await screen.findByRole("option", { name: "이중개" });
+      await user.click(await screen.findByLabelText("전체 선택"));
+      expect(await screen.findByLabelText("국민대 앞 아파트 선택")).toHaveProperty("checked", true);
+      await user.selectOptions(screen.getByLabelText("담당자"), "이중개");
+      await user.selectOptions(screen.getByLabelText("담당자"), "");
+      expect(await screen.findByLabelText("국민대 앞 아파트 선택")).toHaveProperty(
+        "checked",
+        false,
+      );
+      expect(screen.getByLabelText("전체 선택")).toHaveProperty("checked", false);
+      expect(screen.getByRole("button", { name: "보관" }).getAttribute("aria-disabled")).toBe(
+        "true",
+      );
     });
 
     it("선택한 매물을 보관하고 완료 안내를 보여준다", async () => {
