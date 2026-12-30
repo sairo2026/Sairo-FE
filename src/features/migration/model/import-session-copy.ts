@@ -57,6 +57,10 @@ const UPLOAD_FAILURE: Record<string, string> = {
   INTERNAL_ERROR: "파일을 나누는 중 문제가 생겼습니다. 이미 만든 파일은 그대로 있습니다.",
 };
 
+/** 시트를 골라야 하지만 서버가 받은 내용으로 이어서 할 수 없다고 할 때. */
+export const SHEET_REUPLOAD =
+  "자료가 든 시트가 여러 개라 나누지 못했고, 받은 내용으로는 이어서 할 수 없습니다. 올리기를 취소한 뒤 가져올 시트만 남긴 파일을 다시 선택해 올려 주세요.";
+
 export function uploadFailureText(code: string | null | undefined): string {
   return (
     (code && UPLOAD_FAILURE[code]) || "파일을 나누지 못했습니다. 잠시 뒤 상태를 확인해 주세요."
@@ -171,6 +175,21 @@ export function describeSessionUploadError(
     }
   }
   return describeMigrationError(error, "파일을 올리지 못했습니다.");
+}
+
+/**
+ * 결과를 모르는 앞선 파일과 같은 파일인지 견주지 못해 보내지 않았을 때.
+ * found는 묶음을 다시 읽어 앞서 보낸 이름의 파일을 찾았는지이고, 묶음을 읽지 못했으면 undefined다.
+ */
+export function earlierFileText(found: boolean | undefined): string {
+  if (found === undefined) {
+    return "앞서 보낸 파일이 접수됐는지 확인하지 못해 아직 올리지 않았습니다. 잠시 뒤 다시 시도해 주세요.";
+  }
+  const reason =
+    "앞서 접수 결과를 확인하지 못한 파일과 같은 파일인지 알 수 없어 아직 올리지 않았습니다.";
+  return found
+    ? `${reason} 묶음에 앞서 보낸 이름의 파일이 있습니다. 아래 파일 목록에서 확인해 같은 파일이면 빼고, 다른 파일이면 그대로 올려 주세요.`
+    : `${reason} 묶음을 다시 읽었지만 앞서 보낸 파일은 보이지 않습니다. 아직 처리 중일 수 있으니 잠시 뒤 아래 파일 목록을 확인하고, 그래도 없으면 그대로 올려 주세요.`;
 }
 
 export function describeSessionActionError(error: unknown, action: string): string {

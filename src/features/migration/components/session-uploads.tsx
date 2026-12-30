@@ -12,7 +12,7 @@ import { formatCount, formatSeoulDateTime } from "@/shared/lib/format";
 import { cancelImportUpload, completeImportUpload, needsSheet } from "../api/import-uploads.api";
 import type { ImportUpload } from "../api/import-uploads.api";
 import { importSessionKeys, useImportUpload } from "../hooks/import-session-queries";
-import { uploadFailureText } from "../model/import-session-copy";
+import { SHEET_REUPLOAD, uploadFailureText } from "../model/import-session-copy";
 import { targetTypeLabel } from "../model/labels";
 import { describeMigrationError, isOutcomeUncertain } from "../model/messages";
 
@@ -25,6 +25,11 @@ const STATUS = {
 } as const;
 
 const SHEET_STATUS = { label: "시트 선택 필요", tone: "amber", group: "progress" } as const;
+
+/** 시트를 골라 받은 내용으로 이어서 나눌 수 있는 올리기인지. */
+function canChooseSheet(upload: ImportUpload): boolean {
+  return needsSheet(upload) && upload.retryable === true;
+}
 
 function progressText(upload: ImportUpload): string {
   if (upload.status === "UPLOADING") {
@@ -45,7 +50,9 @@ function progressText(upload: ImportUpload): string {
   if (upload.status === "CANCELLED") {
     return "올리기를 취소했습니다. 이미 만든 파일은 묶음에 남아 있습니다.";
   }
-  return uploadFailureText(upload.failureCode);
+  return needsSheet(upload) && !canChooseSheet(upload)
+    ? SHEET_REUPLOAD
+    : uploadFailureText(upload.failureCode);
 }
 
 /** 자료가 든 시트 가운데 하나를 고르게 한다. 어느 시트인지 짐작하지 않고 고르기 전에는 이어 가지 않는다. */
@@ -107,7 +114,8 @@ function UploadRow({ initial, disabled }: { initial: ImportUpload; disabled: boo
   const upload = query.data ?? initial;
   const [error, setError] = useState<string>();
   const sheetRequired = needsSheet(upload);
-  const status = sheetRequired ? SHEET_STATUS : STATUS[upload.status as keyof typeof STATUS];
+  const choosesSheet = canChooseSheet(upload);
+  const status = choosesSheet ? SHEET_STATUS : STATUS[upload.status as keyof typeof STATUS];
 
   // 나눈 파일이 늘거나 상태가 바뀌면 묶음의 파일 목록도 새로 읽는다.
   const progress = `${upload.status}:${upload.createdFiles ?? 0}`;
@@ -171,7 +179,7 @@ function UploadRow({ initial, disabled }: { initial: ImportUpload; disabled: boo
           : null}
       </p>
       {error ? <FormAlert>{error}</FormAlert> : null}
-      {sheetRequired && upload.retryable === true ? (
+      {choosesSheet ? (
         <SheetChoice
           upload={upload}
           disabled={disabled || pendingKind === "cancel"}
