@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ExportListResponse } from "@/lib/api/contracts/migration.schema";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -17,7 +17,7 @@ import { Checkbox, RadioGroup } from "@/shared/components/ui/select-field";
 import { DataExportNotice } from "@/shared/legal/data-rights-notices";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
-import { createExport, updateExportPolicy } from "../api/export.api";
+import { createExport, updateExportPolicy, fetchExport } from "../api/export.api";
 import type { ExportAllowedTablesResponse } from "@/lib/api/contracts/migration.schema";
 import {
   exportKeys,
@@ -30,6 +30,9 @@ import { describeMigrationError } from "../model/messages";
 import { EXPORT_COPY as COPY } from "../model/support-copy";
 import { ApiError } from "@/shared/api/client";
 
+import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
+import { startExportDownload } from "../model/export-download";
+
 type Row = ExportListResponse["items"][number];
 
 function ExportStatusBadge({ status }: { status: string }) {
@@ -38,6 +41,66 @@ function ExportStatusBadge({ status }: { status: string }) {
 }
 
 const RUNNING_EXPORT_STATUSES = ["PENDING", "PROCESSING"];
+
+function ExportDownload({ exportId }: { exportId: number }) {
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const request = useRef<AbortController | null>(null);
+  const epoch = readTabPrincipalEpoch("member");
+  useLayoutEffect(() => {
+    const cancel = () => {
+      request.current?.abort();
+      request.current = null;
+    };
+    const hide = () => {
+      cancel();
+      setBusy(false);
+    };
+    window.addEventListener("pagehide", hide);
+    return () => {
+      window.removeEventListener("pagehide", hide);
+      cancel();
+    };
+  }, []);
+  async function download() {
+    if (request.current) return;
+    if (readTabPrincipalEpoch("member") !== epoch) {
+      setError("로그인 상태가 바뀌었습니다. 이력을 다시 확인하세요.");
+      return;
+    }
+    const controller = new AbortController();
+    request.current = controller;
+    setBusy(true);
+    setError(undefined);
+    try {
+      const latest = await fetchExport(exportId, controller.signal);
+      if (controller.signal.aborted) return;
+      if (readTabPrincipalEpoch("member") !== epoch || !startExportDownload(latest, exportId)) {
+        setError("현재 이 파일을 받을 수 없습니다. 계정과 파일 상태를 다시 확인하세요.");
+      }
+    } catch (caught) {
+      if (!controller.signal.aborted)
+        setError(
+          caught instanceof ApiError && caught.code === "EXPORT_EXPIRED"
+            ? COPY.expired
+            : describeMigrationError(caught, "내려받기 권한을 확인하지 못했습니다."),
+        );
+    } finally {
+      if (request.current === controller) {
+        request.current = null;
+        setBusy(false);
+      }
+    }
+  }
+  return (
+    <>
+      <Button onClick={download} isLoading={busy} disabled={busy}>
+        {COPY.download}
+      </Button>
+      {error ? <FormAlert>{error}</FormAlert> : null}
+    </>
+  );
+}
 
 function ExportStatusPanel({ exportId }: { exportId: number }) {
   const queryClient = useQueryClient();
@@ -74,15 +137,10 @@ function ExportStatusPanel({ exportId }: { exportId: number }) {
       {data.status === "PENDING" || data.status === "PROCESSING" ? (
         <p className="text-caption text-ink-2">{COPY.creating}</p>
       ) : null}
-      {data.status === "COMPLETED" && data.downloadUrl ? (
+      {data.status === "COMPLETED" ? (
         <div className="flex flex-col gap-2">
           <p className="text-caption font-semibold text-primary">{COPY.completed}</p>
-          <a
-            href={data.downloadUrl}
-            className="w-fit rounded-control bg-primary px-4 py-2 text-caption font-bold text-white hover:bg-primary-hover active:bg-primary-pressed"
-          >
-            {COPY.download}
-          </a>
+          <ExportDownload key={exportId} exportId={exportId} />
           <p className="text-caption text-ink-2">{COPY.downloadNote}</p>
         </div>
       ) : null}
@@ -342,12 +400,20 @@ function History({ onSelect }: { onSelect: (exportId: number) => void }) {
 }
 
 export function ExportsScreen() {
-  const { role } = useOfficeAccess();
+  const { context, role } = useOfficeAccess();
+  if (role !== "OWNER" && role !== "AGENT") return <ErrorScreen kind="forbidden" />;
+  return (
+    <AuthorizedExports
+      key={JSON.stringify([context.officeId, role, readTabPrincipalEpoch("member")])}
+      isOwner={role === "OWNER"}
+    />
+  );
+}
+
+function AuthorizedExports({ isOwner }: { isOwner: boolean }) {
   const tables = useAllowedExportTables();
   const queryClient = useQueryClient();
   const [exportId, setExportId] = useState<number | null>(null);
-  if (role !== "OWNER" && role !== "AGENT") return <ErrorScreen kind="forbidden" />;
-  const isOwner = role === "OWNER";
 
   function selectExport(selectedId: number) {
     void queryClient.invalidateQueries({ queryKey: exportKeys.detail(selectedId) });

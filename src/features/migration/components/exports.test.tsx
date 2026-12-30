@@ -2,7 +2,7 @@
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import { migrationState, resetMigrationState } from "@/mocks/handlers/migration";
 import { resetSupportState, supportState } from "@/mocks/handlers/migration-support";
@@ -17,6 +17,7 @@ beforeAll(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   cleanup();
   server.resetHandlers();
   resetMigrationState();
@@ -24,6 +25,17 @@ afterEach(() => {
 });
 
 afterAll(() => stopServer());
+
+function downloads() {
+  const urls: string[] = [];
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+    this: HTMLAnchorElement,
+  ) {
+    expect(this.referrerPolicy).toBe("no-referrer");
+    urls.push(this.href);
+  });
+  return urls;
+}
 
 describe("데이터 내보내기", () => {
   it("안내 문구와 최근 내보내기 이력을 보여준다", async () => {
@@ -57,9 +69,12 @@ describe("데이터 내보내기", () => {
         "내보내기를 만들고 있습니다. 완료되면 이 화면에서 내려받을 수 있습니다.",
       ),
     ).not.toBeNull();
-    const link = await screen.findByRole("link", { name: "파일 내려받기" }, { timeout: 8000 });
-    expect(link.getAttribute("href")).toBe("https://files.example.test/signed/910");
-    expect(screen.getByText(/이 주소는 10분 뒤 만료됩니다/)).not.toBeNull();
+    const link = await screen.findByRole("button", { name: "파일 내려받기" }, { timeout: 8000 });
+    expect(link.hasAttribute("href")).toBe(false);
+    const urls = downloads();
+    await user.click(link);
+    await waitFor(() => expect(urls).toEqual(["https://files.example.test/signed/910"]));
+    expect(screen.getByText(/현재 권한과 유효 기간/)).not.toBeNull();
   }, 15000);
 
   it.each([false, true])(
@@ -143,9 +158,11 @@ describe("데이터 내보내기", () => {
   it("이력에서 새 내려받기 주소를 받는다", async () => {
     const user = userEvent.setup();
     renderOffice(<ExportsScreen />, { role: "OWNER" });
-    await user.click(await screen.findByRole("button", { name: "내려받기 주소 받기" }));
-    const link = await screen.findByRole("link", { name: "파일 내려받기" });
-    expect(link.getAttribute("href")).toBe("https://files.example.test/signed/901");
+    await user.click(await screen.findByRole("button", { name: "파일 상태 보기" }));
+    const link = await screen.findByRole("button", { name: "파일 내려받기" });
+    const urls = downloads();
+    await user.click(link);
+    await waitFor(() => expect(urls).toEqual(["https://files.example.test/signed/901"]));
   });
 
   it("같은 이력의 받기를 다시 누르면 새 내려받기 주소를 받는다", async () => {
@@ -158,27 +175,107 @@ describe("데이터 내보내기", () => {
           exportId: 901,
           status: "COMPLETED",
           downloadUrl: `https://files.example.test/signed/901-${calls}`,
-          expiresAt: "2026-11-10T09:10:00+09:00",
-          fileExpiresAt: "2026-11-11T09:00:00+09:00",
+          expiresAt: new Date(Date.now() + 600000).toISOString(),
+          fileExpiresAt: new Date(Date.now() + 86400000).toISOString(),
           failureReason: null,
         });
       }),
     );
     const user = userEvent.setup();
     renderOffice(<ExportsScreen />, { role: "OWNER" });
-    await user.click(await screen.findByRole("button", { name: "내려받기 주소 받기" }));
-    expect((await screen.findByRole("link", { name: "파일 내려받기" })).getAttribute("href")).toBe(
-      "https://files.example.test/signed/901-1",
-    );
-    await user.click(screen.getByRole("button", { name: "내려받기 주소 받기" }));
+    await user.click(await screen.findByRole("button", { name: "파일 상태 보기" }));
+    const button = await screen.findByRole("button", { name: "파일 내려받기" });
+    const urls = downloads();
+    expect(document.querySelector("a[href*='/signed/']")).toBeNull();
+    await user.click(button);
+    await waitFor(() => expect(urls).toEqual(["https://files.example.test/signed/901-2"]));
+    await user.click(screen.getByRole("button", { name: "파일 상태 보기" }));
+    await waitFor(() => expect(calls).toBe(3));
+    await user.click(button);
     await waitFor(() =>
-      expect(screen.getByRole("link", { name: "파일 내려받기" }).getAttribute("href")).toBe(
+      expect(urls).toEqual([
         "https://files.example.test/signed/901-2",
-      ),
+        "https://files.example.test/signed/901-4",
+      ]),
     );
   });
 
+  it("파일 완료 이후 권한이 회수되면 기존 주소를 사용하지 않는다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<ExportsScreen />, { role: "AGENT" });
+    await user.click(await screen.findByRole("button", { name: "파일 상태 보기" }));
+    const button = await screen.findByRole("button", { name: "파일 내려받기" });
+    const urls = downloads();
+    server.use(http.get("/api/exports/901", () => mockErrors.forbidden()));
+    await user.click(button);
+    await screen.findByText(/이 작업을 할 권한이 없습니다/);
+    expect(urls).toEqual([]);
+  });
+
+  it.each([
+    { exportId: 902 },
+    { status: "PROCESSING" },
+    { expiresAt: new Date(0).toISOString() },
+    { fileExpiresAt: new Date(0).toISOString() },
+    { downloadUrl: "http://files.example.test/file" },
+    { downloadUrl: null },
+    { expiresAt: null },
+  ])("내려받기 직전 결과와 번호 및 유효 기간을 확인한다 %j", async (patch) => {
+    const user = userEvent.setup();
+    renderOffice(<ExportsScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "파일 상태 보기" }));
+    const button = await screen.findByRole("button", { name: "파일 내려받기" });
+    const urls = downloads();
+    server.use(
+      http.get("/api/exports/901", () =>
+        HttpResponse.json({
+          exportId: 901,
+          status: "COMPLETED",
+          downloadUrl: "https://files.example.test/signed/901",
+          expiresAt: new Date(Date.now() + 600000).toISOString(),
+          fileExpiresAt: new Date(Date.now() + 86400000).toISOString(),
+          ...patch,
+        }),
+      ),
+    );
+    await user.click(button);
+    await screen.findByText(/현재 이 파일을 받을 수 없습니다/);
+    expect(urls).toEqual([]);
+  });
+
+  it("창을 떠나면 대기 중인 재확인 요청을 취소한다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<ExportsScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "파일 상태 보기" }));
+    const button = await screen.findByRole("button", { name: "파일 내려받기" });
+    const urls = downloads();
+    let attempts = 0;
+    let aborted = false;
+    server.use(
+      http.get("/api/exports/901", async ({ request }) => {
+        attempts += 1;
+        await new Promise<void>((resolve) =>
+          request.signal.addEventListener(
+            "abort",
+            () => {
+              aborted = true;
+              resolve();
+            },
+            { once: true },
+          ),
+        );
+        return mockErrors.server();
+      }),
+    );
+    await user.dblClick(button);
+    await waitFor(() => expect(attempts).toBe(1));
+    window.dispatchEvent(new Event("pagehide"));
+    await waitFor(() => expect(aborted).toBe(true));
+    expect(urls).toEqual([]);
+  });
+
   it("진행 중이던 내보내기가 끝나면 이력도 다시 불러온다", async () => {
+    supportState.nextExportId = 920;
     let detailCalls = 0;
     let finished = false;
     server.use(
@@ -191,7 +288,7 @@ describe("데이터 내보내기", () => {
           status: finished ? "COMPLETED" : "PROCESSING",
           downloadUrl: finished ? "https://files.example.test/signed/920" : null,
           expiresAt: finished ? "2026-11-10T09:10:00+09:00" : null,
-          fileExpiresAt: "2026-11-11T09:00:00+09:00",
+          fileExpiresAt: new Date(Date.now() + 86400000).toISOString(),
           failureReason: null,
         });
       }),
@@ -204,7 +301,7 @@ describe("데이터 내보내기", () => {
                   scope: "FULL",
                   status: "COMPLETED",
                   createdAt: "2026-11-10T09:00:00+09:00",
-                  fileExpiresAt: "2026-11-11T09:00:00+09:00",
+                  fileExpiresAt: new Date(Date.now() + 86400000).toISOString(),
                 },
               ]
             : [],
@@ -217,7 +314,7 @@ describe("데이터 내보내기", () => {
     const user = userEvent.setup();
     renderOffice(<ExportsScreen />, { role: "OWNER" });
     await user.click(await screen.findByRole("button", { name: "내보내기 만들기" }));
-    await screen.findByRole("link", { name: "파일 내려받기" }, { timeout: 8000 });
+    await screen.findByRole("button", { name: "파일 내려받기" }, { timeout: 8000 });
     const table = await screen.findByRole("table", { name: "최근 내보내기" });
     expect(await within(table).findByText("완료")).not.toBeNull();
   }, 15000);
@@ -227,7 +324,7 @@ describe("데이터 내보내기", () => {
     if (first) first.status = "EXPIRED";
     const user = userEvent.setup();
     renderOffice(<ExportsScreen />, { role: "OWNER" });
-    await user.click(await screen.findByRole("button", { name: "내려받기 주소 받기" }));
+    await user.click(await screen.findByRole("button", { name: "파일 상태 보기" }));
     expect(await screen.findByText(/내보내기 파일이 만료되어 삭제되었습니다/)).not.toBeNull();
   });
 
@@ -240,7 +337,7 @@ describe("데이터 내보내기", () => {
     }
     const user = userEvent.setup();
     renderOffice(<ExportsScreen />, { role: "OWNER" });
-    await user.click(await screen.findByRole("button", { name: "내려받기 주소 받기" }));
+    await user.click(await screen.findByRole("button", { name: "파일 상태 보기" }));
     expect(
       await screen.findByText(/내보내기를 만들지 못했습니다. 파일 생성 중 오류/),
     ).not.toBeNull();

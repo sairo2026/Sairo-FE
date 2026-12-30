@@ -8,11 +8,17 @@ import type { ExportCreateRequest } from "@/lib/api/contracts/migration.schema";
 import { apiFetch, withQuery } from "@/shared/api/client";
 
 export function listExports(params: { page: number; size: number }) {
-  return apiFetch(withQuery("/api/exports", params), { schema: ExportListResponseSchema });
+  return apiFetch(withQuery("/api/exports", params), {
+    schema: ExportListResponseSchema,
+    cache: "no-store",
+  });
 }
 
 export function fetchAllowedExportTables() {
-  return apiFetch("/api/exports/allowed-tables", { schema: ExportAllowedTablesResponseSchema });
+  return apiFetch("/api/exports/allowed-tables", {
+    schema: ExportAllowedTablesResponseSchema,
+    cache: "no-store",
+  });
 }
 
 export function createExport(request: ExportCreateRequest) {
@@ -23,8 +29,12 @@ export function createExport(request: ExportCreateRequest) {
   });
 }
 
-export function fetchExport(exportId: number) {
-  return apiFetch(`/api/exports/${exportId}`, { schema: ExportResultResponseSchema });
+export function fetchExport(exportId: number, signal?: AbortSignal) {
+  return apiFetch(`/api/exports/${exportId}`, {
+    schema: ExportResultResponseSchema,
+    cache: "no-store",
+    signal,
+  });
 }
 
 export function updateExportPolicy(allowedTables: string[]) {
