@@ -109,6 +109,8 @@ const ConsentSchema = z.object({
   statementHash: z.string().nullable(),
   consented: z.boolean(),
   consentedAt: at.nullish(),
+  // 동의할 때 기준이 되는 카드의 등록 시각. 이전 서버나 카드가 없는 때에는 없다. 해석하지 않고 그대로 돌려보낸다.
+  cardRegisteredAt: at.nullish(),
   checkItems: z.array(CheckItemSchema).optional(),
 });
 export type PromotionConsent = z.infer<typeof ConsentSchema>;
@@ -206,6 +208,8 @@ export function consentBody(
     monthlyAmountWon: contract.monthlyAmountWon,
     firstPaymentAmountWon: contract.firstPaymentAmountWon,
     statementHash: consent.statementHash,
+    // 끝자리를 모르는 카드는 바뀌어도 문구가 같아, 서버가 이 값으로 화면에서 본 카드인지 확인한다.
+    ...(consent.cardRegisteredAt ? { expectedCardRegisteredAt: consent.cardRegisteredAt } : {}),
     ...acknowledgements,
   };
 }

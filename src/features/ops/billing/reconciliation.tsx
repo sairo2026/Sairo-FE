@@ -1,5 +1,6 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/shared/components/ui/button";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
@@ -18,7 +19,7 @@ import {
   BILLING_PRIVACY_NOTICE,
   RECONCILIATION_SOURCE_LABELS,
   RECONCILIATION_STATUS,
-  describeBillingError,
+  describeResolveError,
   toOptionalNumber,
 } from "./billing-model";
 import { ReconciliationRunCard } from "./reconciliation-run-card";
@@ -37,6 +38,13 @@ const STATUS_OPTIONS = [
 
 function yesterday(): string {
   return formatSeoulDate(new Date(Date.now() - 86_400_000));
+}
+
+/** 경보의 바로 가기 주소(?businessDate=2026-12-31)에 실린 영업일. 날짜가 아니면 쓰지 않는다. */
+function linkedBusinessDate(value: string | null): string | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value) ? value : null;
 }
 
 function ResolveDialog({
@@ -78,7 +86,7 @@ function ResolveDialog({
       });
       onDone();
     } catch (error) {
-      setFailure(describeBillingError(error, "해결 내용을 저장하지 못했습니다."));
+      setFailure(describeResolveError(error));
     }
   }
 
@@ -139,9 +147,16 @@ function ResolveDialog({
 }
 
 export function ReconciliationScreen() {
+  const linkedDate = linkedBusinessDate(useSearchParams().get("businessDate"));
+  // 화면을 연 채 다른 영업일의 바로 가기로 옮기면 조회 조건, 쪽, 열린 대화상자까지 새 날짜로 다시 시작한다.
+  return <ReconciliationView key={linkedDate ?? ""} linkedDate={linkedDate} />;
+}
+
+function ReconciliationView({ linkedDate }: { linkedDate: string | null }) {
   const empty: Filter = { businessDate: yesterday(), status: "", assigned: "", unresolved: false };
-  const [draft, setDraft] = useState<Filter>(empty);
-  const [applied, setApplied] = useState<Filter>(empty);
+  const initial: Filter = linkedDate ? { ...empty, businessDate: linkedDate } : empty;
+  const [draft, setDraft] = useState<Filter>(initial);
+  const [applied, setApplied] = useState<Filter>(initial);
   const [target, setTarget] = useState<Entry | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const paging = useOpsPaging();

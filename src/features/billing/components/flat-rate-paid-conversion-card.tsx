@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ApiError } from "@/shared/api/client";
+import { flatRateContractKey } from "../api/flat-rate-contract.api";
 import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
 import { FormAlert } from "@/shared/components/feedback/form-frame";
 import { DetailList } from "@/shared/components/feedback/page-parts";
@@ -23,6 +24,7 @@ import { trackMemberSession } from "../hooks/use-request-scope";
 import { billingKeys, isPaymentInFlight } from "../hooks/billing-queries";
 import { serverSplitOf } from "../model/amount-breakdown";
 import type { SubscriptionCurrent } from "../api/wire";
+import { firstPaidRefusalCopy } from "../model/general-first-paid";
 import { PLAN_LABEL } from "../model/labels";
 import { describeBillingError } from "../model/messages";
 import type { FlatRateAcknowledgement } from "../api/flat-rate-check-items";
@@ -48,6 +50,8 @@ function failureCopy(error: unknown): string {
     return "현재 이용 인원이 이 요금제의 정원을 넘어 동의를 기록하지 못했습니다. 인원을 정리하거나 요금제를 다시 확인해 주세요.";
   }
   if (code !== undefined && STALE_CODES.includes(code)) {
+    const refusal = firstPaidRefusalCopy(error);
+    if (refusal) return refusal;
     return "화면에 보인 내용이 최신 내용과 달라 동의를 기록하지 못했습니다. 내용을 새로 불러왔으니 다시 확인해 주세요.";
   }
   return describeBillingError(error, "동의를 기록하지 못했습니다. 잠시 뒤에 다시 시도해 주세요.");
@@ -160,13 +164,17 @@ export function FlatRatePaidConversionCard({
       if (!isSameSession()) return;
       client.setQueryData(flatRatePaidConversionKey, next);
       // 구독 현황의 "지금 결제"가 방금 기록한 동의를 보고 열리도록 다시 읽는다.
-      await client.invalidateQueries({ queryKey: billingKeys.subscription });
+      await Promise.all([
+        client.invalidateQueries({ queryKey: billingKeys.subscription }),
+        client.invalidateQueries({ queryKey: flatRateContractKey }),
+      ]);
     },
     onError: (error) => {
       if (error instanceof ApiError && STALE_CODES.includes(error.code ?? "")) {
         keys.discard();
         setConfirmationAttempt((attempt) => attempt + 1);
         void client.invalidateQueries({ queryKey: flatRatePaidConversionKey });
+        void client.invalidateQueries({ queryKey: flatRateContractKey });
       }
     },
   });

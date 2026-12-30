@@ -8,7 +8,7 @@ import { useOfficePayment } from "./use-office-payment";
 import { trackMemberSession, useRequestScope } from "../hooks/use-request-scope";
 import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
-import { DetailList, MutedNote } from "@/shared/components/feedback/page-parts";
+import { DetailList, MutedNote, TextLink } from "@/shared/components/feedback/page-parts";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
@@ -17,6 +17,7 @@ import { SecondaryLink } from "@/shared/components/ui/secondary-link";
 import { SelectableCard } from "@/shared/components/ui/selectable-card";
 import { Checkbox } from "@/shared/components/ui/select-field";
 import { formatKrw, formatSeoulDateTime } from "@/shared/lib/format";
+import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { fetchSubscription, listInvoices, requestFirstPayment } from "../api/billing.api";
 import type { FirstPaymentRequest } from "@/lib/api/contracts/billing.schema";
 import { flatRatePaidConversionKey } from "../api/flat-rate-paid-conversion.api";
@@ -51,6 +52,7 @@ import { cardLabel } from "../model/card-issuer";
 import { PLAN_LABEL } from "../model/labels";
 import {
   PAYMENT_RESULT_UNKNOWN_COPY,
+  applicationJustClosedCopy,
   isStalePromotionError,
   offerUnavailableCopy,
   promotionErrorCopy,
@@ -240,7 +242,27 @@ function Steps({ state }: { state: PromotionState }) {
   );
 }
 
-function ScheduleView({ schedule, monthly }: { schedule: PromotionSchedule; monthly: number }) {
+/** 전환 동의 기간인데 서버가 동의를 받지 않는 상태. 자동 갱신이 멈춘 구독이라 정상 요금이 자동으로 결제되지 않는다. */
+function isRenewalStopped({ state, schedule, reconsentRequired }: LaunchPaidPromotion): boolean {
+  if (!schedule?.confirmed || schedule.renewalConsentRecorded !== false || reconsentRequired) {
+    return false;
+  }
+  if (state !== "PAID_PERIOD" && state !== "FREE_PERIOD") return false;
+  const { renewalConsentOpensAt: opensAt, renewalConsentExpiresAt: expiresAt } = schedule;
+  if (!opensAt || !expiresAt) return false;
+  const now = new Date().getTime();
+  return new Date(opensAt).getTime() <= now && now < new Date(expiresAt).getTime();
+}
+
+function ScheduleView({
+  schedule,
+  monthly,
+  renewalStopped = false,
+}: {
+  schedule: PromotionSchedule;
+  monthly: number;
+  renewalStopped?: boolean;
+}) {
   return (
     <section
       aria-label={schedule.confirmed ? "확정 일정" : "일정 미리보기"}
@@ -274,10 +296,14 @@ function ScheduleView({ schedule, monthly }: { schedule: PromotionSchedule; mont
             value: promotionPeriod(schedule.paidPeriodEndsAt, schedule.freePeriodEndsAt),
             emphasis: true,
           },
-          {
-            label: "정상 요금 결제 시작",
-            value: `${promotionDate(schedule.normalBillingStartsAt)} · 월 ${formatKrw(monthly)}`,
-          },
+          ...(renewalStopped
+            ? []
+            : [
+                {
+                  label: "정상 요금 결제 시작",
+                  value: `${promotionDate(schedule.normalBillingStartsAt)} · 월 ${formatKrw(monthly)}`,
+                },
+              ]),
         ]}
       />
       {!schedule.confirmed ? (
@@ -1117,14 +1143,24 @@ function BenefitPeriod({ data }: { data: LaunchPaidPromotion }) {
               value: promotionEnd(schedule.freePeriodEndsAt),
               emphasis: true,
             },
-            {
-              label: "정상 요금 결제 재개 예정일",
-              value: `${promotionDate(schedule.normalBillingStartsAt)} · 월 ${formatKrw(contract.monthlyAmountWon)}`,
-            },
+            ...(isRenewalStopped(data)
+              ? []
+              : [
+                  {
+                    label: "정상 요금 결제 재개 예정일",
+                    value: `${promotionDate(schedule.normalBillingStartsAt)} · 월 ${formatKrw(contract.monthlyAmountWon)}`,
+                  },
+                ]),
           ]}
         />
       ) : null}
-      {schedule ? <ScheduleView schedule={schedule} monthly={contract.monthlyAmountWon} /> : null}
+      {schedule ? (
+        <ScheduleView
+          schedule={schedule}
+          monthly={contract.monthlyAmountWon}
+          renewalStopped={isRenewalStopped(data)}
+        />
+      ) : null}
       <DetailList
         layout="stacked"
         items={[
@@ -1185,6 +1221,10 @@ function RenewalConsentNotice({
       </FormNotice>
     );
   }
+  // 할 수 없는 동의를 요청하지 않는다.
+  if (isRenewalStopped(data)) {
+    return <FormNotice>예정된 정상 요금 자동결제가 없습니다.</FormNotice>;
+  }
   return (
     <div className="flex flex-col gap-3">
       <FormNotice>
@@ -1220,7 +1260,24 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
     data?.contract?.firstPaymentDeadlineAt,
     query.dataUpdatedAt,
   );
-  if (!data) return null;
+  const officeId = useOfficeAccess().context.officeId ?? null;
+  const [eligibleOfficeId, setEligibleOfficeId] = useState<number | null>(null);
+  if (data?.state === "ELIGIBLE" && eligibleOfficeId !== officeId) setEligibleOfficeId(officeId);
+  if (!data) {
+    // 신청할 수 있던 화면을 열어 둔 사이 마감됐으면 카드가 말없이 사라지지 않게 이유를 남긴다. 처음부터 마감된 사무소에는 보이지 않는다.
+    const justClosed =
+      eligibleOfficeId !== null &&
+      eligibleOfficeId === officeId &&
+      query.data?.unavailableReason === "APPLICATION_CLOSED";
+    return justClosed ? (
+      <FormAlert variant="notice">
+        {/* 다른 탭에서 시작한 결제가 확인 중일 수 있으므로 청구 기록이 있으면 결제 여부를 말하지 않는다. */}
+        {applicationJustClosedCopy(
+          subscription.status === "PRE_PAYMENT" && !subscription.latestInvoice,
+        )}
+      </FormAlert>
+    ) : null;
+  }
   const { contract, schedule } = data;
   const state = data.unavailableReason === "CLOSED_BY_REFUND" ? "NOT_AVAILABLE" : data.state;
   const withdrawn = Boolean(contract?.withdrawnAt);
@@ -1333,8 +1390,9 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
           <div className="flex flex-col items-start gap-3">
             <p role="status" className="text-body text-ink">
               결제사에 첫 결제 결과를 확인하고 있습니다. 같은 결제를 다시 요청하지 않으셔도 되며,
-              확인이 끝나면 이 화면의 상태가 바뀝니다.
+              확인이 끝나면 이 화면의 상태가 바뀝니다. 오래 걸리면 고객지원으로 문의해 주세요.
             </p>
+            <TextLink href="/support">결제 확인 문의하기</TextLink>
             <Button variant="outlined" size="sm" onClick={() => void refresh()}>
               결제 결과 다시 확인
             </Button>

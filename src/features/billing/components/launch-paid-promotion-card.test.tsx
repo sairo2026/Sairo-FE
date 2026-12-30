@@ -27,9 +27,11 @@ import {
   LaunchPaidPromotionSchema,
   type LaunchPaidPromotion,
 } from "../api/launch-paid-promotion.api";
+import { billingKeys } from "../hooks/billing-queries";
 import {
   PAYMENT_RESULT_UNKNOWN_COPY,
   PROMOTION_UNAVAILABLE_COPY,
+  applicationJustClosedCopy,
   promotionErrorCopy,
 } from "../model/launch-paid-promotion-copy";
 import {
@@ -252,6 +254,96 @@ describe("출시 유료 프로모션 카드", () => {
     );
   });
 
+  describe("동의할 때의 카드 확인", () => {
+    const endpoint = "/api/subscriptions/launch-paid-promotion";
+    function serveConsent(initial: string | undefined) {
+      const state = { card: initial, bodies: [] as Record<string, unknown>[] };
+      const current = () => ({
+        enabled: true,
+        state: "READY_FOR_CONSENT",
+        contract: {
+          contractId: "2f83e704-1c91-4ddb-9545-49fc85aa4595",
+          policyRevisionId: 7,
+          planCode: "PRO",
+          planName: "프로",
+          memberLimit: 3,
+          monthlyAmountWon: 59000,
+          vatAmountWon: 5364,
+          vatIncluded: true,
+          discountPercent: 50,
+          firstPaymentAmountWon: 29500,
+          firstPaymentVatAmountWon: 2682,
+          discountAmountWon: 29500,
+          freeMonths: 3,
+          freeBenefitAmountWon: 177000,
+          termsVersion: "1.1",
+          statementVersion: "LAUNCH_PAID_PROMOTION_CONTRACT_V1",
+          statement: "신청 문구",
+          statementHash: "contract-hash",
+          confirmedAt: "2026-12-12T12:00:00+09:00",
+        },
+        consent: {
+          termsVersion: "1.1",
+          statementVersion: "LAUNCH_PAID_PROMOTION_CONSENT_V1",
+          statement: "등록된 카드로 결제하는 데 동의합니다.",
+          statementHash: "consent-hash",
+          consented: false,
+          ...(state.card ? { cardRegisteredAt: state.card } : {}),
+        },
+        cardReady: true,
+        reconsentRequired: false,
+        firstPaymentRequiresExplicitAction: true,
+      });
+      server.use(
+        http.get(endpoint, () => HttpResponse.json(current())),
+        http.post(`${endpoint}/consent`, async ({ request }) => {
+          const body = (await request.json()) as Record<string, unknown>;
+          state.bodies.push(body);
+          return body.expectedCardRegisteredAt === state.card
+            ? HttpResponse.json(current())
+            : errorResponse(409, "CONSENT_TERMS_MISMATCH", "카드 변경");
+        }),
+      );
+      return state;
+    }
+
+    it("서버가 준 등록 시각을 그대로 보내고, 문구가 같아도 카드가 바뀌었으면 다시 확인받는다", async () => {
+      const user = userEvent.setup();
+      prePayment(true);
+      const first = "2026-12-30T09:00:00.123456+09:00";
+      const second = "2026-12-30T10:00:00.654321+09:00";
+      const state = serveConsent(first);
+      show();
+      const card = within(await promotionCard());
+      const agree = () => card.findByRole("checkbox", { name: /동의 문구를 확인했고 동의합니다/ });
+      await user.click(await agree());
+      state.card = second;
+      await user.click(card.getByRole("button", { name: "결제 조건 동의 기록" }));
+      expect(await card.findByText(/최신 조건을 다시 불러왔으니/)).not.toBeNull();
+      expect(state.bodies.map((body) => body.expectedCardRegisteredAt)).toEqual([first]);
+      expect(await agree()).toHaveProperty("checked", false);
+      await user.click(await agree());
+      await user.click(card.getByRole("button", { name: "결제 조건 동의 기록" }));
+      await waitFor(() =>
+        expect(state.bodies.map((body) => body.expectedCardRegisteredAt)).toEqual([first, second]),
+      );
+    });
+
+    it("등록 시각을 주지 않는 이전 서버에는 새 값을 보내지 않는다", async () => {
+      const user = userEvent.setup();
+      prePayment(true);
+      const state = serveConsent(undefined);
+      show();
+      const card = within(await promotionCard());
+      await user.click(
+        await card.findByRole("checkbox", { name: /동의 문구를 확인했고 동의합니다/ }),
+      );
+      await user.click(card.getByRole("button", { name: "결제 조건 동의 기록" }));
+      await waitFor(() => expect(state.bodies).toHaveLength(1));
+      expect(state.bodies[0]).not.toHaveProperty("expectedCardRegisteredAt");
+    });
+  });
+
   it("요금제 선택→신청 확정→동의→첫 결제까지 서버 값으로 이어지고 첫 결제는 버튼을 눌러야만 진행된다", async () => {
     const user = userEvent.setup();
     prePayment(true);
@@ -380,6 +472,7 @@ describe("출시 유료 프로모션 카드", () => {
 
   describe("신청 마감 시각", () => {
     const CONFIRM = "이 요금제로 신청 확정";
+    const JUST_CLOSED = applicationJustClosedCopy(true);
 
     /** 요금제와 확인까지 마쳐 신청 확정 단추가 켜진 상태에서 시작한다. 응답은 시험이 정한 때에만 도착한다. */
     async function readyToConfirm(
@@ -469,7 +562,59 @@ describe("출시 유료 프로모션 카드", () => {
         response.release();
         await to(endsAt + 6_000);
         expect(screen.queryByRole("heading", { name: "출시 프로모션" })).toBeNull();
+        expect(screen.getByText(JUST_CLOSED)).not.toBeNull();
       }));
+
+    it("마감 직전에 누른 확정을 서버가 마감 뒤에 거절하면 신청되지 않았고 결제도 없다고 알린다", async () => {
+      const user = userEvent.setup();
+      prePayment(false);
+      openMockPaidPromotion();
+      const posted = vi.fn();
+      server.use(
+        http.post("/api/subscriptions/launch-paid-promotion/contract", () => {
+          posted();
+          setMockPaidPromotion({ policyStatus: "CLOSED" });
+          return errorResponse(409, "INVALID_TRANSITION", "신청 기간이 끝났습니다.");
+        }),
+      );
+      show();
+      await confirmPlan(user, "프로");
+      expect(await screen.findByText(JUST_CLOSED)).not.toBeNull();
+      expect(screen.queryByRole("heading", { name: "출시 프로모션" })).toBeNull();
+      expect(posted).toHaveBeenCalledTimes(1);
+    });
+
+    it("마감된 뒤 다른 탭의 결제가 확인 중이면 결제된 금액이 없다고 말하지 않는다", async () => {
+      prePayment(true);
+      openMockPaidPromotion();
+      const { queryClient } = show();
+      await promotionCard();
+      setMockPaidPromotion({ policyStatus: "CLOSED" });
+      await act(() => queryClient.invalidateQueries({ queryKey: launchPaidPromotionKeys.all }));
+      expect(await screen.findByText(JUST_CLOSED)).not.toBeNull();
+      billingState.subscription = {
+        ...billingState.subscription,
+        latestInvoice: { invoiceId: 501, status: "VERIFYING" },
+      };
+      await act(() => queryClient.invalidateQueries({ queryKey: billingKeys.subscription }));
+      expect(await screen.findByText(applicationJustClosedCopy(false))).not.toBeNull();
+      expect(screen.queryByText(JUST_CLOSED)).toBeNull();
+    });
+
+    it("처음부터 신청 기간이 끝나 있던 사무소에는 마감 안내를 따로 보이지 않는다", async () => {
+      prePayment(false);
+      openMockPaidPromotion();
+      setMockPaidPromotion({ policyStatus: "CLOSED" });
+      const { queryClient } = show();
+      await waitFor(() =>
+        expect(
+          queryClient.getQueryData<LaunchPaidPromotion>(launchPaidPromotionKeys.status(null))
+            ?.unavailableReason,
+        ).toBe("APPLICATION_CLOSED"),
+      );
+      expect(await screen.findByRole("heading", { name: "결제수단" })).not.toBeNull();
+      expect(screen.queryByText(JUST_CLOSED)).toBeNull();
+    });
 
     it("마감 전에 보낸 요청의 늦은 응답으로는 신청을 다시 열지 않는다", () =>
       readyToConfirm(async ({ endsAt, card, hold, canConfirm, to, refetch }) => {
@@ -1017,6 +1162,10 @@ describe("출시 유료 프로모션 카드", () => {
     await user.click(within(dialog).getByRole("button", { name: "결제하기" }));
     expect(await within(card).findByText(/첫 결제 결과를 확인하고 있습니다/)).not.toBeNull();
     expect(within(card).getByRole("button", { name: "결제 결과 다시 확인" })).not.toBeNull();
+    expect(
+      within(card).getByRole("link", { name: "결제 확인 문의하기" }).getAttribute("href"),
+    ).toBe("/support");
+    expect(within(card).queryByRole("button", { name: /결제하기$/ })).toBeNull();
     expect(within(card).queryByRole("button", { name: "신청 철회" })).toBeNull();
   });
 
@@ -1155,6 +1304,45 @@ describe("출시 유료 프로모션 카드", () => {
     expect(await within(card).findByText("정상 요금 전환 동의가 기록되었습니다.")).not.toBeNull();
     expect(within(card).queryByRole("button", { name: "정상 요금 전환 동의 기록" })).toBeNull();
     expect(charge).not.toHaveBeenCalled();
+  });
+
+  it("전환 동의 기간인데 서버가 동의를 받지 않으면 동의를 기록하라고 안내하지 않는다", async () => {
+    const user = userEvent.setup();
+    prePayment(true);
+    openMockPaidPromotion();
+    show();
+    await confirmPlan(user, "프로");
+    await within(await promotionCard()).findByRole("button", { name: "결제 조건 동의 기록" });
+    cleanup();
+    setMockPaidPromotion({ paidAtMs: Date.now() - 100 * DAY_MS });
+    billingState.subscription = { ...billingState.subscription, status: "ACTIVE" };
+    show();
+    await within(await promotionCard()).findByText(/전환 동의를 기록해 주세요/);
+    cleanup();
+
+    const path = "/api/subscriptions/launch-paid-promotion";
+    const current = LaunchPaidPromotionSchema.parse(
+      await (await fetch(`${window.location.origin}${path}`)).json(),
+    );
+    server.use(
+      http.get(path, () =>
+        HttpResponse.json({
+          ...current,
+          reconsentRequired: false,
+          consent: current.consent
+            ? { ...current.consent, statement: null, statementHash: null }
+            : null,
+        }),
+      ),
+    );
+    show();
+    const card = within(await promotionCard());
+    expect(await card.findByText("예정된 정상 요금 자동결제가 없습니다.")).not.toBeNull();
+    expect(card.queryByText("정상 요금 결제 재개 예정일")).toBeNull();
+    expect(card.queryByText("정상 요금 결제 시작")).toBeNull();
+    expect(card.queryByText(/전환 동의를 기록해 주세요/)).toBeNull();
+    expect(card.queryByRole("button", { name: "정상 요금 전환 동의 기록" })).toBeNull();
+    expect(card.queryByText(/동의 문구를 불러오지 못했습니다/)).toBeNull();
   });
 
   it("미동의로 전환 기한을 넘기면 청구 없음과 일반 재결제 차단을 표시한다", async () => {
@@ -1501,6 +1689,18 @@ describe("첫 결제 실패 안내", () => {
     expect(promotionErrorCopy(fail(408, "REQUEST_TIMEOUT"), "payment")).toBe(
       PAYMENT_RESULT_UNKNOWN_COPY,
     );
+  });
+});
+
+describe("신청 마감 직후 안내 문구", () => {
+  it("결제에 관한 말은 결제 전 사무소에만 한다", () => {
+    const prePaymentCopy = applicationJustClosedCopy(true);
+    expect(prePaymentCopy).toContain("신청 기간이 끝나 신청이 확정되지 않았습니다");
+    expect(prePaymentCopy).toContain("결제된 금액은 없습니다");
+    expect(prePaymentCopy).toContain("그 전에는 결제되지 않습니다");
+    const otherCopy = applicationJustClosedCopy(false);
+    expect(otherCopy).toContain("신청 기간이 끝나 신청이 확정되지 않았습니다");
+    expect(otherCopy).not.toContain("결제");
   });
 });
 
