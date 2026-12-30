@@ -366,6 +366,47 @@ sql() {
     -U "$POSTGRES_USER" -d "$E2E_DB_NAME" "$@"
 }
 
+# V124의 링크 4개 행은 설치 시각에 생성된다. 일회용 DB에서만 같은 시차를 적용해
+# 12월 회귀 시계로 읽을 수 있게 한다. 고지 본문과 버전, 해시, 다른 정책은 바꾸지 않는다.
+if [[ "${E2E_PRIVACY_RESTRICTION:-0}" == 1 ]]; then
+  [[ "$E2E_DB_CONTAINER" == sairo-launch-postgres && "$E2E_DB_NAME" == sairo_launch_e2e ]]
+  [[ "$wall_clock_fixture" == 0 && "$E2E_CLOCK_OFFSET_MS" =~ ^-?[0-9]+$ ]]
+  sql -v delta_ms="$E2E_CLOCK_OFFSET_MS" <<'SQL'
+BEGIN;
+CREATE TEMP TABLE fixture_clock ON COMMIT DROP AS
+  SELECT CURRENT_TIMESTAMP + (:'delta_ms')::bigint * interval '1 millisecond' AS trial_time;
+DO $fixture$
+DECLARE
+  available integer;
+  changed integer;
+BEGIN
+  IF current_database() <> 'sairo_launch_e2e'
+      OR EXISTS (SELECT FROM office)
+      OR NOT EXISTS (SELECT FROM flyway_schema_history WHERE version = '124' AND success) THEN
+    RAISE EXCEPTION 'Disposable empty migrated trial DB expected';
+  END IF;
+  SELECT count(*) INTO available FROM terms_catalog
+    WHERE (terms_code,terms_version) IN (
+      ('GUEST_LINK_NOTICE_APPROVER','1.1'), ('GUEST_LINK_NOTICE_CUSTOMER','1.1'),
+      ('GUEST_LINK_CONSENT_CUSTOMER','1.0'), ('GUEST_LINK_CONSENT_APPROVER','1.0'))
+      AND effective_at <= (SELECT trial_time FROM fixture_clock);
+  RAISE NOTICE 'Guest link catalog in force before fixture clock alignment: %/4',available;
+  IF available = 0 THEN
+    UPDATE terms_catalog SET effective_at = effective_at + ((SELECT trial_time FROM fixture_clock) - CURRENT_TIMESTAMP)
+    WHERE (terms_code, terms_version) IN (
+      ('GUEST_LINK_NOTICE_APPROVER','1.1'), ('GUEST_LINK_NOTICE_CUSTOMER','1.1'),
+      ('GUEST_LINK_CONSENT_CUSTOMER','1.0'), ('GUEST_LINK_CONSENT_APPROVER','1.0'))
+      AND effective_at BETWEEN CURRENT_TIMESTAMP - interval '30 minutes' AND CURRENT_TIMESTAMP;
+    GET DIAGNOSTICS changed = ROW_COUNT;
+    IF changed <> 4 THEN RAISE EXCEPTION 'Incomplete disposable guest fixture'; END IF;
+  ELSIF available <> 4 THEN
+    RAISE EXCEPTION 'Mixed guest catalog versions';
+  END IF;
+END $fixture$;
+COMMIT;
+SQL
+fi
+
 # Seed only the approved test catalog and campaigns. The browser exercises the real API
 # to create users, offices, quotes, and entitlements against this migrated database.
 if ! sql >"$private_dir/seed.log" 2>&1 <<'SQL'; then
