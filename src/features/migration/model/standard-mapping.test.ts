@@ -91,6 +91,25 @@ describe("표준 연결 보완", () => {
     expect(result && mappingWarning(data, result, "PROPERTY")).toBeNull();
     expect(result && completeStandardMapping(data, result, "PROPERTY")).toBeNull();
   });
+  it("표준 양식의 민감한 선택 열은 제외한 채 진행하지만 필수 이름을 빼지는 못한다", () => {
+    const data = property();
+    const mapped = completeStandardMapping(data, initialState(data), "PROPERTY");
+    if (!mapped) throw new Error("표준 연결 누락");
+    for (const column of data.sourceColumns)
+      column.mappedTargetField = mapped.selection[column.name] ?? null;
+    for (const name of ["매물번호", "매물메모", "매물명"]) {
+      const source = data.sourceColumns.find((column) => column.name === name);
+      if (!source) throw new Error("표준 열 누락");
+      source.disposition = "EXCLUDED";
+      source.excludedReason = "SENSITIVE";
+      source.mappedTargetField = null;
+      const state = initialState(data, true);
+      const warning = mappingWarning(data, state, "PROPERTY");
+      if (name === "매물명") expect(warning).toContain(name);
+      else expect(warning).toBeNull();
+      expect(state.excludeReasons[name]).toBe("SENSITIVE");
+    }
+  });
   it("수정한 열, 제외 열, 다른 종류, 제목 누락, 구형 서버의 항목 누락을 덮어쓰지 않는다", () => {
     const data = property();
     const state = initialState(data);

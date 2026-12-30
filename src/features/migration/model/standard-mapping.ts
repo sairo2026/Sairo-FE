@@ -71,7 +71,11 @@ export function mappingWarning(data: MappingSuggestionWire, state: MappingState,
     return `${lost.join(", ")} 열을 해당 항목에 연결하세요. 원본 번호와 연락처를 추가 정보로만 보존하면 중복 확인이나 검색에 사용할 수 없습니다.`;
   // 임의 파일의 비슷한 제목을 근거로 연결을 바꾸지 않는다.
   if (headers.every((name) => names.includes(name))) {
-    const missing = headers.filter((name, i) => state.selection[name] !== columns[title][i]);
+    const missing = headers.filter((name, i) => {
+      // 제외한 선택 열은 민감한 원본을 다시 연결하도록 요구하지 않는다.
+      if (state.selection[name] === EXCLUDE && name !== title + "명") return false;
+      return state.selection[name] !== columns[title][i];
+    });
     if (missing.length)
       return `표준 양식과 연결이 다른 열이 있습니다. ${missing.join(", ")} 열을 해당 항목에 연결하세요. 목록에 항목이 없으면 실행하지 말고 지원을 요청하세요.`;
   }
