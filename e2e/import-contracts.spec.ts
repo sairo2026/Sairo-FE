@@ -38,6 +38,14 @@ for (const width of [1440, 390]) {
       timeout: 30_000,
     });
     await expectNoOverflow(page, `${width}px 결과`);
+    // 만기일은 고른 줄에만 실제 종료일로 저장한다.
+    const save = page.getByRole("button", { name: "고른 줄에 종료일 저장" });
+    await expect(save).toBeDisabled();
+    await page.getByText("파일 8행 · 만기일 2026-04-01").click();
+    await save.click();
+    await expect(page.getByText(/1줄에 실제 종료일을 저장했습니다/)).toBeVisible();
+    await expect(page.getByText("고침 저장됨")).toHaveCount(1);
+    await expectNoOverflow(page, `${width}px 종료일 저장 뒤`);
   });
 
   test(`매물 거래 조건은 바뀔 값을 보고 고른 뒤에만 연결한다 (${width}px)`, async ({ page }) => {

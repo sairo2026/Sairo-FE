@@ -223,6 +223,7 @@ const CONTRACT_COLUMNS: Array<{
   },
   { name: "보증금", samples: ["10000000"], field: "contractDepositAmount", label: "보증금" },
   { name: "월세", samples: ["700000"], field: "contractMonthlyRentAmount", label: "월세" },
+  { name: "해지일", samples: ["2026-05-01"], field: "contractEndedDate", label: "실제 종료일" },
   {
     name: "임대인",
     samples: ["김가나"],
@@ -342,6 +343,7 @@ function contractSuggestion(): MappingSuggestionWire {
     })),
     availableTargetFields: [
       ...mapped.map(({ field, label, required }) => ({ field, label, type: "string", required })),
+      { field: "contractEnded", label: "종료 여부", type: "boolean", required: false },
       { field: "contractMemo", label: "계약 메모", type: "string", required: false },
     ],
   };
@@ -415,11 +417,11 @@ function basicSuggestion(targetType: string): MappingSuggestionWire {
   };
 }
 
-/** 계약 줄. 7행마다 이을 매물이 없는 오류, 5행마다 끝난 계약 경고를 준다. */
+/** 계약 줄. 7행마다 이을 매물이 없는 오류, 5행마다 실제 종료일이 없는 끝난 계약 오류를 준다. */
 function contractPreviewRow(index: number): PreviewRow {
   const number = index + 1;
   const hasError = number % 7 === 0;
-  const hasWarning = !hasError && number % 5 === 0;
+  const lacksEndDate = !hasError && number % 5 === 0;
   return {
     sourceRowNumber: number + 1,
     sourceValues: { 계약번호: `K-${number}`, 거래유형: "월세", 보증금: "10000000" },
@@ -427,7 +429,7 @@ function contractPreviewRow(index: number): PreviewRow {
       contractSourceId: `K-${number}`,
       contractDealType: "MONTHLY",
       contractDepositAmount: 10_000_000,
-      contractEnded: hasWarning,
+      contractEnded: lacksEndDate,
     },
     unitConversions: [],
     relationMatches: hasError
@@ -455,13 +457,13 @@ function contractPreviewRow(index: number): PreviewRow {
             severity: "ERROR",
           },
         ]
-      : hasWarning
+      : lacksEndDate
         ? [
             {
-              code: "CONTRACT_ENDED_ASSUMED",
-              field: "contractEnded",
-              message: "만기일이 지나 끝난 계약으로 저장합니다.",
-              severity: "WARNING",
+              code: "CONTRACT_END_DATE_REQUIRED",
+              field: "contractEndedDate",
+              message: "끝난 계약인데 실제로 언제 끝났는지 적혀 있지 않습니다.",
+              severity: "ERROR",
             },
           ]
         : [],
@@ -1157,6 +1159,36 @@ export const migrationHandlers = [
     },
   ),
 
+  http.post("/api/import-batches/:batchId/rows/contract-end-dates", async ({ params, request }) => {
+    const blocked = denied();
+    if (blocked) return blocked;
+    const batch = findBatch(params.batchId);
+    if (!batch) return mockErrors.notFound();
+    const { source, rowNumbers } = (await request.json()) as {
+      source?: string;
+      rowNumbers?: number[];
+    };
+    if (source !== "TERM" || !rowNumbers?.length) return mockErrors.validation([]);
+    if (
+      batch.detail.targetType !== "CONTRACT" ||
+      !["COMPLETED", "FAILED"].includes(batch.detail.status)
+    ) {
+      return errorResponse(409, "INVALID_TRANSITION", "종료일을 적을 수 없습니다.");
+    }
+    let applied = 0;
+    for (const row of new Set(rowNumbers)) {
+      const { termDate } = mockContractRow(row);
+      if (!batch.failedRows.includes(row) || isFixed(batch, row) || termDate > MOCK_TODAY) continue;
+      batch.fixes[row] = {
+        ...batch.fixes[row],
+        contractEnded: "예",
+        contractEndedDate: termDate,
+      };
+      applied += 1;
+    }
+    return HttpResponse.json({ applied, skipped: new Set(rowNumbers).size - applied });
+  }),
+
   http.get("/api/import-batches/:batchId/failed-rows.csv", ({ params }) => {
     const blocked = denied();
     if (blocked) return blocked;
@@ -1230,10 +1262,76 @@ function fieldFor(kind: "email" | "phone" | "name") {
   return { field: "customerName", label: "고객명", bad: "" };
 }
 
+const MOCK_TODAY = NOW.slice(0, 10);
+
+/** 실패한 계약 줄. 종료일이 없는 임대, 종료 여부가 없는 매매, 만기 전에 끝난 임대를 번갈아 준다. */
+function mockContractRow(row: number) {
+  const kind = Math.floor((row - 8) / 7) % 3;
+  const isSale = kind === 1;
+  return {
+    isSale,
+    isUnclear: kind === 1,
+    termDate: kind === 2 ? "2028-03-31" : isSale ? "2026-03-31" : "2026-04-01",
+  };
+}
+
+function contractFailedRow(batch: MockBatch, row: number) {
+  const { isSale, isUnclear, termDate } = mockContractRow(row);
+  const fix = batch.fixes[row] ?? {};
+  const fixed = isFixed(batch, row);
+  const field = (name: string, label: string, value: string | null) => ({
+    field: name,
+    label,
+    value: fix[name] ?? value,
+    corrected: fix[name] !== undefined,
+  });
+  return {
+    rowNumber: row,
+    outcome: "FAILED" as const,
+    label: null,
+    sourceId: `K-${row}`,
+    issues: fixed
+      ? []
+      : [
+          isUnclear
+            ? {
+                code: "CONTRACT_END_UNCLEAR",
+                field: "contractEnded",
+                fieldLabel: "종료 여부",
+                message: "날짜는 지났는데 끝난 계약인지 적혀 있지 않습니다.",
+                fix: "끝난 계약이면 '종료 여부'에 예를, 계속되는 계약이면 아니오를 적어 주세요.",
+                correctable: true,
+              }
+            : {
+                code: "CONTRACT_END_DATE_REQUIRED",
+                field: "contractEndedDate",
+                fieldLabel: "실제 종료일",
+                message: "끝난 계약인데 실제로 언제 끝났는지 적혀 있지 않습니다.",
+                fix: "실제 종료일을 적어 주세요.",
+                correctable: true,
+              },
+        ],
+    skipReason: null,
+    targetId: null,
+    fields: [
+      field("contractDealType", "거래유형", isSale ? "매매" : "월세"),
+      field("contractBalanceDueDate", "잔금일", isSale ? termDate : null),
+      field("contractLeaseEndDate", "임대 만기일", isSale ? null : termDate),
+      field("contractEnded", "종료 여부", isUnclear ? null : "예"),
+      field("contractEndedDate", "실제 종료일", null),
+    ],
+    readyToRetry: fixed,
+  };
+}
+
 function isFixed(batch: MockBatch, row: number): boolean {
   if (migrationState.extraFailure) {
     const value = batch.fixes[row]?.[`extra:${EXTRA_FAILURE_COLUMN}`];
     return value !== undefined && !value.includes(MOCK_HIDDEN_VALUE);
+  }
+  if (batch.detail.targetType === "CONTRACT") {
+    const fix = batch.fixes[row];
+    return Boolean(fix?.contractEndedDate) || fix?.contractEnded === "아니오";
   }
   const kind = failedKind(row);
   const value = batch.fixes[row]?.[fieldFor(kind).field];
@@ -1283,6 +1381,7 @@ function extraFailedRow(batch: MockBatch, row: number) {
 
 function failedRow(batch: MockBatch, row: number) {
   if (migrationState.extraFailure) return extraFailedRow(batch, row);
+  if (batch.detail.targetType === "CONTRACT") return contractFailedRow(batch, row);
   const kind = failedKind(row);
   const target = fieldFor(kind);
   const draft = batch.fixes[row]?.[target.field];

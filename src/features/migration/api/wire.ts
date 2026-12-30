@@ -295,6 +295,8 @@ export const ImportRowSchema = z.object({
 export type ImportRow = z.infer<typeof ImportRowSchema>;
 export type ImportRowIssue = z.infer<typeof RowIssueSchema>;
 
+export const ContractEndDatesSchema = z.object({ applied: z.number(), skipped: z.number() });
+
 export const ImportRowResultsSchema = z.object({
   rows: z.array(ImportRowSchema),
   summary: z.object({ succeeded: z.number(), failed: z.number(), skipped: z.number() }),

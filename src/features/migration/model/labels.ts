@@ -149,6 +149,7 @@ export const TARGET_FIELD_LABEL: Record<string, string> = {
   contractDepositAmount: "보증금",
   contractMonthlyRentAmount: "월세",
   contractEnded: "종료 여부",
+  contractEndedDate: "실제 종료일",
   contractSellerName: "매도인·임대인 이름",
   contractSellerPhone: "매도인·임대인 연락처",
   contractSellerSourceId: "매도인·임대인 원본 고객 번호",

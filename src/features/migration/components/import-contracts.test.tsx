@@ -74,6 +74,24 @@ describe("계약 가져오기", () => {
     expect(screen.queryByText("계약·사진·PDF는 표 파일로 가져올 수 없습니다.")).toBeNull();
   });
 
+  it("실제 종료일 열을 연결할 수 있고, 만기가 지났다고 끝난 계약으로 저장한다고 말하지 않는다", async () => {
+    migrationState.targetTypes = ALL_TYPES;
+    const user = userEvent.setup();
+    const { unmount } = renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    await user.selectOptions(await screen.findByLabelText("가져올 자료"), "계약");
+    expect(await screen.findByText("실제 종료일")).not.toBeNull();
+    expect(screen.queryByText(/종료된 계약으로 저장합니다/)).toBeNull();
+    unmount();
+    migrationState.batches.unshift(
+      buildMockBatch({ batchId: 332, fileName: "계약.csv", targetType: "CONTRACT" }),
+    );
+    openBatch(332);
+    const select =
+      await screen.findByLabelText<HTMLSelectElement>("해지일 열에 연결할 사이로 항목");
+    expect(select.value).toBe("contractEndedDate");
+    expect(within(select).getByRole("option", { name: /^실제 종료일/ })).not.toBeNull();
+  });
+
   it("이을 매물과 고객, 오류를 푸는 방법을 보여 주고 고른 담당자로 실행한다", async () => {
     migrationState.targetTypes = ALL_TYPES;
     migrationState.batches.unshift(
@@ -97,7 +115,7 @@ describe("계약 가져오기", () => {
     expect(within(table).getAllByText("10,000,000원").length).toBeGreaterThan(0);
     expect(within(table).queryByText("MONTHLY")).toBeNull();
     expect(within(table).getAllByText(/매물을 먼저 가져왔는지/).length).toBeGreaterThan(0);
-    expect(within(table).getAllByText(/종료 여부 칸에 아니오라고/).length).toBeGreaterThan(0);
+    expect(within(table).getAllByText(/실제로 끝난 날짜를 적어/).length).toBeGreaterThan(0);
     expect(await screen.findByText(/매물에 등록된 거래 조건은 바꾸지 않습니다/)).not.toBeNull();
     const run = screen.getByRole("button", { name: "가져오기 실행" });
     await waitFor(() => expect(run.hasAttribute("disabled")).toBe(false));
@@ -333,6 +351,95 @@ describe("다시 처리할 때의 담당자", () => {
     await waitFor(() => expect(retry.hasAttribute("disabled")).toBe(false));
     await user.click(retry);
     await waitFor(() => expect(sent).toEqual([""]));
+  });
+});
+
+describe("끝난 계약의 실제 종료일", () => {
+  /** 8·29행은 종료일이 없는 임대, 15행은 종료 여부가 없는 매매, 22행은 만기 전에 끝난 임대다. */
+  function openFailed() {
+    const batch = buildMockBatch({
+      batchId: 344,
+      targetType: "CONTRACT",
+      status: "COMPLETED",
+      counts: { total: 60, succeeded: 56, failed: 4, skippedDuplicate: 0, unprocessed: 0 },
+      executedAt: "2026-11-09T10:30:00+09:00",
+    });
+    batch.failedRows = [8, 15, 22, 29];
+    migrationState.batches.unshift(batch);
+    const applied: unknown[] = [];
+    const corrected: unknown[] = [];
+    server.use(
+      http.post("/api/import-batches/:batchId/rows/contract-end-dates", async ({ request }) => {
+        applied.push(await request.clone().json());
+      }),
+      http.put("/api/import-batches/:batchId/rows/:rowNumber/correction", async ({ request }) => {
+        corrected.push(await request.clone().json());
+      }),
+    );
+    openBatch(344);
+    return { applied, corrected };
+  }
+
+  const rowOf = async (rowNumber: number) =>
+    within(await screen.findByRole("list", { name: "실패한 줄" }))
+      .getByText(`파일 ${rowNumber}행`)
+      .closest("li") as HTMLElement;
+
+  it("만기일은 사용자가 고른 줄에만 종료일로 쓰고, 고르기 전에는 보내지 않는다", async () => {
+    const { applied } = openFailed();
+    const user = userEvent.setup();
+    const first = await screen.findByRole<HTMLInputElement>("checkbox", {
+      name: "파일 8행 · 만기일 2026-04-01",
+    });
+    const boxes = screen.getAllByRole<HTMLInputElement>("checkbox", { name: /^파일 \d+행/ });
+    expect(boxes).toHaveLength(4);
+    expect(boxes.some(({ checked }) => checked)).toBe(false);
+    expect(screen.getByRole("checkbox", { name: "파일 15행 · 잔금일 2026-03-31" })).not.toBeNull();
+    const save = screen.getByRole("button", { name: "고른 줄에 종료일 저장" });
+    expect(save.hasAttribute("disabled")).toBe(true);
+    expect(applied).toHaveLength(0);
+    await user.click(first);
+    await user.click(screen.getByRole("checkbox", { name: "파일 22행 · 만기일 2028-03-31" }));
+    await user.click(save);
+    expect(await screen.findByText(/1줄에 실제 종료일을 저장했습니다/)).not.toBeNull();
+    expect(screen.getByText(/1줄은 날짜가 오늘보다 늦거나/)).not.toBeNull();
+    expect(applied).toEqual([{ source: "TERM", rowNumbers: [8, 22] }]);
+    await waitFor(async () =>
+      expect(within(await rowOf(8)).getByText("고침 저장됨")).not.toBeNull(),
+    );
+    // 적어 둔 날짜는 다시 처리하기 전에 보고 바꿀 수 있다.
+    expect(within(await rowOf(8)).getByLabelText<HTMLInputElement>("실제 종료일").value).toBe(
+      "2026-04-01",
+    );
+    expect(within(await rowOf(15)).queryByText("고침 저장됨")).toBeNull();
+    expect(within(await rowOf(22)).queryByText("고침 저장됨")).toBeNull();
+  });
+
+  it("한 줄씩 고칠 때 종료 여부와 실제 종료일을 함께 받고, 서로 맞지 않으면 보내지 않는다", async () => {
+    const { applied, corrected } = openFailed();
+    const user = userEvent.setup();
+    const row = within(await rowOf(15));
+    await user.selectOptions(row.getByLabelText("종료 여부"), "예");
+    await user.click(row.getByRole("button", { name: "고친 값 저장" }));
+    expect(row.getByText(/실제 종료일을 함께 적어 주세요/)).not.toBeNull();
+    expect(corrected).toHaveLength(0);
+    await user.type(row.getByLabelText("실제 종료일"), "2026-02-10");
+    await user.click(row.getByRole("button", { name: "고친 값 저장" }));
+    expect(await row.findByText("고침 저장됨")).not.toBeNull();
+    expect(corrected).toEqual([
+      { values: { contractEnded: "예", contractEndedDate: "2026-02-10" } },
+    ]);
+    expect(applied).toHaveLength(0);
+  });
+
+  it("계속되는 계약이면 종료일 없이 아니오만 저장한다", async () => {
+    const { corrected } = openFailed();
+    const user = userEvent.setup();
+    const row = within(await rowOf(15));
+    await user.selectOptions(row.getByLabelText("종료 여부"), "아니오");
+    await user.click(row.getByRole("button", { name: "고친 값 저장" }));
+    expect(await row.findByText("고침 저장됨")).not.toBeNull();
+    expect(corrected).toEqual([{ values: { contractEnded: "아니오" } }]);
   });
 });
 

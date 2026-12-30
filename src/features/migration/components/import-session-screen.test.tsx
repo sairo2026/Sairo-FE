@@ -503,17 +503,18 @@ describe("묶음의 계약", () => {
 
   it("계약을 받는 서버에서는 계약을 골라 묶음에 넣고 실행 순서를 알린다", async () => {
     migrationState.targetTypes = ["CUSTOMER", "PROPERTY", "CONTRACT"];
-    const session = addMockSession();
+    addMockSession();
+    // jsdom이 보낸 업로드 본문은 모의 서버가 폼으로 읽지 못하므로, 화면이 실제로 담은 값을 본다.
+    const append = vi.spyOn(FormData.prototype, "append");
     const user = userEvent.setup();
     open();
     await pick(user, [new File(["거래유형"], "계약.csv")], "계약");
     expect(screen.getByText(/묶음은 고객, 매물, 계약 순서로 실행합니다/)).not.toBeNull();
     await press(user, "올리기");
     expect(await screen.findByRole("heading", { name: "파일 1개" })).not.toBeNull();
-    const added = migrationState.batches.find(
-      ({ detail }) => detail.batchId === session.batchIds[0],
-    );
-    expect(added?.detail).toMatchObject({ fileName: "계약.csv", targetType: "CONTRACT" });
+    const sent = Object.fromEntries(append.mock.calls.map(([name, value]) => [name, value]));
+    expect(sent.targetType).toBe("CONTRACT");
+    expect((sent.file as unknown as File).name).toBe("계약.csv");
   });
 
   it("매물과 계약의 담당자를 함께 고르고, 먼저 가져올 파일이 남았으면 알린다", async () => {

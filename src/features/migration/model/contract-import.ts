@@ -1,4 +1,5 @@
 import { formatKrw } from "@/shared/lib/format";
+import { CONTRACT_ENDED_DATE } from "./contract-end";
 import { IMPORT_COPY } from "./messages";
 
 /** 서버가 받는 자료 종류에 계약이 있을 때만 계약을 가져올 수 있다. 이 값을 보내지 않는 서버에서는 고객과 매물뿐이다. */
@@ -82,7 +83,10 @@ const ROW_CODE_GUIDE: Record<string, string> = {
   CONTRACT_VALUE_MISMATCH: "거래유형에 쓰지 않는 금액 칸을 비워 주세요.",
   LEASE_PERIOD_REVERSED: "임대 시작일과 만기일을 확인해 주세요.",
   CUSTOMER_NOT_LINKED: "고객과 이으려면 고객을 먼저 가져오고 원본 고객 번호를 적어 주세요.",
-  CONTRACT_ENDED_ASSUMED: "계속되는 계약이면 종료 여부 칸에 아니오라고 적어 주세요.",
+  CONTRACT_END_UNCLEAR:
+    "끝난 계약이면 종료 여부에 예와 실제 종료일을, 계속되는 계약이면 종료 여부에 아니오를 적어 주세요. 실행한 뒤 실패한 줄에서도 고칠 수 있습니다.",
+  CONTRACT_END_DATE_REQUIRED:
+    "실제로 끝난 날짜를 적어 주세요. 실행한 뒤 실패한 줄에서 적거나, 만기일이나 잔금일에 끝난 줄을 직접 골라 그 날짜를 쓸 수도 있습니다.",
   MULTIPLE_DEAL_TYPES: "거래유형마다 줄을 나누거나 하나만 적어 주세요.",
   DEAL_VALUE_MISMATCH: "거래유형에 쓰지 않는 금액 칸을 비워 주세요.",
   MANAGER_NOT_FOUND: "사무소 구성원의 이름과 똑같이 적거나 칸을 비워 주세요.",
@@ -92,6 +96,10 @@ const ROW_CODE_GUIDE: Record<string, string> = {
   AMOUNT_UNIT_UNCLEAR: "금액 칸에 50000원처럼 단위를 함께 적어 주세요.",
 };
 
-export function rowCodeGuide(code: string): string | null {
+export function rowCodeGuide(code: string, field?: string | null): string | null {
+  // 같은 코드가 금액이 아니라 계속되는 계약에 적힌 종료일을 가리킬 때가 있다.
+  if (code === "CONTRACT_VALUE_MISMATCH" && field === CONTRACT_ENDED_DATE) {
+    return "계속되는 계약이면 실제 종료일 칸을 비우고, 끝난 계약이면 종료 여부를 예로 고쳐 주세요.";
+  }
   return ROW_CODE_GUIDE[code] ?? null;
 }

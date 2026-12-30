@@ -354,9 +354,9 @@ function PreviewBody({
                       }
                     >
                       [{warning.severity === "ERROR" ? "오류" : "경고"}] {warning.message}
-                      {rowCodeGuide(warning.code) ? (
+                      {rowCodeGuide(warning.code, warning.field) ? (
                         <span className="block font-normal text-ink-2">
-                          {rowCodeGuide(warning.code)}
+                          {rowCodeGuide(warning.code, warning.field)}
                         </span>
                       ) : null}
                       {warning.suggestedValue ? (

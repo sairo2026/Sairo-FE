@@ -17,12 +17,21 @@ import { Button } from "@/shared/components/ui/button";
 import { Pagination } from "@/shared/components/ui/pagination";
 import { Tabs } from "@/shared/components/ui/tabs";
 import { saveBlob } from "@/shared/lib/save-blob";
+import { SelectField } from "@/shared/components/ui/select-field";
 import { TextAreaField } from "@/shared/components/ui/textarea-field";
 import { TextField } from "@/shared/components/ui/text-field";
 import { correctImportRow, fetchFailedRowsCsv } from "../api/migration.api";
 import type { FailedRowsPurpose, RowOutcome } from "../api/migration.api";
 import type { ImportBatchDetail, ImportRow } from "../api/wire";
 import { migrationKeys, useImportRows } from "../hooks/migration-queries";
+import {
+  CONTRACT_ENDED,
+  CONTRACT_ENDED_DATE,
+  contractEndProblem,
+  editsContractEnd,
+  isEndField,
+} from "../model/contract-end";
+import { rowCodeGuide } from "../model/contract-import";
 import { ROW_SKIP_REASON_LABEL } from "../model/labels";
 import {
   EXTRA_ISSUE_FIX,
@@ -34,6 +43,7 @@ import {
   describeMigrationError,
   isExtraField,
 } from "../model/messages";
+import { ContractEndDates } from "./contract-end-dates";
 
 const PAGE_SIZE = 25;
 
@@ -102,6 +112,36 @@ function SuggestedFix({
   );
 }
 
+/** 서버가 읽는 두 답만 고르게 한다. 파일에 다른 말이 적혀 있으면 그 값을 그대로 보여 준다. */
+function EndedField({
+  label,
+  value,
+  disabled,
+  onValueChange,
+}: {
+  label: string;
+  value: string;
+  disabled: boolean;
+  onValueChange: (value: string) => void;
+}) {
+  const answers = ["예", "아니오"];
+  const written = value !== "" && !answers.includes(value) ? [value] : [];
+  return (
+    <SelectField
+      label={label}
+      layout="block"
+      value={value}
+      placeholder="골라 주세요"
+      options={[
+        ...answers.map((answer) => ({ value: answer, label: answer })),
+        ...written.map((text) => ({ value: text, label: `${text} (파일에 적힌 값)` })),
+      ]}
+      disabled={disabled}
+      onValueChange={onValueChange}
+    />
+  );
+}
+
 function FailedRow({
   batchId,
   row,
@@ -115,10 +155,14 @@ function FailedRow({
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [error, setError] = useState<string>();
   const fixable = new Set(row.issues.filter((issue) => issue.correctable).map((i) => i.field));
+  const editsEnd = editsContractEnd(row);
   // 보존 열(extra:열이름)은 오류 코드와 무관하게 서버가 내려 준 칸을 열 단위로 고칠 수 있게 보여 준다.
   // 합친 메모 자체 입력칸이 응답에 없으면 그 칸은 나오지 않으므로 열별 수정만 제공된다.
   const fields = row.fields.filter(
-    (field) => fixable.has(field.field) || isExtraField(field.field),
+    (field) =>
+      fixable.has(field.field) ||
+      isExtraField(field.field) ||
+      (editsEnd && isEndField(field.field)),
   );
   const isHidden = (value: string | null | undefined) => value === HIDDEN_VALUE_TEXT;
   const mutation = useMutation({
@@ -152,6 +196,8 @@ function FailedRow({
   const changed = Object.entries(drafts).filter(
     ([field, value]) => value !== (fields.find((item) => item.field === field)?.value ?? ""),
   );
+  const valueNow = (field: string) =>
+    drafts[field] ?? fields.find((item) => item.field === field)?.value ?? "";
 
   return (
     <li className="flex flex-col gap-3 rounded-control border border-line bg-white p-4">
@@ -177,7 +223,11 @@ function FailedRow({
                 {issue.message}
               </span>
               <span className="text-ink-2">
-                고치는 방법: {EXTRA_ISSUE_FIX[issue.code] ?? issue.fix}
+                고치는 방법:{" "}
+                {EXTRA_ISSUE_FIX[issue.code] ??
+                  (issue.code === "CONTRACT_VALUE_MISMATCH" && issue.field === CONTRACT_ENDED_DATE
+                    ? rowCodeGuide(issue.code, issue.field)
+                    : issue.fix)}
               </span>
             </li>
           ))}
@@ -215,6 +265,13 @@ function FailedRow({
               setError(IMPORT_COPY.hiddenValueRefused);
               return;
             }
+            const endProblem = editsEnd
+              ? contractEndProblem(valueNow(CONTRACT_ENDED), valueNow(CONTRACT_ENDED_DATE))
+              : undefined;
+            if (endProblem) {
+              setError(endProblem);
+              return;
+            }
             mutation.mutate({
               batchId,
               rowNumber: row.rowNumber,
@@ -222,7 +279,8 @@ function FailedRow({
             });
           }}
         >
-          <div className="grid gap-3 sm:grid-cols-2">
+          {/* 열 폭을 정해 두지 않으면 좁은 화면에서 입력칸의 기본 폭만큼 칸이 커져 카드를 넘는다. */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {fields.map((field) => {
               const hidden = isHidden(field.value);
               return (
@@ -239,9 +297,24 @@ function FailedRow({
                       }}
                       disabled={mutation.isPending}
                     />
+                  ) : field.field === CONTRACT_ENDED ? (
+                    <EndedField
+                      label={field.label}
+                      value={valueNow(CONTRACT_ENDED)}
+                      onValueChange={(value) => {
+                        setError(undefined);
+                        setDrafts((before) => ({ ...before, [CONTRACT_ENDED]: value }));
+                      }}
+                      disabled={mutation.isPending}
+                    />
                   ) : (
                     <TextField
                       label={correctionFieldLabel(field.field, field.label)}
+                      hint={
+                        field.field === CONTRACT_ENDED_DATE
+                          ? "2026-05-01처럼 실제로 끝난 날짜를 적어 주세요."
+                          : undefined
+                      }
                       value={drafts[field.field] ?? (hidden ? "" : (field.value ?? ""))}
                       onValueChange={(value) => {
                         setError(undefined);
@@ -320,6 +393,9 @@ function OutcomeList({
         }
         return (
           <div className="flex flex-col gap-4">
+            {outcome === "FAILED" && batch.targetType === "CONTRACT" && !isLocked ? (
+              <ContractEndDates key={page} batchId={batch.batchId} rows={data.rows} />
+            ) : null}
             {outcome === "FAILED" ? (
               <ul aria-label="실패한 줄" className="flex flex-col gap-3">
                 {data.rows.map((row) => (

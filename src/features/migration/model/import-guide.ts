@@ -161,7 +161,7 @@ export const IMPORT_GUIDE_COLUMNS: Record<GuideTarget, readonly GuideColumn[]> =
     {
       header: "임대 만기일",
       required: false,
-      description: "만기가 지난 계약은 종료된 계약으로 저장합니다.",
+      description: "만기가 지났으면 종료 여부도 적어 주세요.",
       example: "2028-03-31",
     },
     {
@@ -181,8 +181,14 @@ export const IMPORT_GUIDE_COLUMNS: Record<GuideTarget, readonly GuideColumn[]> =
       header: "종료 여부",
       required: false,
       description:
-        "예 또는 아니오입니다. 날짜가 지났지만 계속되는 계약이면 아니오라고 적어 주세요.",
+        "예 또는 아니오입니다. 만기일이나 잔금일이 지났는데 비어 있으면 저장하지 않습니다.",
       example: "아니오",
+    },
+    {
+      header: "실제 종료일",
+      required: false,
+      description: "끝난 계약이면 꼭 적어 주세요. 계속되는 계약이면 비워 둡니다.",
+      example: "",
     },
     {
       header: "매도인·임대인 이름",

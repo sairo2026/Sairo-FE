@@ -14,6 +14,7 @@ import {
   ImportBatchListWireSchema,
   ImportReconciliationSchema,
   ImportRowResultsSchema,
+  ContractEndDatesSchema,
   ImportRowSchema,
   MappingSuggestionWireSchema,
   PreservationResponseSchema,
@@ -287,6 +288,15 @@ export function correctImportRow(request: {
     method: "PUT",
     body: { values: request.values },
     schema: ImportRowSchema,
+  });
+}
+
+/** 고른 줄에 만기일(매매는 잔금일)을 실제 종료일로 적어 둔다. 저장만 하므로 이어서 다시 처리해야 계약이 만들어진다. */
+export function applyTermEndDates(batchId: number, rowNumbers: number[]) {
+  return apiFetch(`/api/import-batches/${batchId}/rows/contract-end-dates`, {
+    method: "POST",
+    body: { source: "TERM", rowNumbers },
+    schema: ContractEndDatesSchema,
   });
 }
 
