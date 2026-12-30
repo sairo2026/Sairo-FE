@@ -70,6 +70,27 @@ export function confirmSessionPrincipalInTab(
   principal: SessionPrincipal,
 ): void {
   confirmedInTab[scope] = principal;
+  notifyPrincipal(scope);
+}
+
+const principalListeners: Record<SessionScope, Set<() => void>> = {
+  member: new Set(),
+  operator: new Set(),
+};
+
+function notifyPrincipal(scope: SessionScope): void {
+  for (const listener of [...principalListeners[scope]]) listener();
+}
+
+/** 이 탭이 확인한 주체가 새로 확인되거나 지워질 때마다 알린다. 지워질 때만 필요하면 subscribeTabPrincipalEpoch를 쓴다. */
+export function subscribeConfirmedSessionPrincipal(
+  scope: SessionScope,
+  listener: () => void,
+): () => void {
+  principalListeners[scope].add(listener);
+  return () => {
+    principalListeners[scope].delete(listener);
+  };
 }
 
 // 이 탭이 확인한 주체를 무효화한 횟수. 주체 확인 요청을 보낸 뒤 이 값이 바뀌었다면 세션이 바뀐 것이므로 응답을 쓰지 않는다.
@@ -98,11 +119,22 @@ export function forgetConfirmedSessionPrincipalInTab(scope: SessionScope): void 
   tabPrincipalEpoch[scope] += 1;
   delete confirmedInTab[scope];
   for (const listener of [...epochListeners[scope]]) listener();
+  notifyPrincipal(scope);
 }
 
 /** 이 탭이 직접 확인한 주체를 읽는다. 확인한 적이 없으면 null이다(다른 탭이 기록한 값은 쓰지 않는다). */
 export function readConfirmedSessionPrincipal(scope: SessionScope): SessionPrincipal | null {
   return confirmedInTab[scope] ?? null;
+}
+
+/** 이 브라우저가 마지막으로 본 주체를 읽는다. 이 탭의 확인이 끝나기 전에 미리 가릴 때만 쓰고 확인값으로 쓰지 않는다. */
+export function readRememberedSessionPrincipal(scope: SessionScope): SessionPrincipal | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return parsePrincipal(window.localStorage.getItem(storageKey(scope)));
+  } catch {
+    return null;
+  }
 }
 
 /** 시험에서 탭 상태를 비운다. */

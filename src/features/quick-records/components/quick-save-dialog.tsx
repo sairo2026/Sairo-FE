@@ -37,6 +37,7 @@ import {
 } from "../hooks/quick-record-queries";
 import {
   EMPTY_QUICK_FORM,
+  hasCustomerDefaults,
   toQuickCustomer,
   toQuickProperty,
   validateQuickForm,
@@ -107,7 +108,10 @@ export function QuickSaveDialog({
   const categories = useQuickCategories(isOpen && target === "property");
   const defaults = useCustomerDefaults(isOpen && target === "customer");
   const needsDefaults =
-    target === "customer" && defaults.data?.configured === false && unresolved === null;
+    target === "customer" &&
+    defaults.data !== undefined &&
+    !hasCustomerDefaults(defaults.data) &&
+    unresolved === null;
   useUnsavedChangesGuard(values, isOpen);
 
   function reset() {
@@ -388,7 +392,7 @@ export function QuickSaveDialog({
               </>
             )}
           </fieldset>
-          {target === "customer" && defaults.data?.configured ? (
+          {target === "customer" && hasCustomerDefaults(defaults.data) ? (
             <DefaultsSummary defaults={defaults.data} />
           ) : null}
           {needsDefaults ? (
