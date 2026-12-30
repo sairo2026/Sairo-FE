@@ -1,9 +1,9 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import type { InfiniteData } from "@tanstack/react-query";
 import {
   countCustomers,
-  fetchCandidateProperties,
   fetchCustomer,
   listConsultationRevisions,
   listConsultations,
@@ -11,6 +11,9 @@ import {
   listPropertyCategories,
 } from "../api/customer.api";
 import type { CustomerCountParams, CustomerListParams } from "../api/customer.api";
+import { useWorkFeature } from "@/shared/session/work-features";
+import { fetchCandidatePage } from "../api/matching.api";
+import type { CandidatePage } from "../api/matching.api";
 
 export const customerKeys = {
   all: ["customer"] as const,
@@ -62,11 +65,25 @@ export function useConsultationRevisions(consultationId: number) {
   });
 }
 
+function mergeCandidatePages(data: InfiniteData<CandidatePage>) {
+  return {
+    items: data.pages.flatMap((page) => page.items),
+    hasReasons: data.pages[0]?.hasReasons ?? false,
+  };
+}
+
+/** 후보 매물. 맞는 이유를 주는 서버인지 확인한 뒤 찾고, 확인하지 못하면 기존 조회를 쓴다. 서버가 나눠 찾아 주면 hasNextPage가 참인 동안 fetchNextPage로 이어서 찾는다. */
 export function useCandidateProperties(conditionId: number, enabled: boolean) {
-  return useQuery({
-    queryKey: customerKeys.candidates(conditionId),
-    queryFn: () => fetchCandidateProperties(conditionId),
-    enabled,
+  const { status } = useWorkFeature("recommendationReasons");
+  const withReasons = status === "on";
+  return useInfiniteQuery({
+    queryKey: [...customerKeys.candidates(conditionId), withReasons ? "reasons" : "plain"],
+    queryFn: ({ pageParam, signal }) =>
+      fetchCandidatePage(conditionId, withReasons, pageParam, signal),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => (last.hasNext ? (last.nextCursor ?? undefined) : undefined),
+    select: mergeCandidatePages,
+    enabled: enabled && status !== "checking",
   });
 }
 
