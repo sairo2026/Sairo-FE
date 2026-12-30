@@ -3,7 +3,7 @@ import { QueryClientProvider, focusManager, useQuery } from "@tanstack/react-que
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AuthContextResponse } from "@/lib/api/contracts/common.schema";
+import type { SessionContext as AuthContextResponse } from "../api/auth-context.api";
 import { createQueryClient } from "@/shared/api/query-client";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { SESSION_CHANNEL_NAME } from "@/shared/session/session-broadcast";

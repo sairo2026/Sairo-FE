@@ -3,7 +3,7 @@
 import type { Query, QueryClient } from "@tanstack/react-query";
 import { ApiError } from "@/shared/api/client";
 import { useEffect, useRef } from "react";
-import type { AuthContextResponse } from "@/lib/api/contracts/common.schema";
+import type { SessionContext as AuthContextResponse } from "../api/auth-context.api";
 import type { OpsMeResponse } from "@/lib/api/contracts/ops-session.schema";
 import { announceDetectedSignIn } from "@/shared/session/session-broadcast";
 import type { SessionScope } from "@/shared/session/session-broadcast";
