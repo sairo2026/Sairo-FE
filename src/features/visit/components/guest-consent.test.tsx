@@ -370,6 +370,60 @@ describe("이메일 인증번호 요청", () => {
     expect(screen.queryByRole("link", { name: "내 방문 요청 모아보기" })).toBeNull();
   });
 
+  it("인증 전 목록 조회가 늦게 도착해도 인증한 뒤에 받은 목록을 유지한다", async () => {
+    enableConsent();
+    setMockGuestPurpose(EMAIL, { state: "CONSENTED", recordedAt: RECORDED });
+    const started = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    let verified = false;
+    let delayed = false;
+    server.use(
+      http.get("*/api/public/customer-visit-links/:token/portal", async () => {
+        const snapshot = verified;
+        if (delayed && !snapshot) {
+          started.resolve();
+          await resume.promise;
+        }
+        return HttpResponse.json({ available: true, verified: snapshot, items: [] });
+      }),
+      http.post("*/api/public/customer-visit-links/:token/portal/otp", () =>
+        HttpResponse.json({
+          accepted: true,
+          maskedEmail: "a***@example.test",
+          expiresInSeconds: 300,
+        }),
+      ),
+      http.post("*/api/public/customer-visit-links/:token/portal/verify", () => {
+        verified = true;
+        return HttpResponse.json({ verified: true, expiresInSeconds: 3600 });
+      }),
+      http.get("*/api/public/customer-visit-links/:token/portal/reusable-times", () =>
+        HttpResponse.json({ timeSlots: [] }),
+      ),
+    );
+    const user = userEvent.setup();
+    const client = renderLink();
+    await user.click(await screen.findByRole("button", { name: "인증번호 받기" }));
+    await user.type(await screen.findByLabelText("인증번호"), "123456");
+    delayed = true;
+    const old = client.invalidateQueries({ queryKey: ["customer-visit-portal"] });
+    await started.promise;
+    try {
+      await user.click(screen.getByRole("button", { name: "내 방문 요청 확인하기" }));
+      await waitFor(() =>
+        expect(
+          client
+            .getQueriesData<{ verified: boolean }>({ queryKey: ["customer-visit-portal"] })
+            .some(([, value]) => value?.verified === true),
+        ).toBe(true),
+      );
+    } finally {
+      resume.resolve();
+    }
+    await old;
+    expect(await screen.findByRole("link", { name: "내 방문 요청 모아보기" })).toBeTruthy();
+  });
+
   it("철회 직전 시작한 동의 조회가 늦게 와도 다시 인증할 수 없다", async () => {
     enableConsent();
     setMockGuestPurpose(EMAIL, { state: "CONSENTED", recordedAt: RECORDED });

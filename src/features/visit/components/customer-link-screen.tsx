@@ -375,6 +375,8 @@ function PortalVerification({
       queryClient.removeQueries({ queryKey: ["customer-visit-portal-index"] });
       queryClient.removeQueries({ queryKey: ["customer-portal-request"] });
       queryClient.removeQueries({ queryKey: ["customer-visit-preference"] });
+      // 인증 전에 시작된 목록 응답이 이후의 확인 결과를 덮어쓰지 않게 한다.
+      void queryClient.cancelQueries({ queryKey: portalKey, exact: true });
       queryClient.setQueriesData({ queryKey: portalKey, exact: true }, requests);
       if (requests.verified) onReuse?.(reusable.timeSlots);
       clear();
