@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionContext as AuthContextResponse } from "../api/auth-context.api";
+import { ApiError } from "@/shared/api/client";
 import { createQueryClient } from "@/shared/api/query-client";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { SESSION_CHANNEL_NAME } from "@/shared/session/session-broadcast";
@@ -260,6 +261,30 @@ describe("같은 계정·사무소로 이어질 때", () => {
 });
 
 describe("접근 응답의 사용자 번호로 이전 화면 보호", () => {
+  it.each([401, 503])(
+    "같은 사무소의 구서버 계정 확인이 지연되거나 %i로 실패하면 이전 화면을 열지 않는다",
+    async (status) => {
+      const client = await openFirstOffice();
+      fireEvent.change(screen.getByLabelText("메모"), { target: { value: "임시 메모" } });
+      let rejectMe: (reason: Error) => void = () => {};
+      server.fetchMe.mockReturnValue(
+        new Promise((_, reject) => {
+          rejectMe = reject;
+        }),
+      );
+      await refetchAccess(client, access());
+      expect(screen.queryByRole("textbox")).toBeNull();
+      expect(screen.getByText("첫 사무소 목록").closest("[inert]")).not.toBeNull();
+      expect(readConfirmedSessionPrincipal("member")).toBeNull();
+      rejectMe(new ApiError(status, { code: "ACCOUNT_UNCONFIRMED", message: "확인 실패" }));
+      await screen.findByRole("button", { name: "계정 다시 확인" });
+      expect(screen.queryByText("첫 사무소 목록")).toBeNull();
+      expect(screen.queryByLabelText("메모")).toBeNull();
+      expect(client.getQueryData(["customer", "slice", {}])).toBeUndefined();
+      expect(readConfirmedSessionPrincipal("member")).toBeNull();
+    },
+  );
+
   it("구서버가 같은 접근 상태를 다시 보내도 계정이 바뀌면 이전 목록과 메모를 지운다", async () => {
     const client = await openFirstOffice();
     fireEvent.change(screen.getByLabelText("메모"), { target: { value: "쓰던 메모" } });
