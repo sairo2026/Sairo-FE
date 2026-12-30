@@ -1,4 +1,6 @@
 import { expectCountBody } from "./support/count";
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
 import { readFileSync } from "node:fs";
 import type { Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
@@ -6,7 +8,7 @@ import { publishConsentDocuments } from "./support/consent-docs";
 import { clockOffsetMs } from "./support/env";
 import { verifyPhotoParts } from "./support/photo-parts";
 import { PNG_BYTES } from "./support/files";
-import { pageApi, pickVisitCandidate, pickVisitCustomer } from "./support/flows";
+import { pageApi, pickVisitCandidate, pickVisitCustomer, PASSWORD } from "./support/flows";
 import { captureEvidence, ensureWorld, loginAs, type JourneyWorld } from "./support/journey-world";
 
 // 여정 10·28·29·33: 계약 초안·체결·상태 변경, 파일 올리기·내려받기와 다른 사무소 차단,
@@ -519,6 +521,58 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)},
         await otherOffice.context.close();
       }
     });
+    if (process.env.E2E_STANDARD_RETURN === "1") {
+      await test.step("대표 전체 회수 ZIP과 화면의 표준 엑셀 집계를 대조한다", async () => {
+        const dir = process.env.E2E_RETURN_DIR;
+        if (!dir || process.env.RUNNER_ENVIRONMENT !== "github-hosted")
+          throw new Error("격리 경로가 없습니다.");
+        await expect(page.getByText("전체 회수본의 재반입 건수 확인")).toHaveCount(0);
+        const auth = await pageApi(page, "POST", "/api/auth/step-up/password", {
+          password: PASSWORD,
+        });
+        expect(auth.status).toBeGreaterThanOrEqual(200);
+        expect(auth.status).toBeLessThan(300);
+        await page.getByRole("radio", { name: /전체 자료와 첨부/ }).check({ force: true });
+        const created = responseFor(page, "POST", "/api/exports");
+        await page.getByRole("button", { name: "내보내기 만들기" }).click();
+        const response = await created;
+        expect(response.status()).toBe(201);
+        const { exportId } = (await response.json()) as { exportId: number };
+        expect(Number.isSafeInteger(exportId) && exportId > 0).toBe(true);
+        const panel = page.getByText("전체 회수본의 재반입 건수 확인");
+        await expect(panel).toBeVisible({ timeout: 60_000 });
+        const other = await loginAs(browser, world.a.owner.email);
+        try {
+          expect((await pageApi(other.page, "GET", "/api/exports/" + exportId)).status).toBe(404);
+        } finally {
+          await other.context.close();
+        }
+        const run = spawnSync("python3", ["scripts/check-standard-return.py", String(exportId)], {
+          encoding: "utf8",
+          timeout: 30_000,
+        });
+        expect(run.status).toBe(0);
+        const [customers, properties, volumes, attachments] = JSON.parse(run.stdout) as number[];
+        await panel.click();
+        await page.getByLabel("집계 파일 선택").setInputFiles(join(dir, "manifest.json"));
+        await expect(
+          page.getByText("재반입용 엑셀 " + volumes + "개", { exact: false }),
+        ).toBeVisible();
+        for (const [label, count] of [
+          ["고객", customers],
+          ["매물", properties],
+        ] as const) {
+          await expect(
+            page.getByText(label + " · 반입용 " + count + "건", { exact: false }),
+          ).toBeVisible();
+        }
+        expect(await page.getByText("열별 셀 기록 행 수", { exact: false }).count()).toBe(2);
+        console.log(
+          "SAIRO-EVIDENCE RETURN " +
+            JSON.stringify({ customers, properties, volumes, attachments }),
+        );
+      });
+    }
   } finally {
     await context.close();
   }

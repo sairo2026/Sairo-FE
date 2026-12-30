@@ -206,6 +206,70 @@ class LaunchPhotoObservation implements ResponseBodyAdvice<Object> {
 JAVA
 fi
 
+# 일회용 로컬 저장소에서 권한 확인을 통과한 완료 응답의 합성 ZIP만 검사한다.
+if [[ "${E2E_STANDARD_RETURN:-0}" == 1 ]]; then
+  [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 && -f "$domain/migration/service/StandardReimportBooks.java" ]]
+  export E2E_RETURN_DIR="$private_dir/return"
+  mkdir "$E2E_RETURN_DIR"
+  cat >"$backend_path/src/test/java/com/sairo/be/e2e/LaunchReturnObservation.java" <<'JAVA'
+package com.sairo.be.e2e;
+
+import com.sairo.be.domain.migration.controller.ExportController;
+import com.sairo.be.domain.migration.dto.response.ExportResultResponse;
+import com.sairo.be.global.port.ObjectStorage;
+import com.sairo.be.global.port.stub.InMemoryObjectStorage;
+import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import org.springframework.context.annotation.Profile;
+import org.springframework.core.MethodParameter;
+import org.springframework.http.MediaType;
+import org.springframework.http.converter.HttpMessageConverter;
+import org.springframework.http.server.ServerHttpRequest;
+import org.springframework.http.server.ServerHttpResponse;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyAdvice;
+
+@Profile("local & local-e2e & !prod & !migrate")
+@RestControllerAdvice(assignableTypes = ExportController.class)
+class LaunchReturnObservation implements ResponseBodyAdvice<Object> {
+  private final ObjectStorage storage;
+
+  LaunchReturnObservation(ObjectStorage storage) {
+    if (!(storage instanceof InMemoryObjectStorage)) throw new IllegalStateException("Expected local storage");
+    this.storage = storage;
+  }
+
+  @Override
+  public boolean supports(MethodParameter type, Class<? extends HttpMessageConverter<?>> converter) {
+    return type.getParameterType() == ExportResultResponse.class;
+  }
+
+  @Override
+  public Object beforeBodyWrite(Object body, MethodParameter type, MediaType media,
+      Class<? extends HttpMessageConverter<?>> converter, ServerHttpRequest request, ServerHttpResponse response) {
+    if (body instanceof ExportResultResponse result && "COMPLETED".equals(result.status())) {
+      URI stub = URI.create(result.downloadUrl());
+      if (!"storage.stub.invalid".equals(stub.getHost()) || !stub.getPath().startsWith("/exports/")) {
+        throw new IllegalStateException("Expected disposable storage");
+      }
+      Path file = Path.of(System.getenv("E2E_RETURN_DIR"), result.exportId() + ".zip");
+      byte[] bytes = storage.find(stub.getPath().substring(1)).orElseThrow();
+      try {
+        Files.write(file, bytes, StandardOpenOption.CREATE_NEW);
+      } catch (java.nio.file.FileAlreadyExistsException e) {
+        // Subsequent polls must not replace the first observed file.
+      } catch (java.io.IOException e) {
+        throw new IllegalStateException("Synthetic ZIP observation failed", e);
+      }
+    }
+    return body;
+  }
+}
+JAVA
+fi
+
 # Start the packaged application with the browser fixtures in a separate loader path. The full
 # Gradle test runtime contains unrelated Spring configurations and must stay out of the process.
 cat >"$private_dir/fixtures.init.gradle" <<'GRADLE'
@@ -220,6 +284,7 @@ gradle.projectsEvaluated {
             include 'com/sairo/be/e2e/E2EIntegrationIsolation.class'
             include 'com/sairo/be/e2e/LaunchTrialBrowserClock.class'
             include 'com/sairo/be/e2e/LaunchPhotoObservation.class'
+            include 'com/sairo/be/e2e/LaunchReturnObservation.class'
         }
         from(backend.sourceSets.test.output.resourcesDir) {
             include 'application-local-e2e.properties'
@@ -296,6 +361,9 @@ fi
   export SAIRO_BOOTSTRAP_OPERATOR_EMAIL=bootstrap@launch-e2e.example.invalid
   export SAIRO_BOOTSTRAP_OPERATOR_INVITATION_FILE="$E2E_BOOTSTRAP_INVITATION_FILE"
   export SAIRO_BILLING_CHARGING_STARTED=false
+  if [[ "${E2E_STANDARD_RETURN:-0}" == 1 ]]; then
+    export SAIRO_EXPORT_STANDARD_WORKBOOKS_ENABLED=true
+  fi
   if [[ "${E2E_IMPORT_PARTS:-0}" == 1 ]]; then
     export SAIRO_MIGRATION_SESSIONS_ENABLED=true SAIRO_IMPORT_LARGE_UPLOAD_ENABLED=true SAIRO_IMPORT_XLS_CHUNKS_ENABLED=true
   fi
@@ -521,6 +589,10 @@ if ((baseline_status == 0)) && [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
   if [[ "${E2E_VERIFY_PHOTO_PARTS:-0}" == 1 ]]; then
     jq -e '[.. | objects | .stdout[]?.text? | strings | select(startswith("SAIRO-EVIDENCE PHOTO-PARTS "))] | length == 1' \
       "$private_dir/playwright.json" >/dev/null || { echo 'Missing isolated photo verification.' >&2; exit 1; }
+  fi
+  if [[ "${E2E_STANDARD_RETURN:-0}" == 1 ]]; then
+    jq -e '[.. | objects | .stdout[]?.text? | strings | select(startswith("SAIRO-EVIDENCE RETURN "))] | length == 1' \
+      "$private_dir/playwright.json" >/dev/null || { echo 'Missing isolated return verification.' >&2; exit 1; }
   fi
   run_browser_specs e2e-real/ops-legal-withdrawal-originals.spec.ts || status=$?
   # 합성 방문·알림을 넣고 지우므로 업무 여정의 맨 끝에 돌린다.
