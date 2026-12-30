@@ -10,7 +10,6 @@ import { invalidateSeatPricing, useSeatCapacity } from "@/features/billing/hooks
 import { useLaunchAvailability } from "@/shared/components/feedback/launch-availability";
 import { useState } from "react";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
-import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { invalidateAssignmentCaches } from "@/shared/session/assignment-caches";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { Button, ButtonLink } from "@/shared/components/ui/button";
@@ -41,6 +40,7 @@ import {
 } from "../model/messages";
 import { membershipInviteBody, validateInvite, validateReason } from "../model/validation";
 import { useOfficeAuthority } from "../hooks/use-co-owners";
+import { StaffAuthorityBlocked } from "./authority-check";
 import { SentInvitationsCard } from "./sent-invitations-card";
 import { MutedNote, ReasonDialog } from "@/shared/components/feedback/page-parts";
 import { LegalNoticeBox } from "@/shared/legal-notices/legal-notice-box";
@@ -432,7 +432,7 @@ function PendingTable({
 
 export function MemberRequestsScreen() {
   const { role, context, isReadOnly } = useOfficeAccess();
-  const { canManageStaff } = useOfficeAuthority();
+  const { canManageStaff, check } = useOfficeAuthority();
   const launch = useLaunchAvailability();
   const beforePayment = context.accessCondition === "VERIFIED_UNPAID";
   const admissionsOpen = !launch.isError && launch.data?.officeAdmission === true;
@@ -442,7 +442,7 @@ export function MemberRequestsScreen() {
     setSentInvitation((current) => (current?.membershipId === id ? null : current));
   }
 
-  if (!canManageStaff) return <ErrorScreen kind="forbidden" />;
+  if (!canManageStaff) return <StaffAuthorityBlocked title="참여 요청·초대" check={check} />;
   return (
     <div className="flex flex-col gap-6">
       <PageHeader

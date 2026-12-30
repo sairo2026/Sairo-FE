@@ -6,7 +6,6 @@ import { invalidateSeatPricing } from "@/features/billing/hooks/billing-queries"
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
-import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { invalidateAssignmentCaches } from "@/shared/session/assignment-caches";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import type { MembershipDetailResponse } from "@/lib/api/contracts/office.schema";
@@ -19,6 +18,7 @@ import { formatSeoulDateTime } from "@/shared/lib/format";
 import { reinstateMembership, revokeMembership, suspendMembership } from "../api/office.api";
 import { officeKeys, useMembershipDetail } from "../hooks/office-queries";
 import { useOfficeAuthority } from "../hooks/use-co-owners";
+import { StaffAuthorityBlocked } from "./authority-check";
 import {
   MEMBERSHIP_STATUS_LABEL,
   MEMBERSHIP_STATUS_TONE,
@@ -237,8 +237,8 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
 }
 
 export function MemberDetailScreen({ membershipId }: { membershipId: number }) {
-  const { canManageStaff } = useOfficeAuthority();
-  if (!canManageStaff) return <ErrorScreen kind="forbidden" />;
+  const { canManageStaff, check } = useOfficeAuthority();
+  if (!canManageStaff) return <StaffAuthorityBlocked title="구성원 상세" check={check} />;
   return <MemberDetailLoader membershipId={membershipId} />;
 }
 

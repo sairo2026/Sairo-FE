@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -15,6 +15,8 @@ import {
 } from "@/mocks/handlers/office-extra";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
+import { coOwnersKey } from "../hooks/use-co-owners";
+import { MemberDetailScreen } from "./member-detail-screen";
 import { MemberRequestsScreen } from "./member-requests-screen";
 import { MembersScreen } from "./members-screen";
 import { MembershipStatusScreen } from "./membership-screens";
@@ -150,10 +152,26 @@ describe("보낸 초대", () => {
   });
 
   it("목록이 없는 서버에서는 영역을 그리지 않는다", async () => {
-    server.use(http.get("/api/offices/current/invitations", () => mockErrors.notFound()));
+    setMockOfficeExtra({ invitationsEnabled: false, invitations: [buildMockInvitation()] });
     renderOffice(<MemberRequestsScreen />, { role: "OWNER" });
     await screen.findByText("승인을 기다리는 참여 요청이나 초대가 없습니다.");
     expect(screen.queryByText("보낸 초대")).toBeNull();
+  });
+
+  it("20건이 넘으면 서버가 준 위치부터 이어서 불러온다", async () => {
+    setMockOfficeExtra({
+      invitationsEnabled: true,
+      invitations: Array.from({ length: 21 }, (_, index) =>
+        buildMockInvitation({ invitationId: index + 1, email: `staff${index + 1}@example.com` }),
+      ),
+    });
+    const user = userEvent.setup();
+    renderOffice(<MemberRequestsScreen />, { role: "OWNER" });
+    const list = await screen.findByRole("list", { name: "보낸 초대 목록" });
+    expect(within(list).queryByText("staff1@example.com")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "이전 초대 더 보기" }));
+    expect(await within(list).findByText("staff1@example.com")).not.toBeNull();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(21);
   });
 
   it("서버가 이메일 칸의 안내를 주면 그 문구를 그대로 보여준다", async () => {
@@ -225,6 +243,155 @@ describe("공동 대표", () => {
     renderOffice(<MembersScreen />, { role: "AGENT" });
     await screen.findByText("이중개");
     expect(screen.queryByRole("tab", { name: "고용명부" })).toBeNull();
+    expect(await screen.findByRole("button", { name: "권한 다시 확인" })).not.toBeNull();
+  });
+
+  it("받아 둔 권한이 있어도 다시 확인하지 못하면 맡은 화면을 닫고 확인되면 다시 연다", async () => {
+    setMockAuthContext({ ...MOCK_ACTIVE_CONTEXT, role: "AGENT" });
+    setMockOfficeExtra({
+      coOwners: { enabled: true, myPermissions: ["STAFF", "CONSENT"], items: [] },
+    });
+    const user = userEvent.setup();
+    const { queryClient } = renderOffice(<MembersScreen />, { role: "AGENT" });
+    await screen.findByRole("tab", { name: "고용명부" });
+    expect(screen.getByRole("link", { name: "재위탁 동의" })).not.toBeNull();
+    server.use(http.get("/api/offices/current/co-owners", () => mockErrors.server()));
+    await act(() => queryClient.invalidateQueries({ queryKey: coOwnersKey }));
+    const retry = await screen.findByRole("button", { name: "권한 다시 확인" });
+    expect(screen.queryByRole("tab", { name: "고용명부" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "참여 요청·초대" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "재위탁 동의" })).toBeNull();
+    server.resetHandlers();
+    await user.click(retry);
+    expect(await screen.findByRole("tab", { name: "고용명부" })).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "권한 다시 확인" })).toBeNull();
+  });
+
+  it.each([
+    ["참여 요청", <MemberRequestsScreen key="requests" />, "초대 보내기"],
+    ["구성원 상세", <MemberDetailScreen key="detail" membershipId={2} />, "접근 정지"],
+  ])("%s 화면도 권한을 다시 확인하지 못하면 닫는다", async (_, ui, action) => {
+    setMockAuthContext({ ...MOCK_ACTIVE_CONTEXT, role: "AGENT" });
+    setMockOfficeExtra({ coOwners: { enabled: true, myPermissions: ["STAFF"], items: [] } });
+    const { queryClient } = renderOffice(ui, { role: "AGENT" });
+    await screen.findByRole("button", { name: action });
+    server.use(http.get("/api/offices/current/co-owners", () => mockErrors.server()));
+    await act(() => queryClient.invalidateQueries({ queryKey: coOwnersKey }));
+    expect(await screen.findByRole("button", { name: "권한 다시 확인" })).not.toBeNull();
+    expect(screen.queryByRole("button", { name: action })).toBeNull();
+    expect(screen.queryByText("접근 권한이 없습니다")).toBeNull();
+  });
+
+  it("원래 대표의 화면은 권한 조회가 실패해도 그대로 열린다", async () => {
+    server.use(http.get("/api/offices/current/co-owners", () => mockErrors.server()));
+    renderOffice(<MembersScreen />, { role: "OWNER" });
+    await screen.findByText("이중개");
+    expect(screen.getByRole("tab", { name: "고용명부" })).not.toBeNull();
+    expect(screen.getByRole("link", { name: "참여 요청·초대" })).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "권한 다시 확인" })).toBeNull();
+  });
+
+  it("승인된 구성원이 100명을 넘어도 뒤쪽 직원을 지정할 수 있다", async () => {
+    setMockOfficeExtra({ coOwners: { enabled: true, myPermissions: [], items: [] } });
+    setMockOfficeState({
+      members: Array.from({ length: 120 }, (_, index) =>
+        buildMockMember({
+          membershipId: index + 1,
+          role: index === 0 ? "OWNER" : "AGENT",
+          displayName: `직원${index + 1}`,
+        }),
+      ),
+    });
+    const user = userEvent.setup();
+    renderOffice(<MembersScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "공동 대표 지정" }));
+    const dialog = screen.getByRole("dialog", { name: "공동 대표 지정" });
+    await user.selectOptions(await within(dialog).findByLabelText("직원"), "120");
+    await user.click(within(dialog).getByRole("checkbox", { name: "구성원 관리" }));
+    await user.click(within(dialog).getByRole("button", { name: "지정" }));
+    const list = await screen.findByRole("list", { name: "공동 대표 목록" });
+    expect(within(list).getByText("직원120")).not.toBeNull();
+  });
+});
+
+describe("공동 대표 권한이 다른 곳에서 바뀐 경우", () => {
+  const OWNER_ROW = {
+    membershipId: 2,
+    displayName: "이중개",
+    status: "ACTIVE",
+    permissions: ["STAFF", "CONSENT"],
+    suspendedAt: null,
+    version: 1,
+  };
+
+  /** 두 권한이 있는 공동 대표의 변경 창을 연 뒤, 다른 화면에서 목록이 `items`로 바뀐 상태를 만든다. */
+  async function openThenChange(items: Array<typeof OWNER_ROW>) {
+    const sent: Array<{ version: string | null; body: unknown }> = [];
+    server.events.on("request:start", ({ request }) => {
+      if (request.method !== "PUT") return;
+      const entry = { version: request.headers.get("If-Match"), body: undefined as unknown };
+      sent.push(entry);
+      void request
+        .clone()
+        .json()
+        .then((body: unknown) => (entry.body = body));
+    });
+    setMockOfficeExtra({ coOwners: { enabled: true, myPermissions: [], items: [OWNER_ROW] } });
+    const user = userEvent.setup();
+    renderOffice(<MembersScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "이중개 권한 변경" }));
+    const dialog = within(screen.getByRole("dialog", { name: "공동 대표 권한 변경" }));
+    setMockOfficeExtra({ coOwners: { enabled: true, myPermissions: [], items } });
+    return { user, dialog, sent, save: () => dialog.getByRole("button", { name: "권한 저장" }) };
+  }
+
+  afterEach(() => server.events.removeAllListeners());
+
+  it("바뀐 설정을 보여주고 다시 확인한 뒤에만 거둔 권한 없이 저장한다", async () => {
+    const { user, dialog, sent, save } = await openThenChange([
+      { ...OWNER_ROW, permissions: ["CONSENT"], version: 2 },
+    ]);
+    await user.click(save());
+    expect(
+      await dialog.findByText(
+        /이전 설정은 구성원 관리, 재위탁 동의 \(사용 중\), 지금 설정은 재위탁 동의 \(사용 중\)/,
+      ),
+    ).not.toBeNull();
+    const staff = dialog.getByRole<HTMLInputElement>("checkbox", { name: "구성원 관리" });
+    expect(staff.checked).toBe(false);
+    await user.click(save());
+    expect(dialog.getByText("바뀐 설정을 확인했다고 표시한 뒤 저장해 주세요.")).not.toBeNull();
+    expect(sent).toHaveLength(1);
+    await user.click(dialog.getByRole("checkbox", { name: "바뀐 설정을 확인했습니다." }));
+    await user.click(save());
+    expect(await screen.findByText("공동 대표 권한을 저장했습니다.")).not.toBeNull();
+    expect(sent[1]).toEqual({ version: "2", body: { permissions: ["CONSENT"] } });
+    expect(getMockOfficeExtraState().coOwners.items[0]?.permissions).toEqual(["CONSENT"]);
+  });
+
+  it("지금 설정을 불러오지 못하면 저장을 막고 불러온 뒤에 다시 고르게 한다", async () => {
+    const { user, dialog, sent, save } = await openThenChange([
+      { ...OWNER_ROW, permissions: ["CONSENT"], version: 2 },
+    ]);
+    server.use(http.get("/api/offices/current/co-owners", () => mockErrors.server()));
+    await user.click(save());
+    const reload = await dialog.findByRole("button", { name: "지금 설정 불러오기" });
+    await waitFor(() => expect(save().getAttribute("aria-busy")).not.toBe("true"));
+    expect(save().hasAttribute("disabled")).toBe(true);
+    server.resetHandlers();
+    await user.click(reload);
+    expect(await dialog.findByText(/다른 곳에서 이 직원의 설정이 바뀌었습니다/)).not.toBeNull();
+    expect(sent).toHaveLength(1);
+  });
+
+  it("그 사이 해제된 직원에게는 권한을 다시 저장하지 않는다", async () => {
+    const { user, dialog, save } = await openThenChange([]);
+    server.use(
+      http.put("/api/offices/current/co-owners/:membershipId", () => mockErrors.versionConflict(2)),
+    );
+    await user.click(save());
+    expect(await dialog.findByText(/다른 곳에서 공동 대표를 해제해/)).not.toBeNull();
+    expect(save().hasAttribute("disabled")).toBe(true);
   });
 });
 

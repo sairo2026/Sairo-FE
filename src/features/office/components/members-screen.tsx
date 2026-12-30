@@ -23,6 +23,7 @@ import { formatSeoulDate } from "@/shared/lib/format";
 import { MEMBERSHIP_NOTICE_COPY } from "../model/legal-copy";
 import { SUBPROCESSING_COPY, SUBPROCESSING_PATH } from "@/features/subprocessing/model/copy";
 import { useOfficeAuthority } from "../hooks/use-co-owners";
+import { AuthorityCheckNotice } from "./authority-check";
 import { CoOwnersCard } from "./co-owners-card";
 import { createRosterItem, updateRosterItem } from "../api/office.api";
 import type { OfficeMembershipListWire } from "../api/office.api";
@@ -430,7 +431,7 @@ export function MembersScreen() {
   const { role, isReadOnly } = useOfficeAccess();
   const isOwner = role === "OWNER";
   // 대표가 구성원 관리를 맡긴 직원도 같은 관리 화면을 쓴다. 정원과 공동 대표 지정은 대표에게만 보인다.
-  const { canManageStaff, canConsent } = useOfficeAuthority();
+  const { canManageStaff, canConsent, check } = useOfficeAuthority();
   const [tab, setTab] = useState("members");
 
   return (
@@ -461,6 +462,7 @@ export function MembersScreen() {
           )
         }
       />
+      {check ? <AuthorityCheckNotice check={check} /> : null}
       {canManageStaff ? (
         <>
           <FormNotice>
