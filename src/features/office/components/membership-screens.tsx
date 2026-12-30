@@ -1,6 +1,7 @@
 "use client";
 
 import { MEMBERSHIP_NOTICE_COPY } from "../model/legal-copy";
+import { AccountNotifications } from "./account-notifications";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { OfficeSearchItem, OfficeSearchResponse } from "@/lib/api/contracts/office.schema";
@@ -634,6 +635,7 @@ export function MembershipStatusScreen() {
           )
         }
       </QueryGate>
+      <AccountNotifications />
     </FlowFrame>
   );
 }

@@ -18,6 +18,7 @@ import {
   verifyContactEmail,
 } from "../api/account.api";
 import { useCountdown } from "../hooks/use-countdown";
+import { describeEmailLinkFailure, useEmailLinkStatus } from "../hooks/use-email-link-status";
 import { describeAuthError } from "@/shared/lib/api-messages";
 import { purgeLegacySignupStorage } from "../model/signup-draft";
 import { AuthFrame, FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -55,6 +56,8 @@ export function ContactChangeScreen() {
   const [isPhoneBusy, setIsPhoneBusy] = useState(false);
   const [phoneDone, setPhoneDone] = useState(false);
   const resend = useCountdown();
+  const [statusTicket, setStatusTicket] = useState<string>();
+  const linkStatus = useEmailLinkStatus(statusTicket);
 
   if (meQuery.isPending) return <PageSkeleton label="내 정보를 불러오는 중입니다." />;
   if (meQuery.isError) {
@@ -81,6 +84,7 @@ export function ContactChangeScreen() {
     try {
       const result = await sendContactEmailVerification(newEmail.trim());
       setIsLinkSent(true);
+      setStatusTicket(result.statusTicket);
       resend.start(result.resendAfterSeconds);
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 429 && caught.retryAfterSeconds) {
@@ -140,6 +144,7 @@ export function ContactChangeScreen() {
                     onValueChange={(next) => {
                       setNewEmail(next);
                       setEmailError(undefined);
+                      setStatusTicket(undefined);
                     }}
                     inputMode="email"
                     autoComplete="email"
@@ -147,11 +152,13 @@ export function ContactChangeScreen() {
                     actionLabel={isLinkSent ? "재발송" : "인증 링크 받기"}
                     onAction={() => void sendLink()}
                     isActionDisabled={isEmailBusy || resend.remaining > 0}
-                    error={emailError}
+                    error={linkStatus.isVerified ? undefined : emailError}
                     statusText={
-                      isLinkSent
-                        ? "새 주소로 인증 링크를 보냈습니다. 링크를 열고 새 주소를 다시 입력해 주세요."
-                        : undefined
+                      linkStatus.notice
+                        ? linkStatus.notice
+                        : isLinkSent
+                          ? "새 주소로 인증 링크를 보냈습니다. 링크를 열고 새 주소를 다시 입력해 주세요."
+                          : undefined
                     }
                     hint="변경하려면 본인 확인을 한 번 더 합니다."
                   />
@@ -263,15 +270,17 @@ export function ContactEmailVerify({ token }: { token: string | null }) {
     verifyContactEmail(token)
       .then((result) => {
         setTicket(result.verifiedEmailTicket);
+        if (result.verifiedEmail) setEmail(result.verifiedEmail);
         setStatus("ready");
       })
-      .catch((caught: unknown) => {
-        setFailMessage(
-          describeAuthError(
-            caught,
-            "인증 링크를 확인하지 못했습니다. 설정에서 새 링크를 받아 주세요.",
-          ),
+      .catch(async (caught: unknown) => {
+        const failure = await describeEmailLinkFailure(
+          caught,
+          token,
+          "인증 링크를 확인하지 못했습니다. 설정에서 새 링크를 받아 주세요.",
         );
+        if (verified.current !== token) return;
+        setFailMessage(failure);
         setStatus("failed");
       });
   }, [token]);

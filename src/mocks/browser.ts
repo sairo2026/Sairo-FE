@@ -7,11 +7,18 @@ import { setMockPhoneVerificationRequired } from "./handlers/account";
 import { MOCK_ACTIVE_CONTEXT, setMockAuthContext } from "./handlers/auth";
 import { legalReviewHandlers } from "./handlers/legal-review";
 import { setMockOfficeState } from "./handlers/office";
+import {
+  buildMockAccountNotification,
+  buildMockInvitation,
+  setMockOfficeExtra,
+} from "./handlers/office-extra";
 import { setMockOperatorRepresentative } from "./handlers/ops-operators";
 import { setMockOperatorRoles, setMockTrustedDevices } from "./handlers/ops-session";
+import { setMockWorkFeatures } from "./handlers/work-features";
 import { buildMockProperty, getMockPropertyState, setMockPropertyState } from "./handlers/property";
 import { buildMockTask, setMockWorkState } from "./handlers/work";
 
+const OFFICE_EXTRA_STORAGE_KEY = "sairo-mock-office-extra";
 const ROLE_STORAGE_KEY = "sairo-mock-office-role";
 const OPS_ROLES_STORAGE_KEY = "sairo-mock-ops-roles";
 const TRUSTED_DEVICE_STORAGE_KEY = "sairo-mock-trusted-device";
@@ -83,6 +90,30 @@ function applyStoredRole(): void {
   }
 }
 
+/**
+ * 아직 켜지 않은 사무소 기능을 점검할 때 쓴다. 쉼표로 나눈 이름(notifications, contact, invitations, coowners)의
+ * 기능이 있는 서버처럼 응답한다. 보낸 초대 목록만 기본으로 있고 나머지는 없다.
+ */
+function applyStoredOfficeExtra(): void {
+  try {
+    const names = window.localStorage.getItem(OFFICE_EXTRA_STORAGE_KEY)?.split(",") ?? [];
+    if (names.includes("notifications")) {
+      setMockOfficeExtra({ notifications: [buildMockAccountNotification()] });
+    }
+    if (names.includes("contact")) setMockOfficeExtra({ businessContactPhone: null });
+    // 순회 점검이 뜻 없는 404를 만나지 않도록 보낸 초대 목록만 기본으로 켠다. 기능이 없는 서버는 no-invitations로 확인한다.
+    setMockOfficeExtra({
+      invitationsEnabled: !names.includes("no-invitations"),
+      invitations: names.includes("invitations") ? [buildMockInvitation()] : [],
+    });
+    if (names.includes("coowners")) {
+      setMockOfficeExtra({ coOwners: { enabled: true, myPermissions: ["STAFF"], items: [] } });
+    }
+  } catch {
+    return;
+  }
+}
+
 /** 운영 콘솔의 하위 역할 점검용. 쉼표로 나눈 역할 목록으로 운영자 역할을 줄인다. */
 function applyStoredOpsRoles(): void {
   try {
@@ -123,6 +154,21 @@ function applyStoredBulkProperties(): void {
       }),
     );
     setMockPropertyState({ properties: [...getMockPropertyState().properties, ...extra] });
+  } catch {
+    return;
+  }
+}
+
+/** 값이 없으면 기능 묶음이 배포된 서버처럼 답한다. none은 이전 서버(404), 그 밖은 켤 기능 이름을 쉼표로 이은 목록이다. */
+function applyStoredWorkFeatures(): void {
+  try {
+    const stored = window.localStorage.getItem("sairo-mock-work-features");
+    if (stored === null) return;
+    setMockWorkFeatures(
+      stored === "none"
+        ? null
+        : Object.fromEntries(stored.split(",").map((name) => [name.trim(), true])),
+    );
   } catch {
     return;
   }
@@ -177,9 +223,11 @@ function workSharingHandlersForCheck() {
 }
 
 applyStoredRole();
+applyStoredOfficeExtra();
 applyStoredOpsRoles();
 applyStoredTrustedDevice();
 applyStoredBulkProperties();
+applyStoredWorkFeatures();
 applyStoredPhoneVerification();
 
 export const worker = setupWorker(

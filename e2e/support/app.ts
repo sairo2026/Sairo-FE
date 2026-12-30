@@ -73,6 +73,21 @@ export async function useMockOfficeRole(page: Page, role: MockOfficeRole | null)
   );
 }
 
+export const MOCK_OFFICE_EXTRA_STORAGE_KEY = "sairo-mock-office-extra";
+
+/** 모의 서버가 아직 켜지 않은 사무소 기능을 제공하는 것처럼 응답하게 한다. 첫 화면이 열리기 전에 적용한다. */
+export async function useMockOfficeExtra(
+  page: Page,
+  features: ReadonlyArray<
+    "notifications" | "contact" | "invitations" | "no-invitations" | "coowners"
+  >,
+): Promise<void> {
+  await page.addInitScript(([key, value]) => window.localStorage.setItem(key, value), [
+    MOCK_OFFICE_EXTRA_STORAGE_KEY,
+    features.join(","),
+  ] as const);
+}
+
 /** 화면이 자료를 다 불러올 때까지 기다린다. 로딩 표시가 남아 있으면 시간 안에 포기한다. */
 export async function settle(page: Page): Promise<void> {
   await page.waitForLoadState("networkidle").catch(() => undefined);
@@ -82,4 +97,17 @@ export async function settle(page: Page): Promise<void> {
     })
     .catch(() => undefined);
   await page.waitForTimeout(300);
+}
+
+export const MOCK_WORK_FEATURES_STORAGE_KEY = "sairo-mock-work-features";
+
+/** 모의 서버가 고른 업무 기능만 제공하게 한다. null이면 기능 묶음이 없는 이전 서버처럼 404로 답한다. */
+export async function useMockWorkFeatures(
+  page: Page,
+  features: readonly string[] | null,
+): Promise<void> {
+  await page.addInitScript(([key, value]) => window.localStorage.setItem(key, value), [
+    MOCK_WORK_FEATURES_STORAGE_KEY,
+    features === null ? "none" : features.join(","),
+  ] as const);
 }

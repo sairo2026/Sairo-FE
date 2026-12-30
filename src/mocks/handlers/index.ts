@@ -5,11 +5,14 @@ import { authHandlers } from "./auth";
 import { customerHandlers } from "./customer";
 import { migrationHandlers } from "./migration";
 import { migrationSupportHandlers } from "./migration-support";
+import { quickRecordHandlers } from "./quick-records";
 import { legalNoticeHandlers } from "./legal-notices";
 import { officeHandlers } from "./office";
+import { officeExtraHandlers } from "./office-extra";
 import { addressHandlers } from "./address";
 import { propertyHandlers } from "./property";
 import { settingsHandlers } from "./settings";
+import { workFeatureHandlers } from "./work-features";
 import { subprocessingConsentHandlers } from "./subprocessing-consent";
 import { supportHandlers } from "./support";
 import { visitHandlers } from "./visit";
@@ -54,11 +57,14 @@ export const handlers = [
   ...authHandlers,
   ...accountHandlers,
   ...settingsHandlers,
+  ...officeExtraHandlers,
   ...officeHandlers,
+  ...quickRecordHandlers,
   ...legalNoticeHandlers,
   ...subprocessingConsentHandlers,
   ...migrationHandlers,
   ...migrationSupportHandlers,
+  ...workFeatureHandlers,
   ...supportHandlers,
   ...addressHandlers,
   ...propertyHandlers,

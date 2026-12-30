@@ -47,7 +47,6 @@ function Body({ detail, justReceived }: { detail: PrivacyRequestResponse; justRe
             items={[
               { label: COPY.receivedAt, value: formatSeoulDateTime(detail.receivedAt) },
               { label: COPY.legalDue, value: formatSeoulDateTime(detail.legalDueAt) },
-              { label: COPY.internalDue, value: formatSeoulDateTime(detail.internalDueAt) },
               {
                 label: COPY.completedAt,
                 value: detail.completedAt ? formatSeoulDateTime(detail.completedAt) : "-",

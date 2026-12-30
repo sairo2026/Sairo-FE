@@ -54,6 +54,8 @@ export const OfficeRegistrationCreateResponseSchema = z.object({
   updatedAt: z.string(),
   version: z.number(),
   warning: z.string().optional(),
+  /** 등록번호가 흔한 형식이 아닐 때만 온다. 신청은 그대로 접수된 상태다. */
+  licenseNumberNotice: z.string().optional(),
 });
 export type OfficeRegistrationCreateResponse = z.infer<
   typeof OfficeRegistrationCreateResponseSchema
@@ -134,6 +136,10 @@ export const OfficeDetailResponseSchema = z.object({
   businessRegistrationNumber: z.string().nullable(),
   representativeName: z.string(),
   representativePhone: z.string().nullable(),
+  /** 고객에게 보이는 번호를 따로 정하는 서버만 보낸다. 키가 없으면 이 기능이 없는 서버다. */
+  businessContactPhone: z.string().nullable().optional(),
+  customerContactPhone: z.string().nullable().optional(),
+  customerContactSource: z.string().optional(),
   address: z.string(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -169,6 +175,7 @@ export type OfficeLookupRequest = z.infer<typeof OfficeLookupRequestSchema>;
 
 export const OfficeLookupResponseSchema = z.object({
   existingOfficeId: z.number().nullable().optional(),
+  licenseNumberNotice: z.string().optional(),
 });
 export type OfficeLookupResponse = z.infer<typeof OfficeLookupResponseSchema>;
 
@@ -430,6 +437,8 @@ export const MembershipInvitationResponseSchema = z.object({
   updatedAt: z.string(),
   version: z.number(),
   expiresAt: z.string(),
+  /** 보낸 초대 목록이 있는 서버만 보낸다. 상대의 가입 여부와 관계없이 온다. */
+  invitationId: z.number().optional(),
 });
 export type MembershipInvitationResponse = z.infer<typeof MembershipInvitationResponseSchema>;
 

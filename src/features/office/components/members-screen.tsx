@@ -21,6 +21,10 @@ import { Tabs } from "@/shared/components/ui/tabs";
 import { TextField } from "@/shared/components/ui/text-field";
 import { formatSeoulDate } from "@/shared/lib/format";
 import { MEMBERSHIP_NOTICE_COPY } from "../model/legal-copy";
+import { SUBPROCESSING_COPY, SUBPROCESSING_PATH } from "@/features/subprocessing/model/copy";
+import { useOfficeAuthority } from "../hooks/use-co-owners";
+import { AuthorityCheckNotice } from "./authority-check";
+import { CoOwnersCard } from "./co-owners-card";
 import { createRosterItem, updateRosterItem } from "../api/office.api";
 import type { OfficeMembershipListWire } from "../api/office.api";
 import { officeKeys, useMemberships, useRoster } from "../hooks/office-queries";
@@ -424,8 +428,10 @@ function RosterTab() {
 }
 
 export function MembersScreen() {
-  const { role } = useOfficeAccess();
+  const { role, isReadOnly } = useOfficeAccess();
   const isOwner = role === "OWNER";
+  // 대표가 구성원 관리를 맡긴 직원도 같은 관리 화면을 쓴다. 정원과 공동 대표 지정은 대표에게만 보인다.
+  const { canManageStaff, canConsent, check } = useOfficeAuthority();
   const [tab, setTab] = useState("members");
 
   return (
@@ -433,7 +439,7 @@ export function MembersScreen() {
       <PageHeader
         title="구성원"
         description={
-          isOwner
+          canManageStaff
             ? "사무소에 속한 구성원과 고용명부를 관리합니다."
             : "사무소에 속한 구성원의 이름과 역할을 확인합니다."
         }
@@ -444,16 +450,26 @@ export function MembersScreen() {
               <SecondaryLink href="/members/owner-transfer">대표 이전</SecondaryLink>
             </div>
           ) : (
-            <SecondaryLink href="/members/owner-transfer">대표 이전 확인</SecondaryLink>
+            <div className="flex flex-wrap gap-2">
+              {canManageStaff ? (
+                <SecondaryLink href="/members/requests">참여 요청·초대</SecondaryLink>
+              ) : null}
+              {canConsent ? (
+                <SecondaryLink href={SUBPROCESSING_PATH}>{SUBPROCESSING_COPY.title}</SecondaryLink>
+              ) : null}
+              <SecondaryLink href="/members/owner-transfer">대표 이전 확인</SecondaryLink>
+            </div>
           )
         }
       />
-      {isOwner ? (
+      {check ? <AuthorityCheckNotice check={check} /> : null}
+      {canManageStaff ? (
         <>
           <FormNotice>
             {`${MEMBERSHIP_NOTICE_COPY.ownerResponsibility} ${MEMBERSHIP_NOTICE_COPY.withdrawnMember}`}
           </FormNotice>
-          <UserSeatCapacity />
+          {isOwner ? <UserSeatCapacity /> : null}
+          {isOwner ? <CoOwnersCard isReadOnly={isReadOnly} /> : null}
           <Tabs
             label="구성원 보기"
             activeKey={tab}
@@ -472,7 +488,7 @@ export function MembersScreen() {
       ) : (
         <MemberListTab isOwner={false} />
       )}
-      {isOwner ? null : (
+      {canManageStaff ? null : (
         <FormNotice>접근 상태 같은 자세한 정보는 대표만 볼 수 있습니다.</FormNotice>
       )}
     </div>
