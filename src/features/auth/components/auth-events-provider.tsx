@@ -159,7 +159,8 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
       const loginRoute = isOps ? AUTH_ROUTES.opsLogin : AUTH_ROUTES.login;
       const homeRoute = isOps ? AUTH_ROUTES.opsHome : WORK_HOME_PATH;
       const destination = change.type === "signed-out" ? loginRoute : homeRoute;
-      if (expiry) {
+      // 다른 탭의 로그아웃도 이동 완료 전에 기존 화면을 제거한다.
+      if (expiry || change.type === "signed-out") {
         updateSessionExpiry(
           destination === pathnameRef.current ? null : { scope: change.scope, destination },
         );
@@ -168,8 +169,7 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
       setHasStepUpNotice(false);
       setConsentRequired(null);
       queryClient.clear();
-      // 로그아웃은 로그인 화면으로 옮기며 화면이 바뀐다. 로그인은 보던 화면과 도착할 화면이 같을 수 있다.
-      if (change.type === "signed-in") setScreenVersion((version) => version + 1);
+      setScreenVersion((version) => version + 1);
       router.replace(destination);
     });
   }, [finishStepUp, queryClient, router, updateSessionExpiry]);
