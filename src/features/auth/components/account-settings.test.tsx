@@ -211,6 +211,20 @@ describe("로그인 방식 연결", () => {
     expect(assign).not.toHaveBeenCalled();
   });
 
+  it("본인 확인을 하는 동안 다른 탭에서 카카오를 연결했으면 이동하지 않고 알린다", async () => {
+    const assign = vi.fn();
+    vi.stubGlobal("location", { ...window.location, assign });
+    setStepUpHandler(async () => {
+      setMockMe(BOTH);
+      return true;
+    });
+    const user = userEvent.setup();
+    renderWithQuery(<LoginMethodsScreen />);
+    await user.click(await screen.findByRole("button", { name: "카카오 연결" }));
+    expect(await screen.findByText(/이미 카카오 로그인이 연결되어 있습니다/)).not.toBeNull();
+    expect(assign).not.toHaveBeenCalled();
+  });
+
   it("재인증을 취소하면 이동하지 않는다", async () => {
     const assign = vi.fn();
     vi.stubGlobal("location", { ...window.location, assign });

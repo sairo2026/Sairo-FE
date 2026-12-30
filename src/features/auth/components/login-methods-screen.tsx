@@ -160,18 +160,22 @@ export function LoginMethodsScreen() {
     sendMutation.mutate({ email: email.trim() });
   }
 
+  /** 이미 연결했으면 이동한 주소가 오류 응답을 그대로 보여 주므로, 떠나기 전에 지금 상태를 새로 읽는다. */
+  async function canLeaveForKakao(): Promise<boolean> {
+    const latest = await meQuery.refetch();
+    if (latest.isError) return false;
+    if (!latest.data?.loginMethods.includes("KAKAO")) return true;
+    setError(KAKAO_LINK_COPY.ownLinked);
+    return false;
+  }
+
   async function startKakaoLink() {
     setError(undefined);
     setIsKakaoBusy(true);
     try {
-      // 다른 탭에서 이미 연결했으면 이동한 주소가 오류 응답을 그대로 보여 주므로 먼저 확인한다.
-      const latest = await meQuery.refetch();
-      if (latest.isError) return;
-      if (latest.data?.loginMethods.includes("KAKAO")) {
-        setError(KAKAO_LINK_COPY.ownLinked);
-        return;
-      }
-      if (await ensureStepUp()) window.location.assign(KAKAO_LINK_START_PATH);
+      // 본인 확인을 하는 동안 다른 탭에서 연결할 수도 있어 앞뒤로 확인한다.
+      if (!(await canLeaveForKakao()) || !(await ensureStepUp())) return;
+      if (await canLeaveForKakao()) window.location.assign(KAKAO_LINK_START_PATH);
     } catch (caught) {
       setError(describeAuthError(caught, "카카오 연결을 시작하지 못했습니다. 다시 시도해 주세요."));
     } finally {

@@ -217,6 +217,18 @@ describe("카카오 계정 합치기", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("동의하는 사이 내 계정에 카카오가 연결됐으면 먼저 해제하라고 안내한다", async () => {
+    answerConsent(() =>
+      errorResponse(409, "KAKAO_ALREADY_LINKED", "이미 연결되었습니다.", {
+        reason: "OWN_KAKAO_LINKED",
+      }),
+    );
+    openKakao();
+    await agree();
+    expect(await screen.findByText(/지금 카카오를 먼저 해제해 주세요/)).not.toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("내 계정에 이미 카카오가 있으면 먼저 해제하라고 안내한다", async () => {
     server.use(
       http.post(KAKAO_PATH, () =>
