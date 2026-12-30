@@ -191,7 +191,10 @@ describe("내보내기 현황과 추가 기능", () => {
     renderOffice(<ExportsScreen />, { role: "OWNER" });
     await openFirstExport(user);
     await user.click(await screen.findByRole("button", { name: "같은 조건으로 다시 만들기" }));
-    expect(await screen.findByText(/본인 확인이 필요합니다/)).not.toBeNull();
+    // 정기 내보내기 설명에도 본인 확인이라는 말이 있어 거절 안내 문장으로 찾는다.
+    expect(
+      await screen.findByText("본인 확인이 필요합니다. 확인 후 이어서 진행해 주세요."),
+    ).not.toBeNull();
     expect(supportState.exports).toHaveLength(1);
   });
 
