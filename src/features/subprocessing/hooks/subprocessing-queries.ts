@@ -60,19 +60,28 @@ function useConsentChange<T>(mutationFn: (value: T) => Promise<SubprocessingChan
       const principal = readConfirmedSessionPrincipal("member");
       // 화면이 바뀌면 새 사무소의 조회를 취소하거나 이전 사무소 상태를 캐시에 쓰지 않는다.
       return () => {
+        if (!original || currentStatus() !== original || readTabPrincipalEpoch("member") !== epoch)
+          return "changed";
         const now = readConfirmedSessionPrincipal("member");
-        return (
-          original !== undefined &&
-          currentStatus() === original &&
-          readTabPrincipalEpoch("member") === epoch &&
-          (!principal || (now?.userId === principal.userId && now.officeId === principal.officeId))
-        );
+        if (principal && !now) return "checking";
+        if (principal && (principal.userId !== now?.userId || principal.officeId !== now?.officeId))
+          return "changed";
+        return "same";
       };
     },
-    onSuccess: async (change, _value, stillCurrent) => {
-      if (!stillCurrent?.()) return;
+    onSuccess: async (change, _value, check) => {
+      if (!check) return;
+      const refreshIfChecking = async () => {
+        // 같은 조회·세대에서 주체만 재확인 중이면 POST 본문을 쓰지 않고 현재 세션으로 두 상태를 다시 읽는다.
+        await queryClient.invalidateQueries({ queryKey: ["subprocessing-consent"] });
+      };
+      const before = check();
+      if (before === "changed") return;
+      if (before === "checking") return refreshIfChecking();
       await queryClient.cancelQueries({ queryKey: subprocessingKeys.status, exact: true });
-      if (!stillCurrent()) return;
+      const after = check();
+      if (after === "changed") return;
+      if (after === "checking") return refreshIfChecking();
       queryClient.setQueryData(subprocessingKeys.status, change.status);
       await queryClient.invalidateQueries({ queryKey: subprocessingKeys.events });
     },
