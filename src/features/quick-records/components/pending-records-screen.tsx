@@ -26,6 +26,7 @@ import {
   useCustomerDefaults,
   usePendingRecords,
 } from "../hooks/quick-record-queries";
+import { hasCustomerDefaults } from "../model/form";
 import { missingLabels, recordTarget } from "../model/labels";
 import { CustomerDefaultsForm } from "./customer-defaults-form";
 
@@ -91,7 +92,7 @@ export function PendingRecordsScreen() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="정리할 기록"
-        description="최근 90일 동안 빠른 저장으로 남긴 고객과 매물입니다. 부족한 내용을 채운 뒤 정리 끝을 눌러 주세요."
+        description="최근 90일 동안 빠른 저장으로 남긴 기록입니다. 기록이 많으면 일부만 보일 수 있습니다. 부족한 내용을 채운 뒤 정리 끝을 눌러 주세요."
         descriptionSize="caption"
       />
       <DefaultsCard isOwner={role === "OWNER"} isReadOnly={isReadOnly} />
@@ -100,7 +101,7 @@ export function PendingRecordsScreen() {
           내 기록
         </Chip>
         <Chip isSelected={!mine} onClick={() => choose(false)}>
-          전체
+          사무소 기록
         </Chip>
       </div>
       {notice ? (
@@ -131,10 +132,10 @@ export function PendingRecordsScreen() {
         {query.isPending ? <PageSkeleton label="정리할 기록을 불러오는 중입니다." /> : null}
         {records?.length === 0 && !query.isError ? (
           <EmptyState
-            title="정리할 기록이 없습니다"
+            title="보여 줄 기록이 없습니다"
             description={
               mine
-                ? "다른 구성원의 기록은 전체에서 볼 수 있습니다."
+                ? "다른 구성원의 기록은 사무소 기록에서 볼 수 있습니다."
                 : "화면 위쪽의 빠른 저장으로 남긴 기록이 여기에 모입니다."
             }
           />
@@ -230,7 +231,7 @@ function RecordCard({
             ))}
           </ul>
         ) : (
-          <p className="text-caption text-ink-2">필요한 항목이 모두 채워졌습니다.</p>
+          <p className="text-caption text-ink-2">부족한 항목이 없습니다.</p>
         )}
         {record.missing.includes("CATEGORY") && target ? (
           <p className="text-caption text-ink-2">
@@ -275,7 +276,7 @@ function DefaultsCard({ isOwner, isReadOnly }: { isOwner: boolean; isReadOnly: b
       <h2 id="quick-defaults-title" className="text-body font-semibold text-ink">
         고객 수집 안내 기본값
       </h2>
-      {defaults?.configured ? (
+      {hasCustomerDefaults(defaults) ? (
         <p className="break-words text-caption text-ink-2">
           수집 경로 {defaults.dataSource} · 수집 목적 {defaults.dataPurpose} · 처리 근거{" "}
           {PROCESSING_BASIS_LABEL[defaults.processingBasis ?? ""] ?? "확인 필요"} · 보유 기한{" "}
@@ -314,7 +315,7 @@ function DefaultsCard({ isOwner, isReadOnly }: { isOwner: boolean; isReadOnly: b
             setIsEditing(true);
           }}
         >
-          {defaults.configured ? "기본값 고치기" : "기본값 정하기"}
+          {hasCustomerDefaults(defaults) ? "기본값 고치기" : "기본값 정하기"}
         </Button>
       ) : null}
       <Modal

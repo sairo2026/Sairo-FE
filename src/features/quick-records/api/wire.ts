@@ -19,7 +19,7 @@ export type CustomerDefaultsRequest = {
 };
 
 export type QuickCustomerRequest = { name?: string; phone?: string; memo?: string };
-export type QuickPropertyRequest = { name: string; memo?: string };
+export type QuickPropertyRequest = { name: string; categoryId?: number; memo?: string };
 
 export const QuickCustomerSchema = z.object({
   customerId: z.number(),
@@ -27,6 +27,8 @@ export const QuickCustomerSchema = z.object({
   phone: z.string().nullish(),
   /** 같은 번호의 기존 고객. 서버가 합치지 않고 알려 주기만 한다. */
   samePhoneCustomers: z.array(z.object({ customerId: z.number(), name: z.string() })).default([]),
+  /** 알려 준 고객 말고 더 있는지. 값이 없는 서버에서는 더 있는지 알 수 없다. */
+  samePhoneHasMore: z.boolean().nullish(),
 });
 export type QuickCustomer = z.infer<typeof QuickCustomerSchema>;
 

@@ -1,6 +1,8 @@
 "use client";
 
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { listCategories } from "@/features/property/api/property.api";
+import { propertyKeys } from "@/features/property/hooks/property-queries";
 import { fetchCustomerDefaults, listPendingRecords } from "../api/quick-records.api";
 
 export const quickRecordKeys = {
@@ -18,6 +20,11 @@ export function useCustomerDefaults(enabled = true) {
     enabled,
     staleTime: 0,
   });
+}
+
+/** 매물 탭을 열었을 때만 받는 카테고리 목록. 매물 화면과 같은 캐시를 쓴다. */
+export function useQuickCategories(enabled: boolean) {
+  return useQuery({ queryKey: propertyKeys.categories, queryFn: listCategories, enabled });
 }
 
 /** 정리할 기록. 다른 화면에서 채운 항목이 바로 빠지도록 들어올 때마다 다시 받는다. */

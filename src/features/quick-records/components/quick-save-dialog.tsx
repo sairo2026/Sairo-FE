@@ -16,7 +16,7 @@ import { LAUNCH_NOTICE } from "@/shared/components/feedback/launch-availability"
 import { Button } from "@/shared/components/ui/button";
 import { OfficeFieldScope } from "@/shared/components/ui/field-label";
 import { Modal } from "@/shared/components/ui/modal";
-import { RadioGroup } from "@/shared/components/ui/select-field";
+import { RadioGroup, SelectField } from "@/shared/components/ui/select-field";
 import { TextAreaField } from "@/shared/components/ui/textarea-field";
 import { TextField } from "@/shared/components/ui/text-field";
 import { useUnsavedChangesGuard } from "@/shared/hooks/use-unsaved-changes-guard";
@@ -30,9 +30,14 @@ import { subscribeSessionChanges } from "@/shared/session/session-broadcast";
 import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
 import { createQuickCustomer, createQuickProperty } from "../api/quick-records.api";
 import type { CustomerDefaults, QuickCustomerRequest, QuickPropertyRequest } from "../api/wire";
-import { quickRecordKeys, useCustomerDefaults } from "../hooks/quick-record-queries";
+import {
+  quickRecordKeys,
+  useCustomerDefaults,
+  useQuickCategories,
+} from "../hooks/quick-record-queries";
 import {
   EMPTY_QUICK_FORM,
+  hasCustomerDefaults,
   toQuickCustomer,
   toQuickProperty,
   validateQuickForm,
@@ -51,7 +56,7 @@ const COLLECTION_FIELDS = ["dataSource", "processingBasis", "dataPurpose", "rete
 
 const SERVER_FIELD: Record<QuickTarget, Record<string, keyof QuickFormValues>> = {
   customer: { name: "customerName", phone: "customerPhone", memo: "customerMemo" },
-  property: { name: "propertyName", memo: "propertyMemo" },
+  property: { name: "propertyName", categoryId: "propertyCategoryId", memo: "propertyMemo" },
 };
 
 /** 서버가 수집 안내값이 없어 거절했는지. 화면을 연 뒤 상황이 달라졌거나 기본값을 확인하지 못했을 때 온다. */
@@ -78,10 +83,13 @@ function describeRejection(target: QuickTarget, error: unknown): string {
 export function QuickSaveDialog({
   isOpen,
   isOwner,
+  allowsUnclassified,
   onClose,
 }: {
   isOpen: boolean;
   isOwner: boolean;
+  /** 거짓이면 서버가 분류 없는 매물 저장을 아직 열지 않아 카테고리를 꼭 골라야 한다. */
+  allowsUnclassified: boolean;
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -97,9 +105,13 @@ export function QuickSaveDialog({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submission = useRef<AbortController | null>(null);
   const firstFieldId = useId();
+  const categories = useQuickCategories(isOpen && target === "property");
   const defaults = useCustomerDefaults(isOpen && target === "customer");
   const needsDefaults =
-    target === "customer" && defaults.data?.configured === false && unresolved === null;
+    target === "customer" &&
+    defaults.data !== undefined &&
+    !hasCustomerDefaults(defaults.data) &&
+    unresolved === null;
   useUnsavedChangesGuard(values, isOpen);
 
   function reset() {
@@ -217,7 +229,7 @@ export function QuickSaveDialog({
       void send(unresolved);
       return;
     }
-    const nextErrors = validateQuickForm(target, values);
+    const nextErrors = validateQuickForm(target, values, !allowsUnclassified);
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
     void send(
@@ -337,12 +349,39 @@ export function QuickSaveDialog({
                   id={firstFieldId}
                   label="매물명"
                   required
-                  hint="카테고리와 주소는 나중에 입력할 수 있습니다. 임시저장 상태로 저장합니다."
+                  hint="임시저장 상태로 저장합니다. 주소는 나중에 입력할 수 있습니다."
                   autoComplete="off"
                   value={values.propertyName}
                   onValueChange={(value) => setField("propertyName", value)}
                   error={errors.propertyName}
                 />
+                <SelectField
+                  label="카테고리"
+                  layout="block"
+                  required={!allowsUnclassified}
+                  value={values.propertyCategoryId}
+                  placeholder={allowsUnclassified ? undefined : "카테고리를 선택해 주세요."}
+                  options={[
+                    ...(allowsUnclassified ? [{ value: "", label: "나중에 고르기" }] : []),
+                    ...(categories.data?.items ?? [])
+                      .filter((item) => item.active)
+                      .map((item) => ({ value: String(item.categoryId), label: item.name })),
+                  ]}
+                  onValueChange={(value) => setField("propertyCategoryId", value)}
+                  error={errors.propertyCategoryId}
+                />
+                {categories.isError ? (
+                  <p role="status" className="text-caption text-ink-2">
+                    카테고리 목록을 불러오지 못했습니다.{" "}
+                    <button
+                      type="button"
+                      className="font-semibold text-primary underline clickable-link"
+                      onClick={() => void categories.refetch()}
+                    >
+                      다시 불러오기
+                    </button>
+                  </p>
+                ) : null}
                 <TextAreaField
                   label="업무 메모"
                   rows={2}
@@ -353,7 +392,7 @@ export function QuickSaveDialog({
               </>
             )}
           </fieldset>
-          {target === "customer" && defaults.data?.configured ? (
+          {target === "customer" && hasCustomerDefaults(defaults.data) ? (
             <DefaultsSummary defaults={defaults.data} />
           ) : null}
           {needsDefaults ? (
