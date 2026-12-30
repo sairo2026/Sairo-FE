@@ -154,7 +154,7 @@ export function unsubscribeMarketing(token: string) {
 }
 
 export function fetchMe() {
-  return apiFetch("/api/me", { schema: MeResponseSchema, skipAuthEvents: true });
+  return apiFetch("/api/me", { cache: "no-store", schema: MeResponseSchema, skipAuthEvents: true });
 }
 
 export function sendLoginMethodEmailVerification(email: string) {
