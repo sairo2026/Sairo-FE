@@ -2025,6 +2025,38 @@ describe("실행 멈추기와 이어하기", () => {
     expect(screen.queryByRole("button", { name: "실행 멈추기" })).toBeNull();
   });
 
+  it("멈춘 뒤 이어서 처리하면 저장한 줄은 그대로 두고 처리하지 않은 줄만 처리한다", async () => {
+    const batch = executing(true);
+    const user = userEvent.setup();
+    openBatch(310);
+    await user.click(await screen.findByRole("button", { name: "실행 멈추기" }));
+    const resume = await screen.findByRole("button", { name: "남은 줄 이어서 처리" });
+    const stopped = { total: 60, succeeded: 20, failed: 0, skippedDuplicate: 0, unprocessed: 40 };
+    expect(batch.detail.counts).toEqual(stopped);
+    await waitFor(() => expect(resume.hasAttribute("disabled")).toBe(false));
+    await user.click(resume);
+    // 이어서 실행하는 동안에도 저장한 줄은 줄지 않고, 처리하지 않은 40줄만 남아 있다.
+    expect(await screen.findByRole("progressbar", { name: "가져오기 진행률" })).not.toBeNull();
+    expect(batch.detail).toMatchObject({ status: "EXECUTING", counts: stopped });
+    expect(screen.getByText("성공").nextElementSibling?.textContent).toBe("20건");
+    // 여기서부터 모의 서버가 읽을 때마다 남은 줄을 처리한다.
+    const seen: number[] = [];
+    server.resetHandlers();
+    server.use(
+      http.get("/api/import-batches/310", () => {
+        seen.push(batch.detail.counts?.succeeded ?? 0);
+      }),
+    );
+    await waitFor(() => {
+      window.dispatchEvent(new Event("visibilitychange"));
+      expect(screen.queryByRole("progressbar")).toBeNull();
+      expect(screen.getByText("성공").nextElementSibling?.textContent).toBe("60건");
+    });
+    expect(Math.min(...seen)).toBe(20);
+    expect(batch.detail.counts).toEqual({ ...stopped, succeeded: 60, unprocessed: 0 });
+    expect(screen.queryByRole("button", { name: "남은 줄 이어서 처리" })).toBeNull();
+  });
+
   it("멈추기 경로가 없으면 버튼을 숨기고 실행이 이어진다고 알린다", async () => {
     executing(true);
     server.use(http.post("/api/import-batches/:batchId/stop", () => mockErrors.notFound()));

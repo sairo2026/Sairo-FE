@@ -246,7 +246,8 @@ function toSession(session: MockSession) {
   };
 }
 
-function toDetail(session: MockSession) {
+/** 묶음을 진행시키지 않고 지금 상태 그대로의 응답을 만든다. */
+export function mockSessionDetail(session: MockSession) {
   return {
     ...toSession(session),
     files: filesOf(session).map((batch) => ({
@@ -333,7 +334,7 @@ export const importSessionHandlers = [
     if (first instanceof Response) return first;
     const session = findSession(String(first)) ?? addMockSession({ name: name ?? null });
     remember(request, content, session.sessionId);
-    return answer(toDetail(session), 201);
+    return answer(mockSessionDetail(session), 201);
   }),
 
   http.get("/api/import-sessions/:sessionId", ({ params }) => {
@@ -342,7 +343,7 @@ export const importSessionHandlers = [
     const session = findSession(params.sessionId);
     if (!session) return mockErrors.notFound();
     advance(session);
-    return HttpResponse.json(toDetail(session));
+    return HttpResponse.json(mockSessionDetail(session));
   }),
 
   http.delete("/api/import-sessions/:sessionId/files/:batchId", ({ params }) => {
@@ -397,7 +398,7 @@ export const importSessionHandlers = [
     const content = ["execute", session.sessionId, await request.json()];
     const first = replay(request, content);
     if (first instanceof Response) return first;
-    if (first !== null) return HttpResponse.json(toDetail(session));
+    if (first !== null) return HttpResponse.json(mockSessionDetail(session));
     if (session.status === "RUNNING" || !filesOf(session).some(isReady)) return conflict();
     remember(request, content, session.sessionId);
     session.status = "RUNNING";
@@ -406,7 +407,7 @@ export const importSessionHandlers = [
     session.stoppedReason = null;
     session.stoppedBatchId = null;
     startNext(session);
-    return answer(toDetail(session));
+    return answer(mockSessionDetail(session));
   }),
 
   http.post("/api/import-sessions/:sessionId/retry-failed", ({ params, request }) => {
@@ -417,7 +418,7 @@ export const importSessionHandlers = [
     const content = ["retry-failed", session.sessionId];
     const first = replay(request, content);
     if (first instanceof Response) return first;
-    if (first !== null) return HttpResponse.json(toDetail(session));
+    if (first !== null) return HttpResponse.json(mockSessionDetail(session));
     const targets = filesOf(session).filter(isRetryable);
     if (session.status === "RUNNING" || targets.length === 0) return conflict();
     remember(request, content, session.sessionId);
@@ -437,7 +438,7 @@ export const importSessionHandlers = [
       batch.detail.failureReason = null;
       batch.detail.version += 1;
     }
-    return answer(toDetail(session));
+    return answer(mockSessionDetail(session));
   }),
 
   http.post("/api/import-sessions/:sessionId/stop", ({ params }) => {
@@ -449,7 +450,7 @@ export const importSessionHandlers = [
     session.status = "IDLE";
     session.stoppedReason = "STOPPED";
     session.updates += 1;
-    return HttpResponse.json(toDetail(session));
+    return HttpResponse.json(mockSessionDetail(session));
   }),
 
   http.post("/api/import-batches", async ({ request }) => {

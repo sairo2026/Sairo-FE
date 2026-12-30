@@ -11,6 +11,7 @@ import {
   addMockUpload,
   enableMockImportSessions,
   importSessionState,
+  mockSessionDetail,
   resetImportSessionState,
 } from "@/mocks/handlers/import-sessions";
 import { migrationState, resetMigrationState } from "@/mocks/handlers/migration";
@@ -18,6 +19,7 @@ import { server, startMockServer } from "@/mocks/server";
 import * as sessionBroadcast from "@/shared/session/session-broadcast";
 import { renderOffice } from "@/shared/testing/office-render";
 import { PART_RETRY_DELAYS_MS } from "../api/import-uploads.api";
+import { ImportBatchScreen } from "./import-batch-screen";
 import { ImportSessionScreen } from "./import-session-screen";
 
 vi.mock("next/navigation", () => ({
@@ -329,6 +331,246 @@ describe("여러 파일 묶음", () => {
   });
 });
 
+describe("확인받은 파일만 실행", () => {
+  const statusOf = (name: string) =>
+    migrationState.batches.find(({ detail }) => detail.fileName === name)?.detail.status;
+
+  /** 다른 화면에서 이 파일의 열 연결을 마친 상태로 바꾼다. */
+  function finishMapping(batch: ReturnType<typeof addMockSessionFile>) {
+    batch.mappingSaved = true;
+    batch.detail.status = "MAPPING";
+    batch.detail.version += 1;
+  }
+
+  it("확인 창을 연 뒤 준비된 파일이 있으면 실행하지 않고 바뀐 대상으로 다시 확인받는다", async () => {
+    const session = addMockSession();
+    addMockSessionFile(session, { fileName: "고객.csv" }, true);
+    const later = addMockSessionFile(session, { fileName: "나중.csv" });
+    const execute = vi.fn();
+    server.use(http.post("/api/import-sessions/:sessionId/execute", () => void execute()));
+    const user = userEvent.setup();
+    open();
+    await press(user, "차례대로 실행");
+    expect(within(screen.getByRole("dialog")).getByText(/파일 1개를 고객/)).not.toBeNull();
+    finishMapping(later);
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "실행" }));
+    expect(await screen.findByText(/확인하는 사이 실행할 파일이 바뀌어/)).not.toBeNull();
+    expect(execute).not.toHaveBeenCalled();
+    expect([statusOf("고객.csv"), statusOf("나중.csv")]).toEqual(["MAPPING", "MAPPING"]);
+    await press(user, "차례대로 실행");
+    expect(within(screen.getByRole("dialog")).getByText(/파일 2개를 고객/)).not.toBeNull();
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "실행" }));
+    expect(await screen.findByRole("button", { name: "다음 파일부터 멈추기" })).not.toBeNull();
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  it("묶음을 실행하는 동안에는 다른 파일의 열 연결을 마칠 수 없어 확인하지 않은 파일이 실행되지 않는다", async () => {
+    const session = addMockSession();
+    addMockSessionFile(session, { fileName: "고객.csv" }, true);
+    const later = addMockSessionFile(session, { fileName: "나중.csv" });
+    const user = userEvent.setup();
+    open();
+    await press(user, "차례대로 실행");
+    expect(
+      within(screen.getByRole("dialog")).getByText(/열 연결이 남은 파일 1개는 실행하지 않습니다/),
+    ).not.toBeNull();
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "실행" }));
+    expect(await screen.findByRole("button", { name: "다음 파일부터 멈추기" })).not.toBeNull();
+    cleanup();
+    // 묶음은 실행 중인 채로 둔다. 읽을 때마다 진행하는 모의 서버가 확인 도중 끝나지 않게 한다.
+    server.use(
+      http.get("/api/import-sessions/:sessionId", () =>
+        HttpResponse.json(mockSessionDetail(session)),
+      ),
+    );
+    renderOffice(<ImportBatchScreen batchId={later.detail.batchId} />, { role: "OWNER" });
+    const save = await screen.findByRole("button", { name: "매핑 확정하고 미리보기" });
+    const source = screen.getByLabelText(/원본 시스템 이름/);
+    // 잠겨 있지 않으면 실제로 저장해, 확인하지 않은 파일이 이어서 실행되는지 끝까지 본다.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    if (!source.hasAttribute("disabled")) {
+      await user.type(source, "샘플원장");
+      await user.click(save);
+      await screen.findByText(/매핑을 저장했습니다/);
+    }
+    cleanup();
+    server.resetHandlers();
+    open();
+    await waitFor(
+      () => {
+        window.dispatchEvent(new Event("visibilitychange"));
+        expect(statusOf("고객.csv")).toBe("COMPLETED");
+        expect(session.status).toBe("IDLE");
+      },
+      { timeout: 15_000 },
+    );
+    expect(statusOf("나중.csv")).toBe("UPLOADED");
+  });
+
+  it("열 연결 화면을 연 뒤 다른 곳에서 실행을 시작했으면 저장하기 직전에 알아채고 보내지 않는다", async () => {
+    const session = addMockSession();
+    addMockSessionFile(session, { fileName: "고객.csv" }, true);
+    const later = addMockSessionFile(session, { fileName: "나중.csv" });
+    const save = vi.fn();
+    server.use(
+      http.get("/api/import-sessions/:sessionId", () =>
+        HttpResponse.json(mockSessionDetail(session)),
+      ),
+      http.put("/api/import-batches/:batchId/mapping", () => void save()),
+    );
+    const user = userEvent.setup();
+    renderOffice(<ImportBatchScreen batchId={later.detail.batchId} />, { role: "OWNER" });
+    const source = await screen.findByLabelText(/원본 시스템 이름/);
+    await waitFor(() => expect(source.hasAttribute("disabled")).toBe(false));
+    await user.type(source, "샘플원장");
+    session.status = "RUNNING";
+    session.runMode = "EXECUTE";
+    await press(user, "매핑 확정하고 미리보기");
+    expect(await screen.findByText(/묶음 실행이 끝나거나 멈춘 뒤 저장해 주세요/)).not.toBeNull();
+    expect(save).not.toHaveBeenCalled();
+    expect(later.mappingSaved).toBe(false);
+  });
+
+  it("묶음이 실행 중인지 읽지 못하면 열 연결을 막고, 다시 확인되면 풀어 준다", async () => {
+    const session = addMockSession();
+    const file = addMockSessionFile(session, { fileName: "고객.csv" });
+    let broken = true;
+    server.use(
+      http.get("/api/import-sessions/:sessionId", () =>
+        broken ? mockErrors.forbidden() : undefined,
+      ),
+    );
+    const user = userEvent.setup();
+    renderOffice(<ImportBatchScreen batchId={file.detail.batchId} />, { role: "OWNER" });
+    expect(await screen.findByText(/묶음이 실행 중인지 확인하지 못해/)).not.toBeNull();
+    const source = await screen.findByLabelText(/원본 시스템 이름/);
+    expect(source.hasAttribute("disabled")).toBe(true);
+    broken = false;
+    await press(user, "묶음 상태 다시 확인");
+    await waitFor(() => expect(source.hasAttribute("disabled")).toBe(false));
+  });
+
+  it("멈춘 뒤 다시 실행할 때도 확인 창을 연 순간의 파일만 이어서 실행하고 끝난 파일은 그대로 둔다", async () => {
+    const session = addMockSession({ stoppedReason: "STOPPED" });
+    const counts = { total: 60, succeeded: 60, failed: 0, skippedDuplicate: 0, unprocessed: 0 };
+    const done = addMockSessionFile(session, { fileName: "끝남.csv", status: "COMPLETED", counts });
+    addMockSessionFile(session, { fileName: "남음.csv" }, true);
+    const later = addMockSessionFile(session, { fileName: "나중.csv" });
+    const user = userEvent.setup();
+    open();
+    await press(user, "차례대로 실행");
+    finishMapping(later);
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "실행" }));
+    expect(await screen.findByText(/확인하는 사이 실행할 파일이 바뀌어/)).not.toBeNull();
+    expect(session.status).toBe("IDLE");
+    expect(done.detail.counts).toEqual(counts);
+    expect(statusOf("남음.csv")).toBe("MAPPING");
+  });
+
+  it("다시 시도할 파일이 그사이 바뀌었으면 보내지 않고 다시 확인하게 한다", async () => {
+    const session = addMockSession();
+    const counts = { total: 9, succeeded: 8, failed: 1, skippedDuplicate: 0, unprocessed: 0 };
+    addMockSessionFile(session, { fileName: "고객.csv", status: "COMPLETED", counts });
+    const later = addMockSessionFile(session, { fileName: "나중.csv" }, true);
+    const retry = vi.fn();
+    server.use(http.post("/api/import-sessions/:sessionId/retry-failed", () => void retry()));
+    const user = userEvent.setup();
+    open();
+    expect(await screen.findByRole("button", { name: "실패한 줄 다시 시도" })).not.toBeNull();
+    later.detail.status = "COMPLETED";
+    later.detail.counts = counts;
+    later.detail.version += 1;
+    await press(user, "실패한 줄 다시 시도");
+    expect(await screen.findByText(/확인하는 사이 다시 시도할 파일이 바뀌어/)).not.toBeNull();
+    expect(retry).not.toHaveBeenCalled();
+  });
+});
+
+describe("접수 결과를 모르는 파일", () => {
+  const response = {
+    rateLimited: () => mockErrors.rateLimited(60),
+    forbidden: () => mockErrors.forbidden(),
+    notFound: () => mockErrors.notFound(),
+  };
+
+  /** 접수는 됐지만 응답이 끊기고, 다음 요청은 접수 여부를 말하지 않는 응답으로 거절되는 서버다. */
+  function loseThenReject(rejection: keyof typeof response) {
+    const keys: Array<string | null> = [];
+    importSessionState.lostResponses = 1;
+    server.use(
+      http.post("/api/import-batches", ({ request }) => {
+        keys.push(request.headers.get("Idempotency-Key"));
+        return keys.length === 2 ? response[rejection]() : undefined;
+      }),
+    );
+    return keys;
+  }
+
+  it.each(["rateLimited", "forbidden", "notFound"] as const)(
+    "앞선 접수 결과를 모르는 동안 %s 응답을 받아도 같은 번호로 확인해 두 번 넣지 않는다",
+    async (rejection) => {
+      const session = addMockSession();
+      const keys = loseThenReject(rejection);
+      const user = userEvent.setup();
+      open();
+      await pick(user, [new File(["성명"], "고객.csv")]);
+      await press(user, "올리기");
+      expect(await screen.findByText(/접수됐는지 확인하지 못했습니다/)).not.toBeNull();
+      await press(user, "고객.csv 다시 시도");
+      await waitFor(() => expect(keys).toHaveLength(2));
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      await press(user, "고객.csv 다시 시도");
+      await waitFor(() => expect(screen.queryByRole("list", { name: "올릴 파일" })).toBeNull());
+      expect(keys).toEqual([keys[0], keys[0], keys[0]]);
+      expect(session.batchIds).toHaveLength(1);
+    },
+  );
+
+  it("목록에서 뺐다가 같은 파일을 다시 골라도 같은 번호로 확인한다", async () => {
+    const session = addMockSession();
+    const keys = loseThenReject("rateLimited");
+    const file = new File(["성명"], "고객.csv", { lastModified: 1 });
+    const user = userEvent.setup();
+    open();
+    await pick(user, [file]);
+    await press(user, "올리기");
+    expect(await screen.findByText(/접수됐는지 확인하지 못했습니다/)).not.toBeNull();
+    await press(user, "고객.csv 다시 시도");
+    await waitFor(() => expect(keys).toHaveLength(2));
+    await press(user, "고객.csv 목록에서 빼기");
+    await pick(user, [new File(["성명"], "고객.csv", { lastModified: 1 })]);
+    await press(user, "올리기");
+    await waitFor(() => expect(screen.queryByRole("list", { name: "올릴 파일" })).toBeNull());
+    expect(keys).toEqual([keys[0], keys[0], keys[0]]);
+    expect(session.batchIds).toHaveLength(1);
+  });
+
+  it("서버가 파일 내용 때문에 거절하면 접수되지 않은 것이므로 다음에는 새 번호로 보낸다", async () => {
+    addMockSession();
+    const keys: Array<string | null> = [];
+    server.use(
+      http.post("/api/import-batches", ({ request }) => {
+        keys.push(request.headers.get("Idempotency-Key"));
+        if (keys.length === 1) return HttpResponse.error();
+        return keys.length === 2
+          ? errorResponse(400, "ENCRYPTED_FILE_REJECTED", "암호가 걸렸습니다.")
+          : undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    open();
+    await pick(user, [new File(["성명"], "고객.csv")]);
+    await press(user, "올리기");
+    expect(await screen.findByText(/접수됐는지 확인하지 못했습니다/)).not.toBeNull();
+    await press(user, "고객.csv 다시 시도");
+    expect(await screen.findByText(/암호가 걸린 파일은 올릴 수 없습니다/)).not.toBeNull();
+    await press(user, "고객.csv 다시 시도");
+    await waitFor(() => expect(keys).toHaveLength(3));
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+});
+
 describe("큰 파일", () => {
   const large = () => new File([new Uint8Array(4_000_001)], "큰고객.csv");
 
@@ -457,6 +699,29 @@ describe("큰 파일", () => {
     await press(user, "줄많음.csv 나누어 올리기");
     expect(await screen.findByRole("list", { name: "큰 파일 올리기 상태" })).not.toBeNull();
     expect(importSessionState.uploads[0]).toMatchObject({ fileName: "줄많음.csv", partCount: 1 });
+  });
+
+  it("이름과 크기가 같은 파일을 이미 넣었으면 막지 않고 알린 뒤 사용자가 고른 대로 한다", async () => {
+    addMockSession();
+    addMockUpload({
+      sessionId: 7,
+      fileName: "큰고객.csv",
+      size: 4_000_001,
+      status: "COMPLETED",
+      expiresAt: null,
+    });
+    // 이름과 크기는 같지만 내용을 고친 파일이다.
+    const revised = new File([new Uint8Array(4_000_001).fill(49)], "큰고객.csv");
+    const user = userEvent.setup();
+    open();
+    await pick(user, [revised]);
+    await press(user, "올리기");
+    expect(await screen.findByText(/같은 파일일 수 있습니다/)).not.toBeNull();
+    expect(importSessionState.uploads).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "큰고객.csv 목록에서 빼기" })).not.toBeNull();
+    await press(user, "큰고객.csv 그대로 올리기");
+    expect(await screen.findByText("파일 내용을 읽고 있습니다.")).not.toBeNull();
+    expect(importSessionState.uploads).toHaveLength(2);
   });
 
   it("이전에 올리다 만 파일은 다시 선택하라고 알리고 취소할 수 있다", async () => {

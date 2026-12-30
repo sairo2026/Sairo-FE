@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "@/shared/api/api-error";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
-import { fetchImportSession, listImportSessions } from "../api/import-sessions.api";
+import { fetchImportSession, listImportSessions, runsReadyFiles } from "../api/import-sessions.api";
 import type { ImportSession } from "../api/import-sessions.api";
 import { fetchImportUpload } from "../api/import-uploads.api";
 import type { ImportUpload } from "../api/import-uploads.api";
@@ -70,13 +70,14 @@ export function useStoreImportSession(sessionId: number) {
   };
 }
 
-export function useImportSession(sessionId: number) {
+export function useImportSession(sessionId: number, enabled = true) {
   const { context } = useOfficeAccess();
   const scope = useScope();
   return useQuery({
     queryKey: [...importSessionKeys.all, "detail", ...scope, sessionId],
     queryFn: async ({ signal }) =>
       ownImportSession(await fetchImportSession(sessionId, signal), sessionId, context.officeId),
+    enabled,
     gcTime: 0,
     refetchOnMount: "always",
     refetchOnWindowFocus: "always",
@@ -86,6 +87,27 @@ export function useImportSession(sessionId: number) {
         ? POLL_INTERVAL_MS
         : false,
   });
+}
+
+/**
+ * 이 파일이 든 묶음 때문에 지금 열 연결을 바꿀 수 없는지. 실행 중인 묶음은 새로 준비된 파일도 이어서 실행하므로
+ * 실행이 끝날 때까지 막고, 상태를 모를 때도 막는다. 묶음을 받지 않는 서버(404)이면 막지 않는다.
+ */
+export function useSessionMappingLock(sessionId: number | null | undefined, enabled: boolean) {
+  const active = enabled && typeof sessionId === "number";
+  const query = useImportSession(sessionId ?? 0, active);
+  const missing = query.error instanceof ApiError && query.error.status === 404;
+  const reason =
+    !active || missing
+      ? null
+      : query.isError
+        ? "unknown"
+        : query.data === undefined
+          ? "checking"
+          : runsReadyFiles(query.data)
+            ? "running"
+            : null;
+  return { reason, isFetching: query.isFetching, refetch: query.refetch } as const;
 }
 
 /** 큰 파일 하나의 올리기·나누기 상태. 나누는 동안에만 주기적으로 읽는다. */

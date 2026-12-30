@@ -16,7 +16,9 @@ import { PageHeader } from "@/shared/components/ui/page-header";
 import { SelectField } from "@/shared/components/ui/select-field";
 import { DataMigrationUploadNotice } from "@/shared/legal/data-rights-notices";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { assertSessionAcceptsMapping } from "../api/import-sessions.api";
 import { selectImportSheet } from "../api/migration.api";
+import { useSessionMappingLock } from "../hooks/import-session-queries";
 import { useFocusRescue } from "../hooks/use-focus-rescue";
 import type { ImportBatchDetail } from "../api/wire";
 import {
@@ -99,7 +101,9 @@ function Body({ batch, sessionId }: { batch: ImportBatchDetail; sessionId?: numb
   const isLocked = isReadOnly || isManaged;
   // 서버가 묶음 번호를 알려 주면 그 값을, 아니면 묶음에서 열 때 받은 번호를 쓴다.
   const parentSession = batch.sessionId === undefined ? sessionId : batch.sessionId;
-  const isInputLocked = isLocked || !intake.allowed;
+  const isEditable = EDITABLE_BATCH_STATUSES.includes(batch.status);
+  const sessionLock = useSessionMappingLock(parentSession, isEditable);
+  const isInputLocked = isLocked || !intake.allowed || sessionLock.reason !== null;
   const isFinished = batch.status === "COMPLETED" || batch.status === "FAILED";
   const outcome = useImportPreservationOutcome(batch.batchId, isFinished);
   // 보존 조회 상태를 한 값으로 통일한다. 조회가 끝나 있고 다시 읽는 중도 아닐 때만 그 결과를 믿는다.
@@ -145,7 +149,6 @@ function Body({ batch, sessionId }: { batch: ImportBatchDetail; sessionId?: numb
                 tone: "green" as const,
               }
             : BATCH_STATUS[batch.status];
-  const isEditable = EDITABLE_BATCH_STATUSES.includes(batch.status);
   const hasMapping = batch.status === "MAPPING" || batch.status === "PREVIEW";
 
   // 실행이 끝나면 이력의 건수도 한 번 더 읽어 두 화면을 맞춘다. 실행 중에도 건수를 알려 주는 서버에서만 필요하다.
@@ -247,6 +250,21 @@ function Body({ batch, sessionId }: { batch: ImportBatchDetail; sessionId?: numb
           있습니다.
         </FormNotice>
       ) : null}
+      {sessionLock.reason === "running" ? (
+        <FormNotice>{IMPORT_COPY.mappingLockedByRun}</FormNotice>
+      ) : sessionLock.reason === "unknown" ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <FormAlert>{IMPORT_COPY.mappingLockUnknown}</FormAlert>
+          <Button
+            size="sm"
+            variant="outlined"
+            isLoading={sessionLock.isFetching}
+            onClick={() => void sessionLock.refetch()}
+          >
+            묶음 상태 다시 확인
+          </Button>
+        </div>
+      ) : null}
       {isEditable ? (
         <Card title="가져올 시트">
           <SheetSelector batch={batch} isLocked={isInputLocked} />
@@ -258,7 +276,12 @@ function Body({ batch, sessionId }: { batch: ImportBatchDetail; sessionId?: numb
         </Card>
       ) : null}
       {isEditable ? (
-        <MappingPanel batchId={batch.batchId} version={batch.version} isLocked={isInputLocked} />
+        <MappingPanel
+          batchId={batch.batchId}
+          version={batch.version}
+          isLocked={isInputLocked}
+          beforeSave={parentSession ? () => assertSessionAcceptsMapping(parentSession) : undefined}
+        />
       ) : null}
       {hasMapping ? (
         <PreviewPanel

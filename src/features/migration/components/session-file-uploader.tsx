@@ -33,6 +33,7 @@ import {
   describeSessionUploadError,
   megabytes,
   sessionFileProblem,
+  settlesEarlierReceipt,
   splitHelps,
 } from "../model/import-session-copy";
 
@@ -40,7 +41,8 @@ type QueueItem = {
   id: string;
   file: File;
   target: string;
-  state: "waiting" | "sending" | "failed" | "interrupted";
+  /** asking은 이미 넣은 파일과 같아 보여 올릴지 사용자가 고르기를 기다리는 상태다. */
+  state: "waiting" | "sending" | "failed" | "interrupted" | "asking";
   phase?: "checking" | "sending";
   percent?: number;
   message?: string;
@@ -49,19 +51,44 @@ type QueueItem = {
   /** 줄 수가 한도를 넘어 나누어 올려야 하는 작은 파일. */
   canSplit?: boolean;
   split?: boolean;
+  /** 같은 파일일 수 있다는 안내를 보고도 올리겠다고 골랐는지. */
+  acceptsSame?: boolean;
   /** 접수 결과를 모를 때 같은 접수로 다시 확인하기 위한 번호와 유효 시각. */
-  receipt?: { key: string; expiresAt: number };
+  receipt?: Receipt;
   uploadId?: number;
   sha256?: string;
 };
+
+type Receipt = {
+  key: string;
+  expiresAt: number;
+  /** 이 번호로 보낸 요청의 결과를 아직 모르는지. 서버가 결론을 내기 전에는 번호를 바꾸지 않는다. */
+  unresolved?: boolean;
+};
+
+/** 목록에서 뺐지만 접수 결과를 모르는 파일. 같은 파일을 다시 고르면 같은 번호로 보낸다. */
+type HeldReceipt = { file: File; target: string; receipt: Receipt };
+
+function isSameFile(left: File, right: File): boolean {
+  return (
+    left.name === right.name && left.size === right.size && left.lastModified === right.lastModified
+  );
+}
 
 /** 조각으로 나누어 올리는 파일인지. */
 function isLarge({ file, split }: QueueItem): boolean {
   return split === true || file.size > IMPORT_MAX_FILE_BYTES;
 }
 
-function isExpired({ receipt }: QueueItem): boolean {
-  return receipt !== undefined && new Date().getTime() >= receipt.expiresAt;
+function isExpired(receipt: Receipt): boolean {
+  return new Date().getTime() >= receipt.expiresAt;
+}
+
+function newReceipt(): Receipt {
+  return {
+    key: crypto.randomUUID(),
+    expiresAt: new Date().getTime() + IMPORT_UPLOAD_RECEIPT_WINDOW_MS,
+  };
 }
 
 function isUncertain(error: unknown): boolean {
@@ -82,6 +109,7 @@ function stopsQueue(error: unknown): boolean {
 
 function stateText(item: QueueItem): string {
   if (item.state === "waiting") return "올리기 대기";
+  if (item.state === "asking") return "올릴지 확인 필요";
   if (item.state === "failed") return "올리지 못함";
   if (item.state === "interrupted") return item.uploadId ? "올리다 멈춤" : "접수 결과 확인 필요";
   const percent = item.percent === undefined ? "" : ` ${item.percent}%`;
@@ -124,6 +152,7 @@ export function SessionFileUploader({
   const { beginUpload, endUpload, cancelUpload } = uploadSession;
   const running = signal !== null;
   const activeSignal = useRef<AbortSignal | null>(null);
+  const heldReceipts = useRef<HeldReceipt[]>([]);
 
   // 묶음을 볼 수 없게 되어 이 양식만 사라질 때도 보내던 요청을 끊는다.
   useLayoutEffect(() => {
@@ -153,12 +182,7 @@ export function SessionFileUploader({
     const next = [...items];
     for (const file of files) {
       const reason = sessionFileProblem(file, limits);
-      const duplicated = next.some(
-        ({ file: known }) =>
-          known.name === file.name &&
-          known.size === file.size &&
-          known.lastModified === file.lastModified,
-      );
+      const duplicated = next.some(({ file: known }) => isSameFile(known, file));
       if (reason) problems.push(`${file.name} · ${reason}`);
       else if (duplicated) problems.push(`${file.name} · 이미 선택한 파일입니다.`);
       else next.push({ id: crypto.randomUUID(), file, target, state: "waiting" });
@@ -167,22 +191,26 @@ export function SessionFileUploader({
     setProblem(problems.length > 0 ? problems.join("\n") : undefined);
   }
 
+  /** 앞서 뺀 같은 파일의 접수 번호를 꺼낸다. 시간이 지난 번호는 서버가 기억하지 않으므로 버린다. */
+  function takeHeldReceipt({ file, target: type }: QueueItem): Receipt | undefined {
+    const valid = heldReceipts.current.filter(({ receipt }) => !isExpired(receipt));
+    const found = valid.find((held) => held.target === type && isSameFile(held.file, file));
+    heldReceipts.current = valid.filter((held) => held !== found);
+    return found?.receipt;
+  }
+
   /**
    * 파일 하나를 올린다. 이어 올리는 데 필요한 값은 단계가 끝날 때마다 줄에 남겨 둔다.
    * 서버가 그사이 올리기를 취소했거나 실패로 끝냈으면 false다. 이유는 큰 파일 상태 목록이 보여 준다.
    */
-  async function send(item: QueueItem, current: AbortSignal): Promise<boolean> {
+  async function send(
+    item: QueueItem,
+    receipt: Receipt,
+    current: AbortSignal,
+    onStarted: () => void,
+  ): Promise<boolean> {
     const { file, id } = item;
     const asStaff = role === "AGENT";
-    // 응답을 못 받은 파일은 같은 번호로 다시 보내 서버가 처음 접수를 돌려주게 한다.
-    const receipt =
-      item.receipt && !isExpired(item)
-        ? item.receipt
-        : {
-            key: crypto.randomUUID(),
-            expiresAt: new Date().getTime() + IMPORT_UPLOAD_RECEIPT_WINDOW_MS,
-          };
-    patch(id, { receipt });
     if (isLarge(item)) {
       if (!limits) throw new ImportUploadAccessError("unavailable");
       const upload = await sendLargeFile({
@@ -197,6 +225,7 @@ export function SessionFileUploader({
         sha256: item.sha256,
         onHashed: (sha256) => patch(id, { sha256 }),
         onUpload: ({ uploadId }) => {
+          onStarted();
           patch(id, { uploadId });
           onUploadStarted(uploadId);
         },
@@ -243,8 +272,9 @@ export function SessionFileUploader({
     setNotice(undefined);
     let sent = 0;
     for (const item of targets) {
+      const known = item.receipt ?? takeHeldReceipt(item);
       // 큰 파일은 서버가 내용으로도 올리던 파일을 찾으므로 시간이 지났으면 새 번호로 보낸다.
-      if (!isLarge(item) && isExpired(item)) {
+      if (!isLarge(item) && known && isExpired(known)) {
         patch(item.id, {
           state: "failed",
           message:
@@ -252,8 +282,11 @@ export function SessionFileUploader({
         });
         continue;
       }
+      // 서버는 끝난 파일의 내용 지문을 주지 않아 이름과 크기만으로는 수정본인지 알 수 없다. 막지 않고 고르게 한다.
       if (
+        !item.acceptsSame &&
         item.uploadId === undefined &&
+        !known?.unresolved &&
         uploads.some(
           (upload) =>
             upload.status === "COMPLETED" &&
@@ -263,12 +296,18 @@ export function SessionFileUploader({
         )
       ) {
         patch(item.id, {
-          state: "failed",
-          message: "이 묶음에 이미 나누어 넣은 파일입니다. 아래 파일 목록을 확인해 주세요.",
+          state: "asking",
+          message:
+            "이름과 크기가 같은 파일을 이 묶음에 이미 넣었습니다. 같은 파일일 수 있습니다. 내용을 고친 파일이면 그대로 올리고, 같은 파일이면 빼 주세요.",
         });
         continue;
       }
+      // 응답을 못 받은 파일은 같은 번호로 다시 보내 서버가 처음 접수를 돌려주게 한다.
+      const receipt = known && !isExpired(known) ? known : newReceipt();
+      // 큰 파일의 올리기 번호를 받았는지. 받았으면 접수 결과를 아는 것이다.
+      let started = item.uploadId !== undefined;
       patch(item.id, {
+        receipt,
         state: "sending",
         phase: undefined,
         percent: undefined,
@@ -276,14 +315,19 @@ export function SessionFileUploader({
         otherSessionId: undefined,
         canSplit: undefined,
         split: item.split,
+        acceptsSame: item.acceptsSame,
       });
       try {
-        if (await send(item, current)) sent += 1;
+        const added = await send(item, receipt, current, () => {
+          started = true;
+        });
+        if (added) sent += 1;
         setItems((list) => list.filter(({ id }) => id !== item.id));
         refresh();
       } catch (error) {
         if (current.aborted) {
           patch(item.id, {
+            receipt: { ...receipt, unresolved: true },
             state: "interrupted",
             message: "올리기를 멈췄습니다. 다시 누르면 이어서 진행합니다.",
           });
@@ -291,25 +335,31 @@ export function SessionFileUploader({
         }
         const large = isLarge(item);
         const uncertain = isUncertain(error);
+        // 앞선 요청이 접수됐는지 모르는 채 다른 이유로 거절되면, 접수를 확인할 때까지 같은 번호를 지킨다.
+        const unresolved =
+          uncertain || (receipt.unresolved === true && !started && !settlesEarlierReceipt(error));
+        const reason = uncertain
+          ? large
+            ? "올리기가 도중에 멈췄습니다. 서버가 받은 부분은 남아 있으니 이어서 올려 주세요."
+            : "접수됐는지 확인하지 못했습니다. 다시 확인하면 같은 접수로 처리해 두 번 올리지 않습니다."
+          : describeSessionUploadError(error, {
+              large,
+              sessionFull: fileCount + sent >= SESSION_MAX_FILES,
+            });
         patch(item.id, {
-          state: uncertain ? "interrupted" : "failed",
+          state: unresolved ? "interrupted" : "failed",
           canSplit:
             !large &&
             splitHelps(error) &&
             fileCount + sent < SESSION_MAX_FILES &&
             canSplit(item.file, limits),
           otherSessionId: error instanceof OtherSessionUploadError ? error.sessionId : undefined,
-          // 서버가 분명히 거절한 접수와 사라진 올리기는 같은 번호로 다시 보내지 않는다.
-          ...(uncertain ? {} : { receipt: undefined }),
+          receipt: unresolved ? { ...receipt, unresolved: true } : undefined,
           ...(error instanceof ApiError && error.status === 404 ? { uploadId: undefined } : {}),
-          message: uncertain
-            ? large
-              ? "올리기가 도중에 멈췄습니다. 서버가 받은 부분은 남아 있으니 이어서 올려 주세요."
-              : "접수됐는지 확인하지 못했습니다. 다시 확인하면 같은 접수로 처리해 두 번 올리지 않습니다."
-            : describeSessionUploadError(error, {
-                large,
-                sessionFull: fileCount + sent >= SESSION_MAX_FILES,
-              }),
+          message:
+            unresolved && !uncertain
+              ? `${reason} 앞서 보낸 요청이 접수됐는지는 아직 확인하지 못했습니다. 다시 시도하면 같은 접수로 확인해 두 번 올리지 않습니다.`
+              : reason,
         });
         refresh();
         if (stopsQueue(error)) break;
@@ -336,6 +386,8 @@ export function SessionFileUploader({
         }
       }
       refresh();
+    } else if (item.receipt?.unresolved) {
+      heldReceipts.current.push({ file: item.file, target: item.target, receipt: item.receipt });
     }
     setItems((current) => current.filter(({ id }) => id !== item.id));
   }
@@ -414,7 +466,10 @@ export function SessionFileUploader({
                     />
                   ) : null}
                   {item.message ? (
-                    <p role="alert" className="text-danger">
+                    <p
+                      role="alert"
+                      className={item.state === "asking" ? "text-ink" : "text-danger"}
+                    >
                       {item.message}
                     </p>
                   ) : null}
@@ -430,8 +485,27 @@ export function SessionFileUploader({
                   placeholder="자료 종류 선택"
                   options={options}
                   disabled={locked || item.uploadId !== undefined || item.receipt !== undefined}
-                  onValueChange={(value) => patch(item.id, { target: value })}
+                  onValueChange={(value) =>
+                    patch(
+                      item.id,
+                      item.state === "asking"
+                        ? { target: value, state: "waiting", message: undefined }
+                        : { target: value },
+                    )
+                  }
                 />
+                {item.state === "asking" ? (
+                  <Button
+                    size="sm"
+                    variant="outlined"
+                    disabled={locked}
+                    guardDoubleClick
+                    aria-label={`${item.file.name} 그대로 올리기`}
+                    onClick={() => void run([{ ...item, acceptsSame: true }])}
+                  >
+                    그대로 올리기
+                  </Button>
+                ) : null}
                 {item.state === "failed" || item.state === "interrupted" ? (
                   <Button
                     size="sm"

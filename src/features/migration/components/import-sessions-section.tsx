@@ -9,7 +9,7 @@ import { TextLink } from "@/shared/components/feedback/page-parts";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { TextField } from "@/shared/components/ui/text-field";
-import { formatSeoulDateTime } from "@/shared/lib/format";
+import { formatCount, formatSeoulDateTime } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { createImportSession } from "../api/import-sessions.api";
 import type { ImportSessionListItem } from "../api/import-sessions.api";
@@ -18,12 +18,19 @@ import { importSessionKeys, useImportSessions } from "../hooks/import-session-qu
 import { SESSION_NAME_MAX, megabytes, sessionTitle } from "../model/import-session-copy";
 import { describeMigrationError, isOutcomeUncertain } from "../model/messages";
 
+/** 끝난 파일에 실패한 줄이 있는지. 모두 취소한 묶음의 옛 건수는 세지 않는다. */
+function hasFailedRows({ summary }: Pick<ImportSessionListItem, "summary">): boolean {
+  return summary.failedRows > 0 && summary.completed + summary.failed > 0;
+}
+
 function remainingWork({ summary }: ImportSessionListItem): string {
   const parts = [
     summary.waitingMapping > 0 && `열 연결 필요 ${summary.waitingMapping}개`,
     summary.ready > 0 && `실행 대기 ${summary.ready}개`,
     summary.executing > 0 && `실행 중 ${summary.executing}개`,
     summary.failed > 0 && `확인 필요 ${summary.failed}개`,
+    // 실행을 마친 파일에도 실패한 줄이 남을 수 있다.
+    hasFailedRows({ summary }) && `실패한 줄 ${formatCount(summary.failedRows)}건`,
   ].filter(Boolean);
   if (parts.length > 0) return parts.join(" · ");
   return summary.files === 0 ? "아직 파일이 없습니다." : "남은 파일이 없습니다.";
@@ -59,8 +66,7 @@ export function ImportSessionsSection({
     },
     onError: async (caught) => {
       const uncertain = isOutcomeUncertain(caught);
-      // 만들어졌는지 모를 때만 같은 키를 남겨, 다시 눌러도 처음 만든 묶음을 열게 한다.
-      if (!uncertain) keys.discard();
+      // 앞선 요청이 만들어졌는지 모르는 채 다른 이유로 거절될 수 있으므로, 만들어질 때까지 같은 이름에는 같은 키를 쓴다.
       setError(
         uncertain
           ? "묶음이 만들어졌는지 확인하지 못했습니다. 아래 목록에 있으면 그 묶음을 열고, 없으면 같은 이름으로 다시 눌러 주세요."
@@ -131,6 +137,12 @@ export function ImportSessionsSection({
                 <p className="text-caption text-ink-2">
                   파일 {item.summary.files}개 · {remainingWork(item)}
                 </p>
+                {hasFailedRows(item) ? (
+                  <TextLink href={`/import/sessions/${item.sessionId}`}>
+                    <span className="sr-only">{sessionTitle(item.name)}의 </span>
+                    실패한 줄 확인
+                  </TextLink>
+                ) : null}
               </div>
               {item.status === "RUNNING" ? (
                 <Badge tone="amber" statusGroup="progress">
