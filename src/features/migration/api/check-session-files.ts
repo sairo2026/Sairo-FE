@@ -5,6 +5,7 @@ import {
 import { initialState, validateMapping, EXCLUDE } from "../model/mapping-model";
 import { IMPORT_COPY } from "../model/messages";
 import { previewNewCount } from "../model/preview-counts";
+import { selectedSheetWarning } from "../model/sheet-warning";
 import { mappingWarning } from "../model/standard-mapping";
 import { fetchImportBatch, fetchImportPreview, fetchMappingSuggestion } from "./migration.api";
 import type { ImportSessionFile } from "./import-sessions.api";
@@ -85,6 +86,8 @@ export async function checkSessionFiles(
           "확인 도중 파일이 바뀌었습니다. 목록을 새로 확인하세요.",
           fileName,
         );
+      const sheetWarning = selectedSheetWarning(detail);
+      if (sheetWarning) throw fail(sheetWarning);
       const { summary } = preview;
       const newRows = previewNewCount(summary);
       if (!preview.rows.length || newRows <= 0 || newRows > summary.rowCount)

@@ -18,6 +18,7 @@ import { DataMigrationUploadNotice } from "@/shared/legal/data-rights-notices";
 import { canUseImport, isImportStaff } from "@/shared/session/import-access";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { assertSessionAcceptsMapping } from "../api/import-sessions.api";
+import { selectedSheetWarning } from "../model/sheet-warning";
 import { selectImportSheet } from "../api/migration.api";
 import { useSessionMappingLock } from "../hooks/import-session-queries";
 import { useFocusRescue } from "../hooks/use-focus-rescue";
@@ -153,20 +154,7 @@ function Body({ batch, sessionId }: { batch: ImportBatchDetail; sessionId?: numb
             : BATCH_STATUS[batch.status];
   // 저장된 미리보기부터 도착해도 열 연결을 읽기 전에는 실행할 수 없다.
   const [draftBlocked, setDraftBlocked] = useState(true);
-  const expectedSheet =
-    batch.targetType === "CUSTOMER" ? "고객" : batch.targetType === "PROPERTY" ? "매물" : null;
-  const selected = batch.sheets?.find((sheet) => sheet.name === batch.selectedSheetName);
-  const wrongSheet =
-    expectedSheet &&
-    selected &&
-    selected.name !== expectedSheet &&
-    (selected.name === "고객" || selected.name === "매물") &&
-    batch.sheets?.some((sheet) => sheet.name === expectedSheet);
-  const sheetWarning = wrongSheet
-    ? `현재 ${selected.name} 시트가 선택되어 있습니다. ${expectedSheet} 시트로 바꿔 주세요.`
-    : selected?.rowCount === 0
-      ? "선택한 시트에 자료가 없습니다. 첫 행은 열 이름, 2행부터는 자료가 있는지 확인하세요."
-      : null;
+  const sheetWarning = selectedSheetWarning(batch);
   const hasMapping = batch.status === "MAPPING" || batch.status === "PREVIEW";
 
   // 실행이 끝나면 이력의 건수도 한 번 더 읽어 두 화면을 맞춘다. 실행 중에도 건수를 알려 주는 서버에서만 필요하다.

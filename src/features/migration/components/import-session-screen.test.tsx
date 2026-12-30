@@ -669,6 +669,30 @@ describe("확인한 파일 목록과 버전 보내기", () => {
     },
   );
 
+  it.each(["다른 유형", "빈 시트"])(
+    "저장된 시트와 현재 시트가 같아도 %s는 묶음 실행하지 않는다",
+    async (scenario) => {
+      const session = addMockSession();
+      const file = addMockSessionFile(
+        session,
+        { fileName: "두유형.xlsx", targetType: "PROPERTY" },
+        true,
+      );
+      file.sheets = [
+        { name: "고객", rowCount: 1, columnCount: 1 },
+        { name: "매물", rowCount: scenario === "빈 시트" ? 0 : 1, columnCount: 1 },
+      ];
+      file.selectedSheetName = scenario === "빈 시트" ? "매물" : "고객";
+      const sent = record("execute");
+      open();
+      await userEvent.setup().click(await screen.findByRole("button", { name: "차례대로 실행" }));
+      await screen.findByText(
+        scenario === "빈 시트" ? /선택한 시트에 자료가 없습니다/ : /매물 시트로 바꿔 주세요/,
+      );
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(sent).toHaveLength(0);
+    },
+  );
   it("미리보기 도중 같은 사무소 계정을 다시 확인하면 실행하지 않는다", async () => {
     const session = addMockSession();
     addMockSessionFile(session, { fileName: "보류.csv" }, true);
