@@ -2,14 +2,17 @@
 
 import { useInfiniteQuery } from "@tanstack/react-query";
 import type { InfiniteData } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import {
   subscribeLocalSessionChanges,
   subscribeSessionChanges,
 } from "@/shared/session/session-broadcast";
 import type { SessionChange } from "@/shared/session/session-broadcast";
-import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
+import {
+  readTabPrincipalEpoch,
+  subscribeTabPrincipalEpoch,
+} from "@/shared/session/session-principal";
 import { useWorkFeature } from "@/shared/session/work-features";
 import { fetchMatchingCustomers } from "../api/matching-customers.api";
 import type { MatchingCustomerPage } from "../api/matching-customers.api";
@@ -26,6 +29,10 @@ function mergePages(data: InfiniteData<MatchingCustomerPage>) {
   return mergeMatchingPages(data.pages);
 }
 
+const subscribeMemberEpoch = (listener: () => void) =>
+  subscribeTabPrincipalEpoch("member", listener);
+const readMemberEpoch = () => readTabPrincipalEpoch("member");
+
 /**
  * 매물에 맞는 희망 고객. 고객 이름과 전화번호가 들어 있어 화면을 닫거나 보기를 바꾸면 바로 버리고 처음부터 다시 찾는다.
  * 보기·계정·사무소가 다르면 다른 조회이므로 늦게 온 이전 응답이 지금 목록에 섞이지 않는다.
@@ -35,6 +42,8 @@ export function useMatchingCustomers(propertyId: number) {
   // round는 처음부터 다시 찾을 때마다 올려 앞서 받은 묶음과 이어 볼 자리를 쓰지 않게 한다.
   const [search, setSearch] = useState({ round: 0, includeExcluded: false, isStopped: false });
   const { includeExcluded, isStopped } = search;
+  // 로그인 알림 없이 접근 상태만 바뀌어도 바로 다시 그려 이전 계정으로 찾은 고객을 남기지 않는다.
+  const memberEpoch = useSyncExternalStore(subscribeMemberEpoch, readMemberEpoch, () => 0);
 
   useEffect(() => {
     function onChange({ scope }: SessionChange) {
@@ -57,12 +66,16 @@ export function useMatchingCustomers(propertyId: number) {
       { includeExcluded, round: search.round },
       context.officeId ?? null,
       role,
-      readTabPrincipalEpoch("member"),
+      memberEpoch,
     ],
     queryFn: ({ pageParam, signal }) =>
       fetchMatchingCustomers(propertyId, { includeExcluded, cursor: pageParam }, signal),
     initialPageParam: undefined as string | undefined,
-    getNextPageParam: (last) => (last.hasNext ? (last.nextCursor ?? undefined) : undefined),
+    // 이미 물어본 자리를 서버가 다시 주면 되풀이하지 않는다. 화면은 처음부터 다시 찾게 한다.
+    getNextPageParam: (last, _pages, _param, asked) =>
+      last.hasNext && last.nextCursor && !asked.includes(last.nextCursor)
+        ? last.nextCursor
+        : undefined,
     select: mergePages,
     enabled: !isStopped,
     staleTime: Infinity,

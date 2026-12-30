@@ -21,26 +21,29 @@ export function matchingCustomerKey(item: MatchingCustomer): string {
 }
 
 /**
- * 이어 찾은 묶음을 한 목록으로 합친다. 담당이 아닌 고객은 한 응답 안에서만 한 번 나오므로
- * 이미 목록에 있는 고객이면 더하지 않는다. 조건이 다른 항목은 같은 고객이라도 모두 남긴다.
+ * 이어 찾은 묶음을 한 목록으로 합친다. 조건이 다른 항목은 같은 고객이라도 모두 남긴다.
+ * 이어 찾는 사이 담당이 바뀔 수 있으므로 고객마다 가장 나중에 온 묶음을 따른다. 나중 묶음이 희망 조건을
+ * 가렸으면 앞서 받은 희망 조건과 제외 기록도 버리고, 담당이 아닌 고객으로 한 번만 남긴다.
  */
 export function mergeMatchingPages(pages: readonly MatchingCustomerPage[]): MatchingCustomers {
-  const customersWithCondition = new Set(
-    pages.flatMap((page) =>
-      page.items.filter((item) => item.conditionId !== null).map((item) => item.customerId),
-    ),
-  );
+  const latest = new Map<number, MatchingCustomer>();
+  for (const page of pages) {
+    for (const item of page.items) latest.set(item.customerId, item);
+  }
   const byKey = new Map<string, MatchingCustomer>();
   let addedByLast = 0;
-  for (const page of pages) {
-    const before = byKey.size;
+  for (const [index, page] of pages.entries()) {
     for (const item of page.items) {
-      const key = matchingCustomerKey(item);
+      const newest = latest.get(item.customerId);
+      if (newest === undefined) continue;
+      const isHidden = newest.conditionId === null;
+      if (!isHidden && item.conditionId === null) continue;
+      const shown = isHidden ? newest : item;
+      const key = matchingCustomerKey(shown);
       if (byKey.has(key)) continue;
-      if (item.conditionId === null && customersWithCondition.has(item.customerId)) continue;
-      byKey.set(key, item);
+      byKey.set(key, shown);
+      if (index === pages.length - 1) addedByLast += 1;
     }
-    addedByLast = byKey.size - before;
   }
   const last = pages.at(-1);
   return {

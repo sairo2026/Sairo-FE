@@ -22,6 +22,7 @@ import {
 import { resetMockWorkFeatures, setMockWorkFeatures } from "@/mocks/handlers/work-features";
 import { server, startMockServer } from "@/mocks/server";
 import { SESSION_CHANNEL_NAME } from "@/shared/session/session-broadcast";
+import { forgetConfirmedSessionPrincipalInTab } from "@/shared/session/session-principal";
 import { renderOffice } from "@/shared/testing/office-render";
 import type { RenderOptions } from "@/shared/testing/office-render";
 import { MatchingCustomersPanel } from "./matching-customers-panel";
@@ -241,6 +242,57 @@ describe("찾은 고객", () => {
     expect(calls.map((query) => query.get("cursor"))).toEqual([null, "a", "b", "c"]);
   });
 
+  it("이어 찾는 사이 담당에서 빠진 고객은 앞서 받은 희망 조건과 뺀 기록까지 지운다", async () => {
+    const exclusion = {
+      reason: "ALREADY_SHOWN",
+      excludedAt: "2026-11-10T09:00:00+09:00",
+      excludedByName: "김대표",
+    };
+    respond({
+      "": () =>
+        page(
+          [
+            demand(31, 7, "김하늘", { excluded: true, exclusion }),
+            demand(30, 7, "김하늘"),
+            demand(29, 8, "박바다"),
+          ],
+          "a",
+        ),
+      a: () => page([hidden(7, "김하늘")]),
+    });
+    const { user } = await openMatching();
+    expect(await screen.findByText(/추천에서 뺌 · 이미 안내함/)).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "더 찾기" }));
+    await waitFor(() => expect(names()).toEqual(["김하늘", "박바다"]));
+    const row = screen.getByRole("link", { name: "김하늘" }).closest("li");
+    expect(row?.textContent).toContain("희망 조건은 담당자만 볼 수 있음");
+    expect(row?.textContent).not.toMatch(/마포구|보증금|맞는 조건/);
+    expect(screen.queryByText(/추천에서 뺌/)).toBeNull();
+  });
+
+  it("이어 찾는 사이 담당이 된 고객은 희망 조건으로 바꿔 보인다", async () => {
+    respond({
+      "": () => page([hidden(7, "김하늘")], "a"),
+      a: () => page([demand(31, 7, "김하늘")]),
+    });
+    const { user } = await openMatching();
+    await user.click(await screen.findByRole("button", { name: "더 찾기" }));
+    expect(await screen.findByText(/마포구/)).not.toBeNull();
+    expect(names()).toEqual(["김하늘"]);
+  });
+
+  it("서버가 같은 이어 볼 자리를 되풀이하면 다시 부르지 않고 처음부터 찾게 한다", async () => {
+    const calls = respond({
+      "": () => page([demand(31, 7, "김하늘")], "a"),
+      a: () => page([], "a"),
+    });
+    const { user } = await openMatching();
+    await user.click(await screen.findByRole("button", { name: "더 찾기" }));
+    expect(await screen.findByRole("button", { name: "처음부터 다시 찾기" })).not.toBeNull();
+    expect(names()).toEqual(["김하늘"]);
+    expect(calls).toHaveLength(2);
+  });
+
   it("비어 있어도 살펴볼 조건이 남았으면 없다고 하지 않고, 끝까지 본 뒤에만 없다고 한다", async () => {
     respond({ "": () => page([], "a"), a: () => page([]) });
     const { user } = await openMatching();
@@ -447,6 +499,23 @@ describe("계정과 개인정보", () => {
     await user.click(screen.getByRole("button", { name: "다시 찾기" }));
     await waitFor(() => expect(calls).toHaveLength(3));
     expect(calls[2]?.get("includeExcluded")).toBeNull();
+  });
+
+  it("로그인 알림이 없어도 이 탭의 계정 확인이 풀리면 이전 목록을 바로 감추고 새로 찾는다", async () => {
+    let answer: (response: Response) => void = () => {};
+    const calls = respond({ "": () => page([demand(31, 7, "김하늘")]) });
+    await openMatching();
+    await screen.findByRole("link", { name: "김하늘" });
+    respond({ "": () => new Promise((resolve) => (answer = resolve)) });
+    act(() => forgetConfirmedSessionPrincipalInTab("member"));
+    expect(screen.queryByText("김하늘")).toBeNull();
+    expect(calls).toHaveLength(1);
+    await screen.findByText("맞는 고객을 찾는 중입니다.");
+    await waitFor(() => {
+      answer(page([demand(50, 20, "새계정고객")]));
+      expect(screen.getByRole("link", { name: "새계정고객" })).not.toBeNull();
+    });
+    expect(screen.queryByText("김하늘")).toBeNull();
   });
 
   it("사무소가 바뀌면 고른 보기와 목록을 버리고 새 사무소로 처음부터 찾는다", async () => {
