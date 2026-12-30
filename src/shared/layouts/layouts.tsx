@@ -135,7 +135,7 @@ export function OfficeLayout({
             <OfficeFieldScope>{children}</OfficeFieldScope>
           </main>
         </div>
-        <WindowScrollHint tone="plain" className="lg:left-[220px]" />
+        <WindowScrollHint className="lg:left-[220px]" />
       </div>
     </ToastProvider>
   );
@@ -181,7 +181,7 @@ export function OpsLayout({
           </nav>
           <main className="min-w-0 px-6 pt-8 pb-28">{children}</main>
         </div>
-        <WindowScrollHint tone="surface" className="lg:left-[220px]" />
+        <WindowScrollHint className="lg:left-[220px]" />
       </div>
     </ToastProvider>
   );

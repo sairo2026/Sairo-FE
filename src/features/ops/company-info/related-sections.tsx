@@ -155,7 +155,7 @@ export function PriceAndRefundSection() {
           ) : refund ? (
             <>
               <p className="text-caption text-ink-2">게시 버전 {refund.version}</p>
-              <div className="scroll-area max-h-48 overflow-y-auto rounded-card-flat border border-line p-4">
+              <div className="rounded-card-flat border border-line p-4">
                 <LegalMarkdown blocks={pruneEmptyBlocks(parseMarkdown(refundBody))} isCompact />
               </div>
             </>

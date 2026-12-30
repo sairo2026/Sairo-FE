@@ -5,6 +5,7 @@ import { CONSENT_HISTORY_COPY } from "@/shared/consent/consent-copy";
 import type { LegalCompanyInfo } from "@/shared/legal/use-legal-values";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { LegalDocumentView } from "@/shared/legal/legal-document-view";
+import { SubprocessingSummary } from "@/shared/legal/subprocessing-summary";
 import {
   LEGAL_DOCUMENTS,
   findLegalDocument,
@@ -165,6 +166,10 @@ export function LegalDocumentScreen({
             </Link>
             의 ‘{CONSENT_HISTORY_COPY.marketingToggle.label}’에서 변경할 수 있습니다.
           </p>
+        ) : null}
+        {/* 동의 절차는 1.1에서 생겼으므로 이전 판에는 요약을 붙이지 않는다. */}
+        {slug === "processing-outsourcing" && !previousVersion ? (
+          <SubprocessingSummary className="mb-6" />
         ) : null}
         <LegalDocumentView document={document} initialCompanyInfo={initialCompanyInfo} />
       </div>

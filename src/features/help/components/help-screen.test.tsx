@@ -127,6 +127,23 @@ describe("사용법 화면", () => {
     );
   });
 
+  it("방문 조율은 고객을 나중에 연결할 수 있고 연결한 뒤 링크를 발급한다고 안내한다", () => {
+    renderOffice(<HelpScreen />, { role: "OWNER" });
+    const text = screen.getByRole("region", { name: /방문 조율 실습/ }).textContent ?? "";
+    expect(text).toContain("고객은 나중에 연결할 수 있습니다");
+    expect(text).toContain("한 번 연결한 고객은 바꿀 수 없습니다");
+    expect(text).toContain("활성 등록된 매물만 고를 수 있습니다");
+    expect(text).toContain("'고객 연결'에서 연결합니다");
+    expect(text.indexOf("'고객 연결'")).toBeLessThan(text.indexOf("'고객 링크 발급'"));
+  });
+
+  it("임시저장 매물을 여러 건 활성 등록하는 방법과 주소 조건을 안내한다", () => {
+    renderOffice(<HelpScreen />, { role: "OWNER" });
+    const text = screen.getByRole("region", { name: /고객·매물·계약 등록/ }).textContent ?? "";
+    expect(text).toContain("여러 건을 골라 '활성 등록'할 수 있습니다");
+    expect(text).toContain("주소가 없는 매물은 등록되지 않으니");
+  });
+
   it("자료 반환 문구는 구독 화면의 반환 안내와 같다", () => {
     renderOffice(<HelpScreen />, { role: "OWNER" });
     const region = screen.getByRole("region", { name: /자료 내보내기와 구독 종료 후 반환/ });

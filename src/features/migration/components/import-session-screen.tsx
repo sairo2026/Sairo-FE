@@ -106,7 +106,7 @@ function stateOf({ status, updatedAt, files }: ImportSession) {
   ];
 }
 
-/** 응답을 받지 못했거나 최신 상태를 아직 다시 읽지 못한 요청. 확인되기 전에는 실행 버튼을 막는다. */
+/** 요청이 끝난 뒤 보일 안내. */
 type Feedback = { text: string; tone: "alert" | "notice" };
 
 function SessionBody({
@@ -133,6 +133,7 @@ function SessionBody({
   const [fileRequest, setFileRequest] = useState<FileRequest | null>(null);
   const [feedback, setFeedback] = useState<Feedback>();
   const [applied, setApplied] = useState<MappingApplyResult>();
+  // 요청 뒤 최신 상태를 아직 다시 읽지 못했는지. 확인되기 전에는 실행 버튼을 막는다.
   const [unconfirmed, setUnconfirmed] = useState(false);
   const keys = useIdempotencyKeyHolder();
   const store = useStoreImportSession(session.sessionId);

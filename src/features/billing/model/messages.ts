@@ -132,3 +132,12 @@ export const ERROR_BY_CODE: Record<string, string> = {
 export function describeBillingError(error: unknown, fallback: string): string {
   return describeApiError(error, fallback, ERROR_BY_CODE);
 }
+
+/** 서버가 알려 준 카드 등록 제한 사유. 모르는 사유는 이유를 지어내지 않는다. */
+export function cardRegistrationClosedCopy(reason: string | null | undefined): string {
+  if (reason === "FEATURE_NOT_OPEN") return "지금은 이 사무소의 카드 등록이 열려 있지 않습니다.";
+  if (reason === "PAYMENT_SYSTEM_UNAVAILABLE") {
+    return "지금은 결제 시스템을 이용할 수 없습니다. 잠시 뒤 구독 현황에서 다시 시도해 주세요.";
+  }
+  return "지금은 카드를 등록할 수 없습니다. 구독 현황을 확인해 주세요.";
+}
