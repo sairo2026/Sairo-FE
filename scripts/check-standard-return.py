@@ -1,4 +1,5 @@
 """Compare a disposable full return and its manifest without extracting arbitrary paths."""
+import base64
 import csv
 import io
 import json
@@ -34,14 +35,14 @@ def read_volume(raw, headers):
             check(root.find(".//{*}f") is None)
             rows = root.findall(".//{*}row")
             check([value(c) for c in rows[0].findall("{*}c")] == headers[title])
-            ids = []
+            records = []
             for row in rows[1:]:
                 cells = row.findall("{*}c")
                 check(len(cells) >= 2 and cells[0].get("t") in ("inlineStr", "s"))
                 check(cells[0].get("r").startswith("A") and cells[1].get("r").startswith("B"))
                 check(value(cells[0]) and value(cells[1]))
-                ids.append(value(cells[0]))
-            results.append(ids)
+                records.append({c.get("r")[0]: value(c) for c in cells})
+            results.append(records)
         return results
 
 def main():
@@ -61,28 +62,63 @@ def main():
         counts = report["rowCounts"]
         stats = report["standardWorkbooks"]["counts"]
         check({"relations.csv", "field_dictionary.csv", "data/customer.csv", "data/property.csv"} <= names)
+        tables = {}
         for name, rows in counts.items():
             if name.endswith(".csv"):
                 with archive.open(name) as entry:
                     data = csv.reader(io.TextIOWrapper(entry, encoding="utf-8-sig", newline=""))
-                    check(next(data) and sum(1 for _ in data) == rows)
+                    columns = next(data)
+                    check(columns)
+                    if name in ("data/customer.csv", "data/property.csv"):
+                        entries = [dict(zip(columns, row, strict=True)) for row in data]
+                        table = {row["id"]: row for row in entries}
+                        check(len(table) == len(entries) == rows)
+                        tables[name] = table
+                    else:
+                        check(sum(1 for _ in data) == rows)
         volumes = {name for name in names if name.startswith("reimport/") and name.endswith(".xlsx")}
         check(volumes and volumes == {name for name in counts if name.startswith("reimport/")})
-        ids = [[], []]
+        sheets = [[], []]
         for i in range(1, len(volumes)+1):
             path = f"reimport/SAIRO-{i}.xlsx"
             part = read_volume(archive.read(path), headers)
             check(sum(map(len, part)) == counts[path] <= 5000)
-            for dest, values in zip(ids, part):
+            for dest, values in zip(sheets, part):
                 dest.extend(values)
-        for kind, values in zip(("customer", "property"), ids):
+        expected = json.load(sys.stdin)
+        for kind, records in zip(("customer", "property"), sheets):
+            values = [row["A"] for row in records]
             check(len(set(values)) == len(values) == stats.get(kind + ".written", 0))
             check(counts[f"data/{kind}.csv"] == stats.get(kind + ".read", 0))
-        check(len(ids[0]) >= 2)
-        for a in report["attachments"]:
-            check((a["path"] in names) == a["included"])
+            csv_by_id = tables[f"data/{kind}.csv"]
+            for record in records:
+                original = csv_by_id[record["A"]]
+                check(original["name"] == record["B"])
+                if kind == "customer":
+                    check(original["phone"] == record.get("D", ""))
+                    check(original["memo"] == record.get("G", ""))
+                else:
+                    check(original["address"] == record.get("C", ""))
+        def lookup(index, key):
+            return next(row for row in sheets[index] if row["A"] == str(key))
+        check(len(expected["customers"]) == 2)
+        for item in expected["customers"]:
+            record = lookup(0, item["id"])
+            check(item["name"] == record["B"])
+            check(item["phone"] == record["D"].replace("-", ""))
+            check(item["memo"] == record.get("G", ""))
+        prop = expected["property"]
+        record = lookup(1, prop["id"])
+        check(record["B"] == prop["name"] and record["C"] == prop["address"])
+        marked = [item["path"] for item in report["attachments"] if item["included"]]
+        check(len(marked) == len(set(marked)))
+        check(set(marked) == {name for name in names if name.startswith("attachments/")})
+        path = "attachments/property_photo/" + str(expected["photo"]) + ".png"
+        check(path in marked and archive.read(path) == base64.b64decode(expected["png"], validate=True))
+        missing = len(report["attachments"]) - len(marked)
+        check(report["attachmentSummary"] == {"included":len(marked), "missing":missing})
         (base / "manifest.json").write_bytes(raw)
-        print(json.dumps([len(ids[0]), len(ids[1]), len(volumes), len(report["attachments"])]))
+        print(json.dumps([len(sheets[0]), len(sheets[1]), len(volumes), len(marked), missing]))
 
 if __name__ == "__main__":
     main()

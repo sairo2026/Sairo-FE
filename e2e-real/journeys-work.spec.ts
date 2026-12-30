@@ -328,6 +328,7 @@ test("여정 29 CSV 자료 가져오기를 실행하고 고객 표 내보내기�
       ).toBe(200);
       expect((await readConsent()).body.restricted).toBe(false);
     }
+    const received: { id: number; name: string; phone: string; memo: string }[] = [];
     let batchId = 0;
     await test.step("CSV를 올리고 매핑·미리보기·실행으로 고객 2명을 만든다", async () => {
       const digits = String(Date.now()).slice(-8);
@@ -457,6 +458,12 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)},
         expect(found.status).toBe(200);
         const imported = found.body.items.find((item) => item.name === name);
         if (!imported) throw new Error("이전한 고객이 검색 결과에 없습니다.");
+        received.push({
+          id: imported.customerId,
+          name,
+          phone: "010" + (name === IMPORT_NAMES[0] ? digits : digits.slice(4) + digits.slice(0, 4)),
+          memo: name === IMPORT_NAMES[0] ? memo : "",
+        });
         if (name === IMPORT_NAMES[0]) {
           const customer = await pageApi<{ memo?: string }>(
             page,
@@ -527,6 +534,28 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)},
         if (!dir || process.env.RUNNER_ENVIRONMENT !== "github-hosted")
           throw new Error("격리 경로가 없습니다.");
         await expect(page.getByText("전체 회수본의 재반입 건수 확인")).toHaveCount(0);
+        const prop = { name: "회수매물" + RUN, address: "서울특별시 종로구 여정로 " + RUN };
+        await page.goto("/properties/new");
+        await page.getByLabel(/^매물명/).fill(prop.name);
+        await page
+          .getByRole("combobox", { name: "건물 카테고리" })
+          .selectOption({ label: "아파트" });
+        await page.getByLabel("매물 주소").fill(prop.address);
+        await page.getByLabel("담당자").selectOption({ label: world.b.owner.name });
+        const saved = responseFor(page, "POST", "/api/properties");
+        await page.getByRole("button", { name: "활성 등록" }).click();
+        expect((await saved).status()).toBe(201);
+        await expect(page).toHaveURL(/\/properties\/\d+$/);
+        const pid = Number(new URL(page.url()).pathname.split("/").at(-1));
+        await page.goto("/properties/" + pid + "/edit");
+        const photo = responseFor(page, "POST", "/api/properties/" + pid + "/photos");
+        await page
+          .getByLabel("사진 파일 선택")
+          .setInputFiles({ name: "sample.png", mimeType: "image/png", buffer: PNG_BYTES });
+        const uploaded = await photo;
+        expect(uploaded.status()).toBe(201);
+        const { photoId } = (await uploaded.json()) as { photoId: number };
+        await page.goto("/exports");
         const auth = await pageApi(page, "POST", "/api/auth/step-up/password", {
           password: PASSWORD,
         });
@@ -547,29 +576,97 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)},
         } finally {
           await other.context.close();
         }
+        const urlPath = new RegExp(
+          "^/exports/" + world.b.officeId + "/" + exportId + "-[a-f0-9-]+[.]zip$",
+        );
+        let served = false;
+        await page.route("https://storage.stub.invalid/**", async (route) => {
+          if (
+            !urlPath.test(new URL(route.request().url()).pathname) ||
+            route.request().method() !== "GET"
+          ) {
+            await route.abort();
+            return;
+          }
+          served = true;
+          await route.fulfill({
+            path: join(dir, exportId + ".zip"),
+            contentType: "application/zip",
+            headers: { "content-disposition": 'attachment; filename="return.zip"' },
+          });
+        });
+        const [download, fresh] = await Promise.all([
+          page.waitForEvent("download", { timeout: 30_000 }),
+          responseFor(page, "GET", "/api/exports/" + exportId),
+          page.getByRole("button", { name: "파일 내려받기" }).click(),
+        ]);
+        expect(fresh.status()).toBe(200);
+        expect(served && (await fresh.json()).downloadUrl === download.url()).toBe(true);
+        expect(
+          readFileSync(await download.path()).equals(readFileSync(join(dir, exportId + ".zip"))),
+        ).toBe(true);
+        console.log("SAIRO-EVIDENCE local ZIP download bytes verified");
         const run = spawnSync("python3", ["scripts/check-standard-return.py", String(exportId)], {
+          input: JSON.stringify({
+            customers: received,
+            property: { ...prop, id: pid },
+            photo: photoId,
+            png: PNG_BYTES.toString("base64"),
+          }),
           encoding: "utf8",
           timeout: 30_000,
         });
-        expect(run.status).toBe(0);
-        const [customers, properties, volumes, attachments] = JSON.parse(run.stdout) as number[];
+        if (run.status !== 0) {
+          const at = Array.from(
+            run.stderr.matchAll(/check-standard-return[.]py", line (\d+)/g),
+            (m) => m[1],
+          );
+          throw new Error("회수본 대사 실패, 검사 위치 " + at.join(","));
+        }
+        const metrics: unknown = JSON.parse(run.stdout);
+        if (
+          !Array.isArray(metrics) ||
+          metrics.length !== 5 ||
+          metrics.some((n) => !Number.isSafeInteger(n) || n < 0)
+        )
+          throw new Error("회수본 집계 오류");
+        const [customers, properties, volumes, attachments, missing] = metrics as [
+          number,
+          number,
+          number,
+          number,
+          number,
+        ];
         await panel.click();
         await page.getByLabel("집계 파일 선택").setInputFiles(join(dir, "manifest.json"));
         await expect(
-          page.getByText("재반입용 엑셀 " + volumes + "개", { exact: false }),
+          page.getByText("재반입용 엑셀 " + volumes.toLocaleString("ko-KR") + "개", {
+            exact: false,
+          }),
         ).toBeVisible();
         for (const [label, count] of [
           ["고객", customers],
           ["매물", properties],
         ] as const) {
           await expect(
-            page.getByText(label + " · 반입용 " + count + "건", { exact: false }),
+            page.getByText(label + " · 반입용 " + count.toLocaleString("ko-KR") + "건", {
+              exact: false,
+            }),
           ).toBeVisible();
         }
+        await expect(
+          page.getByText(
+            "첨부 포함 " +
+              attachments.toLocaleString("ko-KR") +
+              "건 · 누락 " +
+              missing.toLocaleString("ko-KR") +
+              "건",
+          ),
+        ).toBeVisible();
         expect(await page.getByText("열별 셀 기록 행 수", { exact: false }).count()).toBe(2);
         console.log(
           "SAIRO-EVIDENCE RETURN " +
-            JSON.stringify({ customers, properties, volumes, attachments }),
+            JSON.stringify({ customers, properties, volumes, attachments, missing }),
         );
       });
     }
