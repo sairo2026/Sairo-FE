@@ -77,7 +77,7 @@ async function openAssign(user: ReturnType<typeof userEvent.setup>) {
   return dialog;
 }
 
-describe("일괄 작업이 없는 서버의 고객 담당자 변경", () => {
+describe("일괄 작업이 없는 서버의 고객 담당자 변경 (대표·중개사, 기존 POST /api/work/reassign)", () => {
   it("고른 고객을 화면이 본 버전으로 보내고 결과를 알린 뒤 선택을 비운다", async () => {
     seedCustomers(3);
     const sent = capture("/api/work/reassign");
@@ -231,16 +231,28 @@ describe("일괄 작업이 없는 서버의 고객 담당자 변경", () => {
     expect(sent).toHaveLength(1);
   });
 
-  it("읽기만 가능한 사무소에서는 담당자를 바꿀 수 없다", async () => {
-    seedCustomers(1);
-    const user = userEvent.setup();
-    renderOffice(<CustomerListScreen />, { role: "AGENT", isReadOnly: true });
-    await pick(user, ["고객 1"]);
-    expect(
-      screen.getByRole("button", { name: "담당자 변경" }).getAttribute("aria-disabled") ??
-        screen.getByRole("button", { name: "담당자 변경" }).hasAttribute("disabled"),
-    ).toBeTruthy();
-  });
+  it.each([false, true])(
+    "읽기만 가능한 사무소에서는 눌러도 창이 열리거나 요청이 나가지 않는다 (일괄 작업 지원: %s)",
+    async (isSupported) => {
+      seedCustomers(1);
+      setMockBulkJobsEnabled(isSupported);
+      const sent = ["/api/work/reassign", "/api/bulk-jobs/preview", "/api/bulk-jobs"].map((path) =>
+        capture(path),
+      );
+      const user = userEvent.setup();
+      renderOffice(<CustomerListScreen />, { role: "AGENT", isReadOnly: true });
+      await pick(user, ["고객 1"]);
+      const button = screen.getByRole("button", { name: "담당자 변경" });
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+      await user.click(button);
+      button.focus();
+      await user.keyboard("{Enter}");
+      await delay(50);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(sent.flat()).toHaveLength(0);
+      expect(managers()).toEqual([2]);
+    },
+  );
 });
 
 describe("일괄 작업이 있는 서버의 고객 담당자 변경", () => {
@@ -261,6 +273,7 @@ describe("일괄 작업이 있는 서버의 고객 담당자 변경", () => {
     });
     await user.click(within(dialog).getByRole("radio", { name: "지금 조건에 맞는 전체" }));
     expect(within(dialog).getByText("조건을 고르지 않아 사무소 전체가 대상입니다.")).not.toBeNull();
+    expect(within(dialog).getByText(/조건에 맞는 전체를 처리합니다/)).not.toBeNull();
     expect(await within(dialog).findByText("대상 30명")).not.toBeNull();
     await user.click(within(dialog).getByRole("button", { name: "30명 시작" }));
     await screen.findByText("처리를 마침", undefined, { timeout: 8_000 });

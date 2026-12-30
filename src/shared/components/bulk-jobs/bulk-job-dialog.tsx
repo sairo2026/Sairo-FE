@@ -25,7 +25,7 @@ import { BulkJobPanel } from "./bulk-job-panel";
 import { BulkTargetNames } from "./bulk-target-names";
 import { BULK_JOB_MAX_ITEMS, createBulkJob } from "./bulk-jobs.api";
 import type { BulkJobKind, BulkJobRequest, BulkJobSelection } from "./bulk-jobs.api";
-import { bulkJobKeys, useBulkJobPreview } from "./use-bulk-jobs";
+import { bulkJobKeys, rememberBulkJobRequest, useBulkJobPreview } from "./use-bulk-jobs";
 
 export type BulkTarget = { id: number; name: string; version: number };
 
@@ -35,10 +35,14 @@ export type BulkJobDialogProps = {
   kind: BulkJobKind;
   /** 화면에서 고른 대상. 화면이 본 version을 그대로 보내 그사이 바뀐 대상을 덮어쓰지 않는다. */
   selected: readonly BulkTarget[];
+  /** 목록에서 고른 전체 수. 이 작업의 대상이 아니어서 selected에서 빠진 항목이 있으면 알린다. */
+  pickedCount?: number;
   /** 지금 적용된 목록 조건. */
   filter: { selection: Extract<BulkJobSelection, { type: "FILTER" }>; conditions: string[] };
   /** PROPERTY_CATEGORY에서 고를 카테고리 */
   categories?: ReadonlyArray<{ categoryId: number; name: string }>;
+  /** 카테고리를 불러오지 못했을 때만 준다. */
+  onRetryCategories?: () => void;
   /** 목록 조회가 거부된 동안에는 새로 시작하지 않는다. */
   isBlocked?: boolean;
   /** 서버가 작업을 만들었을 때. 화면이 선택을 비우는 데 쓴다. */
@@ -50,8 +54,10 @@ export type BulkJobDialogProps = {
 export function BulkJobDialog({
   kind,
   selected,
+  pickedCount = selected.length,
   filter,
   categories = [],
+  onRetryCategories,
   isBlocked = false,
   onStarted,
   onClose,
@@ -61,7 +67,8 @@ export function BulkJobDialog({
   const members = useAssignableMembers();
   const [epoch] = useState(() => readTabPrincipalEpoch("member"));
   const canSendSelected = selected.length > 0 && selected.length <= BULK_JOB_MAX_ITEMS;
-  const [scope, setScope] = useState<Scope>(canSendSelected ? "ITEMS" : "FILTER");
+  // 고른 항목을 보낼 수 없어도 전체로 넓히지 않는다. 전체는 사용자가 조건과 건수를 보고 직접 고른다.
+  const [scope, setScope] = useState<Scope | null>(canSendSelected ? "ITEMS" : null);
   const [manager, setManager] = useState("");
   const [category, setCategory] = useState("");
   const [onlyUnassigned, setOnlyUnassigned] = useState(false);
@@ -73,27 +80,29 @@ export function BulkJobDialog({
 
   const isAssign = kind === "PROPERTY_ASSIGN" || kind === "CUSTOMER_ASSIGN";
   const isReady = isAssign ? manager !== "" : kind === "PROPERTY_CATEGORY" ? category !== "" : true;
-  const request: BulkJobRequest | null = isReady
-    ? {
-        kind,
-        selection:
-          scope === "ITEMS"
-            ? { type: "ITEMS", items: selected.map(({ id, version }) => ({ id, version })) }
-            : filter.selection,
-        ...(manager !== "" ? { managingMembershipId: Number(manager) } : {}),
-        ...(kind === "PROPERTY_CATEGORY" ? { categoryId: Number(category) } : {}),
-        ...(kind === "PROPERTY_ASSIGN" && onlyUnassigned ? { onlyUnassigned: true } : {}),
-      }
-    : null;
+  const request: BulkJobRequest | null =
+    isReady && scope !== null
+      ? {
+          kind,
+          selection:
+            scope === "ITEMS"
+              ? { type: "ITEMS", items: selected.map(({ id, version }) => ({ id, version })) }
+              : filter.selection,
+          ...(manager !== "" ? { managingMembershipId: Number(manager) } : {}),
+          ...(kind === "PROPERTY_CATEGORY" ? { categoryId: Number(category) } : {}),
+          ...(kind === "PROPERTY_ASSIGN" && onlyUnassigned ? { onlyUnassigned: true } : {}),
+        }
+      : null;
   const preview = useBulkJobPreview(jobId === null ? request : null);
   const create = useMutation({
     mutationFn: ({ body, key }: { body: BulkJobRequest; key: string }) => createBulkJob(body, key),
-    onSuccess: (job) => {
+    onSuccess: (job, { body }) => {
       if (readTabPrincipalEpoch("member") !== epoch) {
         onClose();
         return;
       }
       client.setQueryData(bulkJobKeys.detail(job.jobId), job);
+      rememberBulkJobRequest(client, job.jobId, body);
       setJobId(job.jobId);
       onStarted?.();
       void client.invalidateQueries({ queryKey: bulkJobKeys.list });
@@ -182,7 +191,7 @@ export function BulkJobDialog({
           <RadioGroup
             legend="대상"
             name="bulk-job-scope"
-            value={scope}
+            value={scope ?? ""}
             options={[
               {
                 value: "ITEMS",
@@ -197,15 +206,27 @@ export function BulkJobDialog({
             <BulkTargetNames names={selected.map((item) => item.name)} unit={unit} />
           ) : (
             <p className="break-words text-caption">
+              {scope === null ? "전체를 고르면 " : ""}
               {filter.conditions.length > 0
                 ? `조건: ${filter.conditions.join(", ")}`
                 : "조건을 고르지 않아 사무소 전체가 대상입니다."}
+              {kind === "PROPERTY_ACTIVATE" ? " 이 가운데 임시저장 매물만 등록합니다." : ""}
             </p>
           )}
           {selected.length > BULK_JOB_MAX_ITEMS ? (
-            <p className="text-caption">
-              직접 고른 대상은 {count(BULK_JOB_MAX_ITEMS)}까지 처리할 수 있습니다.
-            </p>
+            <FormAlert>
+              직접 고른 항목은 한 번에 {count(BULK_JOB_MAX_ITEMS)}까지 처리할 수 있습니다. 창을 닫고
+              선택을 줄이거나, 조건을 확인하고 전체를 직접 골라 주세요.
+            </FormAlert>
+          ) : null}
+          {pickedCount > selected.length ? (
+            <FormNotice>
+              목록에서 고른 {count(pickedCount)} 가운데 임시저장 매물은 {count(selected.length)}
+              입니다.
+            </FormNotice>
+          ) : null}
+          {scope === "FILTER" && pickedCount > 0 ? (
+            <FormNotice>직접 고른 항목만이 아니라 조건에 맞는 전체를 처리합니다.</FormNotice>
           ) : null}
         </div>
         {kind === "PROPERTY_CATEGORY" ? (
@@ -222,6 +243,14 @@ export function BulkJobDialog({
               ]}
               onValueChange={setCategory}
             />
+            {onRetryCategories ? (
+              <FormAlert>
+                카테고리 목록을 불러오지 못했습니다.
+                <Button variant="outlined" size="sm" onClick={onRetryCategories}>
+                  다시 불러오기
+                </Button>
+              </FormAlert>
+            ) : null}
             <p className="text-caption">
               이전 카테고리에서 입력한 전용 정보는 지우지 않고 매물 상세에 보관합니다.
             </p>
@@ -263,7 +292,9 @@ export function BulkJobDialog({
             ) : null}
           </>
         )}
-        {request === null ? (
+        {scope === null ? (
+          <p className="text-caption">대상을 고르면 건수를 확인합니다.</p>
+        ) : request === null ? (
           <p className="text-caption">바꿀 값을 고르면 대상 건수를 확인합니다.</p>
         ) : preview.isError ? (
           <div className="flex flex-col items-start gap-3">

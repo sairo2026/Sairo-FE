@@ -31,11 +31,15 @@ type Job = {
   items: JobItem[];
   createdAt: string;
   finishedAt: string | null;
+  /** 방금 한 묶음을 처리해 다음 묶음까지 쉬는 중인지 */
+  isResting?: boolean;
 };
 
 const NOW = "2026-11-10T09:00:00+09:00";
-/** 상태를 한 번 읽을 때마다 처리하는 비율. 진행 중인 모습을 보여 주려고 나눠 처리한다. */
+/** 진행 중인 모습을 보여 주려고 이만큼 나눠 처리한다. */
 const STEPS = 2;
+/** 묶음 사이에 쉬는 시간. 화면이 다시 읽는 간격보다 조금 짧다. */
+const STEP_MS = 2_400;
 
 let enabled = false;
 let jobs: Job[] = [];
@@ -127,8 +131,11 @@ const canRetry = (item: JobItem) => item.result === "FAILED" && item.reason !== 
 
 const isActive = (job: Job) => job.status === "PENDING" || job.status === "RUNNING";
 
+/** 목록이든 상세든 작업을 읽을 때 진행한다. 두 조회가 겹쳐도 한 묶음만 처리하도록 묶음 사이에 쉰다. */
 function advance(job: Job): void {
-  if (!isActive(job)) return;
+  if (!isActive(job) || job.isResting) return;
+  job.isResting = true;
+  setTimeout(() => (job.isResting = false), STEP_MS);
   const pending = job.items.filter((item) => item.result === "PENDING");
   for (const item of pending.slice(0, Math.ceil(job.items.length / STEPS))) {
     Object.assign(item, processItem(job.body, item));
@@ -184,6 +191,7 @@ export const bulkJobHandlers = [
   http.get("/api/bulk-jobs", () => {
     const refused = refusal();
     if (refused) return refused;
+    jobs.forEach(advance);
     return HttpResponse.json({
       items: jobs.slice(0, 25).map(toResponse),
       page: 0,
@@ -291,6 +299,7 @@ export const bulkJobHandlers = [
       if (job.status !== "COMPLETED" || failed.length === 0) return conflict();
       for (const item of failed) Object.assign(item, { result: "PENDING", reason: null });
       job.status = "PENDING";
+      job.isResting = false;
       job.finishedAt = null;
       return HttpResponse.json(toResponse(job));
     }),

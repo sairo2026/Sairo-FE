@@ -47,6 +47,8 @@ const JobSchema = z.object({
   retryable: z.boolean().optional().default(false),
   managingMembershipId: z.number().nullish(),
   categoryId: z.number().nullish(),
+  /** 담당자가 비어 있는 매물만 채우는 작업인지. 알려 주지 않는 서버에서는 빠져 있다. */
+  onlyUnassigned: z.boolean().nullish(),
   createdByMembershipId: z.number().nullish(),
   createdAt: z.string(),
   finishedAt: z.string().nullish(),

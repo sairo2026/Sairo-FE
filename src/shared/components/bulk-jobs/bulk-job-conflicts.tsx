@@ -26,7 +26,7 @@ import {
   listBulkCategories,
 } from "./bulk-jobs.api";
 import type { BulkJob, BulkJobItem, BulkJobRequest, BulkTargetState } from "./bulk-jobs.api";
-import { bulkJobKeys } from "./use-bulk-jobs";
+import { bulkJobKeys, readOnlyUnassigned, rememberBulkJobRequest } from "./use-bulk-jobs";
 
 type Reading = { kind: "read"; state: BulkTargetState } | { kind: "gone" } | { kind: "error" };
 
@@ -34,8 +34,12 @@ type Reading = { kind: "read"; state: BulkTargetState } | { kind: "gone" } | { k
 const READ_CHUNK = 5;
 const STAGE_LABEL: Record<string, string> = { DRAFT: "임시저장", ACTIVE: "활성" };
 
-/** 새 작업으로 보내도 바뀌지 않는 이유. 보낼 수 있으면 null이다. */
-function describeUnsendable(job: BulkJob, state: BulkTargetState): string | null {
+/** 새 작업으로 보내도 바뀌지 않는 이유. 보낼 수 있으면 null이다. keepsManager면 담당자가 있는 매물은 보내지 않는다. */
+function describeUnsendable(
+  job: BulkJob,
+  state: BulkTargetState,
+  keepsManager: boolean,
+): string | null {
   const isCustomer = job.kind === "CUSTOMER_ASSIGN";
   if (state.isMerged) return describeBulkItemReason("INVALID_TRANSITION");
   if (state.isArchived) {
@@ -50,7 +54,10 @@ function describeUnsendable(job: BulkJob, state: BulkTargetState): string | null
       ? describeBulkItemReason("ALREADY_IN_CATEGORY")
       : null;
   }
-  return state.managingMembershipId === job.managingMembershipId ? "이미 이 담당자입니다." : null;
+  if (state.managingMembershipId === job.managingMembershipId) return "이미 이 담당자입니다.";
+  return keepsManager && state.managingMembershipId
+    ? "이미 다른 담당자가 있어 바꾸지 않습니다."
+    : null;
 }
 
 /**
@@ -75,6 +82,9 @@ export function BulkJobConflicts({
   const members = useAssignableMembers();
   const isAssign = job.kind === "PROPERTY_ASSIGN" || job.kind === "CUSTOMER_ASSIGN";
   const isCategory = job.kind === "PROPERTY_CATEGORY";
+  // 처음에 빈 담당자만 채우기로 했으면 그대로 잇는다. 알 수 없으면 다른 사람이 정한 담당자를 덮어쓰지 않는 쪽을 쓴다.
+  const onlyUnassigned = readOnlyUnassigned(client, job);
+  const keepsManager = onlyUnassigned !== false;
   const categories = useQuery({
     queryKey: bulkJobKeys.categories,
     queryFn: ({ signal }) => listBulkCategories(signal),
@@ -93,9 +103,10 @@ export function BulkJobConflicts({
 
   const create = useMutation({
     mutationFn: ({ body, key }: { body: BulkJobRequest; key: string }) => createBulkJob(body, key),
-    onSuccess: (next) => {
+    onSuccess: (next, { body }) => {
       if (!isSameSession()) return;
       client.setQueryData(bulkJobKeys.detail(next.jobId), next);
+      rememberBulkJobRequest(client, next.jobId, body);
       void client.invalidateQueries({ queryKey: bulkJobKeys.list });
       onResent(next.jobId);
     },
@@ -145,20 +156,29 @@ export function BulkJobConflicts({
 
   const sendable = items.flatMap((item) => {
     const reading = readings.get(item.targetId);
-    return reading?.kind === "read" && describeUnsendable(job, reading.state) === null
+    return reading?.kind === "read" && describeUnsendable(job, reading.state, keepsManager) === null
       ? [{ id: item.targetId, version: reading.state.version }]
       : [];
   });
   const chosen = sendable.filter((item) => picked.has(item.id));
-  const manager = members.data?.find((item) => item.membershipId === job.managingMembershipId);
+  // 활성 등록에서 담당자를 고르지 않았으면 처음 작업을 만든 사람이 빈 담당자를 맡는다. 다른 사람이 이어 보내도 그대로 둔다.
+  const creator =
+    job.kind === "PROPERTY_ACTIVATE" && !job.managingMembershipId
+      ? members.data?.find((item) => item.membershipId === job.createdByMembershipId)
+      : undefined;
+  const managerId = job.managingMembershipId ?? creator?.membershipId;
+  const manager = members.data?.find((item) => item.membershipId === managerId);
   const category = categories.data?.items.find((item) => item.categoryId === job.categoryId);
   // 무엇으로 바뀌는지 보여 줄 수 있을 때만 보낸다.
   const goal = isAssign
-    ? manager && `새 담당자: ${manager.displayName}`
+    ? manager &&
+      `새 담당자: ${manager.displayName}${keepsManager ? " (담당자가 비어 있는 매물만)" : ""}`
     : isCategory
       ? category && `바꿀 카테고리: ${category.name}`
-      : "활성으로 등록합니다. 이미 있는 담당자는 바꾸지 않습니다.";
-  const goalQuery = isAssign ? members : isCategory ? categories : null;
+      : members.isSuccess && (manager || !managerId)
+        ? `활성으로 등록합니다. 이미 있는 담당자는 바꾸지 않습니다. 비어 있는 담당자: ${manager?.displayName ?? "나 (담당할 수 없으면 대표)"}`
+        : undefined;
+  const goalQuery = isCategory ? categories : members;
   const unit = bulkJobUnit(job.kind);
   const count = (value: number) => `${value.toLocaleString("ko-KR")}${unit}`;
   const isTooMany = chosen.length > BULK_JOB_MAX_ITEMS;
@@ -171,8 +191,9 @@ export function BulkJobConflicts({
     const body: BulkJobRequest = {
       kind: job.kind,
       selection: { type: "ITEMS", items: chosen },
-      ...(job.managingMembershipId ? { managingMembershipId: job.managingMembershipId } : {}),
+      ...(managerId ? { managingMembershipId: managerId } : {}),
       ...(isCategory && job.categoryId ? { categoryId: job.categoryId } : {}),
+      ...(job.kind === "PROPERTY_ASSIGN" && keepsManager ? { onlyUnassigned: true } : {}),
     };
     const text = JSON.stringify(body);
     // 같은 내용을 다시 보내면 같은 키를 써서 작업이 두 번 만들어지지 않게 한다.
@@ -198,11 +219,19 @@ export function BulkJobConflicts({
         아래 항목은 확인한 뒤 내용이 수정돼 바꾸지 않았습니다. 다시 시도로는 처리되지 않으니 지금
         내용을 확인하고, 그래도 바꿀 항목을 골라 새 작업으로 처리해 주세요.
       </p>
+      {onlyUnassigned === null ? (
+        <p className="text-caption">
+          처음에 담당자가 비어 있는 매물만 골랐는지 확인할 수 없어, 담당자가 없는 매물만 이어서
+          처리합니다. 이미 담당자가 있는 매물은 목록에서 다시 골라 주세요.
+        </p>
+      ) : null}
       <ul className="flex flex-col gap-3" aria-label="수정돼 처리하지 않은 항목">
         {items.map((item) => {
           const reading = readings.get(item.targetId);
           const refusal =
-            reading?.kind === "read" ? describeUnsendable(job, reading.state) : undefined;
+            reading?.kind === "read"
+              ? describeUnsendable(job, reading.state, keepsManager)
+              : undefined;
           return (
             <li key={item.itemNo} className="flex flex-col gap-1 break-words">
               {renderName(item)}
@@ -246,13 +275,13 @@ export function BulkJobConflicts({
       {sendable.length > 0 && !isReadOnly ? (
         <div className="flex flex-col items-start gap-3">
           {goal ? <p className="font-semibold text-ink">{goal}</p> : null}
-          {!goal && goalQuery?.isSuccess ? (
+          {!goal && goalQuery.isSuccess ? (
             <FormAlert>
-              이 작업에서 고른 {isAssign ? "담당자" : "카테고리"}를 지금은 쓸 수 없습니다. 목록에서
-              새로 골라 처리해 주세요.
+              이 작업에서 고른 {isCategory ? "카테고리" : "담당자"}를 지금은 쓸 수 없습니다.
+              목록에서 새로 골라 처리해 주세요.
             </FormAlert>
           ) : null}
-          {!goal && goalQuery?.isError ? (
+          {!goal && goalQuery.isError ? (
             <FormAlert>
               무엇으로 바꿀지 확인하지 못했습니다.
               <Button variant="outlined" size="sm" onClick={() => void goalQuery.refetch()}>

@@ -2,7 +2,7 @@
 
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { ApiError } from "@/shared/api/api-error";
 import { ASSIGNMENT_CACHE_KEYS } from "@/shared/session/assignment-caches";
 import { isActiveBulkJob } from "./bulk-job-copy";
@@ -22,6 +22,9 @@ export const bulkJobKeys = {
   items: (jobId: number, result: BulkJobItemResult, version: string) =>
     ["bulk-jobs", "items", jobId, result, version] as const,
   categories: ["bulk-jobs", "categories"] as const,
+  /** 끝난 것을 이미 확인한 작업 */
+  seen: ["bulk-jobs", "seen"] as const,
+  onlyUnassigned: (jobId: number) => ["bulk-jobs", "only-unassigned", jobId] as const,
   preview: (request: BulkJobRequest | null) => ["bulk-jobs", "preview", request] as const,
 };
 
@@ -31,6 +34,24 @@ function pollInterval(isActive: boolean, error: unknown): number | false {
     return isActive ? Math.max(POLL_AFTER_ERROR_MS, wait) : false;
   }
   return isActive ? POLL_MS : false;
+}
+
+/** 이 탭에서 만든 매물 담당자 작업이 빈 담당자만 채우는지 기억한다. 서버가 알려 주지 않아도 이어 가기 위해서다. */
+export function rememberBulkJobRequest(client: QueryClient, jobId: number, body: BulkJobRequest) {
+  if (body.kind !== "PROPERTY_ASSIGN") return;
+  const queryKey = bulkJobKeys.onlyUnassigned(jobId);
+  client.setQueryDefaults(queryKey, { gcTime: Infinity });
+  client.setQueryData(queryKey, body.onlyUnassigned === true);
+}
+
+/** 담당자가 비어 있는 매물만 채우는 작업인지. 알 수 없으면 null이다. */
+export function readOnlyUnassigned(client: QueryClient, job: BulkJob): boolean | null {
+  if (job.kind !== "PROPERTY_ASSIGN") return false;
+  return (
+    job.onlyUnassigned ??
+    client.getQueryData<boolean>(bulkJobKeys.onlyUnassigned(job.jobId)) ??
+    null
+  );
 }
 
 /** 작업이 바꾼 매물·고객 목록을 다시 읽는다. */
@@ -67,15 +88,18 @@ export function useRecentBulkJobs(enabled = true) {
       pollInterval(state.data?.items.some(isActiveBulkJob) ?? false, state.error),
   });
   const jobs = query.data?.items;
-  const running = useRef<ReadonlySet<number>>(new Set());
   useEffect(() => {
     if (!jobs) return;
-    for (const job of jobs) {
-      if (running.current.has(job.jobId) && !isActiveBulkJob(job)) {
-        void refreshBulkJobTargets(client, job.kind);
-      }
+    // 진행 중인 모습을 보기 전에 끝났거나 화면을 떠난 사이 끝난 작업도 찾도록, 끝난 작업을 화면 밖에 기억해 견준다.
+    const finished = jobs.filter((job) => !isActiveBulkJob(job));
+    const keyOf = (job: BulkJob) => `${job.jobId}|${job.finishedAt ?? ""}`;
+    const seen = client.getQueryData<readonly string[]>(bulkJobKeys.seen);
+    if (seen) {
+      const kinds = finished.filter((job) => !seen.includes(keyOf(job))).map((job) => job.kind);
+      for (const kind of new Set(kinds)) void refreshBulkJobTargets(client, kind);
     }
-    running.current = new Set(jobs.filter(isActiveBulkJob).map((job) => job.jobId));
+    client.setQueryDefaults(bulkJobKeys.seen, { gcTime: Infinity });
+    client.setQueryData(bulkJobKeys.seen, finished.map(keyOf));
   }, [client, jobs]);
   return {
     isAvailable: enabled && jobs !== undefined,

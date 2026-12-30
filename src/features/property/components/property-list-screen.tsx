@@ -302,6 +302,7 @@ type CollectRequest = {
 type JobRequest = {
   kind: BulkJobKind;
   selected: BulkTarget[];
+  pickedCount: number;
   criteria: PropertyCountParams;
   conditions: string[];
 };
@@ -436,11 +437,15 @@ export function PropertyListScreen({
         <BulkJobDialog
           kind={job.kind}
           selected={job.selected}
+          pickedCount={job.pickedCount}
           filter={{
             selection: { type: "FILTER", property: job.criteria },
             conditions: job.conditions,
           }}
           categories={categories.data?.items.filter((item) => item.active)}
+          onRetryCategories={
+            categories.isError && !categories.data ? () => void categories.refetch() : undefined
+          }
           isBlocked={blocked !== null}
           onStarted={() => setSelectedIds(new Set())}
           onClose={() => setJob(null)}
@@ -628,6 +633,7 @@ function PropertyListBody({
     onJob({
       kind,
       selected: targets.map(toTarget),
+      pickedCount: selectedRows.length,
       criteria: countCriteria,
       conditions: conditionTexts(true),
     });

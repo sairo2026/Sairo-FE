@@ -12,7 +12,10 @@ import {
   setMockPropertyState,
 } from "@/mocks/handlers/property";
 import { server, startMockServer } from "@/mocks/server";
-import { bulkJobKeys } from "@/shared/components/bulk-jobs/use-bulk-jobs";
+import { BulkJobDialog } from "@/shared/components/bulk-jobs/bulk-job-dialog";
+import type { BulkJob } from "@/shared/components/bulk-jobs/bulk-jobs.api";
+import { bulkJobKeys, readOnlyUnassigned } from "@/shared/components/bulk-jobs/use-bulk-jobs";
+import { createQueryClient } from "@/shared/api/query-client";
 import { forgetConfirmedSessionPrincipalInTab } from "@/shared/session/session-principal";
 import { renderOffice } from "@/shared/testing/office-render";
 import { PropertyListScreen } from "./property-list-screen";
@@ -43,10 +46,13 @@ const draft = (propertyId: number, over = {}) =>
     ...over,
   });
 
-function captureCreates(respond: (count: number) => Response | undefined = () => undefined) {
+function captureCreates(
+  respond: (count: number) => Response | undefined = () => undefined,
+  path = "/api/bulk-jobs",
+) {
   const sent: Array<{ key: string | null; body: unknown }> = [];
   server.use(
-    http.post("/api/bulk-jobs", async ({ request }) => {
+    http.post(path, async ({ request }) => {
       sent.push({
         key: request.headers.get("Idempotency-Key"),
         body: await request.clone().json(),
@@ -66,6 +72,24 @@ async function open(user: ReturnType<typeof userEvent.setup>, name: string) {
   return screen.findByRole("dialog");
 }
 
+/** 아무것도 고르지 않고 열었을 때 조건에 맞는 전체를 직접 고른다. */
+async function openAll(user: ReturnType<typeof userEvent.setup>, name: string) {
+  const dialog = await open(user, name);
+  await user.click(within(dialog).getByRole("radio", { name: "지금 조건에 맞는 전체" }));
+  return dialog;
+}
+
+/** 창을 연 뒤 다른 사람이 고친 것처럼 매물을 바꾼다. */
+function editProperties(change: (propertyId: number) => { managingMembershipId?: number | null }) {
+  setMockPropertyState({
+    properties: getMockPropertyState().properties.map((item) => ({
+      ...item,
+      version: 5,
+      ...change(item.propertyId),
+    })),
+  });
+}
+
 const count = (label: string) =>
   within(screen.getByRole("dialog")).getByText(label, { selector: "dt" }).nextElementSibling
     ?.textContent;
@@ -79,7 +103,7 @@ describe("매물 일괄 작업", () => {
     const created = captureCreates();
     const user = userEvent.setup();
     renderOffice(<PropertyListScreen />, { role: "OWNER" });
-    const dialog = await open(user, "활성 등록");
+    const dialog = await openAll(user, "활성 등록");
     expect(await within(dialog).findByText("대상 4건 중 처리할 수 있는 3건")).not.toBeNull();
     expect(within(dialog).getByText(/^1건: 주소가 없습니다/)).not.toBeNull();
     await user.click(within(dialog).getByRole("button", { name: "3건 시작" }));
@@ -104,6 +128,7 @@ describe("매물 일괄 작업", () => {
     await user.click(screen.getByRole("button", { name: "남은 항목 다시 시도" }));
     await user.click(await screen.findByRole("button", { name: "지금 내용 확인" }, SLOW));
     expect(await screen.findByText(/지금 내용: 임시저장 .*시험로 1$/)).not.toBeNull();
+    expect(await screen.findByText(/비어 있는 담당자: 이중개$/)).not.toBeNull();
     expect(screen.queryByRole("button", { name: "남은 항목 다시 시도" })).toBeNull();
     await user.click(
       screen.getByRole("checkbox", { name: "임시 3 확인했고 새 작업으로 바꿉니다" }),
@@ -115,6 +140,8 @@ describe("매물 일괄 작업", () => {
     expect(created[1]?.body).toEqual({
       kind: "PROPERTY_ACTIVATE",
       selection: { type: "ITEMS", items: [{ id: 3, version: 9 }] },
+      // 처음 작업을 만든 사람이 빈 담당자를 맡기로 한 조건도 이어 간다.
+      managingMembershipId: 2,
     });
   }, 30_000);
 
@@ -179,12 +206,234 @@ describe("매물 일괄 작업", () => {
     ]);
   }, 30_000);
 
+  it("활성 매물만 고르고 활성 등록을 눌러도 임시저장 전체를 대상으로 삼지 않는다", async () => {
+    setMockBulkJobsEnabled(true);
+    setMockPropertyState({
+      properties: [
+        draft(1),
+        draft(2),
+        buildMockProperty({ propertyId: 3, name: "활성 3", registrationStage: "ACTIVE" }),
+      ],
+    });
+    const previews = captureCreates(undefined, "/api/bulk-jobs/preview");
+    const created = captureCreates();
+    const user = userEvent.setup();
+    renderOffice(<PropertyListScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("checkbox", { name: "활성 3 선택" }));
+    const dialog = await open(user, "활성 등록");
+    const all = within(dialog).getByRole<HTMLInputElement>("radio", {
+      name: "지금 조건에 맞는 전체",
+    });
+    expect(all.checked).toBe(false);
+    expect(within(dialog).getByText(/고른 1건 가운데 임시저장 매물은 0건\s*입니다/)).not.toBeNull();
+    const start = within(dialog).getByRole("button", { name: "시작" });
+    expect(start.getAttribute("aria-disabled")).toBe("true");
+    await user.click(start);
+    await delay(50);
+    expect(previews).toHaveLength(0);
+    expect(created).toHaveLength(0);
+
+    await user.click(all);
+    expect(within(dialog).getByText(/조건에 맞는 전체를 처리합니다/)).not.toBeNull();
+    await user.click(await within(dialog).findByRole("button", { name: "2건 시작" }));
+    await screen.findByText("처리를 마침", undefined, SLOW);
+    expect(created.map((item) => item.body)).toEqual([
+      { kind: "PROPERTY_ACTIVATE", selection: { type: "FILTER", property: {} } },
+    ]);
+  }, 15_000);
+
+  it("1,000건을 넘게 고르면 알리기만 하고, 전체는 조건과 건수를 보고 직접 골라야 보낸다", async () => {
+    setMockBulkJobsEnabled(true);
+    setMockPropertyState({ properties: [draft(1), draft(2)] });
+    const previews = captureCreates(undefined, "/api/bulk-jobs/preview");
+    const created = captureCreates();
+    const user = userEvent.setup();
+    renderOffice(
+      <BulkJobDialog
+        kind="PROPERTY_ACTIVATE"
+        selected={Array.from({ length: 1_001 }, (_, index) => ({
+          id: index + 1,
+          version: 1,
+          name: `임시 ${index + 1}`,
+        }))}
+        filter={{
+          selection: { type: "FILTER", property: { keyword: "임시" } },
+          conditions: ["검색어 ‘임시’"],
+        }}
+        onClose={vi.fn()}
+      />,
+      { role: "OWNER" },
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/한 번에 1,000건까지 처리할 수 있습니다/)).not.toBeNull();
+    const radios = within(dialog).getAllByRole<HTMLInputElement>("radio");
+    expect(radios.map((radio) => [radio.checked, radio.disabled])).toEqual([
+      [false, true],
+      [false, false],
+    ]);
+    await user.click(within(dialog).getByRole("button", { name: "시작" }));
+    await delay(50);
+    expect(previews).toHaveLength(0);
+    expect(created).toHaveLength(0);
+
+    await user.click(within(dialog).getByRole("radio", { name: "지금 조건에 맞는 전체" }));
+    expect(within(dialog).getByText(/^조건: 검색어 ‘임시’/)).not.toBeNull();
+    const body = {
+      kind: "PROPERTY_ACTIVATE",
+      selection: { type: "FILTER", property: { keyword: "임시" } },
+    };
+    await user.click(await within(dialog).findByRole("button", { name: "2건 시작" }));
+    await screen.findByText("처리를 마침", undefined, SLOW);
+    expect(previews[0]?.body).toEqual(body);
+    expect(created.map((item) => item.body)).toEqual([body]);
+  }, 15_000);
+
+  it("빈 담당자만 채우기로 시작했으면 충돌 뒤 새 작업도 그 조건을 이어 가고 남이 정한 담당자를 덮어쓰지 않는다", async () => {
+    setMockBulkJobsEnabled(true);
+    setMockPropertyState({
+      properties: [1, 2].map((id) => draft(id, { managingMembershipId: null })),
+    });
+    const created = captureCreates();
+    const user = userEvent.setup();
+    renderOffice(<PropertyListScreen />, { role: "OWNER" });
+    for (const name of ["임시 1", "임시 2"]) {
+      await user.click(await screen.findByRole("checkbox", { name: `${name} 선택` }));
+    }
+    const dialog = await open(user, "담당자 변경");
+    await within(dialog).findByRole("option", { name: "김대표" });
+    await user.selectOptions(within(dialog).getByLabelText("새 담당자"), "김대표");
+    await user.click(
+      within(dialog).getByRole("checkbox", { name: "담당자가 비어 있는 매물만 채우기" }),
+    );
+    const start = await within(dialog).findByRole("button", { name: "2건 시작" });
+    editProperties((id) => ({ managingMembershipId: id === 1 ? 2 : null }));
+    await user.click(start);
+    await user.click(await screen.findByRole("button", { name: "지금 내용 확인" }, SLOW));
+    expect(await screen.findByText("이미 다른 담당자가 있어 바꾸지 않습니다.")).not.toBeNull();
+    expect(screen.queryByRole("checkbox", { name: /^임시 1 확인했고/ })).toBeNull();
+    expect(await screen.findByText("새 담당자: 김대표 (담당자가 비어 있는 매물만)")).not.toBeNull();
+    expect(screen.queryByText(/골랐는지 확인할 수 없어/)).toBeNull();
+    await user.click(
+      screen.getByRole("checkbox", { name: "임시 2 확인했고 새 작업으로 바꿉니다" }),
+    );
+    await user.click(screen.getByRole("button", { name: "고른 1건 새 작업으로 처리" }));
+    await screen.findByText(/고른 항목을 새 작업으로 처리합니다/);
+    await waitFor(() => expect(count("변경")).toBe("1건"), SLOW);
+    expect(created[1]?.body).toEqual({
+      kind: "PROPERTY_ASSIGN",
+      selection: { type: "ITEMS", items: [{ id: 2, version: 5 }] },
+      managingMembershipId: 1,
+      onlyUnassigned: true,
+    });
+    expect(getMockPropertyState().properties.map((item) => item.managingMembershipId)).toEqual([
+      2, 1,
+    ]);
+  }, 30_000);
+
+  it("처음 조건을 알 수 없는 작업을 이어 가면 담당자가 없는 매물만 보낸다", async () => {
+    setMockBulkJobsEnabled(true);
+    setMockPropertyState({ properties: [draft(1), draft(2)] });
+    const created = captureCreates();
+    const user = userEvent.setup();
+    const first = renderOffice(<PropertyListScreen />, { role: "OWNER" });
+    for (const name of ["임시 1", "임시 2"]) {
+      await user.click(await screen.findByRole("checkbox", { name: `${name} 선택` }));
+    }
+    const dialog = await open(user, "담당자 변경");
+    await within(dialog).findByRole("option", { name: "김대표" });
+    await user.selectOptions(within(dialog).getByLabelText("새 담당자"), "김대표");
+    const start = await within(dialog).findByRole("button", { name: "2건 시작" });
+    editProperties((id) => ({ managingMembershipId: id === 1 ? 2 : null }));
+    await user.click(start);
+    await screen.findByText("처리를 마침", undefined, SLOW);
+    first.unmount();
+
+    // 새로 연 화면은 이 작업을 어떤 조건으로 시작했는지 모른다.
+    renderOffice(<PropertyListScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "최근 일괄 작업" }));
+    const list = await screen.findByRole("list", { name: "최근 일괄 작업" });
+    await user.click(within(list).getByRole("button", { name: /매물 담당자 변경 2건/ }));
+    await user.click(await screen.findByRole("button", { name: "지금 내용 확인" }, SLOW));
+    expect(await screen.findByText(/골랐는지 확인할 수 없어/)).not.toBeNull();
+    expect(await screen.findByText("이미 다른 담당자가 있어 바꾸지 않습니다.")).not.toBeNull();
+    await user.click(
+      screen.getByRole("checkbox", { name: "임시 2 확인했고 새 작업으로 바꿉니다" }),
+    );
+    const send = screen.getByRole("button", { name: "고른 1건 새 작업으로 처리" });
+    await waitFor(() => expect(send.getAttribute("aria-disabled")).toBeNull());
+    await user.click(send);
+    await waitFor(() => expect(created).toHaveLength(2));
+    expect(created[1]?.body).toEqual({
+      kind: "PROPERTY_ASSIGN",
+      selection: { type: "ITEMS", items: [{ id: 2, version: 5 }] },
+      managingMembershipId: 1,
+      onlyUnassigned: true,
+    });
+  }, 30_000);
+
+  it("서버가 알려 준 조건을 이 탭에서 기억한 조건보다 먼저 쓴다", () => {
+    const client = createQueryClient();
+    const job = (onlyUnassigned?: boolean) =>
+      ({ jobId: 1, kind: "PROPERTY_ASSIGN", onlyUnassigned }) as BulkJob;
+    expect(readOnlyUnassigned(client, job())).toBeNull();
+    client.setQueryData(bulkJobKeys.onlyUnassigned(1), true);
+    expect(readOnlyUnassigned(client, job())).toBe(true);
+    expect(readOnlyUnassigned(client, job(false))).toBe(false);
+  });
+
+  it("창을 닫은 동안 끝난 작업을 상세 조회 없이 매물 목록에 반영한다", async () => {
+    setMockBulkJobsEnabled(true);
+    setMockPropertyState({ properties: [draft(1), draft(2), draft(3), draft(4)] });
+    const details = vi.fn();
+    server.use(
+      http.get("/api/bulk-jobs/:jobId", () => {
+        details();
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<PropertyListScreen />, { role: "OWNER" });
+    const dialog = await openAll(user, "활성 등록");
+    await user.click(await within(dialog).findByRole("button", { name: "4건 시작" }));
+    await screen.findByText("처리하는 중 (4건 중 2건)");
+    await user.click(screen.getByRole("button", { name: "닫기" }));
+    const asked = details.mock.calls.length;
+    const lastRow = screen.getByRole("link", { name: "임시 4" }).closest("tr");
+    if (!lastRow) throw new Error("매물 줄을 찾지 못했습니다.");
+    expect(within(lastRow).getByText("임시저장")).not.toBeNull();
+    await waitFor(() => {
+      const row = screen.getByRole("link", { name: "임시 4" }).closest("tr");
+      expect(row?.textContent).toContain("활성");
+      expect(row?.textContent).not.toContain("임시저장");
+    }, SLOW);
+    expect(screen.getByRole("button", { name: "최근 일괄 작업" })).not.toBeNull();
+    expect(details.mock.calls.length).toBe(asked);
+  }, 15_000);
+
+  it("카테고리를 불러오지 못하면 알리고, 다시 불러와 고를 수 있게 한다", async () => {
+    setMockBulkJobsEnabled(true);
+    setMockPropertyState({ properties: [draft(1)] });
+    let isFailing = true;
+    server.use(
+      http.get("/api/property-categories", () => (isFailing ? mockErrors.server() : undefined)),
+    );
+    const user = userEvent.setup();
+    renderOffice(<PropertyListScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("checkbox", { name: "임시 1 선택" }));
+    const dialog = await open(user, "카테고리 변경");
+    expect(await within(dialog).findByText(/카테고리 목록을 불러오지 못했습니다/)).not.toBeNull();
+    isFailing = false;
+    await user.click(within(dialog).getByRole("button", { name: "다시 불러오기" }));
+    expect(await within(dialog).findByRole("option", { name: "주차장" })).not.toBeNull();
+    expect(within(dialog).queryByText(/카테고리 목록을 불러오지 못했습니다/)).toBeNull();
+  });
+
   it("창을 닫아도 최근 일괄 작업에서 이어 볼 수 있다", async () => {
     setMockBulkJobsEnabled(true);
     setMockPropertyState({ properties: [draft(1), draft(2), draft(3), draft(4)] });
     const user = userEvent.setup();
     const first = renderOffice(<PropertyListScreen />, { role: "OWNER" });
-    const dialog = await open(user, "활성 등록");
+    const dialog = await openAll(user, "활성 등록");
     await user.click(await within(dialog).findByRole("button", { name: "4건 시작" }));
     await screen.findByText(/^처리하는 중/);
     first.unmount();
@@ -202,7 +451,7 @@ describe("매물 일괄 작업", () => {
     setMockPropertyState({ properties: [draft(1), draft(2), draft(3), draft(4)] });
     const user = userEvent.setup();
     renderOffice(<PropertyListScreen />, { role: "OWNER" });
-    const dialog = await open(user, "활성 등록");
+    const dialog = await openAll(user, "활성 등록");
     await user.click(await within(dialog).findByRole("button", { name: "4건 시작" }));
     await screen.findByText("처리하는 중 (4건 중 2건)");
     await user.click(screen.getByRole("button", { name: "작업 취소" }));
@@ -248,7 +497,7 @@ describe("매물 일괄 작업", () => {
     const created = captureCreates();
     const user = userEvent.setup();
     renderOffice(<PropertyListScreen />, { role: "OWNER" });
-    const dialog = await open(user, "담당자 변경");
+    const dialog = await openAll(user, "담당자 변경");
     await within(dialog).findByRole("option", { name: "김대표" });
     await user.selectOptions(within(dialog).getByLabelText("새 담당자"), "김대표");
     await user.click(
@@ -285,7 +534,7 @@ describe("매물 일괄 작업", () => {
     );
     const user = userEvent.setup();
     const { queryClient } = renderOffice(<PropertyListScreen />, { role: "OWNER" });
-    const dialog = await open(user, "활성 등록");
+    const dialog = await openAll(user, "활성 등록");
     await user.click(await within(dialog).findByRole("button", { name: "4건 시작" }));
     await screen.findByText("처리하는 중 (4건 중 2건)");
     await user.click(screen.getByRole("button", { name: "작업 취소" }));
@@ -298,8 +547,10 @@ describe("매물 일괄 작업", () => {
     expect(queryClient.getQueryData(bulkJobKeys.detail(7_001))).toBeUndefined();
   });
 
-  it("일괄 작업이 없는 서버에서는 카테고리 변경을 숨기고 담당자는 고른 매물만 바꾼다", async () => {
+  it("일괄 작업이 없는 서버에서는 카테고리 변경을 숨기고, 담당자는 기존 재배정 API(POST /api/work/reassign)로 고른 매물만 바꾼다", async () => {
     setMockPropertyState({ properties: [draft(1), draft(2)] });
+    const reassigned = captureCreates(undefined, "/api/work/reassign");
+    const created = captureCreates();
     const user = userEvent.setup();
     renderOffice(<PropertyListScreen />, { role: "AGENT" });
     const assign = await screen.findByRole("button", { name: "담당자 변경" });
@@ -314,6 +565,10 @@ describe("매물 일괄 작업", () => {
     await user.selectOptions(within(dialog).getByLabelText("새 담당자"), "김대표");
     await user.click(within(dialog).getByRole("button", { name: "담당자 변경" }));
     await screen.findByRole("dialog", { name: "매물 1건의 담당자를 바꿨습니다." });
+    expect(reassigned.map((item) => item.body)).toEqual([
+      { toMembershipId: 1, items: [{ targetType: "PROPERTY", targetId: 1, version: 1 }] },
+    ]);
+    expect(created).toHaveLength(0);
     expect(getMockPropertyState().properties.map((item) => item.managingMembershipId)).toEqual([
       1, 2,
     ]);
