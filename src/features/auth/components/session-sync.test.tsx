@@ -168,6 +168,9 @@ describe("다른 탭의 로그인·로그아웃 반영", () => {
     const queryClient = renderProvider(seedMember);
     sendFromOtherTab("signed-out", "member");
     await vi.waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/login"));
+    // router.replace가 끝나지 않아도 이전 화면은 즉시 제거한다.
+    expect(screen.queryByText("화면")).toBeNull();
+    expect(screen.getByRole("dialog", { name: "로그인 시간이 끝났습니다" })).not.toBeNull();
     expect(queryClient.getQueryData(authContextQueryKey)).toBeUndefined();
     expect(queryClient.getQueryData(["properties", "list"])).toBeUndefined();
   });
@@ -208,6 +211,9 @@ describe("다른 탭의 로그인·로그아웃 반영", () => {
 
     sendFromOtherTab("signed-out", "operator");
     await vi.waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/ops/login"));
+    // router.replace가 끝나지 않아도 이전 화면은 즉시 제거한다.
+    expect(screen.queryByText("화면")).toBeNull();
+    expect(screen.getByRole("dialog", { name: "로그인 시간이 끝났습니다" })).not.toBeNull();
     expect(queryClient.getQueryData(operatorQueryKey)).toBeUndefined();
   });
 });
