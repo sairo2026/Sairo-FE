@@ -1,5 +1,5 @@
 import type { MappingSuggestionWire } from "../api/wire";
-import { EXTRA_INFO, UNMAPPED, type MappingState } from "./mapping-model";
+import { EXCLUDE, EXTRA_INFO, UNMAPPED, type MappingState } from "./mapping-model";
 import workbook from "./workbook.json";
 
 const columns = {
@@ -54,13 +54,23 @@ export function mappingWarning(data: MappingSuggestionWire, state: MappingState,
   const headers = workbook[title];
   const other = title === "매물" ? "고객" : "매물";
   if (
-    names.length === workbook[other].length &&
+    names.length >= workbook[other].length &&
     workbook[other].every((name) => names.includes(name))
   ) {
     return `선택한 자료는 ${other} 양식입니다. ${title} 시트와 자료 종류를 확인하세요.`;
   }
+  // 표준 번호와 연락처를 메모로만 옮기면 재반입과 검색이 달라진다.
+  // 제목이 일치하는 열만 확인하고, 수동으로 사유를 정해 제외한 열은 그대로 둔다.
+  const critical = title === "고객" ? ["고객번호", "연락처", "보조연락처"] : ["매물번호"];
+  const lost = critical.filter((name) => {
+    if (!names.includes(name) || state.selection[name] === EXCLUDE) return false;
+    const field = columns[title][headers.indexOf(name)];
+    return field !== undefined && state.selection[name] !== field;
+  });
+  if (lost.length)
+    return `${lost.join(", ")} 열을 해당 항목에 연결하세요. 원본 번호와 연락처를 추가 정보로만 보존하면 중복 확인이나 검색에 사용할 수 없습니다.`;
   // 임의 파일의 비슷한 제목을 근거로 연결을 바꾸지 않는다.
-  if (names.length === headers.length && headers.every((name) => names.includes(name))) {
+  if (headers.every((name) => names.includes(name))) {
     const missing = headers.filter((name, i) => state.selection[name] !== columns[title][i]);
     if (missing.length)
       return `표준 양식과 연결이 다른 열이 있습니다. ${missing.join(", ")} 열을 해당 항목에 연결하세요. 목록에 항목이 없으면 실행하지 말고 지원을 요청하세요.`;

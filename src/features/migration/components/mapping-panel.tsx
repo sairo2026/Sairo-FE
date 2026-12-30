@@ -262,6 +262,7 @@ function MappingForm({
   async function submit() {
     if (
       isLocked ||
+      mappingUnavailable ||
       draftVersion !== version ||
       inFlight.current ||
       queryClient.isMutating({ mutationKey: mappingSaveKey(batchId) }) > 0
@@ -540,6 +541,7 @@ function MappingForm({
             disabled={
               Boolean(warning) ||
               isLocked ||
+              mappingUnavailable ||
               draftVersion !== version ||
               (savingElsewhere && !mutation.isPending)
             }

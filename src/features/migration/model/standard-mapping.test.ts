@@ -110,3 +110,12 @@ describe("표준 연결 보완", () => {
     expect(completeStandardMapping(legacy, initialState(legacy), "PROPERTY")).toBeNull();
   });
 });
+
+it("표준 고객 양식에 다른 열을 더해도 연결이 빠진 번호와 연락처를 알린다", () => {
+  const data = suggestion([...workbook.고객, "분류"], ["EXTRA_INFO", "customerName"]);
+  const state = initialState(data);
+  const warning = mappingWarning(data, state, "CUSTOMER");
+  expect(warning).toContain("고객번호");
+  expect(warning).toContain("보조연락처");
+  expect(completeStandardMapping(data, state, "CUSTOMER")).toBeNull();
+});
