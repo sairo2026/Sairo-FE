@@ -164,9 +164,7 @@ function TransferBody({ preview }: { preview: TransferPreviewResponse }) {
         : "담당이 바뀐 업무가 없습니다.";
     return {
       text:
-        job.moved > 0
-          ? `${receiver}에게 ${job.moved}건을 ${verb}.${failed}`
-          : `${none}${failed}`,
+        job.moved > 0 ? `${receiver}에게 ${job.moved}건을 ${verb}.${failed}` : `${none}${failed}`,
       isLeave: job.mode === "LEAVE" && job.moved > 0,
       needsReschedule: job.needsReschedule,
       failures: job.failures.map((item) => ({
