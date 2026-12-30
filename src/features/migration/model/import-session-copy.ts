@@ -1,0 +1,152 @@
+import { ApiError } from "@/shared/api/client";
+import { subjectParticle } from "@/shared/lib/korean";
+import { OtherSessionUploadError, UnreadableFileError } from "../api/import-uploads.api";
+import type { LargeUploadLimits } from "../api/wire";
+import { IMPORT_ACCEPTED_EXTENSIONS, IMPORT_MAX_FILE_BYTES } from "./labels";
+import {
+  IMPORT_COPY,
+  describeExecutionError,
+  describeMigrationError,
+  exceededLimit,
+} from "./messages";
+
+export const SESSION_MAX_FILES = 200;
+export const SESSION_NAME_MAX = 100;
+
+export function sessionTitle(name: string | null | undefined): string {
+  return name?.trim() ? name : "이름 없는 묶음";
+}
+
+/** 실행이 도중에 멈춘 이유. 모르는 값이면 이유를 지어내지 않고 멈췄다는 사실만 알린다. */
+const STOPPED_REASON: Record<string, string> = {
+  PERMISSION_REVOKED: "가져오기 권한이 없어져 다음 파일부터 멈췄습니다.",
+  FILE_DELETED: "원본 파일이 지워져 멈췄습니다. 그 파일을 묶음에서 빼거나 다시 올려 주세요.",
+  CANNOT_START: "파일의 상태가 바뀌어 멈췄습니다. 파일별 상태를 확인해 주세요.",
+  STOPPED: "요청에 따라 다음 파일부터 멈췄습니다.",
+  OFFICE_WRITE_RESTRICTED: "사무소가 읽기만 가능한 상태라 멈췄습니다. 이용 상태를 확인해 주세요.",
+  SUBPROCESSING_CONSENT_REQUIRED: "필수 동의가 없어 멈췄습니다. 대표가 동의 상태를 확인해 주세요.",
+};
+
+export function stoppedReasonText(reason: string, fileName?: string): string {
+  const text = STOPPED_REASON[reason] ?? "실행이 도중에 멈췄습니다. 파일별 상태를 확인해 주세요.";
+  return `${fileName ? `${fileName} · ` : ""}${text} 이미 저장한 자료는 그대로 있습니다.`;
+}
+
+const MAPPING_SKIP_REASON: Record<string, string> = {
+  HEADER_MISMATCH: "열 이름이 달라 직접 연결해야 합니다.",
+  TYPE_MISMATCH: "자료 종류가 다릅니다.",
+  NOT_EDITABLE: "이미 실행했거나 지금은 바꿀 수 없습니다.",
+};
+
+export function mappingSkipReason(reason: string): string {
+  return MAPPING_SKIP_REASON[reason] ?? "적용하지 못했습니다. 파일을 열어 확인해 주세요.";
+}
+
+const UPLOAD_FAILURE: Record<string, string> = {
+  CONTENT_MISMATCH: "받은 내용이 원본과 달라 중단했습니다. 파일을 다시 선택해 올려 주세요.",
+  UNSUPPORTED_FILE: "읽을 수 없는 파일입니다. XLSX나 CSV로 다시 저장해 올려 주세요.",
+  ENCRYPTED_FILE: "암호가 걸린 파일입니다. 암호를 풀고 다시 올려 주세요.",
+  TOO_LARGE: "한 번에 나눌 수 있는 범위를 넘었습니다. CSV로 저장하거나 파일을 나누어 올려 주세요.",
+  NO_ROWS: "가져올 자료 줄이 없습니다. 파일 내용을 확인해 주세요.",
+  PERMISSION_REVOKED: "가져오기 권한이 없어져 멈췄습니다. 대표에게 권한을 확인해 주세요.",
+  OFFICE_WRITE_RESTRICTED: "사무소가 읽기만 가능한 상태라 멈췄습니다. 이용 상태를 확인해 주세요.",
+  SUBPROCESSING_CONSENT_REQUIRED: "필수 동의가 없어 멈췄습니다. 대표가 동의 상태를 확인해 주세요.",
+  EXPIRED: "보관 시간이 지나 받은 내용을 지웠습니다. 파일을 다시 선택해 올려 주세요.",
+  INTERNAL_ERROR: "파일을 나누는 중 문제가 생겼습니다. 이미 만든 파일은 그대로 있습니다.",
+};
+
+export function uploadFailureText(code: string | null | undefined): string {
+  return (
+    (code && UPLOAD_FAILURE[code]) || "파일을 나누지 못했습니다. 잠시 뒤 상태를 확인해 주세요."
+  );
+}
+
+export function megabytes(bytes: number): number {
+  return Math.floor(bytes / (1024 * 1024));
+}
+
+function extensionOf(name: string): string {
+  const dot = name.lastIndexOf(".");
+  return dot < 0 ? "" : name.slice(dot + 1).toLowerCase();
+}
+
+/** 서버가 조각 올리기를 받고, 그 형식과 크기 안에 있는 파일인지. */
+export function canSplit(file: File, limits: LargeUploadLimits | null): boolean {
+  return (
+    limits !== null &&
+    file.size <= limits.maxBytes &&
+    limits.extensions.some(
+      (item) => item.replace(/^\./, "").toLowerCase() === extensionOf(file.name),
+    )
+  );
+}
+
+/** 나누어 올리면 풀리는 한도인지. 무엇이 넘었는지 알려 주지 않는 서버이면 나누어 올려 보게 한다. */
+export function splitHelps(error: unknown): boolean {
+  const limit = exceededLimit(error);
+  return limit === "" || limit === "rows" || limit === "content";
+}
+
+const SESSION_FULL = `한 묶음에는 파일을 ${SESSION_MAX_FILES}개까지 넣을 수 있습니다. 새 묶음을 만들어 주세요.`;
+
+/** 서버가 파일을 더할 수 없다고 알렸을 때 양식 대신 보일 이유. */
+export function addClosedReason(fileCount: number): string {
+  return fileCount >= SESSION_MAX_FILES
+    ? SESSION_FULL
+    : "이 묶음을 만든 사람만 파일을 더할 수 있습니다. 새 묶음을 만들어 올려 주세요.";
+}
+
+/** 묶음에 넣을 수 없는 파일이면 이유를 돌려준다. */
+export function sessionFileProblem(file: File, limits: LargeUploadLimits | null) {
+  if (!IMPORT_ACCEPTED_EXTENSIONS.some((item) => file.name.toLowerCase().endsWith(item))) {
+    return IMPORT_COPY.extension;
+  }
+  if (file.size === 0) return IMPORT_COPY.emptyFile;
+  if (file.size <= IMPORT_MAX_FILE_BYTES || canSplit(file, limits)) return undefined;
+  if (limits === null) return IMPORT_COPY.tooLarge;
+  return file.size > limits.maxBytes
+    ? `파일 하나는 ${megabytes(limits.maxBytes)}MB까지 올릴 수 있습니다. 파일을 나누어 다시 선택해 주세요.`
+    : "이 형식은 4MB까지만 올릴 수 있습니다. XLSX나 CSV로 저장해 다시 선택해 주세요.";
+}
+
+export function describeSessionUploadError(
+  error: unknown,
+  { large, sessionFull }: { large: boolean; sessionFull: boolean },
+): string {
+  if (error instanceof OtherSessionUploadError) {
+    return "다른 묶음에서 올리던 파일입니다. 그 묶음을 열어 이어 올리거나 취소한 뒤 다시 올려 주세요.";
+  }
+  if (error instanceof UnreadableFileError) {
+    return "파일을 읽지 못했습니다. 파일이 옮겨졌거나 바뀌었을 수 있으니 다시 선택해 주세요.";
+  }
+  if (error instanceof ApiError) {
+    if (error.status === 403 && error.code === "FORBIDDEN") {
+      return "이 묶음에는 파일을 더할 수 없습니다. 묶음을 만든 사람만 더할 수 있고, 가져오기 권한도 있어야 합니다.";
+    }
+    if (exceededLimit(error) === "" && sessionFull) return SESSION_FULL;
+    if (large && error.status === 429) {
+      return "사무소에서 이미 큰 파일을 올리고 있습니다. 끝나거나 취소된 뒤 다시 시도해 주세요.";
+    }
+    if (large && error.status === 409) {
+      return "앞서 받은 내용과 달라 이어 올릴 수 없습니다. 올리기를 취소한 뒤 파일을 다시 선택해 주세요.";
+    }
+    if (large && error.status === 404) {
+      return "지금은 큰 파일을 올릴 수 없거나 올리던 파일이 취소되었습니다. 파일을 다시 선택해 주세요.";
+    }
+    if (large && error.status === 413) {
+      return "올릴 수 있는 파일 크기를 넘었습니다. 파일을 나누어 다시 선택해 주세요.";
+    }
+  }
+  return describeMigrationError(error, "파일을 올리지 못했습니다.");
+}
+
+export function describeSessionActionError(error: unknown, action: string): string {
+  if (error instanceof ApiError && error.status === 409) {
+    return "이미 실행 중이거나 지금 처리할 파일이 없습니다. 최신 상태로 바꿨으니 파일별 상태를 확인해 주세요.";
+  }
+  return describeExecutionError(error, `${action} 요청을 처리하지 못했습니다.`);
+}
+
+export function sessionOutcomeUnknown(action: string): string {
+  return `${subjectParticle(action)} 처리됐는지 확인하지 못했습니다. 다시 누르기 전에 아래 상태를 확인해 주세요.`;
+}

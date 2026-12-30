@@ -350,9 +350,10 @@ function createRequest(
     isPreferredBroker: false,
     applicantTrust: null,
     version: created.version,
-    conditionId: getMockApproverState().conditions.find(
-      (item) => item.approvalId === created.approvalId && item.status === "ACTIVE",
-    )?.conditionId,
+    conditionId:
+      getMockApproverState().conditions.find(
+        (item) => item.approvalId === created.approvalId && item.status === "ACTIVE",
+      )?.conditionId ?? undefined,
     replacesScheduleItemId,
     // 희망 시작이 아직 오지 않은 신청만 시각이 지나면 만료로 따진다. 이미 지난 시각으로 만든 시험 자료는 그대로 둔다.
     timeTracked: Date.parse(created.requestedStartAt) > Date.now(),

@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import {
   countProperties,
   fetchProperty,
@@ -21,6 +22,15 @@ export const propertyKeys = {
   categories: ["property", "categories"] as const,
   fields: (categoryId: number) => ["property", "fields", categoryId] as const,
 };
+
+/**
+ * 매물 조회를 모두 다시 읽고, 그 결과(거부 포함)가 화면에 반영된 뒤 끝난다.
+ * 조회 상태는 다음 타이머에 한꺼번에 화면으로 전해지므로 한 번 더 기다린다.
+ */
+export async function refreshPropertyQueries(client: QueryClient): Promise<void> {
+  await client.invalidateQueries({ queryKey: propertyKeys.all });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
 
 export function usePropertySlice(params: PropertyListParams, enabled = true) {
   return useQuery({

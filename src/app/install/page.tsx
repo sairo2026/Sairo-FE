@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { SignupEntryLink } from "@/shared/components/feedback/signup-entry-link";
+import { BrowserOnly } from "@/shared/lib/native-app";
 import { BrandLogo } from "@/shared/components/ui/brand-logo";
 import { InstallAction } from "./install-action";
 
@@ -28,20 +29,22 @@ export default function InstallPage() {
 
         <h1 className="mt-8 break-keep text-h1 font-bold">사이로 시작하기</h1>
 
-        <section
-          className="mt-8 rounded-card-flat border border-line bg-surface p-5 sm:p-6"
-          aria-labelledby="install-title"
-        >
-          <h2 id="install-title" className="text-h3 font-semibold">
-            PC에 설치하기
-          </h2>
-          <p className="mt-4 break-keep text-body text-ink-2">
-            Chrome·Edge에서 앱 창으로 열립니다.
-          </p>
-          <div className="mt-5">
-            <InstallAction />
-          </div>
-        </section>
+        <BrowserOnly>
+          <section
+            className="mt-8 rounded-card-flat border border-line bg-surface p-5 sm:p-6"
+            aria-labelledby="install-title"
+          >
+            <h2 id="install-title" className="text-h3 font-semibold">
+              PC에 설치하기
+            </h2>
+            <p className="mt-4 break-keep text-body text-ink-2">
+              Chrome·Edge에서 앱 창으로 열립니다.
+            </p>
+            <div className="mt-5">
+              <InstallAction />
+            </div>
+          </section>
+        </BrowserOnly>
 
         <section className="mt-8" aria-labelledby="web-title">
           <h2 id="web-title" className="text-h3 font-semibold">

@@ -5,6 +5,7 @@ import { authHandlers } from "./auth";
 import { customerHandlers } from "./customer";
 import { migrationHandlers } from "./migration";
 import { migrationSupportHandlers } from "./migration-support";
+import { importSessionHandlers } from "./import-sessions";
 import { legalNoticeHandlers } from "./legal-notices";
 import { officeHandlers } from "./office";
 import { addressHandlers } from "./address";
@@ -20,6 +21,7 @@ import { visitRequestHandlers } from "./visit-request";
 import { visitApproverHandlers } from "./visit-approver";
 import { visitReviewHandlers } from "./visit-review";
 import { workHandlers } from "./work";
+import { workSharingHandlers } from "./work-sharing";
 import { contractHandlers } from "./contract";
 import { contractExtraHandlers } from "./contract-extra";
 import { opsSessionHandlers } from "./ops-session";
@@ -56,6 +58,8 @@ export const handlers = [
   ...officeHandlers,
   ...legalNoticeHandlers,
   ...subprocessingConsentHandlers,
+  // 묶음 업로드(sessionId)는 일반 업로드보다 먼저 받고, 아니면 다음 처리기로 넘긴다.
+  ...importSessionHandlers,
   ...migrationHandlers,
   ...migrationSupportHandlers,
   ...supportHandlers,
@@ -70,6 +74,7 @@ export const handlers = [
   ...visitContactHandlers,
   ...visitReviewHandlers,
   ...workHandlers,
+  ...workSharingHandlers,
   ...contractHandlers,
   ...contractExtraHandlers,
   ...opsSessionHandlers,
