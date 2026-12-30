@@ -231,7 +231,11 @@ describe("매핑 검토", () => {
       batch.supportRequestStatus = "PAID";
     }
     openBatch(302);
-    expect(await screen.findByText(/유료 이전 지원 신청에 연결된 파일입니다/)).not.toBeNull();
+    expect(
+      await screen.findByText(
+        /유료 이전 지원 신청에 연결된 파일입니다. 신청이 거절되거나 취소될 때까지 직접 매핑, 실행, 취소는 할 수 없고/,
+      ),
+    ).not.toBeNull();
     expect(
       screen.getByRole("button", { name: "매핑 확정하고 미리보기" }).getAttribute("aria-disabled"),
     ).toBe("true");
@@ -1585,7 +1589,9 @@ describe("미리보기와 실행", () => {
     await user.click(execute);
     await user.click(screen.getByRole("button", { name: "실행" }));
     expect(
-      await screen.findByText(/유료 이전 지원에 연결된 파일이라 직접 매핑과 실행을 할 수 없습니다/),
+      await screen.findByText(
+        /유료 이전 지원에 연결된 파일이라 이 화면에서 매핑, 실행, 취소를 할 수 없습니다/,
+      ),
     ).not.toBeNull();
   });
 });

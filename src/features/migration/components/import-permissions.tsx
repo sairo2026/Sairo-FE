@@ -80,7 +80,10 @@ function StaffPicker({
   return (
     <div className="flex w-full flex-col gap-4 rounded-control border border-line p-5">
       <p className="text-caption text-ink-2">
-        승인된 직원의 가져오기 권한만 설정합니다. 내보내기 권한은 바뀌지 않습니다.
+        소속공인중개사 직원을 고르면 지금 가져오기가 허용되어 있는지 보여 줍니다. 대표가 직원마다
+        허용하거나 회수할 수 있고, 회수한 직원은 다시 허용할 때까지 자료를 가져올 수 없습니다.
+        중개보조원은 이 화면에서 자료를 가져올 수 없어 목록에 나오지 않습니다. 내보내기 권한은
+        바뀌지 않습니다.
       </p>
       <QueryGate query={roster} loadingLabel="직원 목록을 확인하는 중입니다.">
         {(data) => {

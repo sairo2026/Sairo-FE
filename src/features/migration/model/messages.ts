@@ -34,7 +34,7 @@ export const IMPORT_COPY = {
   intakeChecking: "자료 입력 가능 범위를 확인하는 중입니다.",
   uploadDescription: "고객과 매물 자료를 파일로 옮깁니다.",
   // 구·신 서버의 월 한도가 다르며 목록 응답에는 이 사무소의 잔여 횟수만 있다.
-  quota: (remaining: number) => `이번 달 직접 실행 ${remaining}회 남음`,
+  quota: (remaining: number) => `이번 달 직접 실행 ${remaining.toLocaleString("ko-KR")}회 남음`,
   quotaExhausted: "이번 달 직접 실행 횟수를 모두 사용했습니다. 다음 달에 다시 실행할 수 있습니다.",
   fileRequired: "올릴 파일을 선택해 주세요.",
   targetRequired: "가져올 자료의 종류를 선택해 주세요.",
@@ -78,7 +78,7 @@ export const IMPORT_COPY = {
   historyTitle: "가져오기 이력",
   historyEmpty: "아직 올린 파일이 없습니다.",
   managedBySupport:
-    "유료 이전 지원 신청에 연결된 파일입니다. 신청이 끝나거나 취소될 때까지 직접 매핑과 실행은 할 수 없고 매핑 제안과 미리보기만 볼 수 있습니다.",
+    "유료 이전 지원 신청에 연결된 파일입니다. 신청이 거절되거나 취소될 때까지 직접 매핑, 실행, 취소는 할 수 없고 매핑 제안과 미리보기만 볼 수 있습니다.",
   sheetLabel: "가져올 시트",
   sourceSystemLabel: "원본 시스템 이름",
   sourceSystemRequired: "원본 시스템 이름을 입력해 주세요.",
@@ -204,7 +204,8 @@ export const MIGRATION_ERROR_BY_CODE: Record<string, string> = {
     "파일의 행·열·시트 수나 내용 크기가 올릴 수 있는 범위를 넘었습니다. 파일당 50개 시트, 시트당 자료 1만 행과 100열, 칸당 32,767자 이내로 줄이거나 나누어 올려 주세요.",
   IMPORT_QUOTA_EXCEEDED:
     "이번 달 직접 실행 횟수를 모두 사용했습니다. 다음 달에 다시 실행할 수 있습니다.",
-  IMPORT_MANAGED_BY_SUPPORT: "유료 이전 지원에 연결된 파일이라 직접 매핑과 실행을 할 수 없습니다.",
+  IMPORT_MANAGED_BY_SUPPORT:
+    "유료 이전 지원에 연결된 파일이라 이 화면에서 매핑, 실행, 취소를 할 수 없습니다. 진행 상황은 대표가 이전 지원 신청에서 확인할 수 있습니다.",
   IMPORT_NOT_CANCELLABLE: "취소할 수 있는 기간이 지났거나 취소할 수 있는 데이터가 없습니다.",
   IMPORT_BATCH_ALREADY_LINKED: "이미 다른 이전 지원 신청에 연결된 파일입니다.",
   INVALID_TRANSITION:

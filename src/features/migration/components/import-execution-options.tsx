@@ -108,6 +108,12 @@ export function useImportExecutionOptions(
             주세요.
           </FormNotice>
         )
+      ) : property && role === "AGENT" ? (
+        // 직원이 실행한 매물의 기본 담당자는 서버 버전에 따라 대표이거나 실행한 직원이고, 응답으로는 구분할 수 없다.
+        <p className="text-caption text-ink-2">
+          가져온 매물의 담당자는 대표 또는 실행한 직원으로 정해집니다. 실행한 뒤 매물 상세에서
+          담당자를 확인해 주세요.
+        </p>
       ) : null}
     </>
   ) : null;
