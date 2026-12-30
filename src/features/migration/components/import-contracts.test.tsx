@@ -1,13 +1,26 @@
 // @vitest-environment jsdom
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import type { ReactNode } from "react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { errorResponse } from "@/mocks/error-responses";
+import {
+  addMockSession,
+  addMockSessionFile,
+  enableMockImportSessions,
+  resetImportSessionState,
+} from "@/mocks/handlers/import-sessions";
 import { buildMockBatch, migrationState, resetMigrationState } from "@/mocks/handlers/migration";
 import { server, startMockServer } from "@/mocks/server";
-import { renderOffice } from "@/shared/testing/office-render";
+import { createQueryClient } from "@/shared/api/query-client";
+import { ToastProvider } from "@/shared/components/ui/toast";
+import { OfficeAccessProvider } from "@/shared/session/office-access-context";
+import { accessContext, renderOffice } from "@/shared/testing/office-render";
+import { supportsContractImport } from "../model/contract-import";
 import { ImportBatchScreen } from "./import-batch-screen";
+import { ImportSessionScreen } from "./import-session-screen";
 import { ImportUploadScreen } from "./import-upload-screen";
 
 vi.mock("next/navigation", () => ({
@@ -23,6 +36,7 @@ afterEach(() => {
   cleanup();
   server.resetHandlers();
   resetMigrationState();
+  resetImportSessionState();
 });
 afterAll(() => stopServer());
 
@@ -124,6 +138,77 @@ describe("계약 가져오기", () => {
     await waitFor(() => expect(execute).toHaveBeenCalledTimes(1));
     // 담당자를 바꾸지 않으면 서버가 실행한 사람으로 저장하므로 번호를 보내지 않는다.
     expect(execute.mock.calls[0]?.[0]).not.toContain("managingMembershipId");
+  });
+});
+
+describe("중개보조원과 계약 자료", () => {
+  // 대표가 가져오기를 허용했고, 서버가 계약까지 내려 준 경우에도 화면이 스스로 막는지 본다.
+  function openAsDeputy(ui: ReactNode) {
+    return render(
+      <QueryClientProvider client={createQueryClient()}>
+        <OfficeAccessProvider
+          value={{
+            role: "DEPUTY",
+            canImport: true,
+            isReadOnly: false,
+            context: accessContext({ role: "DEPUTY", officeId: 12, accessCondition: "ACTIVE" }),
+          }}
+        >
+          <ToastProvider>{ui}</ToastProvider>
+        </OfficeAccessProvider>
+      </QueryClientProvider>,
+    );
+  }
+  const forbidden = () => screen.queryByText("접근 권한이 없습니다");
+
+  it("서버가 계약을 받아도 대표와 소속공인중개사에게만 계약을 연다", () => {
+    const list = { targetTypes: ALL_TYPES };
+    expect(supportsContractImport(list, "OWNER")).toBe(true);
+    expect(supportsContractImport(list, "AGENT")).toBe(true);
+    expect(supportsContractImport(list, "DEPUTY")).toBe(false);
+    expect(supportsContractImport(list, null)).toBe(false);
+  });
+
+  it("파일 올리기와 이력에 계약이 보이지 않는다", async () => {
+    migrationState.targetTypes = ALL_TYPES;
+    enableMockImportSessions();
+    migrationState.batches.unshift(
+      buildMockBatch({ batchId: 333, fileName: "예전 계약.csv", targetType: "CONTRACT" }),
+    );
+    openAsDeputy(<ImportUploadScreen />);
+    // 가져오기가 아직 열리지 않은 화면이면 막힘을, 열린 화면이면 자료 종류를 기다린다.
+    await waitFor(() =>
+      expect(forbidden() ?? screen.queryByLabelText("가져올 자료")).not.toBeNull(),
+    );
+    expect(screen.queryByRole("option", { name: "계약" })).toBeNull();
+    expect(screen.queryByText("예전 계약.csv")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/고객, 매물, 계약/);
+  });
+
+  it("계약 파일 주소로 들어와도 내용을 보이지 않는다", async () => {
+    migrationState.targetTypes = ALL_TYPES;
+    migrationState.batches.unshift(
+      buildMockBatch({ batchId: 334, fileName: "예전 계약.csv", targetType: "CONTRACT" }),
+    );
+    openAsDeputy(<ImportBatchScreen batchId={334} />);
+    await waitFor(() => expect(forbidden()).not.toBeNull());
+    expect(screen.queryByText("예전 계약.csv")).toBeNull();
+  });
+
+  it("계약 파일이 든 묶음은 열지 않고, 다른 묶음에서도 계약을 고를 수 없다", async () => {
+    migrationState.targetTypes = ALL_TYPES;
+    enableMockImportSessions();
+    const mixed = addMockSession({ name: "계약이 든 묶음" });
+    addMockSessionFile(mixed, { fileName: "예전 계약.csv", targetType: "CONTRACT" });
+    const plain = addMockSession({ name: "고객 묶음" });
+    addMockSessionFile(plain, { fileName: "고객.csv", targetType: "CUSTOMER" });
+    const { unmount } = openAsDeputy(<ImportSessionScreen sessionId={mixed.sessionId} />);
+    await waitFor(() => expect(forbidden()).not.toBeNull());
+    expect(screen.queryByText("예전 계약.csv")).toBeNull();
+    unmount();
+    openAsDeputy(<ImportSessionScreen sessionId={plain.sessionId} />);
+    await waitFor(() => expect(forbidden() ?? screen.queryByText("고객.csv")).not.toBeNull());
+    expect(screen.queryByRole("option", { name: "계약" })).toBeNull();
   });
 });
 

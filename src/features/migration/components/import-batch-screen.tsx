@@ -33,6 +33,7 @@ import {
   isActiveSupportLink,
   targetTypeLabel,
 } from "../model/labels";
+import { canHandleTarget } from "../model/contract-import";
 import { IMPORT_COPY, describeMigrationError, remainingRuns } from "../model/messages";
 import { MappingPanel } from "./mapping-panel";
 import { PreviewPanel } from "./preview-panel";
@@ -306,6 +307,12 @@ function Body({ batch, sessionId }: { batch: ImportBatchDetail; sessionId?: numb
   );
 }
 
+function AllowedBody(props: { batch: ImportBatchDetail; sessionId?: number }) {
+  const { role } = useOfficeAccess();
+  if (!canHandleTarget(role, props.batch.targetType)) return <ErrorScreen kind="forbidden" />;
+  return <Body {...props} />;
+}
+
 export function ImportBatchScreen({ batchId, sessionId }: { batchId: number; sessionId?: number }) {
   const { role, canImport, context } = useOfficeAccess();
   if (role !== "OWNER" && !(role === "AGENT" && canImport)) return <ErrorScreen kind="forbidden" />;
@@ -346,7 +353,7 @@ function AuthorizedBatch({ batchId, sessionId }: { batchId: number; sessionId?: 
           </div>
         ) : null}
         <div hidden={query.isError} inert={query.isError}>
-          <Body batch={query.data} sessionId={sessionId} />
+          <AllowedBody batch={query.data} sessionId={sessionId} />
         </div>
       </>
     );
@@ -364,7 +371,7 @@ function AuthorizedBatch({ batchId, sessionId }: { batchId: number; sessionId?: 
     <QueryGate query={query} loadingLabel="가져오기 정보를 불러오는 중입니다.">
       {(batch) =>
         batch.officeId === context.officeId && batch.batchId === batchId ? (
-          <Body batch={batch} sessionId={sessionId} />
+          <AllowedBody batch={batch} sessionId={sessionId} />
         ) : (
           <ErrorScreen kind="forbidden" />
         )

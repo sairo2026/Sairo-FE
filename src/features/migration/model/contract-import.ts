@@ -1,12 +1,22 @@
 import { formatKrw } from "@/shared/lib/format";
+import type { OfficeRole } from "@/shared/session/office-access-context";
 import { CONTRACT_ENDED_DATE } from "./contract-end";
 import { IMPORT_COPY } from "./messages";
 
-/** 서버가 받는 자료 종류에 계약이 있을 때만 계약을 가져올 수 있다. 이 값을 보내지 않는 서버에서는 고객과 매물뿐이다. */
+/** 이 자료 종류를 볼 수 있는 역할인지. 중개보조원은 대표가 가져오기를 허용해도 계약 자료를 가져오거나 볼 수 없다. */
+export function canHandleTarget(role: OfficeRole | null, targetType: string): boolean {
+  return targetType !== "CONTRACT" || role === "OWNER" || role === "AGENT";
+}
+
+/**
+ * 서버가 받는 자료 종류에 계약이 있고, 계약을 다룰 수 있는 역할일 때만 계약을 가져올 수 있다.
+ * 자료 종류를 보내지 않는 서버에서는 고객과 매물뿐이다.
+ */
 export function supportsContractImport(
   list: { targetTypes?: string[] | null } | undefined,
+  role: OfficeRole | null,
 ): boolean {
-  return list?.targetTypes?.includes("CONTRACT") === true;
+  return canHandleTarget(role, "CONTRACT") && list?.targetTypes?.includes("CONTRACT") === true;
 }
 
 /** 계약을 받는 서버에서만 IMPORT_COPY의 같은 안내 대신 쓴다. */

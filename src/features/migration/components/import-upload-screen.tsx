@@ -39,7 +39,11 @@ import {
   TARGET_TYPES,
   targetTypeLabel,
 } from "../model/labels";
-import { CONTRACT_IMPORT_COPY, supportsContractImport } from "../model/contract-import";
+import {
+  CONTRACT_IMPORT_COPY,
+  canHandleTarget,
+  supportsContractImport,
+} from "../model/contract-import";
 import { canSplit } from "../model/import-session-copy";
 import { IMPORT_COPY, describeMigrationError, remainingRuns } from "../model/messages";
 
@@ -529,7 +533,7 @@ function ImportWorkspace() {
   const intake = useCustomerIntake();
   const query = useImportBatches();
   const remaining = remainingRuns(query);
-  const contracts = supportsContractImport(query.data);
+  const contracts = supportsContractImport(query.data, role);
   const session = useImportUploadSession();
   if (session.checkingSession) {
     return <PageSkeleton label="변경된 세션의 자료 가져오기 권한을 확인하는 중입니다." />;
@@ -597,7 +601,9 @@ function ImportWorkspace() {
                     실행 중인 파일이 있습니다. 처리가 끝나면 다음 파일을 실행할 수 있습니다.
                   </p>
                 )}
-                <History items={data.items} />
+                <History
+                  items={data.items.filter((item) => canHandleTarget(role, item.targetType))}
+                />
               </section>
               {role === "OWNER" && <ImportPermissions />}
             </>

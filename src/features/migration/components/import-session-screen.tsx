@@ -45,7 +45,11 @@ import { migrationKeys, useImportBatches } from "../hooks/migration-queries";
 import { useImportUploadSession } from "../hooks/use-import-upload-session";
 import type { ImportUploadSession } from "../hooks/use-import-upload-session";
 import { EDITABLE_BATCH_STATUSES, targetTypeLabel } from "../model/labels";
-import { CONTRACT_IMPORT_COPY, supportsContractImport } from "../model/contract-import";
+import {
+  CONTRACT_IMPORT_COPY,
+  canHandleTarget,
+  supportsContractImport,
+} from "../model/contract-import";
 import {
   addClosedReason,
   describeSessionActionError,
@@ -576,7 +580,7 @@ function SessionBody({
         fileCount={files.length}
         uploads={serverUploads}
         limits={limits}
-        contracts={supportsContractImport(list.data)}
+        contracts={supportsContractImport(list.data, role)}
         uploadSession={uploadSession}
         // 큰 파일을 받는 서버인지 알기 전에는 4MB 한도로 잘못 막지 않도록 기다린다.
         disabled={inputLocked || list.isPending}
@@ -675,6 +679,7 @@ function SessionBody({
 }
 
 function AuthorizedSession({ sessionId }: { sessionId: number }) {
+  const { role } = useOfficeAccess();
   const queryClient = useQueryClient();
   const query = useImportSession(sessionId);
   const uploadSession = useImportUploadSession();
@@ -683,16 +688,20 @@ function AuthorizedSession({ sessionId }: { sessionId: number }) {
   }
   return (
     <QueryGate query={query} loadingLabel="묶음을 불러오는 중입니다.">
-      {(session) => (
-        <SessionBody
-          session={session}
-          uploadSession={uploadSession}
-          refetch={async () => {
-            await queryClient.invalidateQueries({ queryKey: importSessionKeys.uploads });
-            return (await query.refetch()).isSuccess;
-          }}
-        />
-      )}
+      {(session) =>
+        session.files.every((file) => canHandleTarget(role, file.batch.targetType)) ? (
+          <SessionBody
+            session={session}
+            uploadSession={uploadSession}
+            refetch={async () => {
+              await queryClient.invalidateQueries({ queryKey: importSessionKeys.uploads });
+              return (await query.refetch()).isSuccess;
+            }}
+          />
+        ) : (
+          <ErrorScreen kind="forbidden" />
+        )
+      }
     </QueryGate>
   );
 }
