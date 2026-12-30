@@ -275,6 +275,7 @@ describe("범위를 좁힌 사무소의 중개사", () => {
     expect(
       await screen.findByText(/수정 권한이 없거나 더 이상 볼 수 없는 기록이라 저장하지 않았습니다/),
     ).toBeTruthy();
+    expect(screen.getByLabelText("업무 메모")).toBe(memo);
     expect((memo as HTMLTextAreaElement).value).toContain("추가 내용");
   });
 

@@ -5,7 +5,11 @@ import { http } from "msw";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildMockTask, resetMockWorkState, setMockWorkState } from "@/mocks/handlers/work";
 import { server, startMockServer } from "@/mocks/server";
-import { forgetConfirmedSessionPrincipalInTab } from "@/shared/session/session-principal";
+import {
+  confirmSessionPrincipalInTab,
+  forgetConfirmedSessionPrincipalInTab,
+  resetConfirmedSessionPrincipalsForTest,
+} from "@/shared/session/session-principal";
 import { trackHistoryReplace, visitTestUrl } from "@/shared/testing/navigation-search";
 import { renderOffice } from "@/shared/testing/office-render";
 import { TaskListRoute } from "./task-list-route";
@@ -27,6 +31,7 @@ beforeAll(() => {
 beforeEach(() => {
   queries = [];
   visitTestUrl("/tasks");
+  confirmSessionPrincipalInTab("member", { userId: 7, officeId: 12 });
   stopTracking = trackHistoryReplace();
   server.use(
     http.get("/api/tasks", ({ request }) => {
@@ -46,6 +51,7 @@ afterEach(() => {
   stopTracking();
   server.resetHandlers();
   resetMockWorkState();
+  resetConfirmedSessionPrincipalsForTest();
 });
 
 afterAll(() => stopServer());
@@ -75,6 +81,21 @@ describe("업무 목록 뒤로 가기", () => {
     act(() => forgetConfirmedSessionPrincipalInTab("member"));
     expect(screen.getByLabelText("업무 검색")).toHaveProperty("value", "");
     await waitFor(() => expect(queries.at(-1)?.has("q")).toBe(false));
+  });
+
+  it("계정 확인 전 검색은 새로 열 때 되살리지 않는다", async () => {
+    resetConfirmedSessionPrincipalsForTest();
+    const user = userEvent.setup();
+    renderOffice(<TaskListRoute />, { role: "AGENT" });
+    await screen.findByText("열쇠 확인 1");
+    await user.type(screen.getByLabelText("업무 검색"), "열쇠");
+    await waitFor(() => expect(queries.at(-1)?.get("q")).toBe("열쇠"));
+    cleanup();
+    queries = [];
+    confirmSessionPrincipalInTab("member", { userId: 7, officeId: 12 });
+    renderOffice(<TaskListRoute />, { role: "AGENT" });
+    await waitFor(() => expect(queries[0]?.has("q")).toBe(false));
+    expect(screen.getByLabelText("업무 검색")).toHaveProperty("value", "");
   });
 
   it("업무 현황에서 넘어온 담당자 조건으로 연다", async () => {

@@ -54,8 +54,8 @@ export function RecordEditGate({
 }) {
   const [isOpened, setIsOpened] = useState(false);
   if (!isOpened && permission.isSettled && permission.canEdit) setIsOpened(true);
-  if (isOpened || permission.canEdit) return <>{children}</>;
-  if (permission.level === "checking") {
+  if (isOpened || (permission.isSettled && permission.canEdit)) return <>{children}</>;
+  if (!permission.isSettled || permission.level === "checking") {
     return <PageSkeleton label="수정 권한을 확인하는 중입니다." />;
   }
   return (
