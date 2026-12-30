@@ -215,7 +215,7 @@ export function tooManyFiles(count: number, action: string): string {
 /** 서버가 확인한 목록을 받지 않았을 때. 하나라도 다르면 서버는 아무 파일도 처리하지 않는다. */
 function describeRefusedFiles(error: unknown, action: string): string | undefined {
   if (!(error instanceof ApiError)) return undefined;
-  const nothing = `아무 파일도 ${action}하지 않았습니다. 최신 상태로 바꿨으니 확인하고 다시 눌러 주세요.`;
+  const nothing = `아무 파일도 ${action}하지 않았습니다.`;
   if (error.status === 404) return `묶음에서 빠진 파일이 있거나 묶음을 찾을 수 없어 ${nothing}`;
   if (error.status === 409 && (error.code === "VERSION_CONFLICT" || error.details.changedFiles)) {
     return `확인한 뒤 바뀌었거나 지금 ${action}할 수 없는 파일이 있어 ${nothing}`;
@@ -226,20 +226,33 @@ function describeRefusedFiles(error: unknown, action: string): string | undefine
   return undefined;
 }
 
+/** 확인한 목록 때문에 거절됐는지. 이때는 아무 파일도 처리하지 않았고 목록을 다시 확인해야 한다. */
+export function refusesFiles(error: unknown): boolean {
+  return describeRefusedFiles(error, "") !== undefined;
+}
+
 export function describeSessionRunError(error: unknown, action: string, label: string): string {
   return describeRefusedFiles(error, action) ?? describeSessionActionError(error, label);
 }
 
 export function describeSessionActionError(error: unknown, action: string): string {
   if (error instanceof ApiError && error.status === 409) {
-    return "이미 실행 중이거나 지금 처리할 파일이 없습니다. 최신 상태로 바꿨으니 파일별 상태를 확인해 주세요.";
+    return "이미 실행 중이거나 지금 처리할 파일이 없습니다.";
   }
   return describeExecutionError(error, `${action} 요청을 처리하지 못했습니다.`);
 }
 
 /** 확인한 대상과 서버의 지금 대상이 달라 보내지 않았을 때. */
 export function sessionTargetsChanged(action: string): string {
-  return `확인하는 사이 ${action}할 파일이 바뀌어 요청을 보내지 않았습니다. 바뀐 상태를 확인하고 다시 눌러 주세요.`;
+  return `확인하는 사이 ${action}할 파일이 바뀌어 요청을 보내지 않았습니다.`;
+}
+
+/** 요청이 거절된 뒤 묶음을 다시 읽었는지에 따라 덧붙이는 안내. 읽지 못했으면 최신 상태라고 하지 않는다. */
+export function refreshedText(state: "checking" | "fresh" | "stale"): string {
+  if (state === "checking") return "최신 상태를 확인하고 있습니다.";
+  return state === "fresh"
+    ? "최신 상태로 바꿨으니 확인하고 다시 눌러 주세요."
+    : "화면에는 이전 상태가 보일 수 있습니다.";
 }
 
 export const SESSION_ALREADY_RUNNING =

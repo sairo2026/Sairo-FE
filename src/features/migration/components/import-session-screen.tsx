@@ -59,6 +59,8 @@ import {
   describeSessionActionError,
   describeSessionRunError,
   mappingSkipReason,
+  refreshedText,
+  refusesFiles,
   sessionNotSent,
   sessionOutcomeUnknown,
   sessionTargetsChanged,
@@ -85,6 +87,11 @@ const ACTION_LABEL: Record<SessionAction, string> = {
 
 /** 문장 안에서 '~할 파일'처럼 쓰는 말. */
 const RUN_WORD: Record<RunAction, string> = { execute: "실행", "retry-failed": "다시 시도" };
+
+const RUN_MODE_ACTION: Record<string, RunAction | undefined> = {
+  EXECUTE: "execute",
+  RETRY: "retry-failed",
+};
 
 type FileRequest =
   | { kind: "mapping"; file: ImportSessionFile }
@@ -183,6 +190,10 @@ type ActionRequest =
       managingMembershipId?: number;
     };
 
+function isConflict(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 409;
+}
+
 /** 권한이나 요청 횟수 때문에 거절된 것은 앞서 보낸 요청이 처리됐는지 알려 주지 않는다. */
 function settlesEarlierRun(error: unknown): boolean {
   return (
@@ -191,34 +202,93 @@ function settlesEarlierRun(error: unknown): boolean {
   );
 }
 
-/** 요청이 끝난 뒤 보일 안내. changes는 확인한 것과 달라진 파일이다. */
-type Feedback = { text: string; tone: "alert" | "notice"; changes?: string[] };
+/** 요청이 끝난 뒤 보일 안내. */
+type Feedback = {
+  text: string;
+  tone: "alert" | "notice";
+  /** 확인한 것과 달라진 파일. */
+  changes?: string[];
+  /** 거절된 뒤라 묶음을 다시 읽었는지도 함께 알려야 하는지. */
+  tellsRefresh?: boolean;
+};
 
-/** 확인한 파일이 바뀌어 멈춘 실행에서 끝난 파일, 멈춘 파일, 시작하지 않은 파일을 나눠 보인다. */
-function ChangedStopSummary({ session }: { session: ImportSession }) {
+/** 이 화면이 보내 서버가 받은 실행. 새로고침하면 사라진다. */
+type SentRun = {
+  action: RunAction;
+  targets: ImportSessionFile[];
+  /** 서버가 받았을 때의 묶음 변경 시각. 이보다 앞선 상태는 이 실행의 결과가 아니다. */
+  acceptedAt: string;
+  /** 끝난 것을 처음 본 때의 묶음 변경 시각. 그 뒤 바뀌었으면 다른 실행의 결과일 수 있다. */
+  endedAt: string | null;
+};
+
+function isSeenIn(run: SentRun, session: ImportSession): boolean {
+  return new Date(session.updatedAt).getTime() >= new Date(run.acceptedAt).getTime();
+}
+
+const RUN_ORDER = ["CUSTOMER", "PROPERTY"];
+
+/** 서버가 실행하는 순서. 고객, 매물, 계약 순서이고 종류가 같으면 번호 순서다. */
+function byRunOrder({ batch: left }: ImportSessionFile, { batch: right }: ImportSessionFile) {
+  const rank = (type: string) => {
+    const index = RUN_ORDER.indexOf(type);
+    return index < 0 ? RUN_ORDER.length : index;
+  };
+  return rank(left.targetType) - rank(right.targetType) || left.batchId - right.batchId;
+}
+
+/** 확인한 파일이 바뀌어 멈춘 실행의 파일을 나눠 보인다. 이번에 보낸 목록을 모르면 지금 상태로만 나눈다. */
+function ChangedStopSummary({ session, run }: { session: ImportSession; run: SentRun | null }) {
   const isRetry = session.runMode === "RETRY";
-  const others = session.files.filter(({ batch }) => batch.batchId !== session.stoppedBatchId);
-  const left = others.filter(isRetry ? isRetryable : isReady);
-  const done = others.filter(
-    (file) => ["COMPLETED", "FAILED"].includes(file.batch.status) && !left.includes(file),
-  );
-  const stopped = session.files.find(({ batch }) => batch.batchId === session.stoppedBatchId);
+  const { stoppedBatchId } = session;
+  const latestOf = (batchId: number | null | undefined) =>
+    session.files.find(({ batch }) => batch.batchId === batchId)?.batch;
   const names = (files: ImportSessionFile[]) =>
     files
-      .map(({ batch }) => `${batch.fileName}${batch.status === "FAILED" ? " (실패)" : ""}`)
+      .map(({ batch }) => {
+        const failed = (latestOf(batch.batchId) ?? batch).status === "FAILED";
+        return `${batch.fileName}${failed ? " (실패)" : ""}`;
+      })
       .join(", ") || "없음";
+
+  const sent = [...(run?.targets ?? [])].sort(byRunOrder);
+  const position = sent.findIndex(({ batch }) => batch.batchId === stoppedBatchId);
+  const stopped = sent[position];
+  const others = session.files.filter(({ batch }) => batch.batchId !== stoppedBatchId);
+  const available = others.filter(isRetry ? isRetryable : isReady);
+  const ended = others.filter(
+    (file) => ["COMPLETED", "FAILED"].includes(file.batch.status) && !available.includes(file),
+  );
   return (
-    <section aria-label="멈춘 실행의 파일" className="break-all">
-      <DetailList
-        items={[
-          { label: "끝난 파일", value: names(done) },
-          { label: "멈춘 파일", value: stopped?.batch.fileName ?? "묶음에서 빠진 파일" },
-          {
-            label: isRetry ? "시작하지 않았거나 다시 처리할 줄이 남은 파일" : "시작하지 않은 파일",
-            value: names(left),
-          },
-        ]}
-      />
+    <section aria-label="멈춘 실행의 파일" className="flex flex-col gap-2 break-all">
+      {stopped ? (
+        <DetailList
+          items={[
+            { label: "이번에 끝난 파일", value: names(sent.slice(0, position)) },
+            { label: "멈춘 파일", value: stopped.batch.fileName },
+            { label: "시작하지 않은 파일", value: names(sent.slice(position + 1)) },
+          ]}
+        />
+      ) : (
+        <>
+          <p className="text-caption text-ink-2">
+            이번에 실행한 파일 목록을 알 수 없어 파일들의 지금 상태만 보여 줍니다.
+          </p>
+          <DetailList
+            items={[
+              { label: "지금 끝난 상태인 파일", value: names(ended) },
+              {
+                label: "멈춘 파일",
+                value: latestOf(stoppedBatchId)?.fileName ?? "묶음에서 빠진 파일",
+              },
+              {
+                label: isRetry ? "지금 다시 처리할 수 있는 파일" : "지금 실행할 수 있는 파일",
+                value: names(available),
+              },
+            ]}
+          />
+        </>
+      )}
     </section>
   );
 }
@@ -259,6 +329,15 @@ function SessionBody({
   const { files, summary } = session;
   const running = session.status === "RUNNING";
   const busy = isSessionBusy(session);
+  const [sentRun, setSentRun] = useState<SentRun | null>(null);
+  if (sentRun && sentRun.endedAt === null && !running && isSeenIn(sentRun, session)) {
+    setSentRun({ ...sentRun, endedAt: session.updatedAt });
+  }
+  const stoppedRun =
+    sentRun?.endedAt === session.updatedAt &&
+    sentRun.action === RUN_MODE_ACTION[session.runMode ?? ""]
+      ? sentRun
+      : null;
   const inputLocked = isReadOnly || !intake.allowed;
 
   // 실행이 끝나면 이력도 한 번 더 읽어 두 화면의 건수를 맞춘다.
@@ -353,8 +432,12 @@ function SessionBody({
       setFeedback(undefined);
       setApplied(undefined);
     },
-    onSuccess: async ({ latest, replayedIdle }) => {
+    onSuccess: async ({ latest, replayedIdle }, request) => {
       setConfirming(null);
+      if (request.action !== "stop") {
+        const { action, targets } = request;
+        setSentRun({ action, targets, acceptedAt: latest.updatedAt, endedAt: null });
+      }
       if (replayedIdle) setFeedback({ tone: "notice", text: SESSION_NOT_RUNNING });
       await store(latest);
       void queryClient.invalidateQueries({ queryKey: migrationKeys.batches });
@@ -370,7 +453,11 @@ function SessionBody({
       } else if (isOutcomeUncertain(caught)) {
         setFeedback({ tone: "alert", text: sessionOutcomeUnknown(label) });
       } else if (request.action === "stop") {
-        setFeedback({ tone: "alert", text: describeSessionActionError(caught, label) });
+        setFeedback({
+          tone: "alert",
+          text: describeSessionActionError(caught, label),
+          tellsRefresh: isConflict(caught),
+        });
       } else {
         const { action, targets } = request;
         const word = RUN_WORD[action];
@@ -385,6 +472,7 @@ function SessionBody({
                 ({ fileName, reason }) => `${fileName} · ${changedFileReason(reason, word)}`,
               )
             : describeChanges(changedFilesOf(caught), action, targets),
+          tellsRefresh: isLocal || isConflict(caught) || refusesFiles(caught),
         });
       }
       await confirmLatest();
@@ -432,8 +520,9 @@ function SessionBody({
           : caught instanceof SessionRunningError
             ? IMPORT_COPY.mappingLockedByRun
             : caught instanceof ApiError && caught.status === 409
-              ? "그사이 파일의 상태가 바뀌었습니다. 최신 상태로 바꿨으니 다시 확인해 주세요."
+              ? "그사이 파일의 상태가 바뀌었습니다."
               : describeMigrationError(caught, `${label} 요청을 처리하지 못했습니다.`),
+        tellsRefresh: isConflict(caught),
       });
       await confirmLatest();
     },
@@ -519,11 +608,16 @@ function SessionBody({
             </FormNotice>
           ) : null}
           {!running && session.stoppedReason === "FILE_CHANGED" ? (
-            <ChangedStopSummary session={session} />
+            <ChangedStopSummary session={session} run={stoppedRun} />
           ) : null}
           {feedback ? (
             feedback.tone === "alert" ? (
-              <FormAlert>{feedback.text}</FormAlert>
+              <FormAlert>
+                {feedback.text}
+                {feedback.tellsRefresh
+                  ? ` ${refreshedText(unconfirmed ? (pending ? "checking" : "stale") : "fresh")}`
+                  : null}
+              </FormAlert>
             ) : (
               <FormNotice>{feedback.text}</FormNotice>
             )
