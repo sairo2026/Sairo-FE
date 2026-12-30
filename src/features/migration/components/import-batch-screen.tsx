@@ -141,6 +141,21 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
                 tone: "green" as const,
               }
             : BATCH_STATUS[batch.status];
+  const [draftBlocked, setDraftBlocked] = useState(false);
+  const expectedSheet =
+    batch.targetType === "CUSTOMER" ? "고객" : batch.targetType === "PROPERTY" ? "매물" : null;
+  const selected = batch.sheets?.find((sheet) => sheet.name === batch.selectedSheetName);
+  const wrongSheet =
+    expectedSheet &&
+    selected &&
+    selected.name !== expectedSheet &&
+    (selected.name === "고객" || selected.name === "매물") &&
+    batch.sheets?.some((sheet) => sheet.name === expectedSheet);
+  const sheetWarning = wrongSheet
+    ? `현재 ${selected.name} 시트가 선택되어 있습니다. ${expectedSheet} 시트로 바꿔 주세요.`
+    : selected?.rowCount === 0
+      ? "선택한 시트에 자료가 없습니다. 첫 행은 열 이름, 2행부터는 자료가 있는지 확인하세요."
+      : null;
   const isEditable = EDITABLE_BATCH_STATUSES.includes(batch.status);
   const hasMapping = batch.status === "MAPPING" || batch.status === "PREVIEW";
 
@@ -229,6 +244,7 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
       {isEditable ? (
         <Card title="가져올 시트">
           <SheetSelector batch={batch} isLocked={isInputLocked} />
+          {sheetWarning ? <FormAlert>{sheetWarning}</FormAlert> : null}
           <p className="text-caption text-ink-2">
             {batch.rowCount !== null && batch.rowCount !== undefined
               ? `${batch.rowCount}행을 가져올 대상으로 읽었습니다.`
@@ -237,14 +253,23 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
         </Card>
       ) : null}
       {isEditable ? (
-        <MappingPanel batchId={batch.batchId} version={batch.version} isLocked={isInputLocked} />
+        <MappingPanel
+          key={batch.batchId}
+          batchId={batch.batchId}
+          version={batch.version}
+          isLocked={isInputLocked || Boolean(sheetWarning)}
+          onDraftChange={setDraftBlocked}
+        />
+      ) : null}
+      {hasMapping && draftBlocked ? (
+        <FormNotice>열 연결과 출처를 확인하고 매핑을 다시 확정한 뒤 실행하세요.</FormNotice>
       ) : null}
       {hasMapping ? (
         <PreviewPanel
           targetType={batch.targetType}
           batchId={batch.batchId}
           version={batch.version}
-          isLocked={isInputLocked}
+          isLocked={isInputLocked || draftBlocked || Boolean(sheetWarning)}
         />
       ) : null}
       {role === "OWNER" && isFinished && batch.targetType === "PROPERTY" && (

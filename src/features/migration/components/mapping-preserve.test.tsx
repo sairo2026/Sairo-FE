@@ -52,6 +52,42 @@ function captureMapping() {
 }
 
 describe("미연결 열 보존(서버가 지원할 때)", () => {
+  it("미리보기 후 연결을 바꾸면 이전 내용으로 실행할 수 없다", async () => {
+    const user = userEvent.setup();
+    openBatch(302);
+    await fillSourceSystem(user);
+    await user.click(screen.getByRole("button", { name: "매핑 확정하고 미리보기" }));
+    const run = await screen.findByRole("button", { name: "가져오기 실행" });
+    await waitFor(() => expect(run.hasAttribute("disabled")).toBe(false));
+    await user.selectOptions(screen.getByLabelText("건물명 열에 연결할 사이로 항목"), "EXTRA_INFO");
+    expect(run.hasAttribute("disabled")).toBe(true);
+  });
+
+  it("모든 열이 보존인 경우 시트와 헤더를 안내하고 전송하지 않는다", async () => {
+    const data = mockSuggestion("PROPERTY");
+    data.sourceColumns.forEach((col) => {
+      col.mappedTargetField = null;
+    });
+    data.suggestedMappings = [];
+    server.use(
+      http.get("/api/import-batches/:batchId/mapping-suggestion", () => HttpResponse.json(data)),
+    );
+    const seen = captureMapping();
+    const user = userEvent.setup();
+    openBatch(302);
+    await fillSourceSystem(user);
+    expect(await screen.findByText(/매물 시트와 첫 행/)).toBeTruthy();
+    const save = screen.getByRole("button", { name: "매핑 확정하고 미리보기" });
+    expect(save.hasAttribute("disabled")).toBe(true);
+    await user.click(save);
+    expect(seen).toHaveLength(0);
+    await user.selectOptions(
+      screen.getByLabelText("건물명 열에 연결할 사이로 항목"),
+      "propertyName",
+    );
+    expect(save.hasAttribute("disabled")).toBe(false);
+  });
+
   it("급매·주차·수리 상태를 기본으로 추가 정보로 보내고 비고는 메모에 연결한다", async () => {
     const seen = captureMapping();
     const user = userEvent.setup();

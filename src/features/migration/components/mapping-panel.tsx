@@ -43,9 +43,11 @@ import {
   supportsExtraInfo,
   validateMapping,
 } from "../model/mapping-model";
+import { mappingWarning } from "../model/standard-mapping";
 import type { MappingProblems, MappingState, RowStatus } from "../model/mapping-model";
 
 type Props = {
+  onDraftChange: (blocked: boolean) => void;
   batchId: number;
   version: number;
   isLocked: boolean;
@@ -105,6 +107,7 @@ const STATUS_TONE: Record<RowStatus, "teal" | "amber" | "gray"> = {
 };
 
 function MappingForm({
+  onDraftChange,
   batchId,
   version,
   isLocked,
@@ -147,7 +150,7 @@ function MappingForm({
   // 저장 요청은 폼이 바뀌어도 서버에서는 하나씩 처리되어야 한다. 이전 시트 폼의 저장 응답이 오기 전에는
   // 새 폼도 저장을 보내지 못하게 폼 밖(요청 캐시)의 진행 여부로 막는다.
   const savingElsewhere = useIsMutating({ mutationKey: mappingSaveKey(batchId) }) > 0;
-  const lastSaved = useRef<{ key: string; version: number } | null>(null);
+  const [confirmed, setConfirmed] = useState<{ key: string; version: number } | null>(null);
   const [isChecking, setIsChecking] = useState(false);
   const [isReloading, setIsReloading] = useState(false);
   const isStale = draftVersion < version;
@@ -156,7 +159,7 @@ function MappingForm({
     mutationKey: mappingSaveKey(batchId),
     mutationFn: confirmImportMapping,
     onSuccess: async (saved, request) => {
-      lastSaved.current = { key: mappingKey(request), version: saved.version };
+      setConfirmed({ key: mappingKey(request), version: saved.version });
       setDraftVersion(saved.version);
       setError(undefined);
       setMessage(IMPORT_COPY.mappingSaved);
@@ -203,10 +206,11 @@ function MappingForm({
       adoptNewerBatch(queryClient, batchKey, latest.batch);
       setData(latest.suggestion);
       setDraftVersion(latest.batch.version);
+      setEdited(false);
+      setConfirmed(null);
       setState(initialState(latest.suggestion));
       onSourceSystemChange("");
       setErrors({});
-      lastSaved.current = null;
     } catch (caught) {
       if (alive.current)
         setError(describeMigrationError(caught, "최신 매핑을 불러오지 못했습니다."));
@@ -215,6 +219,15 @@ function MappingForm({
       inFlight.current = false;
     }
   }
+
+  const warning = mappingWarning(data, state, initial.batch.targetType);
+  // 이전 미리보기에서 실행해 버리지 않도록 변경된 열·출처와 실제 저장 응답을 비교한다.
+  const draftKey = mappingKey({ batchId, body: buildMappingBody(state, sourceSystem) });
+  const [edited, setEdited] = useState(false);
+  const blocked = Boolean(warning) || (edited && (!confirmed || confirmed.key !== draftKey));
+  useLayoutEffect(() => {
+    onDraftChange(blocked);
+  }, [blocked, onDraftChange]);
 
   async function submit() {
     if (
@@ -229,14 +242,14 @@ function MappingForm({
     setErrors(problems);
     setError(undefined);
     setMessage(undefined);
-    if (problems.sourceSystem || problems.mapping || problems.excluded) return;
+    if (problems.sourceSystem || problems.mapping || problems.excluded || warning) return;
     const request = {
       batchId,
       version: draftVersion,
       body: buildMappingBody(state, sourceSystem),
     };
     inFlight.current = true;
-    const saved = lastSaved.current;
+    const saved = confirmed;
     if (saved && saved.key === mappingKey(request) && saved.version === draftVersion) {
       // 이 화면이 저장한 내용 그대로다. 다른 탭·사용자가 그 뒤에 바꾸지 않았는지 서버 버전을 확인한다.
       // 그대로면 다시 저장하지 않는다. 바뀌었으면 최신 매핑을 다시 확인받는다.
@@ -269,7 +282,7 @@ function MappingForm({
   }
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-5" onChangeCapture={() => setEdited(true)}>
       <TextField
         label={IMPORT_COPY.sourceSystemLabel}
         placeholder="예시 · 사무소 고객 장부"
@@ -295,6 +308,7 @@ function MappingForm({
             size="sm"
             disabled={isLocked || isReloading || sourceSystem.trim() !== ""}
             onClick={() => {
+              setEdited(true);
               onSourceSystemChange(name);
               setErrors((current) => ({ ...current, sourceSystem: undefined }));
             }}
@@ -307,6 +321,7 @@ function MappingForm({
       <p className="text-caption text-ink-2">
         {preserves ? IMPORT_COPY.preserveDefaultHint : IMPORT_COPY.legacyUnmappedHint}
       </p>
+      {warning ? <FormAlert>{warning}</FormAlert> : null}
       {dealFields.length > 0 ? (
         <FormNotice announce={false}>
           {IMPORT_COPY.propertyFieldsMissing(dealFields, preserves)}
@@ -443,7 +458,10 @@ function MappingForm({
             key="save"
             isLoading={mutation.isPending || isChecking || isReloading}
             disabled={
-              isLocked || draftVersion !== version || (savingElsewhere && !mutation.isPending)
+              Boolean(warning) ||
+              isLocked ||
+              draftVersion !== version ||
+              (savingElsewhere && !mutation.isPending)
             }
             guardDoubleClick
             onClick={submit}
@@ -473,7 +491,7 @@ function useSheetChanging(batchId: number): boolean {
   return useIsMutating({ predicate: isSheetChangeOf(batchId) }) > 0;
 }
 
-export function MappingPanel({ batchId, version, isLocked }: Props) {
+export function MappingPanel({ batchId, version, isLocked, onDraftChange }: Props) {
   const query = useMappingSuggestion(batchId, true);
   const ownSheetVersion = useOwnSheetChangeVersion(batchId);
   // 패널이 열릴 때 이미 캐시에 있던 값(업로드 응답 등)은 이 화면의 시트 변경이 아니므로 기다리는 기준으로 쓰지 않는다.
@@ -610,6 +628,7 @@ export function MappingPanel({ batchId, version, isLocked }: Props) {
                   initial={initial}
                   baseVersion={sheetChanged ? ownSheetVersion : initial.batch.version}
                   sourceSystem={sourceSystem}
+                  onDraftChange={onDraftChange}
                   onSourceSystemChange={setSourceSystem}
                 />
               )
