@@ -6,3 +6,8 @@ export const LIST_SORT_OPTIONS = [
   { value: "name,asc", label: "이름 가나다순" },
   { value: "name,desc", label: "이름 역순" },
 ] as const;
+
+/** 주소에서 읽은 정렬 값을 확인한다. 목록에 없는 값이면 기본 정렬을 쓴다. */
+export function readListSort(value: string): string {
+  return LIST_SORT_OPTIONS.some((item) => item.value === value) ? value : "";
+}
