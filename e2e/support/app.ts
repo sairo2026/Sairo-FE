@@ -80,6 +80,11 @@ export async function useMockWorkSharing(page: Page, role: "OWNER" | "AGENT"): P
   );
 }
 
+/** 주소의 조건 이름과 값을 사람이 읽는 글자로 풀어 돌려준다. 공백을 뜻하는 `+`도 공백으로 푼다. */
+export function urlSearchText(page: Page): string {
+  return [...new URL(page.url()).searchParams].flat().join("\n");
+}
+
 export const MOCK_ROLE_STORAGE_KEY = "sairo-mock-office-role";
 
 /** 모의 API가 켜진 빌드에서 첫 화면이 열리기 전에 사무소 역할을 정한다. */
@@ -102,4 +107,25 @@ export async function settle(page: Page): Promise<void> {
     })
     .catch(() => undefined);
   await page.waitForTimeout(300);
+}
+
+export const MOCK_WORK_FEATURES_STORAGE_KEY = "sairo-mock-work-features";
+
+/** 모의 서버가 고른 업무 기능만 제공하게 한다. null이면 기능 묶음이 없는 이전 서버처럼 404로 답한다. */
+export async function useMockWorkFeatures(
+  page: Page,
+  features: readonly string[] | null,
+): Promise<void> {
+  await page.addInitScript(([key, value]) => window.localStorage.setItem(key, value), [
+    MOCK_WORK_FEATURES_STORAGE_KEY,
+    features === null ? "none" : features.join(","),
+  ] as const);
+}
+
+/** 업무 범위를 좁힌 사무소의 중개사로 본다. 302번 고객을 보기만(view) 또는 수정까지(edit) 공유받은 상태다. */
+export async function useMockRecordScope(page: Page, share: "view" | "edit"): Promise<void> {
+  await page.addInitScript(
+    (value) => window.localStorage.setItem("sairo-mock-record-scope", value),
+    share,
+  );
 }

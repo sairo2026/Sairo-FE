@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 import type { AuthContextResponse } from "@/lib/api/contracts/common.schema";
 import type { AccessCondition, OfficeRole } from "./access-policy";
 import { decideAccess } from "./access-policy";
-import { OFFICE_MENU_CONFIG, getOfficeMenu, resolveActiveMenu } from "./role-menu";
+import {
+  OFFICE_MENU_CONFIG,
+  getOfficeMenu,
+  hideNarrowedMenu,
+  resolveActiveMenu,
+} from "./role-menu";
 
 function context(accessCondition: AccessCondition, role: OfficeRole): AuthContextResponse {
   return {
@@ -34,6 +39,19 @@ function summary(role: OfficeRole, condition?: AccessCondition) {
     tabs: item.tabs?.map((tab) => tab.key),
   }));
 }
+
+describe("업무 범위를 좁힌 사무소의 직원 메뉴", () => {
+  it("쓸 수 없는 탭과 탭이 남지 않는 메뉴를 숨기고 나머지는 그대로 둔다", () => {
+    const full = getOfficeMenu("AGENT", undefined, true);
+    const narrowed = hideNarrowedMenu(full);
+    expect(narrowed.map((item) => item.key)).toEqual(
+      full.map((item) => item.key).filter((key) => key !== "data"),
+    );
+    const office = narrowed.find((item) => item.key === "office");
+    expect(office?.href).toBe("/members");
+    expect(office?.tabs?.map((tab) => tab.key)).toEqual(["members"]);
+  });
+});
 
 describe("활성 상태의 역할별 메뉴와 탭", () => {
   it("대표는 여덟 개 메뉴를 보고 데이터 관리는 이전부터, 사무소 관리는 월말결산부터 연다", () => {

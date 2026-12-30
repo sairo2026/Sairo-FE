@@ -16,6 +16,7 @@ import {
   rememberSessionPrincipal,
 } from "@/shared/session/session-principal";
 import type { SessionPrincipal } from "@/shared/session/session-principal";
+import { dropOtherAccountsHandovers } from "@/shared/session/unconfirmed-handover";
 import { fetchMe } from "../api/account.api";
 import { authContextQueryKey, operatorQueryKey } from "./use-auth-context";
 
@@ -90,6 +91,7 @@ export function useSessionPrincipalSync(
     }
 
     function apply(scope: SessionScope, principal: SessionPrincipal) {
+      if (scope === "member") dropOtherAccountsHandovers(principal);
       confirmSessionPrincipalInTab(scope, principal);
       const isAnnounced = consumeSessionChangeAnnounced(scope);
       const previousInBrowser = rememberSessionPrincipal(scope, principal);

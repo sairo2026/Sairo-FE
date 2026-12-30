@@ -85,6 +85,8 @@ export const PropertyDuplicateCheckResponseSchema = z.object({
       registrationStage: z.string(),
     }),
   ),
+  /** 볼 수 없는 기록과 겹치는지. 업무 범위를 좁힌 사무소의 직원에게만 온다. */
+  otherManagerOverlap: z.boolean().nullish(),
 });
 export type PropertyDuplicateCheckResponse = z.infer<typeof PropertyDuplicateCheckResponseSchema>;
 

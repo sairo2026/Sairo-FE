@@ -2,7 +2,6 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
-import type { CustomerConsultationListResponse } from "@/lib/api/contracts/customer.schema";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Badge } from "@/shared/components/ui/badge";
@@ -17,16 +16,22 @@ import {
   formatSeoulDateTime,
   TEXT_LIMITS,
 } from "@/shared/lib/format";
+import { useWorkFeature } from "@/shared/session/work-features";
 import { createConsultation, updateConsultation } from "../api/customer.api";
+import type { Consultation } from "../api/wire";
 import {
   customerKeys,
   useConsultationRevisions,
   useConsultations,
 } from "../hooks/customer-queries";
-import { CONSULTATION_TYPES, CONSULTATION_TYPE_LABEL, labelOf } from "../model/labels";
+import {
+  CONSULTATION_TYPES,
+  CONSULTATION_TYPE_LABEL,
+  CONTACT_METHOD_LABEL,
+  contactMethodLabel,
+  labelOf,
+} from "../model/labels";
 import { describeCustomerError, fieldErrorMap, isApiCode } from "../model/messages";
-
-type Consultation = CustomerConsultationListResponse["items"][number];
 
 const REASON_MAX = 200;
 
@@ -37,6 +42,40 @@ function seoulParts(value: string | Date): { date: string; time: string } {
 
 function toIso(date: string, time: string): string {
   return `${date}T${time}:00+09:00`;
+}
+
+/** 상담 방법을 받는 서버인지. 아니면 입력도 보이지 않고 요청에도 넣지 않는다. */
+function useHasContactMethod(): boolean {
+  return useWorkFeature("contactDetails").status === "on";
+}
+
+function ContactMethodField({
+  value,
+  onValueChange,
+}: {
+  value: string;
+  onValueChange: (value: string) => void;
+}) {
+  const options = [
+    { value: "", label: "적지 않음" },
+    ...Object.entries(CONTACT_METHOD_LABEL).map(([key, label]) => ({ value: key, label })),
+  ];
+  if (!options.some((item) => item.value === value)) {
+    options.push({ value, label: contactMethodLabel(value) });
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      <SelectField
+        label="상담 방법 (선택)"
+        value={value}
+        options={options}
+        onValueChange={onValueChange}
+      />
+      <p className="text-caption text-ink-2">
+        직접 적는 기록입니다. 문자나 메신저 내용을 읽어 오거나 보내지 않습니다.
+      </p>
+    </div>
+  );
 }
 
 function ContentField({
@@ -110,6 +149,8 @@ function CreateForm({
   const [date, setDate] = useState(initial.date);
   const [time, setTime] = useState(initial.time);
   const [content, setContent] = useState("");
+  const [method, setMethod] = useState("");
+  const hasMethod = useHasContactMethod();
   const [errors, setErrors] = useState<FormErrors>({});
   const [formError, setFormError] = useState<string>();
 
@@ -119,6 +160,7 @@ function CreateForm({
         occurredAt: toIso(date, time),
         content: content.trim(),
         consultationType: type,
+        ...(hasMethod ? { contactMethod: method || null } : {}),
       }),
     onSuccess: async () => {
       onCreated("상담 이력을 등록했습니다.");
@@ -176,6 +218,7 @@ function CreateForm({
           }))}
           onValueChange={setType}
         />
+        {hasMethod ? <ContactMethodField value={method} onValueChange={setMethod} /> : null}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <DateTimeField
             label="상담 날짜"
@@ -227,6 +270,8 @@ function CorrectionDialog({
   const [date, setDate] = useState(initial.date);
   const [time, setTime] = useState(initial.time);
   const [content, setContent] = useState(consultation.content);
+  const [method, setMethod] = useState(consultation.contactMethod ?? "");
+  const hasMethod = useHasContactMethod();
   const [reason, setReason] = useState("");
   const [errors, setErrors] = useState<FormErrors>({});
   const [formError, setFormError] = useState<string>();
@@ -240,6 +285,7 @@ function CorrectionDialog({
           content: content.trim(),
           consultationType: type,
           correctionReason: reason.trim(),
+          ...(hasMethod ? { contactMethod: method || null } : {}),
         },
         consultation.version,
       ),
@@ -291,6 +337,7 @@ function CorrectionDialog({
             setType(value === "FIRST_INQUIRY" ? "FIRST_INQUIRY" : "FOLLOWUP")
           }
         />
+        {hasMethod ? <ContactMethodField value={method} onValueChange={setMethod} /> : null}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <DateTimeField
             label="상담 날짜"
@@ -362,6 +409,9 @@ function RevisionDialog({
                   <p>
                     이전 구분: {labelOf(CONSULTATION_TYPE_LABEL, item.previousConsultationType)} ·
                     이전 시각: {formatSeoulDateTime(item.previousOccurredAt)}
+                    {item.previousContactMethod
+                      ? ` · 이전 방법: ${contactMethodLabel(item.previousContactMethod)}`
+                      : ""}
                   </p>
                   <p>이전 내용: {item.previousContent}</p>
                 </li>
@@ -410,7 +460,9 @@ export function ConsultationPanel({
                         {labelOf(CONSULTATION_TYPE_LABEL, item.consultationType)}
                       </Badge>
                       <span className="text-caption text-ink-2">
-                        {formatSeoulDateTime(item.occurredAt)} · 작성 {item.authorName}
+                        {formatSeoulDateTime(item.occurredAt)}
+                        {item.contactMethod ? ` · ${contactMethodLabel(item.contactMethod)}` : ""} ·
+                        작성 {item.authorName}
                       </span>
                       {item.revisionCount > 0 ? (
                         <button

@@ -343,10 +343,26 @@ describe("고객 보관·삭제·복원", () => {
       ],
     });
     const user = userEvent.setup();
+    let allow!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      allow = resolve;
+    });
+    server.use(
+      http.get("/api/work/features", async () => {
+        await pending;
+        return HttpResponse.json({ recordScope: false, myRecordScope: "ALL" });
+      }),
+    );
     renderOffice(<CustomerDetailScreen customerId={301} />, { role: "AGENT" });
-    expect(await screen.findByText("보관됨")).not.toBeNull();
+    try {
+      expect(await screen.findByText("보관됨")).not.toBeNull();
+      expect(screen.queryByRole("button", { name: "복원" })).toBeNull();
+    } finally {
+      allow();
+    }
+    const restore = await screen.findByRole("button", { name: "복원" });
     expect(screen.queryByRole("link", { name: "수정" })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "복원" }));
+    await user.click(restore);
     expect(await screen.findByText("고객을 복원했습니다.")).not.toBeNull();
   });
 

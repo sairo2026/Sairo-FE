@@ -23,6 +23,8 @@ import {
   fetchExport,
   fetchAllowedExportTables,
 } from "../api/export.api";
+import { isRecordScopeRestricted, useRecordScope } from "@/shared/session/record-scope";
+import { ERROR_CODE_COPY } from "@/shared/lib/error-copy";
 import type { ExportAllowedTablesResponse } from "@/lib/api/contracts/migration.schema";
 import {
   exportKeys,
@@ -534,9 +536,28 @@ export function ExportsScreen() {
 }
 
 function AuthorizedExports({ isOwner }: { isOwner: boolean }) {
+  const scope = useRecordScope();
+  if (!isOwner) {
+    if (scope.isChecking) return <p role="status">내보내기 권한을 확인하는 중입니다.</p>;
+    if (scope.failed)
+      return (
+        <FormAlert>
+          업무 범위를 확인하지 못했습니다. <Button onClick={scope.retry}>권한 다시 확인</Button>
+        </FormAlert>
+      );
+    if (scope.isNarrowed)
+      return <ErrorScreen kind="forbidden" description={ERROR_CODE_COPY.RECORD_SCOPE_RESTRICTED} />;
+  }
+  return <ExportWorkspace isOwner={isOwner} />;
+}
+
+function ExportWorkspace({ isOwner }: { isOwner: boolean }) {
   const tables = useAllowedExportTables();
   const queryClient = useQueryClient();
   const [exportId, setExportId] = useState<number | null>(null);
+  if (isRecordScopeRestricted(tables.error)) {
+    return <ErrorScreen kind="forbidden" description={ERROR_CODE_COPY.RECORD_SCOPE_RESTRICTED} />;
+  }
 
   function selectExport(selectedId: number) {
     void queryClient.invalidateQueries({ queryKey: exportKeys.detail(selectedId) });

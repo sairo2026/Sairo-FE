@@ -14,7 +14,7 @@ import {
   exactTotalCount,
   SEARCH_COUNT_LIMIT,
 } from "@/shared/components/ui/bounded-count";
-import { DataTable } from "@/shared/components/ui/data-table";
+import { DataTable, readPageSize } from "@/shared/components/ui/data-table";
 import type { PageSize } from "@/shared/components/ui/data-table";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { SliceNotice } from "@/shared/components/ui/slice-notice";
@@ -23,15 +23,18 @@ import { Checkbox, SelectField, Toggle } from "@/shared/components/ui/select-fie
 import { formatSeoulDate } from "@/shared/lib/format";
 import { useLaunchAvailability } from "@/shared/components/feedback/launch-availability";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { useRecordScope } from "@/shared/session/record-scope";
 import { useExactCountJob } from "@/shared/hooks/use-exact-count-job";
 import { useSliceNavigation } from "@/shared/hooks/use-slice-navigation";
 import {
   hasCursorContract,
   isCursorRejected,
+  restoreSlicePlace,
   sliceApproximate,
   sliceChangePage,
   sliceNumber,
   slicePaging,
+  sliceReturnValues,
   sliceTotalCount,
 } from "@/shared/lib/slice-paging";
 import { countCustomers } from "../api/customer.api";
@@ -42,24 +45,56 @@ import {
   CUSTOMER_ROLE_TONE,
   isCustomerRole,
 } from "../model/labels";
-import { LIST_SORT_OPTIONS } from "@/shared/lib/list-sort";
+import { LIST_SORT_OPTIONS, readListSort } from "@/shared/lib/list-sort";
 import { describeCustomerError } from "../model/messages";
+import { PropertyCustomerMatches } from "./property-customer-matches";
 
 type Row = CustomerListResponse["items"][number];
 
 const MAX_MERGE_SELECTION = 2;
 
-export function CustomerListScreen() {
+/** 뒤로 가기로 되살리는 목록 상태 */
+export type CustomerListState = {
+  keyword: string;
+  role: string;
+  archived: boolean;
+  sort: string;
+  size: number;
+  page: number;
+  place: string;
+};
+
+export const CUSTOMER_LIST_DEFAULTS: CustomerListState = {
+  keyword: "",
+  role: "",
+  archived: false,
+  sort: "",
+  size: 25,
+  page: 1,
+  place: "",
+};
+
+export function CustomerListScreen({
+  restored = CUSTOMER_LIST_DEFAULTS,
+  onStateChange,
+}: {
+  /** 뒤로 가기로 돌아왔을 때의 조건과 쪽. 처음 그릴 때만 쓴다. */
+  restored?: CustomerListState;
+  onStateChange?: (state: CustomerListState) => void;
+}) {
   const { role, isReadOnly } = useOfficeAccess();
   const availability = useLaunchAvailability({ retryOnMount: false });
   const intakeClosed = availability.data?.customerIntake === false;
   const isOwner = role === "OWNER";
-  const [draftKeyword, setDraftKeyword] = useState("");
-  const [keyword, setKeyword] = useState("");
-  const [roleFilter, setRoleFilter] = useState("");
-  const [archived, setArchived] = useState(false);
-  const [sort, setSort] = useState("");
-  const [size, setSize] = useState<PageSize>(25);
+  const [draftKeyword, setDraftKeyword] = useState(restored.keyword);
+  const [keyword, setKeyword] = useState(restored.keyword);
+  const [roleFilter, setRoleFilter] = useState(() =>
+    isCustomerRole(restored.role) ? restored.role : "",
+  );
+  const [archived, setArchived] = useState(restored.archived);
+  const [sort, setSort] = useState(() => readListSort(restored.sort));
+  const [size, setSize] = useState<PageSize>(() => readPageSize(restored.size));
+  // 뒤로 가기로 돌아와도 선택은 되살리지 않는다. 그 사이 목록이 바뀌었으면 병합 대상을 잘못 잡을 수 있다.
   const [selected, setSelected] = useState<number[]>([]);
 
   const filters = {
@@ -68,8 +103,23 @@ export function CustomerListScreen() {
     archived: archived ? true : undefined,
   };
   // 정렬·필터·검색어·보관 여부·쪽 크기가 바뀌면 이전 cursor를 버리고 처음 쪽으로 돌아간다.
-  const slice = useSliceNavigation(JSON.stringify([filters, sort]), size);
-  const { position } = slice.nav;
+  const slice = useSliceNavigation(
+    JSON.stringify([filters, sort]),
+    size,
+    restoreSlicePlace(restored, size),
+  );
+  const { nav } = slice;
+  const { position } = nav;
+  useEffect(() => {
+    onStateChange?.({
+      keyword,
+      role: roleFilter,
+      archived,
+      sort,
+      size,
+      ...sliceReturnValues(nav),
+    });
+  }, [keyword, roleFilter, archived, sort, size, nav, onStateChange]);
   const query = useCustomerList({
     ...filters,
     sort: sort || undefined,
@@ -94,6 +144,7 @@ export function CustomerListScreen() {
 
   // 검색·필터 결과는 1만 명까지만 세어 목록과 함께 보여주고, 정확한 건수는 사용자가 요청할 때만 센다.
   const boundedCount = useCustomerCount(filters, true, SEARCH_COUNT_LIMIT);
+  const { isNarrowed } = useRecordScope();
   const exactCount = useExactCountJob({
     kind: "customers",
     criteria: filters,
@@ -216,6 +267,11 @@ export function CustomerListScreen() {
               setKeyword(draftKeyword);
               slice.first();
             }}
+            onAutoSearch={(value) => {
+              if (value.trim() === keyword.trim()) return;
+              setKeyword(value);
+              slice.first();
+            }}
           />
         </div>
       </div>
@@ -277,6 +333,13 @@ export function CustomerListScreen() {
         onDismiss={slice.dismissNotice}
         approximate={sliceApproximate(slice.nav)}
       />
+      {archived || !query.data ? null : (
+        <PropertyCustomerMatches
+          keyword={keyword}
+          role={roleFilter}
+          shownIds={new Set(query.data.items.map((item) => item.customerId))}
+        />
+      )}
       <DataTable
         caption="고객 목록"
         columns={columns}
@@ -291,6 +354,7 @@ export function CustomerListScreen() {
               bounded={boundedCount}
               job={exactCount}
               unit="명"
+              exactAvailable={!isNarrowed}
               totalHidden={slice.nav.label.kind === "end"}
             />
           ) : null

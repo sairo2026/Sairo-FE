@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { useWorkFeature } from "@/shared/session/work-features";
 import type { OfficeDetailResponse } from "@/lib/api/contracts/office.schema";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Badge } from "@/shared/components/ui/badge";
@@ -71,6 +72,12 @@ const OWNER_TOOL_LINKS = [
     description: "사무소를 종료하고 자료 반환 기간을 시작합니다.",
   },
 ] as const;
+
+const RECORD_SCOPE_LINK = {
+  href: "/office/record-scope",
+  label: "직원 업무 범위",
+  description: "직원이 볼 수 있는 기록의 범위와 수정·내보내기가 어떻게 달라지는지 봅니다.",
+} as const;
 
 const CHANGE_STATUS_TONE = { PENDING_REVIEW: "blue", APPROVED: "green", REJECTED: "red" } as const;
 
@@ -360,6 +367,8 @@ export function OfficeInfoScreen() {
   const query = useCurrentOffice();
   const [isChanging, setIsChanging] = useState(false);
   const isOwner = role === "OWNER";
+  const hasRecordScope = useWorkFeature("recordScope").status === "on";
+  const toolLinks = hasRecordScope ? [RECORD_SCOPE_LINK, ...OWNER_TOOL_LINKS] : OWNER_TOOL_LINKS;
 
   return (
     <div className="flex flex-col gap-8">
@@ -448,7 +457,7 @@ export function OfficeInfoScreen() {
             {isOwner ? (
               <Card title="사무소 운영">
                 <div className="flex flex-col gap-3">
-                  {OWNER_TOOL_LINKS.map((item) => (
+                  {toolLinks.map((item) => (
                     <div key={item.href} className="flex flex-col gap-0.5">
                       <TextLink href={item.href}>{item.label}</TextLink>
                       <MutedNote>{item.description}</MutedNote>

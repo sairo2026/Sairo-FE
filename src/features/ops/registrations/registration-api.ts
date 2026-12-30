@@ -28,10 +28,13 @@ export function useRegistrationList(params: { status: string; page: number; size
   });
 }
 
+const fetchDetail = (registrationId: number) =>
+  apiFetch(`${BASE}/${registrationId}`, { schema: RegistrationDetailSchema });
+
 export function useRegistrationDetail(registrationId: number) {
   return useQuery({
     queryKey: opsKeys.scope(SCOPE, "detail", registrationId),
-    queryFn: () => apiFetch(`${BASE}/${registrationId}`, { schema: RegistrationDetailSchema }),
+    queryFn: () => fetchDetail(registrationId),
   });
 }
 
@@ -75,10 +78,12 @@ export function useRegistrationActions(registrationId: number) {
         post("reject", OpsRegistrationRejectResponseSchema, { reason }),
       onSuccess: refresh,
     }),
-    evidenceUrl: useMutation({
-      mutationFn: (evidenceType: string) =>
-        post("evidence/download-url", EvidenceDownloadUrlResponseSchema, { evidenceType }),
-    }),
+    // 서명된 주소가 요청 캐시에 남지 않도록 useMutation을 쓰지 않는다.
+    requestEvidenceUrl: (evidenceType: string) =>
+      post("evidence/download-url", EvidenceDownloadUrlResponseSchema, { evidenceType }),
+    /** 화면에 남은 조회 결과를 거치지 않고 신청을 새로 읽는다. 읽지 못하면 오류를 던진다. */
+    readLatest: () => fetchDetail(registrationId),
+    refresh,
   };
 }
 

@@ -658,5 +658,7 @@ export const DuplicateCustomerCheckResponseSchema = z.object({
       managingMembershipId: z.number(),
     }),
   ),
+  /** 볼 수 없는 기록과 겹치는지. 업무 범위를 좁힌 사무소의 직원에게만 온다. */
+  otherManagerOverlap: z.boolean().nullish(),
 });
 export type DuplicateCustomerCheckResponse = z.infer<typeof DuplicateCustomerCheckResponseSchema>;

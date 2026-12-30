@@ -16,8 +16,10 @@ import { FieldLabel, OfficeFieldScope } from "@/shared/components/ui/field-label
 import { PageHeader } from "@/shared/components/ui/page-header";
 import type { EntityChoice } from "@/shared/components/ui/entity-combobox";
 import { describeWriteOutcomeUnknown, isWriteOutcomeUnknown } from "@/shared/lib/write-outcome";
-import { fieldErrorMap } from "@/shared/lib/api-messages";
+import { fieldErrorMap, isApiStatus } from "@/shared/lib/api-messages";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { useRecordScope } from "@/shared/session/record-scope";
+import { HIDDEN_PROPERTY_NAME } from "@/shared/lib/hidden-record";
 import {
   createDraft,
   listContracts,
@@ -60,6 +62,7 @@ function FormBody({
   const targetPropertyId =
     contract?.propertyId ?? (pickedProperty === "" ? null : Number(pickedProperty));
   const property = useContractProperty(targetPropertyId);
+  const isPropertyHidden = useRecordScope().isNarrowed && isApiStatus(property.error, 404);
   // 고른 매물의 표시 이름. 검색 결과와 따로 쥐고 있어 다음 검색 중에도 사라지지 않는다.
   const [pickedChoice, setPickedChoice] = useState<EntityChoice | null>(null);
   const [values, setValues] = useState<ContractFormValues>(() =>
@@ -223,6 +226,8 @@ function FormBody({
                   {property.data.name}
                   {property.data.address ? ` · ${property.data.address}` : ""}
                 </Link>
+              ) : isPropertyHidden ? (
+                HIDDEN_PROPERTY_NAME
               ) : (
                 "매물 정보를 불러오는 중입니다."
               )}

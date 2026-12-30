@@ -4,6 +4,8 @@ import { toOpsRoles } from "@/features/ops/model/roles";
 import type { AuthContextResponse } from "@/lib/api/contracts/common.schema";
 import { handlers, launchAvailabilityFixture } from "./handlers";
 import { setMockPhoneVerificationRequired } from "./handlers/account";
+import { getMockCustomerState, setMockCustomerState } from "./handlers/customer";
+import { setMockRecordScope } from "./handlers/record-scope";
 import { MOCK_ACTIVE_CONTEXT, setMockAuthContext } from "./handlers/auth";
 import { enableMockImportSessions } from "./handlers/import-sessions";
 import { legalReviewHandlers } from "./handlers/legal-review";
@@ -11,8 +13,9 @@ import { migrationState } from "./handlers/migration";
 import { setMockOfficeState } from "./handlers/office";
 import { setMockOperatorRepresentative } from "./handlers/ops-operators";
 import { setMockOperatorRoles, setMockTrustedDevices } from "./handlers/ops-session";
+import { setMockWorkFeatures } from "./handlers/work-features";
 import { buildMockProperty, getMockPropertyState, setMockPropertyState } from "./handlers/property";
-import { buildMockTask, setMockWorkState } from "./handlers/work";
+import { buildMockTask, getMockWorkState, setMockWorkState } from "./handlers/work";
 
 const ROLE_STORAGE_KEY = "sairo-mock-office-role";
 const OPS_ROLES_STORAGE_KEY = "sairo-mock-ops-roles";
@@ -143,6 +146,66 @@ function applyStoredImportSessions(): void {
   }
 }
 
+/** 값이 없으면 기능 묶음이 배포된 서버처럼 답한다. none은 이전 서버(404), 그 밖은 켤 기능 이름을 쉼표로 이은 목록이다. */
+function applyStoredWorkFeatures(): void {
+  try {
+    const stored = window.localStorage.getItem("sairo-mock-work-features");
+    if (stored === null) return;
+    setMockWorkFeatures(
+      stored === "none"
+        ? null
+        : Object.fromEntries(stored.split(",").map((name) => [name.trim(), true])),
+    );
+    // 나눠 맡는 업무를 켜면 다른 구성원(1번)이 올려 둔 업무 하나를 맡아 볼 수 있게 한다.
+    if (stored.split(",").includes("openTasks")) {
+      const { tasks } = getMockWorkState();
+      setMockWorkState({
+        tasks: [
+          ...tasks,
+          buildMockTask({
+            taskId: 6003,
+            title: "열쇠 받아 오기",
+            assigneeMembershipId: 1,
+            assigneeName: "김대표",
+          }),
+        ],
+        openTasks: {
+          6003: { openedBy: 1, claimedBy: null, openedAt: "2026-11-10T09:00:00+09:00" },
+        },
+      });
+    }
+  } catch {
+    return;
+  }
+}
+
+/**
+ * 업무 범위를 좁힌 사무소의 중개사 화면 점검용. 값은 302번 고객을 공유받은 방식(view 또는 edit)이다.
+ * 301번 고객의 관련 매물은 서버가 가려 보낸 것처럼 바꾼다.
+ */
+function applyStoredRecordScope(): void {
+  try {
+    const stored = window.localStorage.getItem("sairo-mock-record-scope");
+    if (stored !== "view" && stored !== "edit") return;
+    setMockRecordScope({
+      shares: {
+        "CUSTOMER:302": [{ membershipId: 2, name: "이중개", canEdit: stored === "edit" }],
+      },
+    });
+    setMockCustomerState({
+      customers: getMockCustomerState().customers.map((customer) => ({
+        ...customer,
+        relatedProperties: customer.relatedProperties.map((item) => ({
+          ...item,
+          propertyName: "권한 없는 매물",
+        })),
+      })),
+    });
+  } catch {
+    return;
+  }
+}
+
 /** 화면 대조용 캡처에서만 쓴다. 휴대폰 인증을 요구하는 가입 화면을 열 때 저장소 값으로 켠다. */
 function applyStoredPhoneVerification(): void {
   try {
@@ -210,6 +273,8 @@ applyStoredOpsRoles();
 applyStoredTrustedDevice();
 applyStoredBulkProperties();
 applyStoredImportSessions();
+applyStoredWorkFeatures();
+applyStoredRecordScope();
 applyStoredPhoneVerification();
 
 export const worker = setupWorker(

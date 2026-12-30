@@ -2,16 +2,24 @@ import { http, HttpResponse } from "msw";
 import { mockErrors } from "../error-responses";
 import { billingHandlers } from "./billing";
 import { accountHandlers } from "./account";
+import { calendarHandlers } from "./calendar";
 import { authHandlers } from "./auth";
 import { customerHandlers } from "./customer";
+import { customerActivityHandlers } from "./customer-activity";
+import { memberHandoverHandlers } from "./member-handover";
 import { migrationHandlers } from "./migration";
 import { migrationSupportHandlers } from "./migration-support";
 import { importSessionHandlers } from "./import-sessions";
+import { homeOverviewHandlers } from "./home-overview";
+import { quickRecordHandlers } from "./quick-records";
 import { legalNoticeHandlers } from "./legal-notices";
+import { openTaskHandlers } from "./open-tasks";
 import { officeHandlers } from "./office";
 import { addressHandlers } from "./address";
 import { propertyHandlers } from "./property";
+import { recordScopeHandlers } from "./record-scope";
 import { settingsHandlers } from "./settings";
+import { workFeatureHandlers } from "./work-features";
 import { subprocessingConsentHandlers } from "./subprocessing-consent";
 import { supportHandlers } from "./support";
 import { visitHandlers } from "./visit";
@@ -22,6 +30,7 @@ import { visitRequestHandlers } from "./visit-request";
 import { visitApproverHandlers } from "./visit-approver";
 import { visitReviewHandlers } from "./visit-review";
 import { workHandlers } from "./work";
+import { workTransferHandlers } from "./work-transfer";
 import { workSharingHandlers } from "./work-sharing";
 import { contractHandlers } from "./contract";
 import { contractExtraHandlers } from "./contract-extra";
@@ -52,21 +61,27 @@ export const handlers = [
     HttpResponse.json(launchAvailabilityFixture, { headers: { "Cache-Control": "no-store" } }),
   ),
 
+  ...recordScopeHandlers,
   ...billingHandlers,
   ...authHandlers,
+  ...calendarHandlers,
   ...accountHandlers,
   ...settingsHandlers,
   ...officeHandlers,
+  ...memberHandoverHandlers,
+  ...quickRecordHandlers,
   ...legalNoticeHandlers,
   ...subprocessingConsentHandlers,
   // 묶음 업로드(sessionId)는 일반 업로드보다 먼저 받고, 아니면 다음 처리기로 넘긴다.
   ...importSessionHandlers,
   ...migrationHandlers,
   ...migrationSupportHandlers,
+  ...workFeatureHandlers,
   ...supportHandlers,
   ...addressHandlers,
   ...propertyHandlers,
   ...customerHandlers,
+  ...customerActivityHandlers,
   ...visitHandlers,
   ...visitApproverHandlers,
   ...visitRequestHandlers,
@@ -74,6 +89,9 @@ export const handlers = [
   ...visitGuestConsentHandlers,
   ...visitContactHandlers,
   ...visitReviewHandlers,
+  ...homeOverviewHandlers,
+  ...openTaskHandlers,
+  ...workTransferHandlers,
   ...workHandlers,
   ...workSharingHandlers,
   ...contractHandlers,

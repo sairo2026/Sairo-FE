@@ -88,6 +88,8 @@ describe("심사 모드", () => {
     "/signup",
     "/signup/email",
     "/office/register",
+    "/office/join/23",
+    "/office/register/evidence",
     "/billing",
     "/billing/card",
     "/billing/card/result",
@@ -107,12 +109,18 @@ describe("심사 모드", () => {
     expect(isGateOpenPath("/api/subscriptions/billing-key", "POST", review)).toBe(true);
   });
 
-  it.each(["/properties", "/customers", "/contracts", "/ops", "/loginx", "/billingx"])(
-    "심사 모드에서도 업무 화면 %s는 막는다",
-    (pathname) => {
-      expect(isGateOpenPath(pathname, "GET", review)).toBe(false);
-    },
-  );
+  it.each([
+    "/properties",
+    "/customers",
+    "/contracts",
+    "/ops",
+    "/loginx",
+    "/billingx",
+    "/office/record-scope",
+    "/office/record-scope/details",
+  ])("심사 모드에서도 업무 화면 %s는 막는다", (pathname) => {
+    expect(isGateOpenPath(pathname, "GET", review)).toBe(false);
+  });
 });
 
 describe("첫 화면에서 업무 홈으로 보내는 조건", () => {

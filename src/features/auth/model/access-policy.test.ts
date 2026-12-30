@@ -409,6 +409,16 @@ describe("사무소 신청과 소속 화면 접근", () => {
     expect(decideAccess(context("ACTIVE", { role: "OWNER" }), "/office").kind).toBe("allow");
   });
 
+  it("휴가 위임은 대표만, 올린 업무는 대표와 직원만 주소로 연다", () => {
+    const kindsOf = (path: string) =>
+      (["OWNER", "AGENT", "DEPUTY"] as const).map(
+        (role) => decideAccess(context("ACTIVE", { role }), path).kind,
+      );
+    expect(kindsOf("/members/delegations")).toEqual(["allow", "forbidden", "forbidden"]);
+    expect(kindsOf("/tasks/open")).toEqual(["allow", "allow", "forbidden"]);
+    expect(kindsOf("/tasks")).toEqual(["allow", "allow", "allow"]);
+  });
+
   it("BE가 대표 전용으로 정한 구독·결제, 사무소 정보, 자료 이전은 두 직원 모두 주소로도 열 수 없다", () => {
     const ownerOnly = [
       "/billing",

@@ -1,23 +1,24 @@
 import { http, HttpResponse } from "msw";
+import type { CustomerListResponse } from "@/lib/api/contracts/customer.schema";
 import type {
-  CustomerConsultationListResponse,
-  CustomerListResponse,
-} from "@/lib/api/contracts/customer.schema";
-import type { CustomerDetail as CustomerDetailResponse } from "@/features/customer/api/wire";
+  Consultation,
+  CustomerDetail as CustomerDetailResponse,
+} from "@/features/customer/api/wire";
 import { errorResponse, mockErrors } from "../error-responses";
 import { mockCountJobHandlers, resetMockCountJobs } from "../count-jobs";
 import { resetMockIdempotency, withIdempotency } from "../idempotency";
 import { mockSearchUrl } from "../search-request";
 import { mockSliceResponse } from "../slice-cursor";
 import { getMockPropertyState, setMockPropertyState } from "./property";
+import { unknownContactDetail } from "./work-features";
 
 const NOW = "2026-11-10T09:00:00+09:00";
 
-type ConsultationItem = CustomerConsultationListResponse["items"][number];
 type RevisionItem = {
   previousConsultationType: "FIRST_INQUIRY" | "FOLLOWUP";
   previousContent: string;
   previousOccurredAt: string;
+  previousContactMethod?: string | null;
   correctedBy: string;
   correctedAt: string;
   correctionReason: string;
@@ -25,7 +26,7 @@ type RevisionItem = {
 
 export type CustomerMockState = {
   customers: CustomerDetailResponse[];
-  consultations: Array<ConsultationItem & { customerId: number }>;
+  consultations: Array<Consultation & { customerId: number }>;
   revisions: Record<number, RevisionItem[]>;
   nextId: number;
 };
@@ -533,7 +534,10 @@ export const customerHandlers = [
       occurredAt: string;
       content: string;
       consultationType: "FIRST_INQUIRY" | "FOLLOWUP";
+      contactMethod?: string | null;
     };
+    const unknown = unknownContactDetail(body, "contactMethod");
+    if (unknown) return unknown;
     if ("authorMembershipId" in body) {
       return errorResponse(400, "INVALID_REQUEST", "작성자는 입력할 수 없습니다.");
     }
@@ -550,6 +554,7 @@ export const customerHandlers = [
       consultationType: body.consultationType,
       occurredAt: body.occurredAt,
       content: body.content,
+      contactMethod: body.contactMethod ?? null,
       authorMembershipId: 2,
       authorName: "이중개",
       revisionCount: 0,
@@ -586,7 +591,10 @@ export const customerHandlers = [
       content?: string;
       consultationType?: "FIRST_INQUIRY" | "FOLLOWUP";
       correctionReason: string;
+      contactMethod?: string | null;
     };
+    const unknown = unknownContactDetail(body, "contactMethod");
+    if (unknown) return unknown;
     if (
       body.consultationType === "FIRST_INQUIRY" &&
       state.consultations.some(
@@ -604,6 +612,7 @@ export const customerHandlers = [
         previousConsultationType: target.consultationType as "FIRST_INQUIRY" | "FOLLOWUP",
         previousContent: target.content,
         previousOccurredAt: target.occurredAt,
+        previousContactMethod: target.contactMethod ?? null,
         correctedBy: "이중개",
         correctedAt: NOW,
         correctionReason: body.correctionReason,
@@ -613,6 +622,7 @@ export const customerHandlers = [
       ...target,
       occurredAt: body.occurredAt ?? target.occurredAt,
       content: body.content ?? target.content,
+      contactMethod: body.contactMethod === undefined ? target.contactMethod : body.contactMethod,
       consultationType: body.consultationType ?? target.consultationType,
       revisionCount: target.revisionCount + 1,
       version: target.version + 1,
