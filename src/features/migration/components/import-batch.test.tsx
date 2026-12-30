@@ -1192,6 +1192,33 @@ describe("시트 선택 다시 들어오기", () => {
     await waitFor(() => expect(previewGets).toBeGreaterThan(gets.preview));
   });
 
+  it.each(["mapping-suggestion", "preview"])(
+    "기존 데이터가 남은 %s 재조회 실패는 실행을 막는다",
+    async (part) => {
+      const user = userEvent.setup();
+      const view = openBatch(302);
+      await fillSourceSystem(user);
+      const save = await screen.findByRole("button", { name: "매핑 확정하고 미리보기" });
+      await user.click(save);
+      const run = await screen.findByRole("button", { name: "가져오기 실행" });
+      await waitFor(() => expect(run.hasAttribute("disabled")).toBe(false));
+      let attempted = 0;
+      server.use(
+        http.get("/api/import-batches/:batchId/" + part, () => {
+          attempted += 1;
+          return new HttpResponse(null, { status: 503 });
+        }),
+      );
+      const queryKey =
+        part === "preview" ? ["migration", "preview", 302] : migrationKeys.suggestion(302);
+      await act(() => view.queryClient.invalidateQueries({ queryKey }));
+      expect(attempted).toBeGreaterThan(0);
+      await waitFor(() => expect(run.hasAttribute("disabled")).toBe(true));
+      expect(screen.queryByRole("button", { name: "실행" })).toBeNull();
+      if (part === "mapping-suggestion") expect(save.hasAttribute("disabled")).toBe(true);
+    },
+  );
+
   it("상세가 바뀌면 열린 실행 확인창을 닫고 새 미리보기 확인 전에는 실행하지 않는다", async () => {
     const executes: Array<string | null> = [];
     const user = userEvent.setup();
@@ -1216,6 +1243,9 @@ describe("시트 선택 다시 들어오기", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "실행" })).toBeNull());
     const latestExecute = await screen.findByRole("button", { name: "가져오기 실행" });
     expect(screen.getByText("행 수", { exact: true }).parentElement?.textContent).toBe("행 수10");
+    expect(latestExecute.hasAttribute("disabled")).toBe(true);
+    await user.click(await screen.findByRole("button", { name: "최신 매핑 불러오기" }));
+    await waitFor(() => expect(latestExecute.hasAttribute("disabled")).toBe(false));
     await user.click(latestExecute);
     const latestConfirm = screen.getByRole("dialog", { name: "가져오기를 실행하시겠습니까?" });
     expect(latestConfirm.textContent).toContain("8개");
@@ -1254,6 +1284,8 @@ describe("시트 선택 다시 들어오기", () => {
     await waitFor(() => expect(previewGets).toBeGreaterThan(before));
     // 최신 상세(버전 3)를 받은 뒤 다시 확인하고 실행하면 그 버전으로 보낸다.
     const again = await screen.findByRole("button", { name: "가져오기 실행" });
+    expect(again.hasAttribute("disabled")).toBe(true);
+    await user.click(await screen.findByRole("button", { name: "최신 매핑 불러오기" }));
     await waitFor(() => expect(again.hasAttribute("disabled")).toBe(false));
     await new Promise((resolve) => setTimeout(resolve, 350));
     await user.click(again);
