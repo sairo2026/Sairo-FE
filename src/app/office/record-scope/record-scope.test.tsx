@@ -310,6 +310,52 @@ describe("범위를 좁힌 사무소의 중개사", () => {
     },
   );
 
+  it("설정이 꺼져 있어도 직원 본인의 적용 범위를 우선하고 내보내기 권한을 대신 쓰지 않는다", async () => {
+    narrow();
+    let probes = 0;
+    server.use(
+      http.get("/api/work/features", () =>
+        HttpResponse.json({ recordScope: false, myRecordScope: "ASSIGNED_AND_SHARED" }),
+      ),
+      http.get("/api/exports/allowed-tables", () => {
+        probes++;
+        return HttpResponse.json({ tables: [] });
+      }),
+    );
+    renderOffice(<CustomerEditScreen customerId={302} />, { role: "AGENT" });
+    expect(await screen.findByText(new RegExp(VIEW_ONLY))).toBeTruthy();
+    expect(probes).toBe(0);
+    expect(screen.queryByLabelText("업무 메모")).toBeNull();
+  });
+
+  it.each([403, 200])("일반 오류 또는 잘못된 범위 응답 %s로는 수정할 수 없다", async (status) => {
+    narrow();
+    server.use(
+      http.get("/api/exports/allowed-tables", () =>
+        HttpResponse.json(status === 403 ? { code: "FORBIDDEN", message: "거절" } : {}, { status }),
+      ),
+    );
+    renderOffice(<CustomerEditScreen customerId={302} />, { role: "AGENT" });
+    expect(await screen.findByRole("button", { name: "권한 다시 확인" })).toBeTruthy();
+    expect(screen.queryByLabelText("업무 메모")).toBeNull();
+  });
+
+  it("공유 허용을 확인한 뒤 재조회에 실패하면 이전 수정 권한을 거둔다", async () => {
+    narrow(true);
+    const { queryClient } = renderOffice(<CustomerDetailScreen customerId={302} />, {
+      role: "AGENT",
+    });
+    expect(await screen.findByRole("link", { name: "수정" })).toBeTruthy();
+    server.use(
+      http.get("/api/work/lookup", () =>
+        HttpResponse.json({ code: "FORBIDDEN", message: "거절" }, { status: 403 }),
+      ),
+    );
+    await queryClient.invalidateQueries({ queryKey: ["work-shares"] });
+    expect(await screen.findByRole("button", { name: "권한 다시 확인" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "수정" })).toBeNull();
+  });
+
   it("권한 조회에 실패하면 수정 단추를 숨기고 다시 확인할 수 있다", async () => {
     const user = userEvent.setup();
     narrow(true);

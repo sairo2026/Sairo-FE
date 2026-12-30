@@ -41,6 +41,7 @@ export function useCanOpenRecords(
   });
   if (scope.isChecking || scope.failed) return () => false;
   if (!scope.isNarrowed) return () => true;
+  if (visible.isError || visible.isFetching) return () => false;
   return (targetId) => visible.data?.items.some((item) => item.targetId === targetId) === true;
 }
 
@@ -91,7 +92,7 @@ export function useRecordPermission(
 
   function retry() {
     if (scope.failed) scope.retry();
-    else if (me.data === undefined) void me.refetch();
+    else if (me.isError || me.data === undefined) void me.refetch();
     else void shares.refetch();
   }
 
@@ -107,11 +108,12 @@ export function useRecordPermission(
 
   if (scope.isChecking) return result("checking");
   if (scope.failed) return result("failed");
-  if (!enabled || isMine) return result("full");
-  if (me.data === undefined) return result(me.isError && !me.isFetching ? "failed" : "checking");
-  if (shares.data === undefined) {
-    return result(shares.isError && !shares.isFetching ? "failed" : "checking");
-  }
+  if (!enabled) return result("full");
+  if (me.isFetching || me.isPending) return result("checking");
+  if (me.isError || me.data === undefined) return result("failed");
+  if (isMine) return result("full");
+  if (shares.isFetching || shares.isPending) return result("checking");
+  if (shares.isError || shares.data === undefined) return result("failed");
   const mine = shares.data.find((item) => item.membershipId === myId);
   return result(mine?.canEdit === true ? "edit" : "view");
 }

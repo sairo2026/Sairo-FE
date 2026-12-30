@@ -27,7 +27,9 @@ export const WORK_FEATURES = [
 ] as const;
 
 export type WorkFeature = (typeof WORK_FEATURES)[number];
-export type WorkFeatures = Partial<Record<WorkFeature, boolean>>;
+export type WorkFeatures = Partial<Record<WorkFeature, boolean>> & {
+  myRecordScope?: "ALL" | "ASSIGNED_AND_SHARED" | "UNKNOWN";
+};
 
 const WorkFeaturesSchema = z.record(z.string(), z.unknown());
 
@@ -48,7 +50,15 @@ export async function fetchWorkFeatures(signal?: AbortSignal): Promise<WorkFeatu
       skipAuthEvents: true,
       skipStepUp: true,
     });
-    return Object.fromEntries(WORK_FEATURES.map((name) => [name, body[name] === true]));
+    const features: WorkFeatures = Object.fromEntries(
+      WORK_FEATURES.map((name) => [name, body[name] === true]),
+    );
+    if ("myRecordScope" in body) {
+      const scope = body.myRecordScope;
+      features.myRecordScope =
+        scope === "ALL" || scope === "ASSIGNED_AND_SHARED" ? scope : "UNKNOWN";
+    }
+    return features;
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) return {};
     throw error;
@@ -87,5 +97,11 @@ export function useWorkFeature(feature: WorkFeature) {
       : query.isError && !query.isFetching
         ? "failed"
         : "checking";
-  return { status, error: query.error, retry: () => void query.refetch() };
+  return {
+    status,
+    error: query.error,
+    retry: () => void query.refetch(),
+    myRecordScope: enabled ? query.data?.myRecordScope : undefined,
+    refreshing: enabled && query.isFetching,
+  };
 }
