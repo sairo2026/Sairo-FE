@@ -187,7 +187,7 @@ describe("서비스 첫 화면 요금 요약", () => {
     );
     renderLanding();
     const preview = await screen.findByRole("region", { name: "출시 프로모션 안내" });
-    expect(preview.textContent).toContain("공개되는 대로 안내합니다");
+    expect(preview.textContent).toContain("지금 신청할 수 있는 혜택이 있으면 여기에 표시합니다");
     expect(preview.textContent).not.toMatch(/3개월 무료|2027년 3월 31일/);
     expect(screen.queryByText(/추가 1명당|60일 동안 무료/)).toBeNull();
   });
@@ -195,7 +195,7 @@ describe("서비스 첫 화면 요금 요약", () => {
   it("서버가 출시 혜택을 공개하지 않으면 가입일이나 무료 기간을 표시하지 않는다", async () => {
     renderLanding();
     const preview = await screen.findByRole("region", { name: "출시 프로모션 안내" });
-    expect(preview.textContent).toContain("상세 조건은 공개되는 대로 안내합니다");
+    expect(preview.textContent).toContain("지금 신청할 수 있는 혜택이 있으면 여기에 표시합니다");
     expect(preview.textContent).not.toMatch(/2027년 3월 31일|3개월 무료/);
   });
 

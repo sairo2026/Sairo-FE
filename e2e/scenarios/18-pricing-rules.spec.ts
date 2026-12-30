@@ -90,10 +90,9 @@ test.describe("시나리오 18 요금 규칙", () => {
     await expect(page.getByText(/39,900원|69,900원|추가 1명당/)).toHaveCount(0);
     await expect(page.getByText(/시작 고객/)).toHaveCount(0);
     const promotion = page.getByRole("region", { name: "출시 프로모션 안내" });
-    await expect(promotion.getByText(/상세 조건은 공개되는 대로 안내합니다/)).toHaveCSS(
-      "font-size",
-      "14px",
-    );
+    await expect(
+      promotion.getByText(/지금 신청할 수 있는 혜택이 있으면 여기에 표시합니다/),
+    ).toHaveCSS("font-size", "14px");
     await expect(promotion).not.toContainText(/2027년 3월 31일|3개월 무료/);
     const summary = page.getByText("사무소 전체 사용자 수를 기준으로 한 월 정액 요금제입니다.", {
       exact: true,

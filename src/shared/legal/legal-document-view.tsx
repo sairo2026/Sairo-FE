@@ -13,7 +13,7 @@ import {
   previousLegalDocumentPath,
 } from "./registry";
 import type { LegalDocument } from "./registry";
-import { buildLegalValues, useLegalCompanyInfo } from "./use-legal-values";
+import { buildLegalValues, isMissingCompanyValue, useLegalCompanyInfo } from "./use-legal-values";
 import type { LegalCompanyInfo } from "./use-legal-values";
 
 function useDocumentBlocks(
@@ -22,7 +22,7 @@ function useDocumentBlocks(
   initialCompanyInfo?: LegalCompanyInfo,
 ) {
   const company = useLegalCompanyInfo(initialCompanyInfo);
-  return useMemo(
+  const blocks = useMemo(
     () =>
       prepareLegalBlocks(
         document.body,
@@ -33,6 +33,31 @@ function useDocumentBlocks(
         ),
       ),
     [document, company.data, effectiveDate],
+  );
+  const isIncomplete = isMissingCompanyValue(document.body, company.data);
+  return { blocks, isIncomplete, company };
+}
+
+/** 회사 정보를 받지 못해 본문의 연락처 같은 값이 빠졌다는 안내. 빠진 채로 온전한 문서처럼 보이지 않게 한다. */
+function IncompleteNotice({ company }: { company: ReturnType<typeof useLegalCompanyInfo> }) {
+  if (company.isFetching) {
+    return (
+      <p role="status" className="mb-4 text-caption text-ink-2">
+        회사 정보를 불러오는 중입니다. 상호와 연락처가 잠시 비어 있을 수 있습니다.
+      </p>
+    );
+  }
+  return (
+    <div role="alert" className="mb-4 flex flex-col items-start gap-2 text-caption text-danger">
+      <p>
+        {company.data === undefined
+          ? "회사 정보를 불러오지 못해 상호나 연락처가 일부 표시되지 않습니다."
+          : "회사 정보에 비어 있는 값이 있어 상호나 연락처가 일부 표시되지 않습니다."}
+      </p>
+      <Button variant="outlined" size="sm" onClick={() => void company.refetch()}>
+        회사 정보 다시 불러오기
+      </Button>
+    </div>
   );
 }
 
@@ -45,7 +70,11 @@ export function LegalDocumentView({
   effectiveDate?: string;
   initialCompanyInfo?: LegalCompanyInfo;
 }) {
-  const blocks = useDocumentBlocks(document, effectiveDate, initialCompanyInfo);
+  const { blocks, isIncomplete, company } = useDocumentBlocks(
+    document,
+    effectiveDate,
+    initialCompanyInfo,
+  );
   const toc = legalTocEntries(blocks);
   return (
     <article>
@@ -68,6 +97,7 @@ export function LegalDocumentView({
         </nav>
       ) : null}
       <div className="mt-6">
+        {isIncomplete ? <IncompleteNotice company={company} /> : null}
         <LegalMarkdown blocks={blocks} />
       </div>
     </article>
@@ -87,7 +117,7 @@ export function LegalDocumentModal({
   effectiveDate?: string;
   title?: string;
 }) {
-  const blocks = useDocumentBlocks(document, effectiveDate);
+  const { blocks, isIncomplete, company } = useDocumentBlocks(document, effectiveDate);
   // 본문 첫머리에 시행 버전과 시행일이 있는 문서는 머리 줄에서 같은 정보를 반복하지 않는다.
   const bodyShowsVersion = document.body.includes("시행 버전 {버전}");
   const current = findLegalDocument(document.slug);
@@ -117,6 +147,7 @@ export function LegalDocumentModal({
           전문 페이지 열기
         </Link>
       </p>
+      {isIncomplete ? <IncompleteNotice company={company} /> : null}
       <LegalMarkdown blocks={blocks} isCompact />
     </Modal>
   );

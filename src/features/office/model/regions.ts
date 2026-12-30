@@ -10,7 +10,7 @@ export type RegionEntry = {
   label: string;
   /** 사무소 검색의 지역 조건으로 보내는 값. 시·군·구 이름(없으면 시·도 이름). */
   searchValue: string;
-  /** 해당 지역의 구청·시청·군청을 등록관청으로 쓸 때의 기본 이름. */
+  /** 등록관청 칸에 채우는 기본값. "서울특별시 성북구"처럼 시·도와 시·군·구 이름이다. */
   authority: string;
 };
 

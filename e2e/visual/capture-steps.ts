@@ -4,9 +4,9 @@ import { settle } from "../support/app";
 const PHONE = "010-1234-5678";
 const PASSWORD_PLACEHOLDER = "8~12자 이내의 비밀번호를 입력해 주세요.";
 const CONFIRM_PLACEHOLDER = "설정한 비밀번호를 다시 입력해 주세요.";
-const BUSINESS_PLACEHOLDER = "중개사무소의 사업자등록번호를 입력해 주세요.";
+const BUSINESS_PLACEHOLDER = "예: 123-45-67890";
 const AUTHORITY_PLACEHOLDER = "지역 이름(예: 성북)을 입력해 고르거나 직접 입력해 주세요.";
-const LICENSE_PLACEHOLDER = "중개사무소의 개설등록번호를 입력해 주세요.";
+const LICENSE_PLACEHOLDER = "예: 11290-2024-00001";
 
 const EVIDENCE_FILE = {
   name: "증빙.pdf",

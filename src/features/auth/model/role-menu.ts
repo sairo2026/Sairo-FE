@@ -26,7 +26,7 @@ export type MenuSectionConfig = {
 /**
  * 왼쪽 메뉴와 그 안의 탭을 정하는 유일한 설정이다.
  * 월말결산처럼 위치를 바꿀 화면은 이 표에서 탭의 소속만 옮기면 된다.
- * 메뉴·탭 표시는 접근 권한과 별개이며, 주소 접근 판정은 access-policy가 계속 맡는다.
+ * 표시할 메뉴는 access-policy의 판정(canOpen)으로 거르며, 주소 접근 판정도 access-policy가 계속 맡는다.
  */
 export const OFFICE_MENU_CONFIG: readonly MenuSectionConfig[] = [
   {
@@ -158,7 +158,7 @@ export const OFFICE_MENU_CONFIG: readonly MenuSectionConfig[] = [
 export type MenuTab = { key: string; label: string; href: string };
 export type MenuItem = { key: string; label: string; href: string; tabs?: MenuTab[] };
 
-/** 주소 접근 가능 여부. 주어지면 접근 규칙상 열 수 없는 탭을 숨기고 부모 메뉴의 첫 화면도 그에 맞춘다. */
+/** 주소 접근 가능 여부. 주어지면 접근 규칙상 열 수 없는 메뉴와 탭을 숨기고 부모 메뉴의 첫 화면도 그에 맞춘다. */
 export type CanOpen = (href: string) => boolean;
 
 function matchPrefixLength(pathname: string, prefix: string): number {
@@ -179,19 +179,22 @@ function visibleTabs(
     .map(({ key, label, href }) => ({ key, label, href }));
 }
 
-/** 역할별 사무소 메뉴. 역할에 보이는 탭이 하나도 없는 부모 메뉴는 표시하지 않는다. */
+/** 역할별 사무소 메뉴. 열 수 있는 화면이 하나도 없는 메뉴는 눌러도 되돌아오기만 하므로 표시하지 않는다. */
 export function getOfficeMenu(role: OfficeRole, canOpen?: CanOpen, canImport = false): MenuItem[] {
   const items: MenuItem[] = [];
   for (const section of OFFICE_MENU_CONFIG) {
     if (!section.tabs) {
-      if (section.roles?.includes(role) && section.href) {
+      if (
+        section.roles?.includes(role) &&
+        section.href &&
+        (canOpen ? canOpen(section.href) : true)
+      ) {
         items.push({ key: section.key, label: section.label, href: section.href });
       }
       continue;
     }
-    const roleTabs = visibleTabs(section, role);
     const openTabs = visibleTabs(section, role, canOpen, canImport);
-    const entry = openTabs[0] ?? roleTabs[0];
+    const entry = openTabs[0];
     if (!entry) continue;
     items.push({ key: section.key, label: section.label, href: entry.href, tabs: openTabs });
   }
