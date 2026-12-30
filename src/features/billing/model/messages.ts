@@ -24,8 +24,7 @@ export const COPY = {
   regTopWithDate: (date: string) =>
     `결제수단을 등록해도 지금 결제되지 않습니다. 첫 결제 예정일은 ${date}이며, 결제 전에 금액과 조건을 다시 안내하고 동의를 받습니다.`,
   regCanceled: "카드 등록이 완료되지 않았습니다. 다시 시도하려면 '카드 등록'을 눌러 주세요.",
-  regPreparing:
-    "카드 등록 기능을 준비하고 있습니다. 무료 기간 중에는 카드 등록 없이 사용할 수 있고, 등록이 가능해지면 알려 드립니다.",
+  regPreparing: "카드 등록 기능을 준비하고 있습니다. 등록이 가능해지면 알려 드립니다.",
   trialLine: (date: string) =>
     `무료 이용 중 · 무료 종료 예정 ${date} · 무료 기간 중에는 결제되지 않습니다.`,
   consentTop:

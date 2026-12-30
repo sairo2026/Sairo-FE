@@ -82,6 +82,13 @@ const ACTION_FAILED: Record<Exclude<PromotionAction, "payment">, string> = {
 export const PAYMENT_RESULT_UNKNOWN_COPY =
   "결제 결과를 확인하고 있습니다. 잠시 뒤 상태를 다시 확인해 주세요.";
 
+/**
+ * 첫 결제가 PAYMENT_VERIFYING으로 거절됐을 때의 안내. 정말 확인 중일 때와, 결과를 단정할 수 없는 채 닫힌 앞선 시도가 있을 때에
+ * 같은 코드가 온다. 닫힌 시도는 저절로 풀리지 않고 하루 뒤 다시 누를 때 서버가 확인하므로 "끝나면 알린다"고 말하지 않는다.
+ */
+export const FIRST_PAYMENT_UNSETTLED_COPY =
+  "직전 결제가 처리됐는지 아직 확정되지 않아 중복 결제를 막고 있습니다. 결제 상태를 확인하고, 그대로이면 하루 뒤 다시 시도해 주세요. 계속되면 고객지원으로 문의해 주세요.";
+
 /** 서버가 요청을 거절했다고 확정한 응답인지. 408(시간 초과)은 결제 여부를 알 수 없으므로 제외한다. */
 export function isPaymentResultUnknown(error: unknown): boolean {
   return !(
@@ -109,6 +116,9 @@ export function promotionErrorCopy(error: unknown, action: PromotionAction): str
     case "OFFICE_SEAT_LIMIT_EXCEEDED":
       return "현재 사무소 이용 인원이 선택한 요금제의 정원을 넘어 처리하지 못했습니다. 인원을 정리하거나 다른 요금제를 골라 주세요.";
     case "PAYMENT_METHOD_REQUIRED":
+      if (action === "payment") {
+        return "결제에 쓸 카드나 그 카드로 한 결제 동의가 확인되지 않았습니다. 결제된 금액은 없습니다. 동의한 뒤 카드를 바꿨다면 다시 동의하고, 카드가 없다면 먼저 등록해 주세요.";
+      }
       return "사용할 수 있는 카드가 확인되지 않았습니다. 결제된 금액은 없습니다. 카드를 등록하거나 교체한 뒤 다시 진행해 주세요.";
     case "VERIFIED_EMAIL_REQUIRED":
       return "결제 안내를 받을 인증된 이메일이 필요합니다. 설정에서 이메일을 인증한 뒤 다시 진행해 주세요.";
@@ -119,6 +129,7 @@ export function promotionErrorCopy(error: unknown, action: PromotionAction): str
     case "PAYMENT_FAILED":
       return "카드사에서 결제를 승인하지 않았습니다. 결제된 금액은 없습니다. 카드 한도·유효기간을 확인한 뒤 다시 시도하거나 다른 카드로 교체해 주세요.";
     case "PAYMENT_VERIFYING":
+      if (action === "payment") return FIRST_PAYMENT_UNSETTLED_COPY;
       return "직전 결제 결과를 결제사에 확인하고 있습니다. 중복 결제를 막기 위해 지금은 처리할 수 없습니다. 확인이 끝나면 상태가 바뀝니다.";
     case "BILLING_AMOUNT_UNSUPPORTED":
       return "결제사가 처리할 수 없는 금액이라 결제를 진행하지 못했습니다. 결제된 금액은 없습니다. 고객지원으로 문의해 주세요.";

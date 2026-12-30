@@ -26,7 +26,7 @@ import { deleteBillingKey, openBillingKeySession, registerBillingKey } from "../
 import { billingKeys, useCardNotice, useSubscription } from "../hooks/billing-queries";
 import { PaymentWidgetUnavailableError, tossBillingAuthLauncher } from "../lib/payment-widget";
 import type { BillingAuthLauncher } from "../lib/payment-widget";
-import { cardLabel } from "../model/card-issuer";
+import { cardLabel, currentCardSentence } from "../model/card-issuer";
 import { isPaymentResultUnknown } from "../model/launch-paid-promotion-copy";
 import { CARD_NOTICE_COPY } from "../model/legal-copy";
 import { COPY, cardRegistrationClosedCopy, describeBillingError } from "../model/messages";
@@ -411,7 +411,7 @@ export function CardResultScreen({
         {subscription.isSuccess && !subscription.isFetching ? (
           <FormNotice>
             {card
-              ? `현재 등록된 카드 ${cardLabel(card.cardIssuer, card.cardLast4)}.`
+              ? currentCardSentence(card.cardIssuer, card.cardLast4)
               : "현재 등록된 카드가 조회되지 않습니다."}
           </FormNotice>
         ) : null}
@@ -439,7 +439,7 @@ export function CardResultScreen({
       return (
         <Result title="카드 등록 결과">
           <FormNotice>
-            현재 등록된 카드 {cardLabel(card.cardIssuer, card.cardLast4)}.
+            {currentCardSentence(card.cardIssuer, card.cardLast4)}
             {date ? ` 첫 결제 예정일은 ${date}입니다.` : ""}
           </FormNotice>
           <ReadinessNextStep subscription={subscription.data} completed="card" />

@@ -31,6 +31,12 @@ describe("구독 구매 동의 요약 줄", () => {
     );
   });
 
+  it("발급사와 번호를 모르는 카드도 등록 전이라고 적지 않는다", () => {
+    const line = consentSummaryLine({ ...base, cardIssuer: null, cardLast4: null, hasCard: true });
+    expect(line).toContain("결제수단 등록한 카드");
+    expect(line).not.toContain("등록 전");
+  });
+
   it("청구일은 서울 기준 일자로 만든다", () => {
     expect(billingDayLabel("2027-01-31T15:30:00Z")).toBe("1일");
   });

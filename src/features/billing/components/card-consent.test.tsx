@@ -133,6 +133,7 @@ describe("카드 등록 전 안내", () => {
 
   describe("열림 판단은 purchaseEnabled가 아니라 정상 구매·프로모션 접수 필드를 따른다", () => {
     const closedText = /일반 신규 유료 구매는 아직 열리지 않았습니다/;
+    const checkingText = /일반 신규 구매 가능 여부를 확인하는 중/;
     const openPromotion = {
       status: "OPEN",
       applicationOpen: true,
@@ -241,11 +242,13 @@ describe("카드 등록 전 안내", () => {
       openMockPaidPromotion();
       const office = holdOfficePromotion();
       renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
-      // 공개 응답만 닫혀 있는 동안에는 닫힘 안내가 보인다. 이 시점이 있어야 아래 사라짐이 실제 전환이다.
-      expect(await screen.findByText(closedText)).not.toBeNull();
+      // 사무소 단위 응답을 받기 전에는 닫혔다고 단정하지 않는다.
+      expect(await screen.findByText(checkingText)).not.toBeNull();
+      expect(screen.queryByText(closedText)).toBeNull();
       office.release();
       await waitFor(() => expect(office.served.count).toBeGreaterThan(0));
-      await waitFor(() => expect(screen.queryByText(closedText)).toBeNull());
+      await waitFor(() => expect(screen.queryByText(checkingText)).toBeNull());
+      expect(screen.queryByText(closedText)).toBeNull();
     });
 
     it("사무소 신청을 철회해 닫힌 사무소는 공개 열림 필드가 닫혀 있으면 닫힘 안내를 유지한다", async () => {
@@ -253,10 +256,12 @@ describe("카드 등록 전 안내", () => {
       openMockPaidPromotion(Date.now(), { contract: withdrawnContract });
       const office = holdOfficePromotion();
       renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
-      expect(await screen.findByText(closedText)).not.toBeNull();
+      expect(await screen.findByText(checkingText)).not.toBeNull();
+      expect(screen.queryByText(closedText)).toBeNull();
       office.release();
       await waitFor(() => expect(office.served.count).toBeGreaterThan(0));
-      // 응답이 화면에 반영될 시간을 준 뒤에도 닫힘 안내가 그대로여야 한다.
+      expect(await screen.findByText(closedText)).not.toBeNull();
+      // 늦게 도착한 응답이 화면에 반영될 시간을 준 뒤에도 닫힘 안내가 그대로여야 한다.
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 100));
       });
@@ -284,17 +289,16 @@ describe("카드 등록 전 안내", () => {
         expect((await readLaunchPaidPromotion(null))?.state).toBe(state);
         const office = holdOfficePromotion();
         renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
-        expect(await screen.findByText(closedText)).not.toBeNull();
+        expect(await screen.findByText(checkingText)).not.toBeNull();
+        expect(screen.queryByText(closedText)).toBeNull();
         office.release();
         await waitFor(() => expect(office.served.count).toBeGreaterThan(0));
+        await waitFor(() => expect(screen.queryByText(checkingText)).toBeNull());
+        if (closedStays) expect(await screen.findByText(closedText)).not.toBeNull();
         await act(async () => {
           await new Promise((resolve) => setTimeout(resolve, 100));
         });
-        if (closedStays) {
-          expect(screen.getByText(closedText)).not.toBeNull();
-        } else {
-          await waitFor(() => expect(screen.queryByText(closedText)).toBeNull());
-        }
+        expect(screen.queryByText(closedText) !== null).toBe(closedStays);
       },
     );
   });
