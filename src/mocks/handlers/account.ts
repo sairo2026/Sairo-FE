@@ -4,6 +4,7 @@ import type {
   TermsCatalogResponse,
   WithdrawalPreviewResponse,
 } from "@/lib/api/contracts/auth.schema";
+import type { MergeAccount } from "@/lib/api/contracts/errors";
 import { errorResponse, mockErrors } from "../error-responses";
 import { MOCK_ACTIVE_CONTEXT, setMockAuthContext } from "./auth";
 
@@ -160,6 +161,29 @@ type AccountState = {
   unsubscribed: boolean;
   emailLinkCount: number;
   phoneVerificationRequired: boolean;
+  merge: MockAccountMerge;
+  mergeTickets: Record<string, MockMergeTicket>;
+  /** 이 세션에서 합치기를 되물은 이메일 인증 결과와 그때 보여 준 계정. */
+  askedEmailMerge: string | null;
+};
+
+export type MockAccountMerge = {
+  /** 카카오 인증 결과(code)별로 닫을 수 있는, 쓰지 않은 계정. */
+  kakao: Record<string, MergeAccount>;
+  /** 연결하려는 이메일로 만든, 쓰지 않은 계정. */
+  email: MergeAccount | null;
+  /** 합치기 요청에서 재인증이 끝난 것으로 답한다. */
+  isStepUpExpired: boolean;
+  ticketLifetimeMs: number;
+};
+
+type MockMergeTicket = { userId: number; expiresAt: number; isUsed: boolean };
+
+const NO_ACCOUNT_MERGE: MockAccountMerge = {
+  kakao: {},
+  email: null,
+  isStepUpExpired: false,
+  ticketLifetimeMs: 10 * 60_000,
 };
 
 const state: AccountState = {
@@ -170,7 +194,15 @@ const state: AccountState = {
   unsubscribed: false,
   emailLinkCount: 0,
   phoneVerificationRequired: false,
+  merge: NO_ACCOUNT_MERGE,
+  mergeTickets: {},
+  askedEmailMerge: null,
 };
+
+/** 쓰지 않은 계정 합치기를 켠다. 부르지 않으면 서버의 기본값처럼 꺼져 있다. */
+export function setMockAccountMerge(merge: Partial<MockAccountMerge>): void {
+  state.merge = { ...state.merge, ...merge };
+}
 
 export function setMockTermsVersion(version: string): void {
   state.termsVersion = version;
@@ -208,6 +240,39 @@ export function resetMockAccountState(): void {
   state.unsubscribed = false;
   state.emailLinkCount = 0;
   state.phoneVerificationRequired = false;
+  state.merge = NO_ACCOUNT_MERGE;
+  state.mergeTickets = {};
+  state.askedEmailMerge = null;
+}
+
+function linkMockMethod(method: "EMAIL" | "KAKAO") {
+  state.me = {
+    ...state.me,
+    loginMethods: [...new Set([...state.me.loginMethods, method])],
+    kakaoLinked: state.me.kakaoLinked || method === "KAKAO",
+  };
+  return HttpResponse.json({ method, linked: true });
+}
+
+const MERGE_CONSENT_REQUIRED = [
+  { field: "mergeUnusedAccount", code: "REQUIRED", message: "합치기에 동의해 주세요." },
+];
+
+function kakaoTaken(extras: Parameters<typeof errorResponse>[3] = {}) {
+  return errorResponse(409, "KAKAO_ALREADY_LINKED", "이미 다른 계정에 연결되었습니다.", extras);
+}
+
+function mergeMockKakao(ticketId: string) {
+  if (state.merge.isStepUpExpired) return mockErrors.stepUpRequired();
+  const ticket = state.mergeTickets[ticketId];
+  if (!ticket || ticket.isUsed || ticket.userId !== state.me.userId) {
+    return unprocessable("TOKEN_INVALID", "합치기 정보가 올바르지 않습니다.");
+  }
+  if (Date.now() >= ticket.expiresAt) {
+    return unprocessable("TOKEN_EXPIRED", "합치기를 확인할 수 있는 시간이 지났습니다.");
+  }
+  ticket.isUsed = true;
+  return state.me.loginMethods.includes("KAKAO") ? kakaoTaken() : linkMockMethod("KAKAO");
 }
 
 const NEW_ACCOUNT_CONTEXT = {
@@ -449,16 +514,62 @@ export const accountHandlers = [
     return HttpResponse.json({ verifiedEmailTicket: "link-ticket-verified" });
   }),
 
-  http.post("/api/me/login-methods/email", () =>
-    HttpResponse.json({ method: "EMAIL", linked: true }),
-  ),
+  http.post("/api/me/login-methods/email", async ({ request }) => {
+    const body = (await request.json()) as {
+      verifiedEmailTicket?: string;
+      mergeUnusedAccount?: boolean;
+    };
+    const account = state.merge.email;
+    if (account) {
+      // 되물은 적이 없거나 그 사이 주인 계정이 바뀌었으면 동의를 보내도 합치지 않고 다시 묻는다.
+      const asked = JSON.stringify([body.verifiedEmailTicket, account]);
+      if (body.mergeUnusedAccount !== true || state.askedEmailMerge !== asked) {
+        state.askedEmailMerge = asked;
+        return errorResponse(409, "EMAIL_ALREADY_REGISTERED", "이미 가입된 이메일입니다.", {
+          fieldErrors: MERGE_CONSENT_REQUIRED,
+          mergeAccount: account,
+        });
+      }
+    }
+    return linkMockMethod("EMAIL");
+  }),
 
   http.post("/api/me/login-methods/kakao", async ({ request }) => {
-    const body = (await request.json()) as { code?: string };
-    if (body.code === "taken-code") {
-      return errorResponse(409, "KAKAO_ALREADY_LINKED", "이미 다른 계정에 연결되었습니다.");
+    const body = (await request.json()) as {
+      code?: string;
+      state?: string;
+      mergeTicket?: string;
+      mergeUnusedAccount?: boolean;
+    };
+    // 첫 연결(code, state)과 합치기 동의(mergeTicket, mergeUnusedAccount) 두 본문만 받는다.
+    const isMerge = body.mergeTicket !== undefined || body.mergeUnusedAccount !== undefined;
+    if (isMerge) {
+      if (body.code || body.state || !body.mergeTicket || body.mergeUnusedAccount !== true) {
+        return mockErrors.validation([
+          { field: "mergeTicket", code: "INVALID", message: "합치기 요청이 올바르지 않습니다." },
+        ]);
+      }
+      return mergeMockKakao(body.mergeTicket);
     }
-    return HttpResponse.json({ method: "KAKAO", linked: true });
+    if (!body.code || !body.state) {
+      return mockErrors.validation([
+        { field: "code", code: "REQUIRED", message: "카카오 인증 결과가 없습니다." },
+      ]);
+    }
+    if (body.code === "taken-code" || state.me.loginMethods.includes("KAKAO")) return kakaoTaken();
+    const account = state.merge.kakao[body.code];
+    if (account) {
+      const expiresAt = Date.now() + state.merge.ticketLifetimeMs;
+      const mergeTicket = `mock-merge-ticket-${body.code}`;
+      state.mergeTickets[mergeTicket] = { userId: state.me.userId, expiresAt, isUsed: false };
+      return kakaoTaken({
+        fieldErrors: MERGE_CONSENT_REQUIRED,
+        mergeTicket,
+        mergeTicketExpiresAt: new Date(expiresAt).toISOString(),
+        mergeAccount: account,
+      });
+    }
+    return linkMockMethod("KAKAO");
   }),
 
   http.delete("/api/me/login-methods/:method", ({ params }) => {

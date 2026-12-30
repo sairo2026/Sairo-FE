@@ -15,21 +15,28 @@ import {
   ensureStepUp,
   fetchMe,
   linkEmailLoginMethod,
-  linkKakaoLoginMethod,
   sendLoginMethodEmailVerification,
   unlinkLoginMethod,
   verifyLoginMethodEmail,
 } from "../api/account.api";
 import { useCountdown } from "../hooks/use-countdown";
 import { describeEmailLinkFailure, useEmailLinkStatus } from "../hooks/use-email-link-status";
+import { useKakaoLink } from "../hooks/use-kakao-link";
 import {
   ACCOUNT_MERGE_COPY,
-  canMergeUnusedAccount,
-  rememberKakaoMergeConsent,
-  takeKakaoMergeConsent,
+  EMAIL_LINK_COPY,
+  clearStoredKakaoMergeConsent,
+  describeMergeAccount,
+  readMergeAccount,
 } from "../model/account-merge";
 import { WITHDRAWAL_COPY } from "../model/withdrawal-copy";
-import { describeAuthError } from "@/shared/lib/api-messages";
+import type { MergeAccount } from "@/lib/api/contracts/errors";
+import { describeAuthError, isApiCode } from "@/shared/lib/api-messages";
+import { isWriteOutcomeUnknown, withWriteReference } from "@/shared/lib/write-outcome";
+import {
+  readTabPrincipalEpoch,
+  subscribeTabPrincipalEpoch,
+} from "@/shared/session/session-principal";
 import {
   PASSWORD_REQUIREMENTS,
   passwordFeedback,
@@ -44,21 +51,32 @@ type MethodKey = "email" | "kakao";
 
 /** 서버가 합칠 수 있다고 알려 준 때만 묻는다. 닫은 계정은 되돌릴 수 없어 두 번 누름을 막는다. */
 function MergeAccountDialog({
-  isOpen,
+  account,
+  notice,
   isPending,
   onConfirm,
   onCancel,
 }: {
-  isOpen: boolean;
+  /** 닫을 계정. 없으면 묻지 않는다. */
+  account: MergeAccount | null;
+  notice?: string;
   isPending: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
   return (
     <ConfirmDialog
-      isOpen={isOpen}
+      isOpen={account !== null}
       title={ACCOUNT_MERGE_COPY.title}
-      message={ACCOUNT_MERGE_COPY.message}
+      message={
+        <div className="flex flex-col gap-3">
+          {notice ? <FormAlert>{notice}</FormAlert> : null}
+          <p>{ACCOUNT_MERGE_COPY.message}</p>
+          {account ? (
+            <p className="font-semibold text-ink">닫을 계정: {describeMergeAccount(account)}</p>
+          ) : null}
+        </div>
+      }
       confirmLabel={ACCOUNT_MERGE_COPY.confirm}
       cancelLabel={ACCOUNT_MERGE_COPY.cancel}
       isPending={isPending}
@@ -82,19 +100,17 @@ export function LoginMethodsScreen() {
   const resend = useCountdown();
   const [statusTicket, setStatusTicket] = useState<string>();
   const linkStatus = useEmailLinkStatus(statusTicket);
-  const [isMergeOffered, setIsMergeOffered] = useState(false);
+
+  useEffect(() => clearStoredKakaoMergeConsent(), []);
 
   const sendMutation = useMutation({
-    mutationFn: (request: Parameters<typeof sendLoginMethodEmailVerification>[0]) =>
-      sendLoginMethodEmailVerification(request),
+    mutationFn: sendLoginMethodEmailVerification,
     onSuccess: (result) => {
-      setIsMergeOffered(false);
       setIsLinkSent(true);
       setStatusTicket(result.statusTicket);
       resend.start(result.resendAfterSeconds);
     },
     onError: (caught) => {
-      setIsMergeOffered(canMergeUnusedAccount(caught));
       if (caught instanceof ApiError && caught.status === 429 && caught.retryAfterSeconds) {
         resend.start(caught.retryAfterSeconds);
       }
@@ -123,7 +139,6 @@ export function LoginMethodsScreen() {
       <ErrorScreen
         kind={toErrorScreenKind(meQuery.error)}
         error={meQuery.error}
-
         onRetry={() => void meQuery.refetch()}
       />
     );
@@ -264,15 +279,6 @@ export function LoginMethodsScreen() {
         onConfirm={() => pendingUnlink && unlinkMutation.mutate(pendingUnlink)}
         onCancel={() => setPendingUnlink(null)}
       />
-      <MergeAccountDialog
-        isOpen={isMergeOffered}
-        isPending={sendMutation.isPending}
-        onConfirm={() => {
-          setEmailError(undefined);
-          sendMutation.mutate({ email: email.trim(), mergeUnusedAccount: true });
-        }}
-        onCancel={() => setIsMergeOffered(false)}
-      />
     </AuthFrame>
   );
 }
@@ -291,7 +297,9 @@ export function LoginMethodEmailVerify({ token }: { token: string | null }) {
   const [confirmError, setConfirmError] = useState<string>();
   const [formError, setFormError] = useState<string>();
   const [isBusy, setIsBusy] = useState(false);
-  const [isMergeOffered, setIsMergeOffered] = useState(false);
+  const isSending = useRef(false);
+  const [mergeAccount, setMergeAccount] = useState<MergeAccount | null>(null);
+  const [mergeNotice, setMergeNotice] = useState<string>();
   const [linkedEmail, setLinkedEmail] = useState<string>();
   const verified = useRef<string | null>(null);
 
@@ -316,6 +324,18 @@ export function LoginMethodEmailVerify({ token }: { token: string | null }) {
         setStatus("failed");
       });
   }, [token]);
+
+  // 로그인한 회원이 바뀌면 이전 회원의 동의와 인증 결과를 쓰지 않는다.
+  useEffect(
+    () =>
+      subscribeTabPrincipalEpoch("member", () => {
+        setMergeAccount(null);
+        setTicket(null);
+        setFailMessage(ACCOUNT_MERGE_COPY.memberChanged);
+        setStatus((current) => (current === "ready" ? "failed" : current));
+      }),
+    [],
+  );
 
   if (status === "verifying") return <PageSkeleton label="이메일 인증을 확인하는 중입니다." />;
   if (status === "failed") {
@@ -351,29 +371,53 @@ export function LoginMethodEmailVerify({ token }: { token: string | null }) {
     setPasswordError(problem ?? undefined);
     const mismatch = password !== confirm ? "비밀번호가 일치하지 않습니다." : undefined;
     setConfirmError(mismatch);
-    if (problem || mismatch || !ticket) return;
+    if (problem || mismatch || !ticket || isSending.current) return;
+    isSending.current = true;
     setIsBusy(true);
     setFormError(undefined);
+    setMergeNotice(undefined);
+    const epoch = readTabPrincipalEpoch("member");
     try {
       await linkEmailLoginMethod({
         verifiedEmailTicket: ticket,
         password,
         ...(mergeUnusedAccount ? { mergeUnusedAccount: true as const } : {}),
       });
-      setStatus("done");
+      if (readTabPrincipalEpoch("member") === epoch) setStatus("done");
     } catch (caught) {
-      // 다시 물을 때만 창을 열어 둔다. 다른 오류는 창을 닫고 양식에 보인다.
-      setIsMergeOffered(!mergeUnusedAccount && canMergeUnusedAccount(caught));
-      if (
-        caught instanceof ApiError &&
-        (caught.code === "TOKEN_EXPIRED" || caught.code === "TOKEN_INVALID")
-      ) {
-        setFailMessage("인증 시간이 지났습니다. 설정에서 새 링크를 받아 주세요.");
+      if (readTabPrincipalEpoch("member") !== epoch) return;
+      // 동의를 보냈는데 다시 물으면 닫을 계정이 바뀐 것이다. 자동으로 보내지 않고 새 계정을 보여 다시 묻는다.
+      const account = readMergeAccount(caught);
+      setMergeAccount(account);
+      if (account) {
+        setMergeNotice(mergeUnusedAccount ? ACCOUNT_MERGE_COPY.askAgain : undefined);
+        setFormError(describeAuthError(caught, EMAIL_LINK_COPY.failed));
+        return;
+      }
+      const isUnknown = isWriteOutcomeUnknown(caught);
+      if (isUnknown || isApiCode(caught, "TOKEN_INVALID")) {
+        // 앞선 요청이 이미 연결했을 수 있어 다시 보내기 전에 로그인 방식을 먼저 읽는다.
+        const me = await fetchMe().catch(() => null);
+        if (readTabPrincipalEpoch("member") !== epoch) return;
+        if (me?.loginMethods.includes("EMAIL")) {
+          setStatus("done");
+          return;
+        }
+      }
+      if (isApiCode(caught, "TOKEN_EXPIRED") || isApiCode(caught, "TOKEN_INVALID")) {
+        setFailMessage(EMAIL_LINK_COPY.expired);
         setStatus("failed");
         return;
       }
-      setFormError(describeAuthError(caught, "연결하지 못했습니다. 잠시 뒤에 다시 시도해 주세요."));
+      setFormError(
+        isUnknown
+          ? withWriteReference(EMAIL_LINK_COPY.unknown, caught)
+          : isApiCode(caught, "EMAIL_ALREADY_REGISTERED")
+            ? EMAIL_LINK_COPY.unmergeable
+            : describeAuthError(caught, EMAIL_LINK_COPY.failed),
+      );
     } finally {
+      isSending.current = false;
       setIsBusy(false);
     }
   }
@@ -427,10 +471,13 @@ export function LoginMethodEmailVerify({ token }: { token: string | null }) {
         </Button>
       </form>
       <MergeAccountDialog
-        isOpen={isMergeOffered}
+        account={mergeAccount}
+        notice={mergeNotice}
         isPending={isBusy}
         onConfirm={() => void submit(true)}
-        onCancel={() => setIsMergeOffered(false)}
+        onCancel={() => {
+          if (!isSending.current) setMergeAccount(null);
+        }}
       />
     </AuthFrame>
   );
@@ -445,57 +492,8 @@ export function KakaoLinkCallback({
   state: string | null;
   hasError: boolean;
 }) {
-  const [status, setStatus] = useState<"working" | "done" | "failed">(
-    code && state && !hasError ? "working" : "failed",
-  );
-  const [message, setMessage] = useState("카카오 연결에 실패했습니다. 다시 시도해 주세요.");
-  const started = useRef(false);
-  const [isMergeOffered, setIsMergeOffered] = useState(false);
-  const [isRestarting, setIsRestarting] = useState(false);
-
-  useEffect(() => {
-    if (!code || !state || hasError || started.current) return;
-    started.current = true;
-    window.history.replaceState(null, "", "/settings/login-methods/kakao-callback");
-    void (async () => {
-      const consentedUserId = takeKakaoMergeConsent();
-      // 동의한 계정과 지금 로그인한 계정이 같을 때만 합치기를 요청한다. 확인하지 못하면 합치지 않고 다시 묻는다.
-      const isConsented =
-        consentedUserId !== null && (await fetchMe().catch(() => null))?.userId === consentedUserId;
-      await linkKakaoLoginMethod({
-        code,
-        state,
-        ...(isConsented ? { mergeUnusedAccount: true as const } : {}),
-      });
-    })()
-      .then(() => setStatus("done"))
-      .catch((caught: unknown) => {
-        setIsMergeOffered(canMergeUnusedAccount(caught));
-        setMessage(describeAuthError(caught, "카카오 연결에 실패했습니다. 다시 시도해 주세요."));
-        setStatus("failed");
-      });
-  }, [code, state, hasError]);
-
-  /** 카카오 인증 코드는 이미 썼으므로 동의를 기억하고 인증부터 다시 시작한다. */
-  async function restartWithConsent() {
-    setIsRestarting(true);
-    try {
-      const { userId } = await fetchMe();
-      if (await ensureStepUp()) {
-        rememberKakaoMergeConsent(userId);
-        window.location.assign(KAKAO_LINK_START_PATH);
-        return;
-      }
-      setIsMergeOffered(false);
-    } catch (caught) {
-      setIsMergeOffered(false);
-      setMessage(
-        describeAuthError(caught, "카카오 연결을 시작하지 못했습니다. 다시 시도해 주세요."),
-      );
-    } finally {
-      setIsRestarting(false);
-    }
-  }
+  const { status, message, mergeAccount, notice, isMerging, confirmMerge, cancelMerge } =
+    useKakaoLink(code, state, hasError);
 
   if (status === "working") return <PageSkeleton label="카카오 로그인을 연결하는 중입니다." />;
   return (
@@ -513,10 +511,11 @@ export function KakaoLinkCallback({
         </Link>
       </div>
       <MergeAccountDialog
-        isOpen={isMergeOffered}
-        isPending={isRestarting}
-        onConfirm={() => void restartWithConsent()}
-        onCancel={() => setIsMergeOffered(false)}
+        account={mergeAccount}
+        notice={notice}
+        isPending={isMerging}
+        onConfirm={() => void confirmMerge()}
+        onCancel={cancelMerge}
       />
     </AuthFrame>
   );

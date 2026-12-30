@@ -259,19 +259,19 @@ describe("카카오 연결 결과", () => {
       "",
       "/settings/login-methods/kakao-callback?code=abc&state=xyz",
     );
-    render(<KakaoLinkCallback code="abc" state="xyz" hasError={false} />);
+    renderWithQuery(<KakaoLinkCallback code="abc" state="xyz" hasError={false} />);
     expect(screen.getByText("카카오 로그인을 연결하는 중입니다.")).not.toBeNull();
     expect(await screen.findByText("카카오 로그인을 연결했습니다")).not.toBeNull();
     expect(window.location.search).toBe("");
   });
 
   it("이미 다른 계정에 연결된 카카오 계정이면 알린다", async () => {
-    render(<KakaoLinkCallback code="taken-code" state="xyz" hasError={false} />);
+    renderWithQuery(<KakaoLinkCallback code="taken-code" state="xyz" hasError={false} />);
     expect((await screen.findByRole("alert")).textContent).toContain("이미 다른 계정에 연결된");
   });
 
   it("카카오가 오류로 돌려보냈거나 값이 없으면 실패 안내를 보여준다", () => {
-    render(<KakaoLinkCallback code={null} state={null} hasError />);
+    renderWithQuery(<KakaoLinkCallback code={null} state={null} hasError />);
     expect(screen.getByRole("alert").textContent).toContain("연결에 실패했습니다");
   });
 });
