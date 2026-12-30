@@ -3,7 +3,7 @@ import { subjectParticle } from "@/shared/lib/korean";
 import { OtherSessionUploadError, UnreadableFileError } from "../api/import-uploads.api";
 import { listImportBatches, ImportUploadAccessError } from "../api/migration.api";
 import type { LargeUploadLimits } from "../api/wire";
-import { IMPORT_ACCEPTED_EXTENSIONS, IMPORT_MAX_FILE_BYTES } from "./labels";
+import { extensionOf, IMPORT_ACCEPTED_EXTENSIONS, IMPORT_MAX_FILE_BYTES } from "./labels";
 import {
   IMPORT_COPY,
   describeExecutionError,
@@ -107,11 +107,6 @@ export function largeUploadHint(limits: LargeUploadLimits | null): string | null
     limits.maxRows.toLocaleString("ko-KR") +
     "행까지 가능합니다."
   );
-}
-
-function extensionOf(name: string): string {
-  const dot = name.lastIndexOf(".");
-  return dot < 0 ? "" : name.slice(dot + 1).toLowerCase();
 }
 
 /** 서버가 조각 올리기를 받고, 그 형식과 크기 안에 있는 파일인지. */

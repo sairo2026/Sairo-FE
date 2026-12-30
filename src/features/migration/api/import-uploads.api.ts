@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ApiContractError, ApiError, ApiNetworkError, apiFetch } from "@/shared/api/client";
 import { UPLOAD_MAX_BYTES } from "@/shared/lib/upload-limit";
 import { Sha256 } from "@/shared/lib/sha256";
+import { extensionOf } from "../model/labels";
 import { assertImportUploadAccess } from "./migration.api";
 
 const base = "/api/import-uploads";
@@ -75,6 +76,7 @@ export async function completeImportUpload(
   if (
     result.uploadId !== uploadId ||
     result.sessionId !== source.sessionId ||
+    extensionOf(result.fileName) !== extensionOf(source.fileName) ||
     result.size !== source.size ||
     result.targetType !== source.targetType
   ) {
@@ -232,6 +234,7 @@ export async function sendLargeFile(request: {
   if (
     (request.uploadId !== undefined && request.uploadId !== upload.uploadId) ||
     upload.targetType !== request.targetType ||
+    extensionOf(upload.fileName) !== extensionOf(file.name) ||
     upload.size !== file.size ||
     upload.partBytes !== request.chunkBytes ||
     upload.partCount !== Math.ceil(file.size / upload.partBytes) ||
