@@ -30,6 +30,10 @@ const MESSAGE_BY_CODE: Record<string, string> = {
 
 export { INVITE_TARGET_NOT_FOUND_COPY } from "@/shared/lib/invite-copy";
 
+/** 초대한 주소의 가입·소속 여부를 단정하지 않는다. 자기 사무소에서 확인할 수 있는 것만 안내한다. */
+export const INVITE_BLOCKED_COPY =
+  "이 주소로는 지금 초대를 보낼 수 없습니다. 구성원 목록과 보낸 초대에 이미 있는지 먼저 확인해 주세요. 없다면 초대받을 분에게 사이로에서 직접 사무소 참여를 요청해 달라고 안내해 주세요.";
+
 export function describeOfficeError(error: unknown, fallback: string): string {
   if (error instanceof ApiError && error.status !== 429 && error.status < 500) {
     const known = MESSAGE_BY_CODE[error.code];

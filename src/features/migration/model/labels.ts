@@ -1,4 +1,4 @@
-import type { BadgeTone } from "@/shared/components/ui/badge";
+import type { BadgeTone, SemanticStatus } from "@/shared/components/ui/badge";
 import { UPLOAD_MAX_BYTES } from "@/shared/lib/upload-limit";
 
 type Labeled = { label: string; tone: BadgeTone };
@@ -17,14 +17,15 @@ export function targetTypeLabel(value: string): string {
   return TARGET_TYPES.find((item) => item.value === value)?.label ?? value;
 }
 
-export const BATCH_STATUS: Record<string, Labeled> = {
-  UPLOADED: { label: "업로드됨", tone: "blue" },
-  MAPPING: { label: "매핑 중", tone: "blue" },
-  PREVIEW: { label: "미리보기", tone: "teal" },
-  EXECUTING: { label: "실행 중", tone: "amber" },
-  COMPLETED: { label: "완료", tone: "green" },
-  FAILED: { label: "실패", tone: "red" },
-  CANCELLED: { label: "취소", tone: "gray" },
+/** group이 있으면 이력의 배지가 모두 같은 크기와 상태 색으로 보인다. */
+export const BATCH_STATUS: Record<string, Labeled & { group: SemanticStatus }> = {
+  UPLOADED: { label: "업로드됨", tone: "blue", group: "progress" },
+  MAPPING: { label: "매핑 중", tone: "blue", group: "progress" },
+  PREVIEW: { label: "미리보기", tone: "teal", group: "progress" },
+  EXECUTING: { label: "실행 중", tone: "amber", group: "progress" },
+  COMPLETED: { label: "완료", tone: "green", group: "success" },
+  FAILED: { label: "실패", tone: "red", group: "danger" },
+  CANCELLED: { label: "취소", tone: "gray", group: "neutral" },
 };
 
 export const SUPPORT_STATUS: Record<string, Labeled> = {
@@ -144,3 +145,20 @@ export const SUPPORT_POLLING_STATUSES: readonly string[] = [
   "PROCESSING",
   "APPROVED",
 ];
+
+/** 가져온 매물의 활성 등록 상태와 처리 결과. */
+export const ACTIVATION_STATUS_TEXT: Record<string, string> = {
+  READY: "활성 등록 가능",
+  ACTIVATED: "활성 등록 완료",
+  ALREADY_ACTIVE: "이미 활성 등록됨",
+  ADDRESS_REQUIRED: "주소 필요",
+  MANAGER_UNAVAILABLE: "담당자 확인 필요",
+  MANAGER_ALREADY_SET: "기존 담당자 유지",
+  ADDRESS_ALREADY_SET: "기존 주소 유지",
+  VERSION_CONFLICT: "다른 사용자가 수정했습니다. 최신 내용을 확인해 주세요.",
+  RESOURCE_NOT_FOUND: "매물을 찾을 수 없습니다.",
+  PROPERTY_ARCHIVED: "보관된 매물입니다.",
+  INCOMPLETE_FOR_ACTIVATION: "주소와 담당자를 확인해 주세요.",
+  INVALID_REQUEST: "입력 내용을 확인해 주세요.",
+  DUPLICATE_PROPERTY: "중복 후보를 매물 상세에서 확인해 주세요.",
+};

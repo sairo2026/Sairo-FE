@@ -122,6 +122,26 @@ export type DefaultsFormErrors = Partial<Record<keyof DefaultsFormValues, string
 
 export const RETENTION_MONTHS_MAX = 120;
 
+/**
+ * 고객 빠른 저장에 쓸 기본값이 정해져 있는지. 서버가 정했다고 해도 수집 경로·수집 목적·보유 기한 중
+ * 하나라도 비어 있으면 정하지 않은 것으로 본다.
+ */
+export function hasCustomerDefaults(
+  defaults: CustomerDefaults | undefined,
+): defaults is CustomerDefaults & {
+  dataSource: string;
+  dataPurpose: string;
+  retentionMonths: number;
+} {
+  return (
+    defaults !== undefined &&
+    defaults.configured &&
+    (defaults.dataSource ?? "").trim() !== "" &&
+    (defaults.dataPurpose ?? "").trim() !== "" &&
+    (defaults.retentionMonths ?? 0) > 0
+  );
+}
+
 /** 정한 값이 없으면 모두 빈 칸이다. 화면이 값을 골라 주지 않는다. */
 export function defaultsFormFrom(defaults: CustomerDefaults | undefined): DefaultsFormValues {
   const saved = defaults?.configured ? defaults : undefined;

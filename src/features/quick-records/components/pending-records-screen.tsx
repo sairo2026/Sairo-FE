@@ -26,6 +26,7 @@ import {
   useCustomerDefaults,
   usePendingRecords,
 } from "../hooks/quick-record-queries";
+import { hasCustomerDefaults } from "../model/form";
 import { missingLabels, recordTarget } from "../model/labels";
 import { CustomerDefaultsForm } from "./customer-defaults-form";
 
@@ -275,7 +276,7 @@ function DefaultsCard({ isOwner, isReadOnly }: { isOwner: boolean; isReadOnly: b
       <h2 id="quick-defaults-title" className="text-body font-semibold text-ink">
         고객 수집 안내 기본값
       </h2>
-      {defaults?.configured ? (
+      {hasCustomerDefaults(defaults) ? (
         <p className="break-words text-caption text-ink-2">
           수집 경로 {defaults.dataSource} · 수집 목적 {defaults.dataPurpose} · 처리 근거{" "}
           {PROCESSING_BASIS_LABEL[defaults.processingBasis ?? ""] ?? "확인 필요"} · 보유 기한{" "}
@@ -314,7 +315,7 @@ function DefaultsCard({ isOwner, isReadOnly }: { isOwner: boolean; isReadOnly: b
             setIsEditing(true);
           }}
         >
-          {defaults.configured ? "기본값 고치기" : "기본값 정하기"}
+          {hasCustomerDefaults(defaults) ? "기본값 고치기" : "기본값 정하기"}
         </Button>
       ) : null}
       <Modal

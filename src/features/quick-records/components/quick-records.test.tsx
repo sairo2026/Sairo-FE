@@ -293,6 +293,57 @@ describe("고객 수집 안내 기본값", () => {
     expect(await screen.findByRole("dialog", { name: "저장했습니다" })).toBeTruthy();
   });
 
+  describe.each([
+    ["수집 경로", { dataSource: null }],
+    ["수집 목적", { dataPurpose: null }],
+    ["보유 기한", { retentionMonths: null }],
+  ])("정했다는 응답에 %s 값이 없으면", (_, missing) => {
+    beforeEach(() => {
+      setMockQuickRecords({ defaults: { ...MOCK_CUSTOMER_DEFAULTS, ...missing } });
+    });
+
+    it.each([
+      ["OWNER" as const, /먼저 정해야 합니다/],
+      ["AGENT" as const, /대표에게 설정을 요청해 주세요/],
+    ])("%s의 빠른 저장을 막고 정하지 않은 것으로 안내한다", async (role, notice) => {
+      const { dialog } = await openDialog({ role });
+      expect(await within(dialog).findByText(notice)).toBeTruthy();
+      expect(within(dialog).queryByText(/보유 기한/)).toBeNull();
+      expect(within(dialog).queryAllByRole("button", { name: "기본값 정하기" })).toHaveLength(
+        role === "OWNER" ? 1 : 0,
+      );
+      expect(within(dialog).getByRole<HTMLButtonElement>("button", { name: "저장" }).disabled).toBe(
+        true,
+      );
+    });
+
+    it.each([
+      ["OWNER" as const, /아직 정하지 않았습니다/],
+      ["AGENT" as const, /대표에게 설정을 요청해 주세요/],
+    ])("%s의 정리할 기록 화면도 정하지 않은 것으로 안내한다", async (role, notice) => {
+      renderOffice(<PendingRecordsScreen />, { role });
+      expect(await screen.findByText(notice)).toBeTruthy();
+      expect(screen.queryByText(/보유 기한/)).toBeNull();
+      expect(screen.queryByRole("button", { name: "기본값 고치기" })).toBeNull();
+      expect(screen.queryAllByRole("button", { name: "기본값 정하기" })).toHaveLength(
+        role === "OWNER" ? 1 : 0,
+      );
+    });
+  });
+
+  it("비어 있던 값만 채우면 지금 버전으로 저장하고 정한 값을 보인다", async () => {
+    setMockQuickRecords({ defaults: { ...MOCK_CUSTOMER_DEFAULTS, dataPurpose: null } });
+    const user = userEvent.setup();
+    renderOffice(<PendingRecordsScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "기본값 정하기" }));
+    const form = await screen.findByRole("dialog", { name: "고객 수집 안내 기본값" });
+    expect(within(form).getByLabelText<HTMLInputElement>(/수집 경로/).value).toBe("전화 문의");
+    await user.type(within(form).getByLabelText(/수집 목적/), "매물 상담");
+    await user.click(within(form).getByRole("button", { name: "기본값 저장" }));
+    expect(await screen.findByRole("button", { name: "기본값 고치기" })).toBeTruthy();
+    expect(getMockQuickRecords().defaults).toMatchObject({ dataPurpose: "매물 상담", version: 2 });
+  });
+
   it("다른 사람이 먼저 고쳤으면 최신 값을 불러온 뒤 새 버전으로 저장한다", async () => {
     const user = userEvent.setup();
     renderOffice(<PendingRecordsScreen />, { role: "OWNER" });

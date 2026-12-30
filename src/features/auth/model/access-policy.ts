@@ -33,6 +33,8 @@ const BUSINESS_ROUTE_ROLES: ReadonlyArray<readonly [string, readonly OfficeRole[
   ["/exports", ["OWNER", "AGENT"]],
   ["/properties", ["OWNER", "AGENT"]],
   ["/customers", ["OWNER", "AGENT"]],
+  ["/shared-customers", ["OWNER", "AGENT"]],
+  ["/work-status", ["OWNER"]],
   ["/contracts", ["OWNER", "AGENT"]],
   ["/settlements", ["OWNER", "AGENT"]],
   ["/quick-records", ["OWNER", "AGENT"]],

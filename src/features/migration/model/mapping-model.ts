@@ -56,6 +56,23 @@ export function selectableFields(data: MappingSuggestionWire) {
   return data.availableTargetFields.filter((field) => field.field !== EXTRA_INFO);
 }
 
+const DEAL_FIELDS: ReadonlyArray<readonly [name: string, label: RegExp]> = [
+  ["거래유형", /거래\s*유형/],
+  ["매매가", /매매\s*가/],
+  ["보증금", /보증금/],
+  ["월세", /월세/],
+  ["담당자", /담당/],
+];
+
+/** 매물 파일에서 서버가 연결할 항목을 주지 않는 거래유형·가격·담당자. 항목이 생기면 그 이름만 빠진다. */
+export function missingDealFields(data: MappingSuggestionWire): string[] {
+  const fields = selectableFields(data);
+  if (!fields.some((field) => field.field === "propertyName")) return [];
+  return DEAL_FIELDS.filter(([, label]) => !fields.some((field) => label.test(field.label))).map(
+    ([name]) => name,
+  );
+}
+
 /** 화면에서 고를 수 있는 제외 사유. 서버가 알려 준 목록이 있으면 그 안에서만 고른다. */
 export function excludeReasonOptions(data: MappingSuggestionWire): ExcludeReasonCode[] {
   const offered = data.capabilities?.excludeReasons;

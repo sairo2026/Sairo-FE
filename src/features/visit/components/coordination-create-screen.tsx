@@ -217,6 +217,10 @@ export function CoordinationCreateScreen({
     { label: "방문 가능 기간", complete: periodReady, text: periodReady ? "입력됨" : "필수" },
   ];
 
+  const missing = isReadOnly
+    ? []
+    : checks.filter((item) => !item.complete).map((item) => item.label);
+
   return (
     <div className="flex min-w-0 flex-col gap-6">
       {/* 조율 상세 화면과 같은 헤더 규격(경로, 제목 28, 설명 14, 진행 단계)이다. */}
@@ -386,6 +390,9 @@ export function CoordinationCreateScreen({
             <Button
               size="form"
               fullWidth
+              // 필수 항목이 빠져 있으면 실행할 수 있는 버튼처럼 보이지 않게 한다. 누르면 빠진 칸을 알려 준다.
+              variant={missing.length > 0 ? "cancel" : "submit"}
+              aria-describedby={missing.length > 0 ? "coordination-missing" : undefined}
               isLoading={mutation.isPending}
               disabled={isReadOnly || isUnconfirmed || mutation.isSuccess}
               onClick={submit}
@@ -393,6 +400,11 @@ export function CoordinationCreateScreen({
             >
               조율 만들기
             </Button>
+            {missing.length > 0 ? (
+              <p id="coordination-missing" className="text-caption text-ink-2">
+                필수 항목을 입력하면 만들 수 있습니다. 남은 항목: {missing.join(", ")}
+              </p>
+            ) : null}
             <ButtonLink href="/coordinations" variant="neutral" size="action" className="w-full">
               취소
             </ButtonLink>

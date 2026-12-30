@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { includesHangul } from "@/shared/lib/hangul";
 import { Combobox } from "./combobox";
 import { SelectField, type SelectFieldProps } from "./select-field";
 
@@ -56,7 +57,7 @@ export function SearchableChoiceField({
   const [query, setQuery] = useState<string | null>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const term = normalizeName(query ?? "");
-  const matches = choices.filter((choice) => normalizeName(choice.label).includes(term));
+  const matches = choices.filter((choice) => includesHangul(normalizeName(choice.label), term));
   if (!searchable && query !== null) setQuery(null);
   const open = searchable && query !== null;
 
