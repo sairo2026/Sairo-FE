@@ -23,6 +23,7 @@ export const WORK_FEATURES = [
   "propertyFieldSearch",
   "contactDetails",
   "matchExclusion",
+  "taskDetail",
 ] as const;
 
 export type WorkFeature = (typeof WORK_FEATURES)[number];

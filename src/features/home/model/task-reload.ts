@@ -18,7 +18,7 @@ export function judgeTaskReload(
     isSuccess: boolean;
     isFetching: boolean;
     isPlaceholderData?: boolean;
-    data?: TaskListResponse;
+    data?: Pick<TaskListResponse, "items">;
   },
   taskId: number,
   knownVersion: number,

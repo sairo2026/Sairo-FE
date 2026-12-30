@@ -1,1 +1,1 @@
-export { HomeDashboard } from "./components/home-dashboard";
+export { HomeScreen } from "./components/home-screen";
