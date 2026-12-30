@@ -1260,7 +1260,7 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
     data?.contract?.firstPaymentDeadlineAt,
     query.dataUpdatedAt,
   );
-  const { officeId } = useOfficeAccess().context;
+  const officeId = useOfficeAccess().context.officeId ?? null;
   const [eligibleOfficeId, setEligibleOfficeId] = useState<number | null>(null);
   if (data?.state === "ELIGIBLE" && eligibleOfficeId !== officeId) setEligibleOfficeId(officeId);
   if (!data) {

@@ -1674,6 +1674,18 @@ describe("첫 결제 실패 안내", () => {
   });
 });
 
+describe("신청 마감 직후 안내 문구", () => {
+  it("결제에 관한 말은 결제 전 사무소에만 한다", () => {
+    const prePaymentCopy = applicationJustClosedCopy(true);
+    expect(prePaymentCopy).toContain("신청 기간이 끝나 신청이 확정되지 않았습니다");
+    expect(prePaymentCopy).toContain("결제된 금액은 없습니다");
+    expect(prePaymentCopy).toContain("그 전에는 결제되지 않습니다");
+    const otherCopy = applicationJustClosedCopy(false);
+    expect(otherCopy).toContain("신청 기간이 끝나 신청이 확정되지 않았습니다");
+    expect(otherCopy).not.toContain("결제");
+  });
+});
+
 describe("이용 불가 이유 안내", () => {
   it("서버의 14개 이유를 모두 한국어로 안내한다", () => {
     for (const reason of [
