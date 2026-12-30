@@ -219,6 +219,28 @@ describe("운영사 상호가 필요한 본문", () => {
     await waitFor(() => expect(posts).toHaveLength(1));
   });
 
+  it("상호를 읽은 뒤 재조회가 실패하면 이전 원문과 선택을 동의에 쓰지 않는다", async () => {
+    const user = userEvent.setup();
+    serve(withName);
+    let failing = false;
+    server.use(
+      http.get(COMPANY_URL, () => (failing ? mockErrors.server() : HttpResponse.json(COMPANY))),
+    );
+    const view = renderScreen();
+    await screen.findByText("시험 운영사에 위탁합니다.");
+    await user.click(await requiredBox());
+    expect((await requiredBox()).checked).toBe(true);
+    failing = true;
+    await view.queryClient.refetchQueries({ queryKey: ["billing", "company-info"] });
+    await screen.findByText(COPY.companyFailed);
+    expect(screen.queryByText("시험 운영사에 위탁합니다.")).toBeNull();
+    await expectConsentBlocked();
+    failing = false;
+    await user.click(screen.getByRole("button", { name: COPY.reload }));
+    await screen.findByText("시험 운영사에 위탁합니다.");
+    expect((await requiredBox()).checked).toBe(false);
+    expect(posts).toHaveLength(0);
+  });
   it("회사 정보에 상호가 없으면 막는다", async () => {
     serve(withName);
     server.use(http.get(COMPANY_URL, () => HttpResponse.json({ ...COMPANY, businessName: null })));
