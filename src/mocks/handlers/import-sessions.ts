@@ -6,6 +6,7 @@ import {
   buildMockBatch,
   denied,
   findBatch,
+  isManaged,
   isRetryable,
   migrationState,
   toListItem,
@@ -27,7 +28,11 @@ type MockSession = {
   stoppedReason: string | null;
   stoppedBatchId: number | null;
   batchIds: number[];
+  /** 확인받아 실행하는 목록에서 아직 시작하지 않은 파일. 시험이 상태만 바꿨으면 null이고 준비된 파일을 모두 실행한다. */
+  runFiles: FileVersion[] | null;
 };
+
+type FileVersion = { batchId: number; version: number };
 
 type MockUpload = ImportUpload & {
   receivedParts: number[];
@@ -95,6 +100,7 @@ export function addMockSession(overrides: Partial<MockSession> = {}): MockSessio
     stoppedReason: null,
     stoppedBatchId: null,
     batchIds: [],
+    runFiles: null,
     ...overrides,
   };
   importSessionState.nextSessionId = session.sessionId + 1;
@@ -156,7 +162,7 @@ function filesOf(session: MockSession): MockBatch[] {
 }
 
 function isReady(batch: MockBatch): boolean {
-  return EDITABLE.includes(batch.detail.status) && batch.mappingSaved;
+  return EDITABLE.includes(batch.detail.status) && batch.mappingSaved && !isManaged(batch);
 }
 
 function start(batch: MockBatch, unprocessed = migrationState.previewRowCount) {
@@ -173,15 +179,37 @@ function start(batch: MockBatch, unprocessed = migrationState.previewRowCount) {
   batch.detail.version += 1;
 }
 
+const typeOrder = (batch: MockBatch | undefined) =>
+  TARGET_ORDER.indexOf(batch?.detail.targetType ?? "");
+
+/** 확인받은 목록의 다음 파일을 시작한다. 확인한 뒤 바뀌었거나 묶음에서 빠졌으면 저장하지 않고 거기서 멈춘다. */
 function startNext(session: MockSession) {
-  const next = filesOf(session)
-    .filter(isReady)
-    .sort(
-      (a, b) =>
-        TARGET_ORDER.indexOf(a.detail.targetType) - TARGET_ORDER.indexOf(b.detail.targetType),
-    )[0];
-  if (next) start(next);
-  else session.status = "IDLE";
+  const list =
+    session.runFiles ??
+    filesOf(session)
+      .filter(isReady)
+      .map(({ detail }) => ({ batchId: detail.batchId, version: detail.version }));
+  const [next, ...rest] = [...list].sort(
+    (a, b) =>
+      typeOrder(findBatch(String(a.batchId))) - typeOrder(findBatch(String(b.batchId))) ||
+      a.batchId - b.batchId,
+  );
+  if (!next) {
+    session.status = "IDLE";
+    session.runFiles = null;
+    return;
+  }
+  const batch = filesOf(session).find(({ detail }) => detail.batchId === next.batchId);
+  if (!batch || batch.detail.version !== next.version || !isReady(batch)) {
+    session.status = "IDLE";
+    session.runFiles = null;
+    session.stoppedReason = "FILE_CHANGED";
+    session.stoppedBatchId = next.batchId;
+    session.updates += 1;
+    return;
+  }
+  if (session.runFiles) session.runFiles = rest;
+  start(batch);
 }
 
 /** 묶음을 읽을 때마다 도는 파일을 조금씩 진행시키고, 끝나면 다음 파일로 넘어간다. */
@@ -331,6 +359,62 @@ function conflict() {
   return errorResponse(409, "INVALID_TRANSITION", "지금 상태에서는 할 수 없습니다.");
 }
 
+const isPositive = (value: unknown): value is number =>
+  Number.isInteger(value) && Number(value) > 0;
+
+/** 실행할 파일 목록을 읽는다. 없거나 잘못됐으면 어느 칸이 틀렸는지 400으로 돌려준다. */
+async function readRunFiles(
+  request: Request,
+): Promise<{ files: FileVersion[]; managingMembershipId: number | null } | Response> {
+  const text = await request.text();
+  const body = (text ? JSON.parse(text) : {}) as {
+    files?: Array<Partial<FileVersion> | null> | null;
+    managingMembershipId?: number;
+  };
+  const invalid = (field: string, code: string) =>
+    mockErrors.validation([{ field, code, message: "파일 목록을 확인해 주세요." }]);
+  if (!body.files?.length) return invalid("files", "REQUIRED");
+  if (body.files.length > 200) return invalid("files", "OUT_OF_RANGE");
+  const files: FileVersion[] = [];
+  for (const file of body.files) {
+    const batchId = file?.batchId;
+    const version = file?.version;
+    if (!isPositive(batchId) || files.some((known) => known.batchId === batchId)) {
+      return invalid("files[].batchId", "INVALID_VALUE");
+    }
+    if (!isPositive(version)) return invalid("files[].version", "INVALID_VALUE");
+    files.push({ batchId, version });
+  }
+  return {
+    files: files.sort((a, b) => a.batchId - b.batchId),
+    managingMembershipId: body.managingMembershipId ?? null,
+  };
+}
+
+/** 목록이 묶음의 지금 상태와 다르면 그 응답을, 모두 맞으면 null을 돌려준다. */
+function refuseFiles(
+  session: MockSession,
+  files: FileVersion[],
+  isRunnable: (batch: MockBatch) => boolean,
+) {
+  if (session.status === "RUNNING") return conflict();
+  const inSession = new Map(filesOf(session).map((batch) => [batch.detail.batchId, batch]));
+  if (files.some(({ batchId }) => !inSession.has(batchId))) return mockErrors.notFound();
+  const changedFiles = files.flatMap(({ batchId, version }) => {
+    const batch = inSession.get(batchId);
+    if (batch?.detail.version !== version) return [{ batchId, reason: "VERSION_CHANGED" }];
+    return isRunnable(batch) ? [] : [{ batchId, reason: "NOT_RUNNABLE" }];
+  });
+  if (changedFiles.length === 0) return null;
+  const versionChanged = changedFiles.some(({ reason }) => reason === "VERSION_CHANGED");
+  return errorResponse(
+    409,
+    versionChanged ? "VERSION_CONFLICT" : "INVALID_TRANSITION",
+    "확인한 파일이 바뀌었습니다.",
+    { changedFiles },
+  );
+}
+
 export const importSessionHandlers = [
   http.get("/api/import-sessions", ({ request }) => {
     const blocked = unavailable();
@@ -377,6 +461,7 @@ export const importSessionHandlers = [
     if (!EDITABLE.includes(batch.detail.status)) return conflict();
     session.batchIds = session.batchIds.filter((id) => id !== batch.detail.batchId);
     batch.detail.sessionId = null;
+    batch.detail.version += 1;
     return new HttpResponse(null, { status: 204 });
   }),
 
@@ -417,14 +502,18 @@ export const importSessionHandlers = [
     if (blocked) return blocked;
     const session = findSession(params.sessionId);
     if (!session) return mockErrors.notFound();
-    const content = ["execute", session.sessionId, await request.json()];
+    const body = await readRunFiles(request);
+    if (body instanceof Response) return body;
+    const content = ["execute", session.sessionId, body];
     const first = replay(request, content);
     if (first instanceof Response) return first;
     if (first !== null) return HttpResponse.json(mockSessionDetail(session));
-    if (session.status === "RUNNING" || !filesOf(session).some(isReady)) return conflict();
+    const refused = refuseFiles(session, body.files, isReady);
+    if (refused) return refused;
     remember(request, content, session.sessionId);
     session.status = "RUNNING";
     session.runMode = "EXECUTE";
+    session.runFiles = body.files;
     session.updates += 1;
     session.stoppedReason = null;
     session.stoppedBatchId = null;
@@ -432,20 +521,27 @@ export const importSessionHandlers = [
     return answer(mockSessionDetail(session));
   }),
 
-  http.post("/api/import-sessions/:sessionId/retry-failed", ({ params, request }) => {
+  http.post("/api/import-sessions/:sessionId/retry-failed", async ({ params, request }) => {
     const blocked = unavailable();
     if (blocked) return blocked;
     const session = findSession(params.sessionId);
     if (!session) return mockErrors.notFound();
-    const content = ["retry-failed", session.sessionId];
+    const body = await readRunFiles(request);
+    if (body instanceof Response) return body;
+    const content = ["retry-failed", session.sessionId, body.files];
     const first = replay(request, content);
     if (first instanceof Response) return first;
     if (first !== null) return HttpResponse.json(mockSessionDetail(session));
-    const targets = filesOf(session).filter(isRetryable);
-    if (session.status === "RUNNING" || targets.length === 0) return conflict();
+    const refused = refuseFiles(session, body.files, isRetryable);
+    if (refused) return refused;
+    const targets = filesOf(session).filter(({ detail }) =>
+      body.files.some(({ batchId }) => batchId === detail.batchId),
+    );
     remember(request, content, session.sessionId);
     session.runMode = "RETRY";
     session.updates += 1;
+    session.stoppedReason = null;
+    session.stoppedBatchId = null;
     for (const batch of targets) {
       const counts = batch.detail.counts;
       if (!counts) continue;
@@ -470,6 +566,7 @@ export const importSessionHandlers = [
     if (!session) return mockErrors.notFound();
     if (session.status !== "RUNNING") return conflict();
     session.status = "IDLE";
+    session.runFiles = null;
     session.stoppedReason = "STOPPED";
     session.updates += 1;
     return HttpResponse.json(mockSessionDetail(session));

@@ -90,7 +90,7 @@ export function useImportSession(sessionId: number, enabled = true) {
 }
 
 /**
- * 이 파일이 든 묶음 때문에 지금 열 연결을 바꿀 수 없는지. 실행 중인 묶음은 새로 준비된 파일도 이어서 실행하므로
+ * 이 파일이 든 묶음 때문에 지금 열 연결을 바꿀 수 없는지. 실행할 파일이 도중에 바뀌면 묶음이 그 파일부터 멈추므로
  * 실행이 끝날 때까지 막고, 상태를 모를 때도 막는다. 묶음을 받지 않는 서버(404)이면 막지 않는다.
  */
 export function useSessionMappingLock(sessionId: number | null | undefined, enabled: boolean) {
