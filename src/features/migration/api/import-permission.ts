@@ -27,7 +27,7 @@ export function setImportPermission(membershipId: number, allowed: boolean) {
 /** 직원이 가져온 매물을 활성 등록할 수 있는 서버는 이 조회에 200으로 답한다. 본문은 쓰지 않는다. */
 export function fetchStaffActivationSupport(signal?: AbortSignal) {
   return apiFetch(withQuery("/api/bulk-jobs", { page: 0, size: 1 }), {
-    schema: z.object({ items: z.array(z.unknown()) }),
+    schema: z.unknown(),
     cache: "no-store",
     retry: false,
     timeoutMs: 5000,

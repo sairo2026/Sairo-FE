@@ -357,6 +357,14 @@ describe("직원의 가져온 매물 활성 등록", () => {
     },
   );
 
+  it("200이면 본문 모양과 관계없이 허용된 직원에게 보인다", async () => {
+    addFinishedBatch("PROPERTY");
+    signIn("AGENT", true);
+    serveBulkJobs(() => HttpResponse.json({}));
+    open("/import/350");
+    expect(await screen.findByRole("checkbox", { name: "모의 상가" })).not.toBeNull();
+  });
+
   it.each<[string, () => Response]>([
     ["404", () => mockErrors.notFound()],
     ["401", () => HttpResponse.json({}, { status: 401 })],
