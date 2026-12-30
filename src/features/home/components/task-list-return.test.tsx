@@ -5,7 +5,11 @@ import { http } from "msw";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildMockTask, resetMockWorkState, setMockWorkState } from "@/mocks/handlers/work";
 import { server, startMockServer } from "@/mocks/server";
-import { forgetConfirmedSessionPrincipalInTab } from "@/shared/session/session-principal";
+import {
+  confirmSessionPrincipalInTab,
+  forgetConfirmedSessionPrincipalInTab,
+  resetConfirmedSessionPrincipalsForTest,
+} from "@/shared/session/session-principal";
 import {
   testUrlSearchText,
   trackHistoryReplace,
@@ -32,6 +36,7 @@ beforeEach(() => {
   queries = [];
   visitTestUrl("/tasks");
   stopTracking = trackHistoryReplace();
+  confirmSessionPrincipalInTab("member", { userId: 7, officeId: 12 });
   server.use(
     http.get("/api/tasks", ({ request }) => {
       queries.push(new URL(request.url).searchParams);
@@ -50,6 +55,7 @@ afterEach(() => {
   stopTracking();
   server.resetHandlers();
   resetMockWorkState();
+  resetConfirmedSessionPrincipalsForTest();
 });
 
 afterAll(() => stopServer());
