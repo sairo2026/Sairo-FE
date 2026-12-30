@@ -23,11 +23,13 @@ type ActivityMockState = {
   exclusions: MockExclusion[];
   inquiries: MockInquiry[];
   hours: Record<number, ContactHours>;
+  /** 맞는 고객을 찾는 소속 공인중개사. null이면 모든 희망 조건을 보는 대표다. */
+  matchingViewerId: number | null;
   nextId: number;
 };
 
 function initialState(): ActivityMockState {
-  return { exclusions: [], inquiries: [], hours: {}, nextId: 1 };
+  return { exclusions: [], inquiries: [], hours: {}, matchingViewerId: null, nextId: 1 };
 }
 
 let state = initialState();
@@ -184,6 +186,92 @@ function activeExclusion(conditionId: unknown, propertyId: unknown): MockExclusi
       String(item.propertyId) === String(propertyId) &&
       !item.restoredAt,
   );
+}
+
+type MatchingRow = { conditionId: number | null; customerId: number; [field: string]: unknown };
+
+/** 이 매물에 맞는 희망 조건을 최근에 등록한 것부터 준다. 담당이 아닌 고객은 번호·이름·전화번호만 준다. */
+function matchingCustomersOf(property: Property, includeExcluded: boolean) {
+  const open = openOffersOf(property);
+  return getMockCustomerState()
+    .customers.filter((customer) => !customer.deletedAt)
+    .flatMap((customer) => customer.demandConditions.map((condition) => ({ customer, condition })))
+    .sort((a, b) => b.condition.conditionId - a.condition.conditionId)
+    .flatMap(({ customer, condition }): MatchingRow[] => {
+      const reasons = open
+        .map((offer) => reasonsFor(condition, property, offer))
+        .find((item) => item !== null);
+      if (!reasons) return [];
+      const found = activeExclusion(condition.conditionId, property.propertyId);
+      const isVisible =
+        state.matchingViewerId === null || state.matchingViewerId === customer.managingMembershipId;
+      if (found && (!includeExcluded || !isVisible)) return [];
+      const person = {
+        customerId: customer.customerId,
+        customerName: customer.name,
+        phone: customer.phone,
+      };
+      if (!isVisible) return [{ ...HIDDEN_DEMAND, ...person, ...exclusionFields(null) }];
+      const { categories } = getMockPropertyState();
+      return [
+        {
+          ...condition,
+          ...person,
+          categoryId: undefined,
+          version: undefined,
+          categoryName:
+            categories.find((item) => item.categoryId === condition.categoryId)?.name ?? null,
+          regions: condition.regions.map((item) => item.regionName),
+          reasons,
+          ...exclusionFields(found),
+        },
+      ];
+    });
+}
+
+const HIDDEN_DEMAND = {
+  conditionId: null,
+  dealType: null,
+  categoryName: null,
+  priceMin: null,
+  priceMax: null,
+  depositMin: null,
+  depositMax: null,
+  rentMin: null,
+  rentMax: null,
+  areaMin: null,
+  areaMax: null,
+  moveInDate: null,
+  regions: [],
+  reasons: [],
+};
+
+/** 빼기를 제공하는 서버만 두 칸을 붙인다. 담당이 아닌 고객(null)은 둘 다 null이다. */
+function exclusionFields(found: MockExclusion | undefined | null) {
+  if (!hasMockWorkFeature("matchExclusion")) return {};
+  if (found === null) return { excluded: null, exclusion: null };
+  return {
+    excluded: found !== undefined,
+    exclusion: found
+      ? {
+          reason: found.reason,
+          excludedAt: found.excludedAt,
+          excludedByName: found.excludedByName,
+        }
+      : null,
+  };
+}
+
+function openOffersOf(property: Property): Offer[] {
+  return property.offers.filter(
+    (offer) => offer.status === "AVAILABLE" || offer.status === "NEGOTIATING",
+  );
+}
+
+function unavailableReasonOf(property: Property): string | null {
+  if (property.deletedAt) return "ARCHIVED";
+  if (property.registrationStage === "DRAFT") return "DRAFT";
+  return openOffersOf(property).length === 0 ? "NO_OPEN_OFFER" : null;
 }
 
 function notOpen() {
@@ -355,6 +443,37 @@ export const customerActivityHandlers = [
           }),
       );
     return HttpResponse.json({ items, size: 25, hasNext: false, nextCursor: null });
+  }),
+
+  http.get("/api/properties/:propertyId/matching-customers", ({ params, request }) => {
+    if (!hasMockWorkFeature("recommendationReasons")) return mockErrors.notFound();
+    const property = getMockPropertyState().properties.find(
+      (item) => String(item.propertyId) === params.propertyId,
+    );
+    if (!property) return mockErrors.notFound();
+    const query = new URL(request.url).searchParams;
+    const size = Number(query.get("size") ?? 25);
+    const start = Number(query.get("cursor") ?? 0);
+    const unavailableReason = unavailableReasonOf(property);
+    const rows = unavailableReason
+      ? []
+      : matchingCustomersOf(property, query.get("includeExcluded") === "true");
+    const hasNext = rows.length > start + size;
+    // 담당이 아닌 고객은 맞는 조건이 여러 개여도 한 응답 안에서 한 번만 준다.
+    const shown = new Set<number>();
+    const items = rows.slice(start, start + size).filter((item) => {
+      if (item.conditionId !== null) return true;
+      if (shown.has(item.customerId)) return false;
+      shown.add(item.customerId);
+      return true;
+    });
+    return HttpResponse.json({
+      items,
+      size,
+      hasNext,
+      nextCursor: hasNext ? String(start + size) : null,
+      unavailableReason,
+    });
   }),
 
   http.get("/api/demand-conditions/:conditionId/excluded-properties", ({ params, request }) => {
