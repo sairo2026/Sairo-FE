@@ -15,7 +15,7 @@ import {
   exactTotalCount,
   SEARCH_COUNT_LIMIT,
 } from "@/shared/components/ui/bounded-count";
-import { DataTable } from "@/shared/components/ui/data-table";
+import { DataTable, readPageSize } from "@/shared/components/ui/data-table";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
 import type { PageSize } from "@/shared/components/ui/data-table";
 import { SecondaryLink } from "@/shared/components/ui/secondary-link";
@@ -35,10 +35,12 @@ import { useSliceNavigation } from "@/shared/hooks/use-slice-navigation";
 import {
   hasCursorContract,
   isCursorRejected,
+  restoreSlicePlace,
   sliceChangePage,
   sliceApproximate,
   sliceNumber,
   slicePaging,
+  sliceReturnValues,
   sliceTotalCount,
 } from "@/shared/lib/slice-paging";
 import { SliceNotice } from "@/shared/components/ui/slice-notice";
@@ -61,7 +63,7 @@ import {
   labelOf,
   toneOf,
 } from "../model/labels";
-import { LIST_SORT_OPTIONS } from "@/shared/lib/list-sort";
+import { LIST_SORT_OPTIONS, readListSort } from "@/shared/lib/list-sort";
 import { describePropertyError } from "../model/messages";
 import { BulkArchiveDialog } from "./archive-notices";
 import type { BlockedList } from "./blocked-retry-notice";
@@ -115,6 +117,16 @@ const EMPTY_FILTERS: Filters = {
   sort: "",
 };
 
+/** 뒤로 가기로 되살리는 목록 상태 */
+export type PropertyListState = Filters & { size: number; page: number; place: string };
+
+export const PROPERTY_LIST_DEFAULTS: PropertyListState = {
+  ...EMPTY_FILTERS,
+  size: 25,
+  page: 1,
+  place: "",
+};
+
 const MAN_WON = 10_000;
 
 const PRICE_BASIS_LABEL = { SALE: "매매가", JEONSE: "보증금", MONTHLY: "월세" } as const;
@@ -157,6 +169,45 @@ function validateRanges(filters: Filters): string | undefined {
     }
   }
   return undefined;
+}
+
+/** 주소에서 되살린 조건은 사용자가 고쳤을 수 있으므로, 화면에서 고를 수 없는 값은 조건이 없는 것으로 본다. */
+function restoreFilters(state: PropertyListState): Filters {
+  const filters = Object.fromEntries(
+    Object.keys(EMPTY_FILTERS).map((key) => [key, state[key as keyof Filters]]),
+  ) as Filters;
+  const id = (value: string) => (/^\d+$/.test(value) ? value : "");
+  const restored: Filters = {
+    ...filters,
+    dealType: isDealType(filters.dealType) ? filters.dealType : "",
+    categoryId: id(filters.categoryId),
+    managingMembershipId: id(filters.managingMembershipId),
+    registrationStage:
+      !filters.availableOnly && ["DRAFT", "ACTIVE"].includes(filters.registrationStage)
+        ? filters.registrationStage
+        : "",
+    areaType: AREA_TYPES.some((value) => value === filters.areaType) ? filters.areaType : "",
+    archived: filters.archived && !filters.availableOnly,
+    sort: readListSort(filters.sort),
+    ...(filters.availableOnly
+      ? {
+          moveInType: ["FIXED", "NEGOTIABLE", "UNKNOWN"].includes(filters.moveInType)
+            ? filters.moveInType
+            : "",
+          moveInBy: /^\d{4}-\d{2}-\d{2}$/.test(filters.moveInBy) ? filters.moveInBy : "",
+        }
+      : EMPTY_AVAILABILITY_FIELDS),
+  };
+  const isValidRange =
+    validateRanges(restored) === undefined &&
+    [restored.areaMin, restored.areaMax, restored.priceMin, restored.priceMax].every(
+      (value) => value.trim() === "" || optionalNumber(value) !== undefined,
+    );
+  return {
+    ...restored,
+    ...(isValidRange && restored.areaType ? {} : { areaMin: "", areaMax: "" }),
+    ...(isValidRange && restored.dealType ? {} : { priceMin: "", priceMax: "" }),
+  };
 }
 
 function hasActiveFilter(filters: Filters): boolean {
@@ -243,7 +294,17 @@ function pagingWithSelectionReset(
   };
 }
 
-export function PropertyListScreen() {
+type ListReturnProps = {
+  /** 뒤로 가기로 돌아왔을 때의 조건과 쪽. 처음 그릴 때만 쓴다. */
+  restored?: PropertyListState;
+  onStateChange?: (state: PropertyListState) => void;
+};
+
+export function PropertyListScreen({
+  restored = PROPERTY_LIST_DEFAULTS,
+  onStateChange,
+}: ListReturnProps) {
+  // 뒤로 가기로 돌아와도 선택은 되살리지 않는다. 그 사이 목록이 바뀌었으면 일괄 변경 대상을 잘못 잡을 수 있다.
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
   // 활성 등록이나 보관 뒤 목록을 다시 읽지 못해 오류 화면으로 바뀌어도 처리 결과가 사라지지 않게 목록 밖에 둔다.
   // 대상은 여는 순간의 매물로 고정한다.
@@ -278,6 +339,8 @@ export function PropertyListScreen() {
   return (
     <>
       <PropertyListBody
+        restored={restored}
+        onStateChange={onStateChange}
         selectedIds={selectedIds}
         setSelectedIds={setSelectedIds}
         onActivate={(targets) => setActivating({ targets, scope: { kind: "selection" } })}
@@ -332,13 +395,16 @@ export function PropertyListScreen() {
 }
 
 function PropertyListBody({
+  restored,
+  onStateChange,
   selectedIds,
   setSelectedIds,
   onActivate,
   onActivateAll,
   onArchive,
   onBlockedChange,
-}: {
+}: Omit<ListReturnProps, "restored"> & {
+  restored: PropertyListState;
   selectedIds: ReadonlySet<string>;
   setSelectedIds: Dispatch<SetStateAction<ReadonlySet<string>>>;
   onActivate: (targets: Row[]) => void;
@@ -346,17 +412,25 @@ function PropertyListBody({
   onArchive: (targets: Row[]) => void;
   onBlockedChange: (blocked: BlockedList | null) => void;
 }) {
-  const [draft, setDraft] = useState<Filters>(EMPTY_FILTERS);
-  const [applied, setApplied] = useState<Filters>(EMPTY_FILTERS);
-  const [size, setSize] = useState<PageSize>(25);
+  const [applied, setApplied] = useState<Filters>(() => restoreFilters(restored));
+  const [draft, setDraft] = useState<Filters>(applied);
+  const [size, setSize] = useState<PageSize>(() => readPageSize(restored.size));
   const [filterError, setFilterError] = useState<string>();
   const { isReadOnly } = useOfficeAccess();
   const categories = usePropertyCategories();
   const members = useAssignableMembers();
   const countCriteria = toCountCriteria(applied);
   // 정렬·필터·검색어·보관 여부·쪽 크기가 바뀌면 이전 cursor를 버리고 처음 쪽으로 돌아간다.
-  const slice = useSliceNavigation(JSON.stringify([countCriteria, applied.sort]), size);
-  const { position } = slice.nav;
+  const slice = useSliceNavigation(
+    JSON.stringify([countCriteria, applied.sort]),
+    size,
+    restoreSlicePlace(restored, size),
+  );
+  const { nav } = slice;
+  const { position } = nav;
+  useEffect(() => {
+    onStateChange?.({ ...applied, size, ...sliceReturnValues(nav) });
+  }, [applied, size, nav, onStateChange]);
   const query = usePropertySlice({
     ...countCriteria,
     sort: applied.sort || undefined,
@@ -577,6 +651,10 @@ function PropertyListBody({
             value={draft.keyword}
             onValueChange={(value) => update("keyword", value)}
             onSearch={search}
+            onAutoSearch={(value) => {
+              // 아직 적용하지 않은 면적·가격 범위는 그대로 두고 검색어만 반영한다.
+              if (value.trim() !== applied.keyword.trim()) applyNow({ ...applied, keyword: value });
+            }}
           />
         </div>
         <SecondaryLink href="/properties/categories">카테고리 관리</SecondaryLink>
