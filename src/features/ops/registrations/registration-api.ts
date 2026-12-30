@@ -17,7 +17,6 @@ import {
   RegistrationDetailSchema,
   RegistrationListSchema,
 } from "./registration-model";
-import type { RegistrationDetail } from "./registration-model";
 
 const SCOPE = "registrations";
 const BASE = "/api/ops/office-registrations";
@@ -29,12 +28,13 @@ export function useRegistrationList(params: { status: string; page: number; size
   });
 }
 
-const detailKey = (registrationId: number) => opsKeys.scope(SCOPE, "detail", registrationId);
+const fetchDetail = (registrationId: number) =>
+  apiFetch(`${BASE}/${registrationId}`, { schema: RegistrationDetailSchema });
 
 export function useRegistrationDetail(registrationId: number) {
   return useQuery({
-    queryKey: detailKey(registrationId),
-    queryFn: () => apiFetch(`${BASE}/${registrationId}`, { schema: RegistrationDetailSchema }),
+    queryKey: opsKeys.scope(SCOPE, "detail", registrationId),
+    queryFn: () => fetchDetail(registrationId),
   });
 }
 
@@ -81,12 +81,9 @@ export function useRegistrationActions(registrationId: number) {
     // 서명된 주소가 요청 캐시에 남지 않도록 useMutation을 쓰지 않는다.
     requestEvidenceUrl: (evidenceType: string) =>
       post("evidence/download-url", EvidenceDownloadUrlResponseSchema, { evidenceType }),
-    /** 진행 중이던 조회는 버리고 신청을 새로 읽는다. 읽지 못하면 오류를 던진다. */
-    readLatest: async () => {
-      const queryKey = detailKey(registrationId);
-      await client.refetchQueries({ queryKey, exact: true }, { throwOnError: true });
-      return client.getQueryData<RegistrationDetail>(queryKey);
-    },
+    /** 화면에 남은 조회 결과를 거치지 않고 신청을 새로 읽는다. 읽지 못하면 오류를 던진다. */
+    readLatest: () => fetchDetail(registrationId),
+    refresh,
   };
 }
 

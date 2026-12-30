@@ -325,11 +325,12 @@ function RegistrationBody({ detail }: { detail: RegistrationDetail }) {
       // 그사이 다시 제출했거나 심사 상태가 바뀌었으면 화면에서 보던 것과 다른 서류일 수 있어 열지 않는다.
       const latest = await actions.readLatest();
       if (!isShown.current) return;
-      if (latest?.currentRevisionNo !== revisionNo || !downloadableTypes(latest).includes(type)) {
+      if (latest.currentRevisionNo !== revisionNo || !downloadableTypes(latest).includes(type)) {
         setNotice({
           tone: "error",
           text: "신청 내용이 그사이 바뀌어 서류를 열지 않았습니다. 바뀐 내용을 확인한 뒤 다시 받아 주세요.",
         });
+        void actions.refresh();
         return;
       }
       setEvidenceLink({ type, url: downloadUrl, expiresAt, revisionNo });

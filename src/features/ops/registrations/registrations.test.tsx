@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
@@ -449,6 +449,37 @@ describe("증빙 서류 받기", () => {
       expect(openLink()).toBeNull();
     },
   );
+
+  it("주소를 받은 뒤 연결이 끊기면 전에 읽은 신청으로 판단해 열지 않는다", async () => {
+    const user = userEvent.setup();
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    const calls = requireStepUp(async () => {
+      server.use(
+        http.get("/api/ops/office-registrations/101", () => {
+          onlineManager.setOnline(false);
+          return HttpResponse.error();
+        }),
+      );
+      return true;
+    });
+    renderOps(<RegistrationDetailScreen registrationId={101} />);
+    await screen.findByText("한강공인중개사사무소");
+    server.events.on("request:start", ({ request }) => {
+      if (request.url.endsWith("/evidence/download-url") && calls.rejected > 0) {
+        onlineManager.setOnline(false);
+      }
+    });
+    try {
+      await user.click(screen.getByRole("button", { name: "중개사무소 개설등록증 받기" }));
+      expect(await screen.findByRole("alert", {}, { timeout: 5000 })).toBeTruthy();
+      expect(calls.issued).toBe(1);
+      expect(open).not.toHaveBeenCalled();
+      expect(openLink()).toBeNull();
+    } finally {
+      server.events.removeAllListeners();
+      onlineManager.setOnline(true);
+    }
+  });
 
   it("신청의 최신 상태를 읽지 못하면 받은 주소를 열지 않는다", async () => {
     const user = userEvent.setup();
