@@ -118,6 +118,38 @@ describe("데이터 내보내기", () => {
     expect(screen.queryByText(/에게 허용할 표/)).toBeNull();
   });
 
+  it("직원에게 회수된 표는 선택에서 지우고 다시 허용되어도 몰래 내보내지 않는다", async () => {
+    migrationState.callerRole = "AGENT";
+    supportState.exportPolicy = ["CUSTOMER", "PROPERTY"];
+    const view = renderOffice(<ExportsScreen />, { role: "AGENT" });
+    const user = userEvent.setup();
+    await user.click(await screen.findByLabelText("고객"));
+    await user.click(screen.getByLabelText("매물"));
+    const refresh = () =>
+      act(() =>
+        view.queryClient.invalidateQueries({
+          queryKey: ["migration", "exports", "allowed-tables"],
+        }),
+      );
+    supportState.exportPolicy = ["PROPERTY"];
+    await refresh();
+    await screen.findByText(/일부 선택을 해제했습니다/);
+    expect(screen.queryByLabelText("고객")).toBeNull();
+    supportState.exportPolicy = ["CUSTOMER", "PROPERTY"];
+    await refresh();
+    expect((await screen.findByLabelText<HTMLInputElement>("고객")).checked).toBe(false);
+    expect(screen.getByLabelText<HTMLInputElement>("매물").checked).toBe(true);
+    const sent: unknown[] = [];
+    server.use(
+      http.post("/api/exports", async ({ request }) => {
+        sent.push(await request.json());
+        return undefined;
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "내보내기 만들기" }));
+    await waitFor(() => expect(sent).toEqual([{ scope: "TABLES", tables: ["PROPERTY"] }]));
+  });
+
   it("허용된 표가 없으면 안내하고 만들기를 막는다", async () => {
     migrationState.callerRole = "AGENT";
     supportState.exportPolicy = [];

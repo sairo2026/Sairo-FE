@@ -168,10 +168,12 @@ function ExportStatusPanel({ exportId }: { exportId: number }) {
 function CreateForm({
   tables,
   isOwner,
+  unavailable,
   onCreated,
 }: {
   tables: Array<{ code: string; label: string }>;
   isOwner: boolean;
+  unavailable: boolean;
   onCreated: (exportId: number) => void;
 }) {
   const queryClient = useQueryClient();
@@ -182,6 +184,12 @@ function CreateForm({
   const [selected, setSelected] = useState<string[]>([]);
   const [tableError, setTableError] = useState<string>();
   const [error, setError] = useState<string>();
+
+  const allowed = selected.filter((code) => tables.some((table) => table.code === code));
+  if (allowed.length !== selected.length) {
+    setSelected(allowed);
+    setTableError("허용된 표가 바뀌어 일부 선택을 해제했습니다. 남은 표를 확인해 주세요.");
+  }
 
   const mutation = useMutation({
     mutationFn: createExport,
@@ -201,6 +209,8 @@ function CreateForm({
   }
 
   function submit() {
+    if (exportRestricted || unavailable || allowed.length !== selected.length || mutation.isPending)
+      return;
     setError(undefined);
     if (scope === "FULL") {
       mutation.mutate({ scope: "FULL" });
@@ -265,7 +275,7 @@ function CreateForm({
         <div>
           <Button
             isLoading={mutation.isPending}
-            disabled={exportRestricted || (scope === "TABLES" && noTables)}
+            disabled={exportRestricted || unavailable || (scope === "TABLES" && noTables)}
             onClick={submit}
           >
             {COPY.submit}
@@ -525,7 +535,14 @@ function AuthorizedExports({ isOwner }: { isOwner: boolean }) {
       />
       <DataExportNotice />
       <QueryGate query={tables} loadingLabel="내보낼 수 있는 표를 불러오는 중입니다.">
-        {(data) => <CreateForm tables={data.tables} isOwner={isOwner} onCreated={setExportId} />}
+        {(data) => (
+          <CreateForm
+            tables={data.tables}
+            unavailable={tables.isFetching || tables.isError || tables.isPlaceholderData}
+            isOwner={isOwner}
+            onCreated={setExportId}
+          />
+        )}
       </QueryGate>
       {exportId !== null ? (
         <section aria-labelledby="export-section-4" className="flex flex-col gap-4">
