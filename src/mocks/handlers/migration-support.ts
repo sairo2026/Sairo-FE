@@ -79,9 +79,9 @@ function initialState(): MockSupportState {
         scope: "TABLES",
         status: "COMPLETED",
         createdAt: "2026-11-10T08:00:00+09:00",
-        fileExpiresAt: "2026-11-11T08:00:00+09:00",
+        fileExpiresAt: new Date(Date.now() + 86400000).toISOString(),
         downloadUrl: "https://files.example.test/signed/901",
-        expiresAt: "2026-11-10T09:10:00+09:00",
+        expiresAt: new Date(Date.now() + 600000).toISOString(),
         failureReason: null,
         polls: 1,
       },
@@ -406,7 +406,7 @@ export const migrationSupportHandlers = [
       scope: body.scope,
       status: "PENDING",
       createdAt: NOW,
-      fileExpiresAt: "2026-11-11T09:00:00+09:00",
+      fileExpiresAt: new Date(Date.now() + 86400000).toISOString(),
       downloadUrl: null,
       expiresAt: null,
       failureReason: null,
@@ -444,7 +444,7 @@ export const migrationSupportHandlers = [
     if (item.status === "PENDING" && item.polls >= 2) {
       item.status = "COMPLETED";
       item.downloadUrl = `https://files.example.test/signed/${item.exportId}`;
-      item.expiresAt = "2026-11-10T09:10:00+09:00";
+      item.expiresAt = new Date(Date.now() + 600000).toISOString();
     }
     return HttpResponse.json(snapshot);
   }),

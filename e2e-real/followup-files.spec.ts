@@ -497,17 +497,21 @@ test("3-5 내보내기: ZIP 생성 → 서명 주소 내려받기 → 압축 내
   const { exportId } = (await response.json()) as { exportId: number };
   await expect(page.getByText("내보내기가 완료되었습니다.")).toBeVisible({ timeout: 60_000 });
   await shot(page, "item3-05-export.png");
-  const link = page.getByRole("link", { name: "파일 내려받기" });
-  const href = (await link.getAttribute("href")) ?? "";
-  const downloading = page.waitForEvent("download", { timeout: 30_000 }).catch(() => null);
-  await link.click();
-  const download = await downloading;
-  let zip: Buffer;
-  if (download) {
-    zip = readFileSync((await download.path()) ?? "");
-  } else {
-    zip = await (await context.request.get(href)).body();
-  }
+  const button = page.getByRole("button", { name: "파일 내려받기" });
+  const [download, recheck] = await Promise.all([
+    page.waitForEvent("download", { timeout: 30000 }),
+    page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === "/api/exports/" + exportId &&
+        response.request().method() === "GET",
+    ),
+    button.click(),
+  ]);
+  expect(recheck.status()).toBe(200);
+  const href = ((await recheck.json()) as { downloadUrl: string }).downloadUrl;
+  expect(download.url() === href).toBe(true);
+  const zip = readFileSync((await download.path()) ?? "");
+  expect(zip.subarray(0, 2).toString()).toBe("PK");
   const zipPath = join(outDir(), `export-${exportId}.zip`);
   writeFileSync(zipPath, zip);
   result.export = {
