@@ -97,10 +97,12 @@ describe("표준 연결 보완", () => {
     state.selection.매물명 = "propertyMemo";
     expect(completeStandardMapping(data, state, "PROPERTY")).toBeNull();
     expect(completeStandardMapping(data, initialState(data), "CUSTOMER")).toBeNull();
+    if (!data.sourceColumns[0]) throw new Error("표준 매물 열이 없습니다.");
     data.sourceColumns[0].disposition = "EXCLUDED";
     data.sourceColumns[0].excludedReason = "SENSITIVE";
     expect(completeStandardMapping(data, initialState(data), "PROPERTY")).toBeNull();
     const other = property();
+    if (!other.sourceColumns[0]) throw new Error("제목을 변경할 열이 없습니다.");
     other.sourceColumns[0].name = "다른 열";
     expect(completeStandardMapping(other, initialState(other), "PROPERTY")).toBeNull();
     const legacy = property();
