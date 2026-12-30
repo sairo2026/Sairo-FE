@@ -28,6 +28,8 @@ export function accessContext(partial: Partial<AuthContextResponse> = {}): AuthC
 export type RenderOptions = {
   role?: OfficeRole | null;
   isReadOnly?: boolean;
+  /** 서버가 확인해 준 직원의 가져오기 권한. */
+  canImport?: boolean;
   context?: Partial<AuthContextResponse>;
   /** 기본 설정을 바꿔 시험할 때 쓴다(예: 변경 요청의 자동 재시도가 켜진 클라이언트). */
   queryClient?: QueryClient;
@@ -42,7 +44,14 @@ export function renderOffice(ui: ReactNode, options: RenderOptions = {}) {
   });
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <OfficeAccessProvider value={{ context, role, isReadOnly: options.isReadOnly ?? false }}>
+      <OfficeAccessProvider
+        value={{
+          context,
+          role,
+          canImport: options.canImport,
+          isReadOnly: options.isReadOnly ?? false,
+        }}
+      >
         <ToastProvider>{ui}</ToastProvider>
       </OfficeAccessProvider>
     </QueryClientProvider>,

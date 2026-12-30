@@ -9,9 +9,10 @@ import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
 import { ConfirmDialog } from "@/shared/components/ui/modal";
 import { formatSeoulDateTime } from "@/shared/lib/format";
+import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { cancelImport, retryFailedImport } from "../api/migration.api";
 import type { ImportBatchDetail } from "../api/wire";
-import { migrationKeys, useImportPreservation } from "../hooks/migration-queries";
+import { migrationKeys, useImportBatches, useImportPreservation } from "../hooks/migration-queries";
 import { useUncertainLock } from "../hooks/use-uncertain-lock";
 import { PreservationSummary } from "./preservation-summary";
 import { RowResults } from "./row-results";
@@ -22,6 +23,7 @@ import {
   describeExecutionError,
   describeMigrationError,
   isOutcomeUncertain,
+  remainingRuns,
 } from "../model/messages";
 
 type Props = { batch: ImportBatchDetail; isLocked: boolean; isInputLocked: boolean };
@@ -118,6 +120,8 @@ function Progress({ batch }: { batch: ImportBatchDetail }) {
 
 export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
   const queryClient = useQueryClient();
+  const { role } = useOfficeAccess();
+  const hasMonthlyLimit = typeof remainingRuns(useImportBatches()) === "number";
   // 확인 창을 연 시점의 배치 버전. 열어 둔 사이 결과가 바뀌면 서버가 취소를 거절한다.
   const [cancelVersion, setCancelVersion] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -189,7 +193,7 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
     onMutate: (variables) => lock.markPending("실패한 줄 다시 처리", variables.stateKey),
     onSuccess: async (_result, variables) => {
       setError(undefined);
-      setMessage(IMPORT_COPY.retryDone);
+      setMessage(IMPORT_COPY.retryDone(hasMonthlyLimit));
       await lock.settle("실패한 줄 다시 처리", variables.stateKey, refresh);
     },
     onError: async (caught, variables) => {
@@ -238,7 +242,8 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
 
   const canCancel = isCompleted && isWindowOpen;
   const visibleError = uncertainAt !== null && uncertainAt !== stateKey ? undefined : error;
-  const createdLink = CREATED_LIST_LINK[batch.targetType];
+  // 중개보조원은 고객·매물 화면을 열 수 없으므로 갈 수 없는 링크를 보이지 않는다.
+  const createdLink = role === "DEPUTY" ? undefined : CREATED_LIST_LINK[batch.targetType];
 
   return (
     <Card title="실행 결과">

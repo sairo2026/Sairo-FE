@@ -221,6 +221,26 @@ describe("역할별 화면 접근", () => {
   });
 });
 
+describe("가져오기 권한이 확인된 직원의 접근", () => {
+  it.each<OfficeRole>(["AGENT", "DEPUTY"])(
+    "%s에게 가져오기 화면만 더 열고 다른 화면은 그대로 막는다",
+    (role) => {
+      const decide = (path: string, canImport: boolean) =>
+        decideAccess(context("ACTIVE", { role }), path, canImport).kind;
+      for (const path of ["/import", "/import/301"]) {
+        expect(decide(path, true)).toBe("allow");
+        expect(decide(path, false)).toBe("forbidden");
+      }
+      for (const path of ["/import/scan", "/office", "/billing"]) {
+        expect(decide(path, true)).toBe("forbidden");
+      }
+      for (const path of ["/exports", "/customers", "/properties", "/contracts"]) {
+        expect(decide(path, true)).toBe(decide(path, false));
+      }
+    },
+  );
+});
+
 describe("약관 재동의", () => {
   it("재동의가 필요하면 업무·인증 신청·결제 화면은 재동의 화면으로 보낸다", () => {
     const needsConsent = context("ACTIVE", { reconsentRequired: true });

@@ -1,4 +1,5 @@
 import { http, HttpResponse } from "msw";
+import { mockErrors } from "../error-responses";
 import { billingHandlers } from "./billing";
 import { accountHandlers } from "./account";
 import { authHandlers } from "./auth";
@@ -88,4 +89,7 @@ export const handlers = [
   ...opsPrivacyHandlers,
   ...opsContentHandlers,
   ...opsSystemHandlers,
+
+  // 일괄 작업이 없는 서버처럼 답한다. 일괄 작업 모의가 앞에 있으면 그쪽이 먼저 답한다.
+  http.get("/api/bulk-jobs", () => mockErrors.notFound()),
 ];

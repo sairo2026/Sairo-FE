@@ -96,6 +96,33 @@ it("대표 기본값을 바꾸고 실행·재처리에는 담당자와 확인한
   expect(calls).toEqual(["execute/2/4", "retry-failed/2/6"]);
 });
 
+it("직원이 실행하면 담당자를 고르게 하지 않고 대표 또는 실행한 직원으로 정해진다고 알린다", async () => {
+  renderOffice(<Options />, { role: "AGENT", canImport: true });
+  expect(
+    await screen.findByText(/가져온 매물의 담당자는 대표 또는 실행한 직원으로 정해집니다/),
+  ).not.toBeNull();
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "실행 대상 미지정" })).toHaveProperty(
+      "disabled",
+      false,
+    ),
+  );
+  expect(screen.queryByLabelText("가져올 매물의 기본 담당자")).toBeNull();
+  expect(screen.queryByText(/대표 \(/)).toBeNull();
+});
+
+it("중개보조원이 실행하면 담당자는 대표로 정해진다고 알리고 고르게 하지 않는다", async () => {
+  renderOffice(<Options />, { role: "DEPUTY", canImport: true });
+  expect(await screen.findByText("가져온 매물의 담당자는 대표로 정해집니다.")).not.toBeNull();
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "실행 대상 미지정" })).toHaveProperty(
+      "disabled",
+      false,
+    ),
+  );
+  expect(screen.queryByLabelText("가져올 매물의 기본 담당자")).toBeNull();
+});
+
 it("현재 페이지의 초안만 미리 보고 기존 담당자·주소를 보내지 않으며 통과한 행만 확정한다", async () => {
   const user = userEvent.setup();
   const bodies: unknown[] = [];

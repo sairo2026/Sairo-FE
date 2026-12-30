@@ -156,11 +156,11 @@ function followupHref(contractId: number | undefined) {
 const FIRST_USE_LINK_CLASS =
   "group flex items-center justify-between gap-3 rounded-control border border-line px-4 py-3 font-semibold text-ink clickable-row";
 
-function FirstUseGuide({ isOwner, needsCard }: { isOwner: boolean; needsCard: boolean }) {
+function FirstUseGuide({ showImport, needsCard }: { showImport: boolean; needsCard: boolean }) {
   const steps = [
     { href: "/properties/new", label: "매물 등록" },
     { href: "/customers/new", label: "고객 등록" },
-    ...(isOwner ? [{ href: "/import", label: "데이터 가져오기" }] : []),
+    ...(showImport ? [{ href: "/import", label: "데이터 가져오기" }] : []),
     ...(needsCard ? [{ href: "/billing/card-guide", label: "카드 등록 안내" }] : []),
   ];
   return (
@@ -200,9 +200,11 @@ function FirstUseGuide({ isOwner, needsCard }: { isOwner: boolean; needsCard: bo
 }
 
 function HomeBody({ summary }: { summary: HomeSummary }) {
-  const { role, isReadOnly } = useOfficeAccess();
+  const { role, isReadOnly, canImport } = useOfficeAccess();
   const isDeputy = role === "DEPUTY";
   const isOwner = role === "OWNER";
+  // 직원의 가져오기 권한은 서버가 준 값으로만 판단한다.
+  const showImport = isOwner || (role === "AGENT" && canImport === true);
   const isEmptyOffice = useIsEmptyOffice(role !== null && !isDeputy && !isReadOnly);
   const needsCard = useNeedsCardNotice(isOwner);
   const [creating, setCreating] = useState(false);
@@ -265,7 +267,7 @@ function HomeBody({ summary }: { summary: HomeSummary }) {
           />
         )}
       </div>
-      {isEmptyOffice ? <FirstUseGuide isOwner={isOwner} needsCard={needsCard} /> : null}
+      {isEmptyOffice ? <FirstUseGuide showImport={showImport} needsCard={needsCard} /> : null}
       <section aria-labelledby="home-visit-requests" className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <h2 id="home-visit-requests" className="text-h3 font-semibold text-ink">

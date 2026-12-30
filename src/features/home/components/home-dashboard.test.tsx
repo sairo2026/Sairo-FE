@@ -186,10 +186,24 @@ describe("홈 대시보드", () => {
     );
   });
 
-  it("직원에게는 첫 사용 안내 카드에 데이터 이전과 카드 안내가 없다", async () => {
+  it("서버가 가져오기를 허용한 직원에게는 첫 사용 안내 카드에 데이터 가져오기를 보여준다", async () => {
     setMockPropertyState({ properties: [] });
     setMockCustomerState({ customers: [] });
-    const { queryClient } = renderOffice(<HomeDashboard />, { role: "AGENT" });
+    renderOffice(<HomeDashboard />, { role: "AGENT", canImport: true });
+    const guide = await screen.findByRole("region", { name: "첫 사용 안내" });
+    expect(within(guide).getByRole("link", { name: "데이터 가져오기" }).getAttribute("href")).toBe(
+      "/import",
+    );
+    expect(screen.queryByRole("link", { name: "카드 등록 안내" })).toBeNull();
+  });
+
+  it("가져오기 권한이 없는 직원에게는 첫 사용 안내 카드에 데이터 이전과 카드 안내가 없다", async () => {
+    setMockPropertyState({ properties: [] });
+    setMockCustomerState({ customers: [] });
+    const { queryClient } = renderOffice(<HomeDashboard />, {
+      role: "AGENT",
+      canImport: false,
+    });
     const guide = await screen.findByRole("region", { name: "첫 사용 안내" });
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
     expect(within(guide).getByRole("link", { name: "매물 등록" })).not.toBeNull();

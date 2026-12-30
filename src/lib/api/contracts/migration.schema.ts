@@ -49,6 +49,8 @@ export const ImportBatchListResponseSchema = z.object({
     }),
   ),
   remainingThisMonth: z.number(),
+  /** true이면 월 실행 횟수 제한이 없다. 이 필드가 없는 서버에서는 remainingThisMonth를 따른다. */
+  monthlyLimitUnlimited: z.boolean().nullable().optional(),
 });
 export type ImportBatchListResponse = z.infer<typeof ImportBatchListResponseSchema>;
 
