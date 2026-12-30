@@ -611,6 +611,10 @@ if ((baseline_status == 0)) && [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
   [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
   run_browser_specs e2e-real/journeys-work.spec.ts e2e-real/journeys-roles.spec.ts \
     e2e-real/property-slice.spec.ts || status=$?
+  if [[ "$E2E_AGENT_IMPORT_DEFAULT" == 1 ]]; then
+    jq -e '[.. | objects | .stdout[]?.text? | strings | select(startswith("SAIRO-EVIDENCE STAFF three uploads,"))] | length == 1' \
+      "$private_dir/playwright.json" >/dev/null || { echo 'Missing isolated staff verification.' >&2; exit 1; }
+  fi
   if [[ "${E2E_VERIFY_PHOTO_PARTS:-0}" == 1 ]]; then
     jq -e '[.. | objects | .stdout[]?.text? | strings | select(startswith("SAIRO-EVIDENCE PHOTO-PARTS "))] | length == 1' \
       "$private_dir/playwright.json" >/dev/null || { echo 'Missing isolated photo verification.' >&2; exit 1; }

@@ -1,6 +1,7 @@
-import type { Browser, Page, Response } from "@playwright/test";
+import type { APIRequestContext, Browser, Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
 import { loginViaUi, pageApi, PASSWORD, type Member } from "./support/flows";
+import { ensureSubprocessingConsent } from "./support/subprocessing-consent";
 import { addMember } from "./support/office-setup";
 import {
   captureEvidence,
@@ -57,10 +58,33 @@ async function expectForbiddenScreen(page: Page, path: string) {
   await expect(page.getByRole("heading", { name: FORBIDDEN_TITLE }), path).toBeVisible();
 }
 
-async function checkImportIsolation(browser: Browser, agentPage: Page) {
+async function checkImportIsolation(browser: Browser, request: APIRequestContext, agentPage: Page) {
   const owner = await loginAs(browser, world.a.owner.email);
   const deputy = await loginAs(browser, world.deputy.email);
   try {
+    // 격리된 업무 여정은 다른 사무소의 CSV 시험보다 먼저 실행될 수도 있다.
+    // 직원이 아니라 이 사무소의 합성 대표가 시험용 필수 문서를 확인한다.
+    expect(["localhost", "127.0.0.1"]).toContain(new URL(owner.page.url()).hostname);
+    const access = async (page: Page) => {
+      const result = await pageApi<{
+        enabled: boolean;
+        open: boolean;
+        canManage: boolean;
+        restricted: boolean;
+      }>(page, "GET", "/api/offices/current/subprocessing-consent?view=access");
+      expect(result.status).toBe(200);
+      return result.body;
+    };
+    const initial = await access(owner.page);
+    expect(initial.canManage).toBe(true);
+    console.log(
+      `SAIRO-EVIDENCE STAFF before enabled=${initial.enabled} open=${initial.open} restricted=${initial.restricted}`,
+    );
+    if (initial.enabled) {
+      await ensureSubprocessingConsent(owner.page, browser, request, "StaffImport", (_, status) =>
+        console.log(`SAIRO-EVIDENCE STAFF test notice HTTP ${status}`),
+      );
+    }
     const permissions = async (member: Member) => {
       await owner.page.goto("/members");
       const href = await owner.page
@@ -76,12 +100,19 @@ async function checkImportIsolation(browser: Browser, agentPage: Page) {
     };
     const upload = async (page: Page, tag: string) => {
       await page.goto("/import");
+      const status = await access(page);
+      expect(status.canManage).toBe(page === owner.page);
+      expect(status.restricted).toBe(false);
+      if (status.enabled) expect(status.open).toBe(true);
       await page.getByLabel("가져올 자료").selectOption("CUSTOMER");
       await page.locator("#import-file").setInputFiles({
         name: tag + ".csv",
         mimeType: "text/csv",
         buffer: Buffer.from("고객번호,고객명\n" + tag + ",합성검수\n"),
       });
+      await expect(page.getByLabel("가져올 자료")).toHaveValue("CUSTOMER");
+      await expect(page.locator("#import-missing")).toHaveCount(0);
+      console.log("SAIRO-EVIDENCE STAFF sending " + tag);
       const sent = responseFor(page, "POST", "/api/import-batches");
       await page.getByRole("button", { name: "올리고 매핑하러 가기" }).click();
       const response = await sent;
@@ -255,7 +286,7 @@ test("여정 7 중개보조원과 소속공인중개사는 대표 전용 화면�
         const own = await pageApi<{ items: unknown[] }>(page, "GET", "/api/import-batches");
         expect(own.status).toBe(200);
         expect(own.body.items).toHaveLength(0);
-        await checkImportIsolation(browser, page);
+        await checkImportIsolation(browser, request, page);
       } else {
         await expectForbiddenScreen(page, "/import");
         expect((await pageApi(page, "GET", "/api/import-batches")).status).toBe(403);
