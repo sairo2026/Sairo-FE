@@ -85,7 +85,7 @@ export async function verifyPhotoParts(page: Page, propertyId: number) {
         expect(headers["idempotency-key"] === key && Boolean(headers["x-xsrf-token"])).toBe(true);
       }
       expect(response.request().postDataJSON()).toEqual({ size, sha256 });
-      // 작은 원본에서 tEXt만 제거한다. 10 MiB 원본은 저장 후에도 완전히 동일해야 한다.
+      // 작은 원본의 부가 청크는 고정한 서버 버전의 보존 규칙과 대조한다. 10 MiB 원본은 저장 후에도 완전히 동일해야 한다.
       const sanitized = readFileSync(join(dir, `${size}.expected`), "utf8");
       const stored = readFileSync(join(dir, `stored-${photoId}`), "utf8");
       expect(stored).toBe(sanitized);

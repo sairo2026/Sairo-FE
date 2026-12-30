@@ -54,7 +54,7 @@ async function passStepUpIfAsked(page: Page) {
 
 async function expectForbiddenScreen(page: Page, path: string) {
   await page.goto(path);
-  await expect(page.getByRole("heading", { name: FORBIDDEN_TITLE })).toBeVisible();
+  await expect(page.getByRole("heading", { name: FORBIDDEN_TITLE }), path).toBeVisible();
 }
 
 test.beforeAll(async ({ browser, request }) => {
@@ -87,6 +87,15 @@ test("여정 7 중개보조원과 소속공인중개사는 대표 전용 화면�
   await test.step("중개보조원: 대표 전용·중개사 전용 화면은 권한 없음 화면이다", async () => {
     const { context, page } = await loginAs(browser, world.deputy.email);
     try {
+      if (process.env.E2E_IMPORT_GRANTS === "1") {
+        const access = await pageApi<{ allowed: boolean }>(
+          page,
+          "GET",
+          "/api/import-permissions/me",
+        );
+        expect(access.status).toBe(200);
+        expect(access.body.allowed).toBe(false);
+      }
       const menu = page.getByRole("navigation", { name: "주요 메뉴" });
       await expect(menu.getByRole("link")).toHaveText([
         "홈 (오늘 할 일)",
@@ -144,7 +153,29 @@ test("여정 7 중개보조원과 소속공인중개사는 대표 전용 화면�
   await test.step("소속공인중개사: 대표 전용은 막히고 매물·고객·계약·내보내기 화면은 열린다", async () => {
     const { context, page } = await loginAs(browser, agent.email);
     try {
-      for (const path of ["/members/requests", "/billing", "/office/close", "/import"]) {
+      const importDefault = process.env.E2E_AGENT_IMPORT_DEFAULT === "1";
+      if (process.env.E2E_IMPORT_GRANTS === "1") {
+        const access = await pageApi<{ allowed: boolean }>(
+          page,
+          "GET",
+          "/api/import-permissions/me",
+        );
+        expect(access.status).toBe(200);
+        expect(access.body.allowed).toBe(importDefault);
+      }
+      if (importDefault) {
+        await page.goto("/import");
+        await expect(page.getByLabel("가져올 자료")).toBeVisible();
+        await expect(page.getByRole("heading", { name: FORBIDDEN_TITLE })).toHaveCount(0);
+        const own = await pageApi<{ items: unknown[] }>(page, "GET", "/api/import-batches");
+        expect(own.status).toBe(200);
+        expect(own.body.items).toHaveLength(0);
+        console.log("SAIRO-EVIDENCE AGENT import self only, DEPUTY blocked");
+      } else {
+        await expectForbiddenScreen(page, "/import");
+        expect((await pageApi(page, "GET", "/api/import-batches")).status).toBe(403);
+      }
+      for (const path of ["/members/requests", "/billing", "/office/close"]) {
         await expectForbiddenScreen(page, path);
       }
       const denied: [string, string, unknown?][] = [
@@ -154,7 +185,6 @@ test("여정 7 중개보조원과 소속공인중개사는 대표 전용 화면�
           { email: "x@example.com", role: "AGENT" },
         ],
         ["POST", "/api/offices/current/close", {}],
-        ["GET", "/api/import-batches"],
         ["PUT", "/api/offices/current/export-policy", { allowedTables: ["CUSTOMER"] }],
         ["POST", "/api/exports", { scope: "FULL" }],
         ["POST", "/api/exports", { scope: "TABLES", tables: ["CUSTOMER"] }],

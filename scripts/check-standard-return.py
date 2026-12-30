@@ -110,6 +110,10 @@ def main():
         prop = expected["property"]
         record = lookup(1, prop["id"])
         check(record["B"] == prop["name"] and record["C"] == prop["address"])
+        paths = [item["path"] for item in report["attachments"]]
+        check(len(set(paths)) == len(paths))
+        for item in report["attachments"]:
+            check(item["included"] is (item["path"] in names))
         marked = [item["path"] for item in report["attachments"] if item["included"]]
         check(len(marked) == len(set(marked)))
         check(set(marked) == {name for name in names if name.startswith("attachments/")})

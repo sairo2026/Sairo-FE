@@ -26,6 +26,13 @@ fi
 if [[ -f "$domain/legal/controller/OfficeSubprocessingConsentController.java" ]] && grep -q 'enum StatusView' "$domain/legal/controller/OfficeSubprocessingConsentController.java"; then
   export E2E_CONSENT_VIEWS=1
 fi
+export E2E_IMPORT_GRANTS=0 E2E_AGENT_IMPORT_DEFAULT=0
+if [[ -f "$domain/migration/service/ImportPermissions.java" ]]; then
+  export E2E_IMPORT_GRANTS=1
+  if grep -Fq 'orElse(new Decision(agent, false))' "$domain/migration/service/ImportPermissions.java"; then
+    export E2E_AGENT_IMPORT_DEFAULT=1
+  fi
+fi
 private_dir=$(mktemp -d "$RUNNER_TEMP/sairo-launch.XXXXXXXX")
 export E2E_PORT=3000 E2E_API_ORIGIN=http://127.0.0.1:8080
 # 동의 제한 정책 시험은 동의 시험과 같은 BE에서 함께 돌리지 않는다. 동의 시험이 필수 동의를 철회한 사무소로 고객을 만들기 때문이다.
@@ -126,7 +133,11 @@ if [[ "${E2E_VERIFY_PHOTO_PARTS:-0}" == 1 ]]; then
   [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 && "${NEXT_PUBLIC_PROPERTY_PHOTO_PARTS_ENABLED:-}" == true ]]
   export E2E_PHOTO_DIR="$private_dir/photos"
   mkdir "$E2E_PHOTO_DIR"
-  python3 - "$E2E_PHOTO_DIR" <<'PY'
+  png_allowlist=0
+  if grep -Fq 'PNG_KEPT.contains(type)' "$domain/property/service/PhotoSanitizer.java"; then
+    png_allowlist=1
+  fi
+  python3 - "$E2E_PHOTO_DIR" "$png_allowlist" <<'PY'
 import hashlib, pathlib, struct, sys, zlib
 
 def chunk(tag, data):
@@ -134,17 +145,31 @@ def chunk(tag, data):
 
 root = pathlib.Path(sys.argv[1])
 for size in (4_000_001, 10 * 1024 * 1024):
-    # Most bytes are uncompressed RGB scanlines. A private ancillary chunk fills the exact boundary.
-    width = 2048
-    height = (size - 2048) // (1 + width * 3)
-    row = b"\x00" + b"\x1a\x77\xa6" * width
-    header = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
-    tail = chunk(b"IDAT", zlib.compress(row * height, 0)) + chunk(b"IEND", b"")
-    # The smaller input has a removable text chunk. The 10 MiB image must survive byte for byte.
-    metadata = chunk(b"tEXt", b"Comment\x00Synthetic") if size == 4_000_001 else b""
-    filler = chunk(b"saIr", bytes(size - len(header + metadata + tail) - 12))
-    original = header + metadata + filler + tail
-    stored = header + filler + tail
+    # 10 MiB는 사설 메타데이터 없이 정상 IDAT를 나누어 정확한 크기를 맞춘다.
+    # 4,000,001바이트에만 텍스트와 미등록 부가 청크를 넣어 두 세대의 제거 규칙을 확인한다.
+    for width in range(2048, 2176):
+        height = (size - 2048) // (1 + width * 3)
+        row = b"\x00" + b"\x1a\x77\xa6" * width
+        header = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+        compressed = zlib.compress(row * height, 0)
+        end = chunk(b"IEND", b"")
+        space = size - len(header + compressed + end)
+        if size == 4_000_001:
+            metadata = chunk(b"tEXt", b"Comment\x00Synthetic")
+            filler = chunk(b"saIr", bytes(space - len(metadata) - 24))
+            tail = chunk(b"IDAT", compressed) + end
+            original = header + metadata + filler + tail
+            stored = header + (b"" if sys.argv[2] == "1" else filler) + tail
+            break
+        if space > 0 and space % 12 == 0:
+            parts = space // 12
+            piece = len(compressed) // parts
+            tail = b"".join(chunk(b"IDAT", compressed[i*piece:(i+1)*piece if i+1 < parts else None]) for i in range(parts))
+            original = stored = header + tail + end
+            break
+    else:
+        raise RuntimeError("PNG fixture boundary unavailable")
+    assert zlib.decompress(compressed) == row * height
     assert len(original) == size
     (root / f"{size}.png").write_bytes(original)
     (root / f"{size}.expected").write_text(f"{len(stored)} {hashlib.sha256(stored).hexdigest()}")

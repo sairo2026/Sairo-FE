@@ -580,8 +580,39 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)},
           "^/exports/" + world.b.officeId + "/" + exportId + "-[a-f0-9-]+[.]zip$",
         );
         let served = false;
+        let authorized = "";
+        // 임시 저장소는 주소를 재사용한다. 재조회가 성공한 한 건에만 로컬 표식을 더한다.
+        const localStatus = new URL("/api/exports/" + exportId, page.url());
+        if (!["localhost", "127.0.0.1"].includes(localStatus.hostname))
+          throw new Error("격리 원점 오류");
+        await page.route(
+          localStatus.href,
+          async (route) => {
+            const response = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
+            if (response.status() !== 200 || route.request().method() !== "GET") {
+              await route.fulfill({ response });
+              return;
+            }
+            const data = await response.json();
+            const stub = new URL(data.downloadUrl);
+            if (
+              data.exportId !== exportId ||
+              stub.origin !== "https://storage.stub.invalid" ||
+              !urlPath.test(stub.pathname)
+            ) {
+              await route.abort();
+              return;
+            }
+            stub.searchParams.set("rechecked", "yes");
+            authorized = stub.href;
+            await route.fulfill({ response, json: { ...data, downloadUrl: authorized } });
+          },
+          { times: 1 },
+        );
         await page.route("https://storage.stub.invalid/**", async (route) => {
           if (
+            served ||
+            route.request().url() !== authorized ||
             !urlPath.test(new URL(route.request().url()).pathname) ||
             route.request().method() !== "GET"
           ) {
