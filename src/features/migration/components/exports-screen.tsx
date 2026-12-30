@@ -515,6 +515,11 @@ export function ExportsScreen() {
   const hasOptions = options.summary !== null;
   const hasSchedule = hasOptions && schedule.isOn;
 
+  /** 이력 아래에서 눌러도 위에 열린 결과로 바로 이어지게 한다. */
+  function focusProgress() {
+    setTimeout(() => progressTitleRef.current?.focus(), 0);
+  }
+
   function selectExport(selectedId: number) {
     void queryClient.invalidateQueries({ queryKey: exportKeys.detail(selectedId) });
     setExportId(selectedId);
@@ -524,11 +529,6 @@ export function ExportsScreen() {
   function openCreated(createdId: number) {
     setExportId(createdId);
     focusProgress();
-  }
-
-  /** 이력 아래에서 눌러도 위에 열린 결과로 바로 이어지게 한다. */
-  function focusProgress() {
-    setTimeout(() => progressTitleRef.current?.focus(), 0);
   }
 
   return (

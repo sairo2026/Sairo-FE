@@ -69,16 +69,16 @@ async function openPanel() {
 }
 
 describe("정기 내보내기 노출", () => {
-  it.each([{ exportSummary: true }, { exportSummary: true, exportSchedule: false }])(
-    "기능 값이 %o이면 정기 내보내기만 숨긴다",
-    async (features) => {
-      setMockWorkFeatures(features);
-      renderOffice(<ExportsScreen />, { role: "OWNER" });
-      const overview = await screen.findByRole("region", { name: "내보내기 현황" });
-      expect(within(overview).queryByText(/정기/)).toBeNull();
-      expect(screen.queryByRole("heading", { name: "정기 내보내기" })).toBeNull();
-    },
-  );
+  it.each<Record<string, boolean>>([
+    { exportSummary: true },
+    { exportSummary: true, exportSchedule: false },
+  ])("기능 값이 %o이면 정기 내보내기만 숨긴다", async (features) => {
+    setMockWorkFeatures(features);
+    renderOffice(<ExportsScreen />, { role: "OWNER" });
+    const overview = await screen.findByRole("region", { name: "내보내기 현황" });
+    expect(within(overview).queryByText(/정기/)).toBeNull();
+    expect(screen.queryByRole("heading", { name: "정기 내보내기" })).toBeNull();
+  });
 
   it("요약 기능 이름이 없거나 꺼져 있으면 요약을 부르지 않고 지금 화면을 그대로 둔다", async () => {
     setMockWorkFeatures({ exportSchedule: true });

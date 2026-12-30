@@ -4,7 +4,7 @@ import { exportScheduleStateText } from "./export-schedule";
 const base = { saved: true, enabled: false, frequency: "MONTHLY", stoppedReason: null };
 
 describe("정기 내보내기 상태 문구", () => {
-  it.each([
+  it.each<[Parameters<typeof exportScheduleStateText>[0], string]>([
     [{ ...base, saved: false, frequency: null }, "예약하지 않음"],
     [{ ...base, enabled: true }, "켜짐 · 매달 1일"],
     [{ ...base, stoppedReason: "OWNER_STOPPED" }, "대표가 멈췄습니다."],
