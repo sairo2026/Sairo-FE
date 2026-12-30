@@ -219,7 +219,7 @@ function ExportStatusPanel({
         <DownloadLink
           key={query.dataUpdatedAt}
           href={data.downloadUrl}
-          lifetime={downloadLinkLifetime(data, query.dataUpdatedAt)}
+          lifetime={downloadLinkLifetime(data)}
           receivedAt={query.dataUpdatedAt}
           isRenewing={receive.isPending}
           renewError={receiveError}

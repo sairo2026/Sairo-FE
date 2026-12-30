@@ -55,19 +55,15 @@ describe("내보내기 조건 표시", () => {
 });
 
 describe("내려받기 주소를 쓸 수 있는 시간", () => {
-  const MINUTE = 60_000;
-  const now = new Date("2026-12-30T10:00:00+09:00").getTime();
-  const at = (minutes: number) => new Date(now + minutes * MINUTE).toISOString();
+  const at = (minute: number) => new Date(Date.UTC(2026, 11, 30, 1, minute)).toISOString();
 
   it.each([
-    ["주소가 먼저 끝나면 주소 만료까지", at(7), at(300), 7],
-    ["파일 보관이 먼저 끝나면 보관 만료까지", at(10), at(3), 3],
-    ["PC 시계가 한 시간 빨라도 받을 수 있는 파일을 막지 않고 10분", at(-50), at(600), 10],
-    ["PC 시계가 빨라도 보관이 먼저 끝나는 만큼은 줄인다", at(-50), at(-57), 3],
-    ["PC 시계가 느려도 10분을 넘기지 않는다", at(70), at(600), 10],
-    ["주소 만료 시각이 없으면 10분", null, at(600), 10],
-    ["주소 만료 시각이 없고 보관이 곧 끝나면 보관 만료까지", null, at(3), 3],
+    ["파일 보관이 더 길면 10분", at(10), at(300), 10],
+    ["파일 보관이 먼저 끝나면 그만큼 줄인다", at(10), at(3), 3],
+    ["보관이 이미 끝났으면 쓸 수 없다", at(10), at(-1), 0],
+    ["주소 만료 시각이 없으면 10분", null, at(300), 10],
+    ["파일 만료 시각이 없으면 10분", at(10), null, 10],
   ])("%s", (_label, expiresAt, fileExpiresAt, minutes) => {
-    expect(downloadLinkLifetime({ expiresAt, fileExpiresAt }, now)).toBe(minutes * MINUTE);
+    expect(downloadLinkLifetime({ expiresAt, fileExpiresAt })).toBe(minutes * 60_000);
   });
 });

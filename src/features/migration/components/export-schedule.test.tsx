@@ -176,8 +176,9 @@ describe("내려받기 주소", () => {
           exportId: Number(params.exportId),
           status: "COMPLETED",
           downloadUrl: `https://files.example.test/signed/${issued}`,
-          expiresAt: new Date(Date.now() + (issued === 1 ? 1_500 : 600_000)).toISOString(),
-          fileExpiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+          // 첫 주소는 파일 보관이 1.5초 뒤에 끝난다. PC 시계가 9분 빠른 것처럼 시각을 앞당겨 준다.
+          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+          fileExpiresAt: new Date(Date.now() + 60_000 - (issued === 1 ? 598_500 : 0)).toISOString(),
         });
       }),
     );
