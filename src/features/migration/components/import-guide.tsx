@@ -1,5 +1,6 @@
 "use client";
 
+import workbook from "../model/workbook.json";
 import { Card } from "@/shared/components/ui/card";
 import { targetTypeLabel } from "../model/labels";
 import {
@@ -31,6 +32,45 @@ export function ImportGuide({
   return (
     <Card title="가져오기 순서와 파일 준비">
       <div className="flex flex-col gap-5">
+        <div className="flex flex-col gap-2 rounded-control border border-line p-4 text-caption text-ink">
+          <a
+            href="/import-template.xlsx"
+            download="SAIRO_고객_매물_입력양식.xlsx"
+            className="w-fit rounded-sm font-semibold text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
+          >
+            고객·매물 빈 양식 내려받기 (Excel)
+          </a>
+          <p>
+            필요한 시트만 2행부터 작성하세요. 고객은 고객명, 매물은 매물명이 필수입니다. 두 종류를
+            모두 가져오려면 종류별로 파일을 올리고 해당 시트를 선택하세요.
+          </p>
+          <details>
+            <summary className={SUMMARY}>표준 양식 작성 방법</summary>
+            <div className="mt-2 grid gap-2">
+              <p>
+                첫 행의 열 이름은 그대로 두세요. 번호와 연락처는 앞의 0이 지워지지 않도록 텍스트로
+                입력하세요. 같은 출처의 자료는 원본 시스템 이름과 번호를 유지하세요. 번호가 없으면
+                다시 가져올 때 중복될 수 있습니다.
+              </p>
+              <p>
+                면적은 ㎡, 관리비는 원 단위입니다. 입주협의가 예이면 입주가능일을 비우세요. 매물의
+                활성 등록과 방문 후보 노출에는 별도 조건이 있습니다.
+              </p>
+              {Object.entries(workbook).map(([sheet, names]) => (
+                <p key={sheet}>
+                  <strong>
+                    {sheet} {names.length}열
+                  </strong>{" "}
+                  · {names.join(", ")}
+                </p>
+              ))}
+              <p>
+                보증금, 월세, 소유주·임차인 관계, 첨부, 상태와 담당자는 이 양식으로 복원되지
+                않습니다.
+              </p>
+            </div>
+          </details>
+        </div>
         <ul className="flex list-disc flex-col gap-1 pl-5 text-caption text-ink">
           {guideWarnings(contracts).map((warning) => (
             <li key={warning}>{warning}</li>
