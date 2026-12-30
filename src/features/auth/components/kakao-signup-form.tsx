@@ -31,6 +31,7 @@ import type { TermsSelection } from "./terms-agreement-section";
 import {
   KAKAO_LINK_NOTICE,
   KAKAO_LINK_SUMMARY,
+  KAKAO_SIGNUP_PHONE_UNVERIFIED_NOTICE,
   PHONE_VERIFICATION_NOTICE,
   SIGNUP_TERMS_COPY,
 } from "../model/legal-copy";
@@ -257,7 +258,7 @@ export function KakaoSignupForm({ pricingNote }: { pricingNote?: ReactNode }) {
           <div className="flex flex-col gap-2">
             <PhoneVerificationField
               verificationRequired={phoneRequired}
-              unverifiedNotice="카카오 계정 확인으로 가입하며 휴대폰 번호는 인증 없이 저장됩니다."
+              unverifiedNotice={KAKAO_SIGNUP_PHONE_UNVERIFIED_NOTICE}
               purpose="SIGNUP"
               phone={phone}
               onPhoneChange={(next) => {
