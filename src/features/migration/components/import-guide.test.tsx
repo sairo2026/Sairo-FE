@@ -7,6 +7,15 @@ import { ImportGuide } from "./import-guide";
 describe("자료 가져오기 가이드의 연결하지 않은 열 안내", () => {
   afterEach(cleanup);
 
+  it("종류 선택 전에도 샘플과 분리된 빈 엑셀 한 개를 제공한다", () => {
+    render(<ImportGuide targetType="" />);
+    const link = screen.getByRole("link", { name: /빈 양식/ });
+    expect(link.getAttribute("download")).toBe("SAIRO_고객_매물_입력양식.xlsx");
+    expect(link.getAttribute("href")).toBe("/import-template.xlsx");
+    expect(screen.getByText("고객 7열")).toBeTruthy();
+    expect(screen.getByText("매물 16열")).toBeTruthy();
+  });
+
   it("열 연결 단계에서 보존 방식을 안내한다고만 하고 가져오지 않는다고 단정하지 않는다", () => {
     render(<ImportGuide targetType="CUSTOMER" />);
 

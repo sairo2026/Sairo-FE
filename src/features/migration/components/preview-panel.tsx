@@ -367,7 +367,12 @@ export function PreviewPanel({ batchId, version, isLocked, targetType }: Props) 
               targetType={targetType}
               version={snapshot.version}
               isLocked={isLocked}
-              isRefreshing={query.isFetching}
+              isRefreshing={
+                query.isFetching ||
+                query.isError ||
+                query.isPlaceholderData ||
+                snapshot.version !== version
+              }
               data={snapshot.preview}
               page={page}
               size={size}

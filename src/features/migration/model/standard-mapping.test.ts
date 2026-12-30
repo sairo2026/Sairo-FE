@@ -1,0 +1,140 @@
+import { describe, expect, it } from "vitest";
+import type { MappingSuggestionWire } from "../api/wire";
+import { initialState } from "./mapping-model";
+import { mappingWarning, completeStandardMapping } from "./standard-mapping";
+import workbook from "./workbook.json";
+
+function suggestion(names: string[], values: string[] = []): MappingSuggestionWire {
+  return {
+    sourceColumns: names.map((name, i) => ({
+      name,
+      sampleValues: [],
+      mappedTargetField: values[i] ?? null,
+    })),
+    availableTargetFields: [],
+    suggestedMappings: [],
+    capabilities: { extraInfo: true },
+  };
+}
+
+describe("표준 양식 열 연결", () => {
+  it("추천이 있어도 실제 연결되지 않으면 실행 준비로 보지 않는다", () => {
+    const data = suggestion(["제목"]);
+    data.suggestedMappings.push({
+      sourceColumn: "제목",
+      targetField: "customerName",
+      confidence: 0.9,
+    });
+    expect(mappingWarning(data, initialState(data), "CUSTOMER")).toContain("반영되지");
+  });
+  it("전체 보존, 빈 헤더, 중복 제목과 잘못 선택한 시트를 막는다", () => {
+    for (const names of [[], [""], ["동", "동"], ["안내문"]]) {
+      const data = suggestion(names);
+      expect(mappingWarning(data, initialState(data), "PROPERTY")).toBeTruthy();
+    }
+    const other = suggestion(workbook.고객, ["propertyName"]);
+    expect(mappingWarning(other, initialState(other), "PROPERTY")).toContain("고객 양식");
+  });
+  it("표준 번호나 연락처가 빠지면 해당 열을 알리고 사용자가 고치면 해제한다", () => {
+    const data = suggestion(workbook.고객, [
+      "customerSourceId",
+      "customerName",
+      "customerIsCorporation",
+      "customerPhone",
+      "customerSecondaryPhone",
+      "customerEmail",
+      "customerMemo",
+    ]);
+    const state = initialState(data);
+    expect(mappingWarning(data, state, "CUSTOMER")).toBeNull();
+    state.selection.보조연락처 = "EXTRA_INFO";
+    expect(mappingWarning(data, state, "CUSTOMER")).toContain("보조연락처");
+    state.selection.보조연락처 = "customerSecondaryPhone";
+    expect(mappingWarning(data, state, "CUSTOMER")).toBeNull();
+  });
+  it("임의 양식은 이름만 있어도 연결할 수 있다", () => {
+    const data = suggestion(["매물명"], ["propertyName"]);
+    expect(mappingWarning(data, initialState(data), "PROPERTY")).toBeNull();
+  });
+});
+
+describe("표준 연결 보완", () => {
+  function property() {
+    const data = suggestion([...workbook.매물].reverse());
+    data.availableTargetFields = [
+      "propertySourceId",
+      "propertyName",
+      "propertyAddress",
+      "propertyAddressDetail",
+      "exclusiveAreaSqm",
+      "commonAreaSqm",
+      "supplyAreaSqm",
+      "landAreaSqm",
+      "grossFloorAreaSqm",
+      "moveInDate",
+      "moveInNegotiable",
+      "maintenanceFeeAmount",
+      "maintenanceFeeItems",
+      "occupancyStatus",
+      "propertyDescription",
+      "propertyMemo",
+    ].map((field) => ({ field, label: field, type: "string", required: field === "propertyName" }));
+    return data;
+  }
+  it("추천이 없고 열 순서가 바뀐 표준 양식에서 16개를 이름으로 연결한다", () => {
+    const data = property();
+    const original = initialState(data);
+    const result = completeStandardMapping(data, original, "PROPERTY");
+    expect(original.selection.매물번호).toBe("EXTRA_INFO");
+    expect(result?.selection.매물번호).toBe("propertySourceId");
+    expect(result?.selection.점유상태).toBe("occupancyStatus");
+    expect(result && mappingWarning(data, result, "PROPERTY")).toBeNull();
+    expect(result && completeStandardMapping(data, result, "PROPERTY")).toBeNull();
+  });
+  it("표준 양식의 민감한 선택 열은 제외한 채 진행하지만 필수 이름을 빼지는 못한다", () => {
+    const data = property();
+    const mapped = completeStandardMapping(data, initialState(data), "PROPERTY");
+    if (!mapped) throw new Error("표준 연결 누락");
+    for (const column of data.sourceColumns)
+      column.mappedTargetField = mapped.selection[column.name] ?? null;
+    for (const name of ["매물번호", "매물메모", "매물명"]) {
+      const source = data.sourceColumns.find((column) => column.name === name);
+      if (!source) throw new Error("표준 열 누락");
+      source.disposition = "EXCLUDED";
+      source.excludedReason = "SENSITIVE";
+      source.mappedTargetField = null;
+      const state = initialState(data);
+      const warning = mappingWarning(data, state, "PROPERTY");
+      if (name === "매물명") expect(warning).toContain(name);
+      else expect(warning).toBeNull();
+      expect(state.excludeReasons[name]).toBe("SENSITIVE");
+    }
+  });
+  it("수정한 열, 제외 열, 다른 종류, 제목 누락, 구형 서버의 항목 누락을 덮어쓰지 않는다", () => {
+    const data = property();
+    const state = initialState(data);
+    state.selection.매물명 = "propertyMemo";
+    expect(completeStandardMapping(data, state, "PROPERTY")).toBeNull();
+    expect(completeStandardMapping(data, initialState(data), "CUSTOMER")).toBeNull();
+    if (!data.sourceColumns[0]) throw new Error("표준 매물 열이 없습니다.");
+    data.sourceColumns[0].disposition = "EXCLUDED";
+    data.sourceColumns[0].excludedReason = "SENSITIVE";
+    expect(completeStandardMapping(data, initialState(data), "PROPERTY")).toBeNull();
+    const other = property();
+    if (!other.sourceColumns[0]) throw new Error("제목을 변경할 열이 없습니다.");
+    other.sourceColumns[0].name = "다른 열";
+    expect(completeStandardMapping(other, initialState(other), "PROPERTY")).toBeNull();
+    const legacy = property();
+    legacy.availableTargetFields.pop();
+    expect(completeStandardMapping(legacy, initialState(legacy), "PROPERTY")).toBeNull();
+  });
+});
+
+it("표준 고객 양식에 다른 열을 더해도 연결이 빠진 번호와 연락처를 알린다", () => {
+  const data = suggestion([...workbook.고객, "분류"], ["EXTRA_INFO", "customerName"]);
+  const state = initialState(data);
+  const warning = mappingWarning(data, state, "CUSTOMER");
+  expect(warning).toContain("고객번호");
+  expect(warning).toContain("보조연락처");
+  expect(completeStandardMapping(data, state, "CUSTOMER")).toBeNull();
+});

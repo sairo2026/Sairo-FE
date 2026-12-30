@@ -300,6 +300,29 @@ export const opsHomeHandlers: RequestHandler[] = [
     return HttpResponse.json(pageOf(url, rows));
   }),
 
+  http.get("/api/ops/offices/:officeId/subprocessing-consent", ({ params }) => {
+    const rejected = requireMockOps(OPS_WORK_ROLES);
+    if (rejected) return rejected;
+    const officeId = Number(params.officeId);
+    if (!mockOffices.items.some(({ detail }) => detail.officeId === officeId))
+      return mockErrors.notFound();
+    return HttpResponse.json({
+      officeId,
+      currentNoticeVersion: "v2",
+      currentProviderListVersion: "list2",
+      required: {
+        state: "RECONSENT_REQUIRED",
+        lastConsent: {
+          recordedAt: "2026-12-31T15:03:00Z",
+          noticeVersion: "v1",
+          providerListVersion: "list1",
+        },
+        lastWithdrawal: null,
+      },
+      optional: { state: "NOT_CONSENTED", lastConsent: null, lastWithdrawal: null },
+    });
+  }),
+
   http.get("/api/ops/offices/:officeId", ({ params }) => {
     const rejected = requireMockOps(OPS_WORK_ROLES);
     if (rejected) return rejected;
