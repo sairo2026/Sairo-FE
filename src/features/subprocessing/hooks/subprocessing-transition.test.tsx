@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
+import * as principal from "@/shared/session/session-principal";
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useQuery, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import {
@@ -18,6 +19,7 @@ vi.mock("../api/subprocessing-consent.api", () => ({
 }));
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.resetAllMocks();
   resetConfirmedSessionPrincipalsForTest();
 });
@@ -89,3 +91,40 @@ it.each(["동의", "철회"])(
     client.clear();
   },
 );
+
+it("같은 계정 확인 중 철회 응답은 이전 값 대신 현재 상태와 이력을 다시 읽는다", async () => {
+  const client = new QueryClient();
+  const key = subprocessingKeys.status;
+  const events = subprocessingKeys.events;
+  const account = { userId: 1, officeId: 1 };
+  const me = vi.spyOn(principal, "readConfirmedSessionPrincipal").mockReturnValue(account);
+  const current = vi.fn().mockResolvedValue({ restricted: true });
+  const history = vi.fn().mockResolvedValue({ items: [{ eventType: "WITHDRAWAL" }] });
+  client.setQueryData(key, { restricted: false });
+  client.setQueryData(events, { items: [] });
+  const { result } = renderHook(
+    () => {
+      const status = useQuery({ queryKey: key, queryFn: current, staleTime: Infinity });
+      const log = useQuery({ queryKey: events, queryFn: history, staleTime: Infinity });
+      return { status, log, withdraw: useWithdrawConsent() };
+    },
+    {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    },
+  );
+  api.withdraw.mockImplementation(async () => {
+    me.mockReturnValue(null);
+    return { changed: true, status: { restricted: false } };
+  });
+  await act(async () => {
+    await result.current.withdraw.mutateAsync(["REQUIRED"]);
+  });
+  me.mockReturnValue(account);
+  expect(current).toHaveBeenCalledTimes(1);
+  expect(history).toHaveBeenCalledTimes(1);
+  expect(client.getQueryData(key)).toEqual({ restricted: true });
+  expect(client.getQueryData(events)).toEqual({ items: [{ eventType: "WITHDRAWAL" }] });
+  client.clear();
+});
