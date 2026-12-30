@@ -131,13 +131,11 @@ export function ReconciliationPanel({ batchId }: { batchId: number }) {
       <h3 id="import-reconciliation-title" className="text-body font-semibold text-ink">
         원본과 저장 결과 대조
       </h3>
-      {outcome === undefined || query.isFetching ? (
-        query.isError ? null : (
-          <p role="status" className="text-caption text-ink-2">
-            원본 파일과 저장 결과를 비교하고 있습니다.
-          </p>
-        )
-      ) : outcome.kind === "file-deleted" ? (
+      {query.isFetching || (outcome === undefined && !query.isError) ? (
+        <p role="status" className="text-caption text-ink-2">
+          원본 파일과 저장 결과를 비교하고 있습니다.
+        </p>
+      ) : outcome === undefined || query.isError ? null : outcome.kind === "file-deleted" ? (
         <FormNotice>원본 파일 보관 기간이 지나 저장 결과와 비교할 수 없습니다.</FormNotice>
       ) : (
         <Comparison data={outcome.data} />

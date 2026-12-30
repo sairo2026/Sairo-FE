@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import type { ReactNode } from "react";
@@ -18,10 +18,12 @@ import { createQueryClient } from "@/shared/api/query-client";
 import { ToastProvider } from "@/shared/components/ui/toast";
 import { OfficeAccessProvider } from "@/shared/session/office-access-context";
 import { accessContext, renderOffice } from "@/shared/testing/office-render";
+import { migrationKeys } from "../hooks/migration-queries";
 import { supportsContractImport } from "../model/contract-import";
 import { ImportBatchScreen } from "./import-batch-screen";
 import { ImportSessionScreen } from "./import-session-screen";
 import { ImportUploadScreen } from "./import-upload-screen";
+import { ReconciliationPanel } from "./reconciliation-panel";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
@@ -262,6 +264,38 @@ describe("원본과 저장 결과 대조", () => {
     expect(screen.getByRole("link", { name: "실패한 줄 확인하기" }).getAttribute("href")).toBe(
       "#import-row-results",
     );
+  });
+
+  it("같다고 확인한 뒤 다시 비교하지 못하면 앞선 결과를 거둔다", async () => {
+    let isDown = false;
+    server.use(
+      http.get("/api/import-batches/:batchId/reconciliation", () =>
+        isDown
+          ? errorResponse(503, "SERVICE_UNAVAILABLE", "잠시 뒤 다시 시도해 주세요.")
+          : HttpResponse.json({ executed: true, matched: true, savedRecords: 10, contracts: [] }),
+      ),
+    );
+    const client = createQueryClient();
+    client.setDefaultOptions({ queries: { ...client.getDefaultOptions().queries, retry: false } });
+    render(
+      <QueryClientProvider client={client}>
+        <OfficeAccessProvider
+          value={{
+            role: "OWNER",
+            canImport: true,
+            isReadOnly: false,
+            context: accessContext({ role: "OWNER", officeId: 12, accessCondition: "ACTIVE" }),
+          }}
+        >
+          <ReconciliationPanel batchId={331} />
+        </OfficeAccessProvider>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText(/원본 파일과 저장 결과가 같습니다/)).not.toBeNull();
+    isDown = true;
+    await act(() => client.invalidateQueries({ queryKey: migrationKeys.reconciliation(331) }));
+    expect(await screen.findByText(/같은지 아직 알 수 없습니다/)).not.toBeNull();
+    expect(screen.queryByText(/원본 파일과 저장 결과가 같습니다/)).toBeNull();
   });
 
   it("파일이 지워졌거나 조회가 실패하면 같다고 말하지 않는다", async () => {

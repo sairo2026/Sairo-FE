@@ -300,6 +300,7 @@ const SAMPLE_ROWS: Record<GuideTarget, readonly (readonly string[])[]> = {
       "10000000",
       "700000",
       "아니오",
+      "",
       "김가나",
       "010-1234-5678",
       "C-001",
