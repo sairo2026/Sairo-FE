@@ -32,15 +32,20 @@ function OwnerBody({
   status: SubprocessingStatus;
   isRefreshing: boolean;
 }) {
-  const company = useLegalCompanyInfo();
+  const company = useLegalCompanyInfo(undefined, true);
+  // 조회가 끝나기 전과 실패 후에는 캐시에 남은 상호로 원문이나 동의 문구를 확정하지 않는다.
+  const businessName =
+    company.isSuccess && !company.isFetching && !company.isPlaceholderData && !company.isPaused
+      ? company.data.businessName
+      : undefined;
   return (
     <>
       <SubprocessingSummary requiredEffect={requiredConsentEffect(status)} />
       <SubprocessingStatusCard status={status} />
-      <SubprocessingDocuments status={status} businessName={company.data?.businessName} />
+      <SubprocessingDocuments status={status} businessName={businessName} />
       <SubprocessingConsentForm
         status={status}
-        businessName={company.data?.businessName}
+        businessName={businessName}
         isRefreshing={isRefreshing}
         isCompanyLoading={company.isFetching}
         onReloadCompany={() => void company.refetch()}
