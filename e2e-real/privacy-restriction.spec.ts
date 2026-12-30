@@ -520,21 +520,27 @@ test("제한 중(신규 승인 사무소): 서버 값으로 제한 안내를 보
     const approverContext = await browser.newContext();
     try {
       const approverPage = await approverContext.newPage();
-      for (const [token, expected] of [
-        [newToken, 200],
-        [approverToken, 404],
+      for (const [token, expected, fresh] of [
+        [newToken, 200, true],
+        [approverToken, 404, false],
+        [approverToken, 404, true],
       ] as const) {
-        const read = approverPage.waitForResponse(
+        // 같은 문서에서 해시만 바꾸면 새 문서 응답은 없다. 폐기 링크는 새 탭에서도 따로 확인한다.
+        const target = fresh && expected === 404 ? await approverContext.newPage() : approverPage;
+        const read = target.waitForResponse(
           (response) =>
             response.request().method() === "POST" &&
             new URL(response.url()).pathname ===
               "/api/public/approver-property-links/access/conditions/read",
           { timeout: 25_000 },
         );
-        const document = await approverPage.goto(`/approver#${token}`);
-        expect(document?.headers()["referrer-policy"]).toBe("no-referrer");
-        expect(document?.headers()["cache-control"]).toContain("no-store");
-        const response = await read;
+        const [response, document] = await Promise.all([read, target.goto(`/approver#${token}`)]);
+        if (fresh) {
+          expect(document?.headers()["referrer-policy"]).toBe("no-referrer");
+          expect(document?.headers()["cache-control"]).toContain("no-store");
+        } else {
+          expect(document === null).toBe(true);
+        }
         expect(response.status()).toBe(expected);
         expect(new URL(response.url()).search).toBe("");
         const body = response.request().postDataJSON();
@@ -542,19 +548,19 @@ test("제한 중(신규 승인 사무소): 서버 값으로 제한 안내를 보
         expect(body.token === token).toBe(true);
         if (expected === 404) {
           await expect(
-            approverPage.getByRole("heading", { name: "링크를 열 수 없습니다" }),
+            target.getByRole("heading", { name: "링크를 열 수 없습니다" }),
           ).toBeVisible();
         } else {
-          await expect(
-            approverPage.getByRole("heading", { name: "링크를 열 수 없습니다" }),
-          ).toHaveCount(0);
+          await expect(target.getByRole("heading", { name: "링크를 열 수 없습니다" })).toHaveCount(
+            0,
+          );
         }
-        const approverStorage = await approverPage.evaluate(() =>
+        const approverStorage = await target.evaluate(() =>
           JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage)]),
         );
         expect(approverStorage.includes(token)).toBe(false);
         evidence(
-          `승인자 공개 링크 진입(${expected === 200 ? "새 링크" : "이전 링크"})`,
+          `승인자 공개 링크 진입(${expected === 200 ? "새 링크" : fresh ? "이전 링크 새 탭" : "이전 링크 같은 탭"})`,
           response.status(),
         );
       }
