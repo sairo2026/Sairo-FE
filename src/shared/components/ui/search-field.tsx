@@ -28,7 +28,7 @@ export function SearchField({
     <form
       role="search"
       onSubmit={handleSubmit}
-      className="flex h-[58px] items-center gap-4 rounded-control border border-control bg-white px-5 focus-within:border-primary lg:h-12 lg:gap-2 lg:px-4"
+      className="flex h-[58px] items-center gap-4 rounded-control border border-control bg-white px-5 focus-within:border-primary max-sm:gap-2 max-sm:px-3 lg:h-12 lg:gap-2 lg:px-4"
     >
       <label htmlFor={id} className="sr-only">
         {label}

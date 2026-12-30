@@ -82,7 +82,7 @@ test("입력창과 검색창의 안쪽 위를 눌러도 바로 입력할 수 있
     { path: "/properties/new", control: page.getByRole("textbox", { name: /^매물명/ }) },
     {
       path: "/properties",
-      control: page.getByPlaceholder("매물명, 주소 또는 연결 고객명을 입력해 주세요."),
+      control: page.getByRole("searchbox", { name: "매물 검색" }),
     },
     { path: "/contracts", control: page.getByPlaceholder("당사자 이름") },
   ];
@@ -136,5 +136,50 @@ test("매물 등록의 사진과 등록 확인은 큰 화면에서 따라오며 
       .poll(() => controls.evaluate((el) => Math.round(el.getBoundingClientRect().top)))
       .toBe(96);
     await expect(controls.getByRole("heading", { name: "등록 전 확인" })).toBeInViewport();
+  }
+});
+
+test("작은 화면에서도 고객과 매물 검색 안내와 검색 버튼이 한 줄에 보인다", async ({ page }) => {
+  await useMockOfficeRole(page, "OWNER");
+  await page.setViewportSize({ width: 320, height: 720 });
+  for (const [url, name, hint] of [
+    ["/customers", "고객 검색", "이름·연락처"],
+    ["/properties", "매물 검색", "매물명·주소·고객명"],
+  ] as const) {
+    await page.goto(url);
+    await settle(page);
+    const input = page.getByRole("searchbox", { name });
+    await expect(input).toHaveAttribute("placeholder", hint);
+    const box = await input.evaluate(async (element: HTMLInputElement) => {
+      await document.fonts.ready;
+      const font = getComputedStyle(element, "::placeholder");
+      const span = document.createElement("span");
+      span.style.position = "absolute";
+      span.style.whiteSpace = "pre";
+      span.style.fontFamily = font.fontFamily;
+      span.style.fontSize = font.fontSize;
+      span.style.fontWeight = font.fontWeight;
+      span.style.letterSpacing = font.letterSpacing;
+      span.textContent = element.placeholder;
+      document.body.append(span);
+      const width = span.getBoundingClientRect().width;
+      span.remove();
+      const button = element.form?.querySelector("button")?.getBoundingClientRect();
+      if (!button) throw new Error("검색 버튼이 없습니다.");
+      const rect = element.getBoundingClientRect();
+      return {
+        width,
+        space: element.clientWidth,
+        left: rect.left,
+        right: button.right,
+        viewport: document.documentElement.clientWidth,
+        sameLine: button.top < rect.bottom && button.bottom > rect.top,
+      };
+    });
+    expect(box.width).toBeGreaterThan(0);
+    expect(box.width).toBeLessThanOrEqual(box.space);
+    expect(box.left).toBeGreaterThanOrEqual(0);
+    expect(box.right).toBeLessThanOrEqual(box.viewport);
+    expect(box.sameLine).toBe(true);
   }
 });

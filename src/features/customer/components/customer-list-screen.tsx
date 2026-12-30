@@ -206,10 +206,10 @@ export function CustomerListScreen() {
         <CreateLink href="/customers/new" isDisabled={isReadOnly}>
           고객 등록
         </CreateLink>
-        <div className="min-w-[260px] max-w-[856px] flex-1">
+        <div className="min-w-0 max-w-[856px] flex-[1_1_260px]">
           <SearchField
             label="고객 검색"
-            placeholder="이름이나 연락처 일부를 입력해 주세요."
+            placeholder="이름·연락처"
             value={draftKeyword}
             onValueChange={setDraftKeyword}
             onSearch={() => {
