@@ -21,6 +21,16 @@
   --danger: #c81e1e;
   /* 필수 입력 별표. 글자가 아닌 장식이라 3:1 대비 요구 대상이 아니며 필수 여부는 required 속성이 알린다. */
   --required: #ff5050;
+  /* 화면 아래에 고정된 하단 탭의 높이. 탭이 보일 때만 값이 생기고 알림·안내가 그만큼 위로 올라간다. */
+  --bottom-bar: 0px;
+}
+
+@media (width < 64rem) {
+  :root:has([data-mobile-tab-bar="shown"]) {
+    --bottom-bar: calc(3.5rem + 1px + env(safe-area-inset-bottom, 0px));
+    /* 키보드로 옮긴 초점이나 자동 스크롤로 올라온 내용이 하단 탭에 가려지지 않게 한다. */
+    scroll-padding-bottom: calc(var(--bottom-bar) + 1rem);
+  }
 }
 
 @theme inline {
