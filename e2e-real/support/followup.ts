@@ -127,7 +127,8 @@ export async function issueApproval(
   const linkDialog = page.getByRole("dialog", { name: "승인자 링크" });
   const value = await linkDialog.getByLabel("발급된 링크").inputValue();
   await linkDialog.getByRole("button", { name: "닫기" }).first().click();
-  return new URL(value).pathname.split("/").at(-1) ?? "";
+  const link = new URL(value);
+  return link.hash.slice(1) || link.pathname.split("/").at(-1) || "";
 }
 
 export function officeIdOf(email: string): number {
