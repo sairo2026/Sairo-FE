@@ -421,9 +421,9 @@ describe("공동 대표 권한이 다른 곳에서 바뀐 경우", () => {
 
   /** 정지된 공동 대표가 보이는 목록을 연 뒤, 다른 화면에서 목록이 `items`로 바뀐 상태로 다시 열기를 누른다. */
   async function pressResume(items: Array<typeof OWNER_ROW>) {
-    const resumed: string[] = [];
+    const resumed: Array<string | null> = [];
     server.events.on("request:start", ({ request }) => {
-      if (request.url.endsWith("/resume")) resumed.push(request.url);
+      if (request.url.endsWith("/resume")) resumed.push(request.headers.get("If-Match"));
     });
     setMockOfficeExtra({ coOwners: { enabled: true, myPermissions: [], items: [SUSPENDED_ROW] } });
     const user = userEvent.setup();
@@ -443,7 +443,22 @@ describe("공동 대표 권한이 다른 곳에서 바뀐 경우", () => {
     expect(resumed).toHaveLength(0);
     await user.click(dialog.getByRole("button", { name: "다시 열기" }));
     expect(await screen.findByText("공동 대표 권한을 다시 열었습니다.")).not.toBeNull();
-    expect(resumed).toHaveLength(1);
+    expect(resumed).toEqual(["4"]);
+  });
+
+  it.each([
+    { name: "설정이 바뀌면", version: 4, copy: /설정이 바뀌어 권한을 다시 열지 않았습니다/ },
+    { name: "해제되면", version: null, copy: /이미 해제된 공동 대표입니다/ },
+  ])("다시 열기를 누르기 직전에 $name 서버가 거절하고 다시 보내지 않는다", async (change) => {
+    const { user, resumed, press } = await pressResume([SUSPENDED_ROW]);
+    await press();
+    const dialog = within(await screen.findByRole("dialog", { name: "공동 대표 권한 다시 열기" }));
+    const items = change.version === null ? [] : [{ ...SUSPENDED_ROW, version: change.version }];
+    setMockOfficeExtra({ coOwners: { enabled: true, myPermissions: [], items } });
+    await user.click(dialog.getByRole("button", { name: "다시 열기" }));
+    expect(await screen.findByText(change.copy)).not.toBeNull();
+    expect(resumed).toEqual(["3"]);
+    expect(getMockOfficeExtraState().coOwners.items).toEqual(items);
   });
 
   it("확인창을 연 사이 설정이 바뀌면 다시 열지 않는다", async () => {

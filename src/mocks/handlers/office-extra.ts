@@ -283,7 +283,7 @@ export const officeExtraHandlers = [
     });
   }),
 
-  http.post("/api/offices/current/co-owners/:membershipId/:action", ({ params }) => {
+  http.post("/api/offices/current/co-owners/:membershipId/:action", ({ request, params }) => {
     const denied = coOwnerDenied();
     if (denied) return denied;
     const found = state.coOwners.items.find(
@@ -291,6 +291,13 @@ export const officeExtraHandlers = [
     );
     if (!found) return mockErrors.notFound();
     const isSuspend = params.action === "suspend";
+    const sentVersion = request.headers.get("If-Match");
+    if (!isSuspend && sentVersion === null) {
+      return mockErrors.validation([{ field: "If-Match", message: "REQUIRED" }]);
+    }
+    if (!isSuspend && sentVersion !== String(found.version)) {
+      return mockErrors.versionConflict(found.version);
+    }
     return replaceCoOwner({
       ...found,
       status: isSuspend ? "SUSPENDED" : "ACTIVE",

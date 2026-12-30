@@ -12,7 +12,7 @@ import { ConfirmDialog, Modal } from "@/shared/components/ui/modal";
 import { Checkbox, SelectField } from "@/shared/components/ui/select-field";
 import { MAX_MEMBER_COUNT, useAllApprovedMemberships } from "@/shared/session/assignable-members";
 import { isWriteOutcomeUnknown, withWriteReference } from "@/shared/lib/write-outcome";
-import { changeCoOwnerAccess, removeCoOwner, saveCoOwner } from "../api/office-extra.api";
+import { removeCoOwner, resumeCoOwner, saveCoOwner, suspendCoOwner } from "../api/office-extra.api";
 import type { CoOwner, CoOwnerPermission } from "../api/office-extra.api";
 import { coOwnersKey, useCoOwners } from "../hooks/use-co-owners";
 import { describeOfficeError, isApiCode } from "../model/messages";
@@ -308,6 +308,10 @@ const CHANGE_COPY: Record<
   },
 };
 
+const RESUME_CHANGED =
+  "다른 곳에서 설정이 바뀌어 권한을 다시 열지 않았습니다. 목록에서 지금 설정을 확인해 주세요.";
+const RESUME_REMOVED = "이미 해제된 공동 대표입니다. 다시 맡기려면 공동 대표로 새로 지정해 주세요.";
+
 /** 대표가 직원에게 구성원 관리와 동의 권한을 맡긴다. 서버가 기능을 열고 지정할 수 있다고 알려 준 대표에게만 보인다. */
 export function CoOwnersCard({ isReadOnly }: { isReadOnly: boolean }) {
   const queryClient = useQueryClient();
@@ -321,11 +325,18 @@ export function CoOwnersCard({ isReadOnly }: { isReadOnly: boolean }) {
     retry: false,
     mutationFn: async ({ owner, action }: AccessChange) => {
       if (action === "remove") await removeCoOwner(owner.membershipId);
-      else await changeCoOwnerAccess(owner.membershipId, action);
+      else if (action === "resume") await resumeCoOwner(owner.membershipId, owner.version);
+      else await suspendCoOwner(owner.membershipId);
     },
     onSuccess: (_, { action }) => setNotice(CHANGE_COPY[action].done),
-    onError: (caught) =>
-      setError(describeFailure(caught, "공동 대표를 바꾸지 못했습니다. 다시 시도해 주세요.")),
+    onError: (caught, { action }) => {
+      if (action === "resume" && isApiCode(caught, "VERSION_CONFLICT")) setError(RESUME_CHANGED);
+      else if (action === "resume" && isApiCode(caught, "RESOURCE_NOT_FOUND")) {
+        setError(RESUME_REMOVED);
+      } else {
+        setError(describeFailure(caught, "공동 대표를 바꾸지 못했습니다. 다시 시도해 주세요."));
+      }
+    },
     onSettled: async () => {
       setChanging(null);
       await queryClient.invalidateQueries({ queryKey: coOwnersKey });
@@ -339,11 +350,9 @@ export function CoOwnersCard({ isReadOnly }: { isReadOnly: boolean }) {
     shown &&
     data.items.find((item) => item.membershipId === shown.membershipId)?.version !== shown.version
   ) {
-    // 다시 열기는 버전을 보내지 않으므로, 확인창에 보인 권한과 달라졌으면 그대로 열지 않는다.
+    // 확인창에 보인 권한과 달라졌으면 그대로 열지 않는다.
     setChanging(null);
-    setError(
-      "다른 곳에서 설정이 바뀌어 권한을 다시 열지 않았습니다. 목록에서 지금 설정을 확인해 주세요.",
-    );
+    setError(RESUME_CHANGED);
   }
 
   /** 다시 열면 맡겼던 권한이 바로 살아나므로 지금 설정을 새로 읽어 보여준 뒤에 확인받는다. */
@@ -357,7 +366,7 @@ export function CoOwnersCard({ isReadOnly }: { isReadOnly: boolean }) {
         "지금 설정을 확인하지 못해 권한을 다시 열지 않았습니다. 잠시 후 다시 시도해 주세요.",
       );
     } else if (!owner) {
-      setError("이미 해제된 공동 대표입니다. 다시 맡기려면 공동 대표로 새로 지정해 주세요.");
+      setError(RESUME_REMOVED);
     } else if (!isSuspendedOwner(owner)) {
       setNotice("이미 권한이 다시 열려 있습니다.");
     } else setChanging({ owner, action: "resume" });

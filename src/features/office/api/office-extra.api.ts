@@ -116,9 +116,18 @@ export function saveCoOwner({
   });
 }
 
-export function changeCoOwnerAccess(membershipId: number, action: "suspend" | "resume") {
-  return apiFetch(`/api/offices/current/co-owners/${membershipId}/${action}`, {
+export function suspendCoOwner(membershipId: number) {
+  return apiFetch(`/api/offices/current/co-owners/${membershipId}/suspend`, {
     method: "POST",
+    schema: coOwnerWire,
+  });
+}
+
+/** 권한이 다시 살아나는 요청이라, 화면에 보인 설정 그대로일 때만 열리게 버전을 함께 보낸다. */
+export function resumeCoOwner(membershipId: number, version: number) {
+  return apiFetch(`/api/offices/current/co-owners/${membershipId}/resume`, {
+    method: "POST",
+    headers: { "If-Match": String(version) },
     schema: coOwnerWire,
   });
 }
