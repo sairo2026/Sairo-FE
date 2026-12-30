@@ -34,6 +34,8 @@ export type MockBatch = {
   failedRows: number[];
   /** 앱에서 고쳐 저장한 값(줄 번호, 항목, 값). */
   fixes: Record<number, Record<string, string>>;
+  /** 줄만 고쳐서 오른 버전의 처음과 끝. 끝이 지금 버전과 같을 때만 뜻이 있다. */
+  rowEdits?: { from: number; to: number };
 };
 
 export type MockMigrationState = {
@@ -398,6 +400,14 @@ export function findBatch(id: string | readonly string[] | undefined): MockBatch
   return migrationState.batches.find((batch) => String(batch.detail.batchId) === String(id));
 }
 
+/** 줄만 고쳤으면 고치기 전의 버전도 받는다. 파일 하나의 다시 처리와 취소에만 쓴다. */
+function acceptsVersion({ detail, rowEdits }: MockBatch, version: number): boolean {
+  return (
+    version === detail.version ||
+    (rowEdits?.to === detail.version && version >= rowEdits.from && version < rowEdits.to)
+  );
+}
+
 export function denied() {
   return migrationState.callerRole === "OWNER" ? null : mockErrors.forbidden();
 }
@@ -439,7 +449,7 @@ export function toListItem(batch: MockBatch): ImportBatchItem {
   };
 }
 
-function isManaged(batch: MockBatch) {
+export function isManaged(batch: MockBatch) {
   return (
     batch.supportRequestId !== null &&
     !["CANCELLED", "REJECTED"].includes(batch.supportRequestStatus ?? "")
@@ -808,7 +818,7 @@ export const migrationHandlers = [
     const batch = findBatch(params.batchId);
     if (!batch) return mockErrors.notFound();
     const expected = request.headers.get("If-Match");
-    if (expected !== null && Number(expected) !== batch.detail.version) {
+    if (expected !== null && !acceptsVersion(batch, Number(expected))) {
       return errorResponse(409, "VERSION_CONFLICT", "다른 곳에서 먼저 바뀌었습니다.");
     }
     if (batch.detail.status !== "COMPLETED") {
@@ -886,6 +896,11 @@ export const migrationHandlers = [
         ]);
       }
       batch.fixes[rowNumber] = { ...batch.fixes[rowNumber], ...(body.values ?? {}) };
+      // BE 계약: 줄을 고쳐도 버전이 오르지만 응답에는 새 버전이 없다.
+      const { version } = batch.detail;
+      const from = batch.rowEdits?.to === version ? batch.rowEdits.from : version;
+      batch.detail.version = version + 1;
+      batch.rowEdits = { from, to: version + 1 };
       return HttpResponse.json(failedRow(batch, rowNumber));
     },
   ),
@@ -909,11 +924,15 @@ export const migrationHandlers = [
     });
   }),
 
-  http.post("/api/import-batches/:batchId/retry-failed", ({ params }) => {
+  http.post("/api/import-batches/:batchId/retry-failed", ({ params, request }) => {
     const blocked = denied();
     if (blocked) return blocked;
     const batch = findBatch(params.batchId);
     if (!batch) return mockErrors.notFound();
+    const expected = request.headers.get("If-Match");
+    if (expected !== null && !acceptsVersion(batch, Number(expected))) {
+      return mockErrors.versionConflict(batch.detail.version);
+    }
     const unprocessed = batch.detail.counts?.unprocessed ?? 0;
     const isStopped = batch.detail.status === "FAILED" && unprocessed > 0;
     if (!isStopped && (batch.detail.status !== "COMPLETED" || batch.failedRows.length === 0)) {

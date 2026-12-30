@@ -86,7 +86,7 @@ type UnresolvedFile = {
 type Comparison =
   | { kind: "different"; sha256?: string }
   | { kind: "same"; sha256: string; earlier: UnresolvedFile }
-  | { kind: "unknown"; earlier: UnresolvedFile };
+  | { kind: "unknown"; earlier: UnresolvedFile[] };
 
 function isSameFile(left: File, right: File): boolean {
   return (
@@ -260,13 +260,17 @@ export function SessionFileUploader({
     const sha256 = item.sha256 ?? (await fingerprint(item.file, current));
     const same = candidates.find((known) => sha256 !== undefined && known.sha256 === sha256);
     if (sha256 !== undefined && same) return { kind: "same", sha256, earlier: same };
-    const unknown = candidates.find((known) => sha256 === undefined || known.sha256 === undefined);
-    return unknown ? { kind: "unknown", earlier: unknown } : { kind: "different", sha256 };
+    const unknown = candidates.filter(
+      (known) => sha256 === undefined || known.sha256 === undefined,
+    );
+    return unknown.length > 0
+      ? { kind: "unknown", earlier: unknown }
+      : { kind: "different", sha256 };
   }
 
-  /** 앞서 보낸 이름의 파일이 지금 묶음에 있는지. 묶음을 읽지 못했으면 undefined다. */
+  /** 앞서 보낸 파일 가운데 하나라도 같은 이름으로 지금 묶음에 있는지. 묶음을 읽지 못했으면 undefined다. */
   async function isInSession(
-    { file, target: type }: UnresolvedFile,
+    earlier: UnresolvedFile[],
     current: AbortSignal,
   ): Promise<boolean | undefined> {
     try {
@@ -275,8 +279,11 @@ export function SessionFileUploader({
         sessionId,
         context.officeId,
       );
-      return latest.files.some(
-        ({ batch }) => batch.fileName === file.name.trim() && batch.targetType === type,
+      return latest.files.some(({ batch }) =>
+        earlier.some(
+          ({ file, target: type }) =>
+            batch.fileName === file.name.trim() && batch.targetType === type,
+        ),
       );
     } catch (error) {
       if (current.aborted) throw error;
@@ -291,9 +298,8 @@ export function SessionFileUploader({
   async function resolveEarlier(item: QueueItem, current: AbortSignal): Promise<QueueItem | null> {
     const result = await compareWithUnresolved(item, current);
     if (result.kind === "different") return { ...item, sha256: result.sha256 };
-    const { earlier } = result;
     if (result.kind === "unknown") {
-      const found = await isInSession(earlier, current);
+      const found = await isInSession(result.earlier, current);
       refresh();
       patch(item.id, {
         state: found === undefined ? "failed" : "asking",
@@ -301,6 +307,7 @@ export function SessionFileUploader({
       });
       return null;
     }
+    const { earlier } = result;
     forgetUnresolved(earlier.itemId);
     const merged = {
       ...item,

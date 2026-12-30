@@ -21,6 +21,7 @@ export function sessionTitle(name: string | null | undefined): string {
 const STOPPED_REASON: Record<string, string> = {
   PERMISSION_REVOKED: "가져오기 권한이 없어져 다음 파일부터 멈췄습니다.",
   FILE_DELETED: "원본 파일이 지워져 멈췄습니다. 그 파일을 묶음에서 빼거나 다시 올려 주세요.",
+  FILE_CHANGED: "확인한 뒤 파일이 바뀌어 그 파일부터 저장하지 않고 멈췄습니다.",
   CANNOT_START: "파일의 상태가 바뀌어 멈췄습니다. 파일별 상태를 확인해 주세요.",
   STOPPED: "요청에 따라 다음 파일부터 멈췄습니다.",
   OFFICE_WRITE_RESTRICTED: "사무소가 읽기만 가능한 상태라 멈췄습니다. 이용 상태를 확인해 주세요.",
@@ -192,6 +193,43 @@ export function earlierFileText(found: boolean | undefined): string {
     : `${reason} 묶음을 다시 읽었지만 앞서 보낸 파일은 보이지 않습니다. 아직 처리 중일 수 있으니 잠시 뒤 아래 파일 목록을 확인하고, 그래도 없으면 그대로 올려 주세요.`;
 }
 
+const CHANGED_REASON: Record<string, (action: string) => string> = {
+  VERSION_CHANGED: () => "확인한 뒤 바뀌었습니다.",
+  NOT_RUNNABLE: (action) =>
+    `지금은 ${action}할 수 없습니다. 파일을 열어 상태를 확인해 주세요.${
+      action === "실행" ? " 이 파일을 묶음에서 빼면 나머지를 실행할 수 있습니다." : ""
+    }`,
+  REMOVED: () => "묶음에서 빠졌습니다.",
+  ADDED: () => "확인한 뒤 새로 준비됐습니다.",
+};
+
+/** 확인한 것과 달라진 파일의 이유. 모르는 값이면 이유를 지어내지 않는다. */
+export function changedFileReason(reason: string, action: string): string {
+  return CHANGED_REASON[reason]?.(action) ?? "상태가 바뀌었습니다.";
+}
+
+export function tooManyFiles(count: number, action: string): string {
+  return `${action}할 파일이 ${count}개입니다. 한 번에 ${SESSION_MAX_FILES}개까지만 ${action}할 수 있어 시작하지 않습니다. 새 묶음으로 나누어 진행해 주세요.`;
+}
+
+/** 서버가 확인한 목록을 받지 않았을 때. 하나라도 다르면 서버는 아무 파일도 처리하지 않는다. */
+function describeRefusedFiles(error: unknown, action: string): string | undefined {
+  if (!(error instanceof ApiError)) return undefined;
+  const nothing = `아무 파일도 ${action}하지 않았습니다. 최신 상태로 바꿨으니 확인하고 다시 눌러 주세요.`;
+  if (error.status === 404) return `묶음에서 빠진 파일이 있거나 묶음을 찾을 수 없어 ${nothing}`;
+  if (error.status === 409 && (error.code === "VERSION_CONFLICT" || error.details.changedFiles)) {
+    return `확인한 뒤 바뀌었거나 지금 ${action}할 수 없는 파일이 있어 ${nothing}`;
+  }
+  if (error.status === 400 && error.fieldErrors?.some(({ field }) => field.startsWith("files"))) {
+    return `서버가 파일 목록을 받지 않아 ${nothing}`;
+  }
+  return undefined;
+}
+
+export function describeSessionRunError(error: unknown, action: string, label: string): string {
+  return describeRefusedFiles(error, action) ?? describeSessionActionError(error, label);
+}
+
 export function describeSessionActionError(error: unknown, action: string): string {
   if (error instanceof ApiError && error.status === 409) {
     return "이미 실행 중이거나 지금 처리할 파일이 없습니다. 최신 상태로 바꿨으니 파일별 상태를 확인해 주세요.";
@@ -203,6 +241,13 @@ export function describeSessionActionError(error: unknown, action: string): stri
 export function sessionTargetsChanged(action: string): string {
   return `확인하는 사이 ${action}할 파일이 바뀌어 요청을 보내지 않았습니다. 바뀐 상태를 확인하고 다시 눌러 주세요.`;
 }
+
+export const SESSION_ALREADY_RUNNING =
+  "묶음이 이미 실행 중이라 요청을 보내지 않았습니다. 아래에서 파일별 상태를 확인해 주세요.";
+
+/** 응답을 못 받은 요청을 다시 확인하니 이미 처리됐고 지금은 멈춰 있을 때. */
+export const SESSION_NOT_RUNNING =
+  "앞서 보낸 요청은 이미 처리됐고 지금은 실행 중이 아닙니다. 남은 파일을 실행하려면 다시 눌러 주세요.";
 
 export function sessionNotSent(action: string): string {
   return `최신 상태를 확인하지 못해 ${action} 요청을 보내지 않았습니다. 잠시 뒤 다시 눌러 주세요.`;

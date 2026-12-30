@@ -91,17 +91,17 @@ export function fetchImportSession(sessionId: number, signal?: AbortSignal) {
   });
 }
 
-/** 묶음이 열 연결을 마친 파일을 차례대로 실행하는 중이라, 지금 열 연결을 마치면 확인 없이 실행된다. */
+/** 묶음이 확인받은 파일을 차례대로 실행하는 중이라, 지금 열 연결을 바꾸면 그 파일부터 실행이 멈출 수 있다. */
 export class SessionRunningError extends Error {}
 
-/** 준비된 파일을 차례대로 실행하는 중인지. 다시 처리하는 중이면 새로 준비된 파일은 실행하지 않는다. */
+/** 확인받은 파일을 차례대로 실행하는 중인지. 다시 처리하는 중이면 열 연결을 바꿀 수 있는 파일은 목록에 없다. */
 export function runsReadyFiles(session: Pick<ImportSession, "status" | "runMode">): boolean {
   return session.status === "RUNNING" && session.runMode !== "RETRY";
 }
 
 /**
- * 열 연결을 저장하기 직전에 묶음이 실행 중이 아닌지 확인한다. 서버는 실행 중인 묶음에서 새로 준비된 파일도
- * 이어서 실행하고, 실행할 파일을 골라 받지 않으므로 화면이 먼저 막는다. 묶음을 받지 않는 서버(404)는 해당하지 않는다.
+ * 열 연결을 저장하기 직전에 묶음이 실행 중이 아닌지 확인한다. 실행할 파일이 도중에 바뀌면 서버는 그 파일부터
+ * 멈추는데, 이 파일이 실행 목록에 있는지는 알려 주지 않으므로 화면이 먼저 막는다. 묶음을 받지 않는 서버(404)는 해당하지 않는다.
  */
 export async function assertSessionAcceptsMapping(sessionId: number): Promise<void> {
   try {
@@ -137,25 +137,42 @@ export function applyImportSessionMapping(request: { sessionId: number; batchId:
   });
 }
 
-export type SessionAction = "execute" | "retry-failed" | "stop";
+/** 사용자가 확인한 파일과 그때 화면에 보인 버전. 서버는 이 목록만 실행하고 하나라도 다르면 모두 실행하지 않는다. */
+export type ConfirmedFile = { batchId: number; version: number };
 
-/**
- * 묶음의 지금 상태를 돌려준다. 응답을 못 받은 실행과 다시 시도는 같은 키로 다시 부른다.
- * 멈추기는 여러 번 눌러도 결과가 같아 키를 받지 않는다.
- */
-export function runImportSessionAction(request: {
+export type RunAction = "execute" | "retry-failed";
+export type SessionAction = RunAction | "stop";
+
+/** 묶음의 지금 상태를 돌려준다. 응답을 못 받았으면 같은 목록과 같은 키로 다시 부른다. */
+export function runImportSession(request: {
   sessionId: number;
-  action: SessionAction;
+  action: RunAction;
+  files: ConfirmedFile[];
   managingMembershipId?: number;
-  idempotencyKey?: string;
+  idempotencyKey: string;
 }) {
-  const { managingMembershipId } = request;
-  return apiFetch(`${base}/${request.sessionId}/${request.action}`, {
+  const { sessionId, action, files, managingMembershipId, idempotencyKey } = request;
+  return apiFetch(`${base}/${sessionId}/${action}`, {
     method: "POST",
-    idempotencyKey: request.action === "stop" ? undefined : request.idempotencyKey,
+    idempotencyKey,
     schema: ImportSessionSchema,
-    ...(request.action === "execute"
-      ? { body: managingMembershipId === undefined ? {} : { managingMembershipId } }
-      : {}),
+    body: { ...(managingMembershipId === undefined ? {} : { managingMembershipId }), files },
+  });
+}
+
+/** 다음 파일부터 멈춘다. 여러 번 눌러도 결과가 같아 키를 받지 않는다. */
+export function stopImportSession(sessionId: number) {
+  return apiFetch(`${base}/${sessionId}/stop`, { method: "POST", schema: ImportSessionSchema });
+}
+
+const ChangedFileSchema = z.object({ batchId: z.number(), reason: z.string() });
+export type ChangedFile = z.infer<typeof ChangedFileSchema>;
+
+/** 서버가 409로 알려 준, 확인한 것과 달라진 파일. 읽을 수 없는 항목은 뺀다. */
+export function changedFilesOf(error: unknown): ChangedFile[] {
+  if (!(error instanceof ApiError) || error.status !== 409) return [];
+  return (error.details.changedFiles ?? []).flatMap((item) => {
+    const parsed = ChangedFileSchema.safeParse(item);
+    return parsed.success ? [parsed.data] : [];
   });
 }
