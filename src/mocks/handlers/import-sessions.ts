@@ -29,7 +29,13 @@ type MockSession = {
   batchIds: number[];
 };
 
-type MockUpload = ImportUpload & { receivedParts: number[]; sha256: string; ticks: number };
+type MockUpload = ImportUpload & {
+  receivedParts: number[];
+  sha256: string;
+  ticks: number;
+  /** 자료가 든 시트. 비어 있으면 시트가 하나인 파일로 본다. */
+  filledSheets: string[];
+};
 
 type ImportSessionState = {
   sessions: MockSession[];
@@ -112,6 +118,9 @@ export function addMockSessionFile(
   return batch;
 }
 
+/** 이름에 "여러시트"가 든 큰 파일에 있다고 볼 시트. */
+export const MOCK_FILLED_SHEETS = ["고객", "예전 고객 자료 보관용으로 따로 옮겨 둔 아주 긴 시트"];
+
 export function addMockUpload(overrides: Partial<MockUpload> = {}): MockUpload {
   const upload: MockUpload = {
     uploadId: importSessionState.nextUploadId,
@@ -130,8 +139,11 @@ export function addMockUpload(overrides: Partial<MockUpload> = {}): MockUpload {
     failureCode: null,
     retryable: false,
     expiresAt: "2026-12-30T18:00:00+09:00",
+    selectedSheetName: null,
+    sheetNames: null,
     sha256: "",
     ticks: 0,
+    filledSheets: [],
     ...overrides,
   };
   importSessionState.nextUploadId = upload.uploadId + 1;
@@ -179,10 +191,19 @@ function advance(session: MockSession) {
   else if (session.status === "RUNNING") startNext(session);
 }
 
+const chosenSheet = (upload: MockUpload) => upload.selectedSheetName ?? "";
+
 function advanceUpload(upload: MockUpload) {
   if (upload.status !== "SPLITTING") return;
   upload.ticks += 1;
   if (upload.ticks < importSessionState.splitReads) return;
+  if (upload.filledSheets.length > 1 && !upload.filledSheets.includes(chosenSheet(upload))) {
+    upload.status = "FAILED";
+    upload.failureCode = "SHEET_REQUIRED";
+    upload.retryable = true;
+    upload.sheetNames = upload.filledSheets;
+    return;
+  }
   const session = importSessionState.sessions.find((item) => item.sessionId === upload.sessionId);
   const stem = upload.fileName.replace(/\.[^.]+$/, "");
   upload.totalRows = 15_000;
@@ -208,6 +229,7 @@ function toUpload(upload: MockUpload): ImportUpload {
   const body: Partial<MockUpload> = { ...upload };
   delete body.sha256;
   delete body.ticks;
+  delete body.filledSheets;
   return body as ImportUpload;
 }
 
@@ -532,6 +554,7 @@ export const importSessionHandlers = [
       sha256: body.sha256,
       partBytes: limits.partBytes,
       partCount: Math.ceil(body.size / limits.partBytes),
+      filledSheets: body.fileName.includes("여러시트") ? MOCK_FILLED_SHEETS : [],
     });
     remember(request, body, upload.uploadId);
     return answer(toUpload(upload), 201);
@@ -560,13 +583,23 @@ export const importSessionHandlers = [
     return new HttpResponse(null, { status: 204 });
   }),
 
-  http.post("/api/import-uploads/:uploadId/complete", ({ params }) => {
+  http.post("/api/import-uploads/:uploadId/complete", async ({ params, request }) => {
     const blocked = unavailable();
     if (blocked) return blocked;
     const upload = findUpload(params.uploadId);
     if (!upload) return mockErrors.notFound();
+    const text = await request.text();
+    const { sheetName } = (text ? JSON.parse(text) : {}) as { sheetName?: string };
+    const started = upload.status === "SPLITTING" || upload.status === "COMPLETED";
+    if (started && sheetName && sheetName !== upload.selectedSheetName) return conflict();
     if (upload.status === "UPLOADING" || (upload.status === "FAILED" && upload.retryable)) {
       if (upload.receivedParts.length < upload.partCount) return conflict();
+      if (upload.failureCode === "SHEET_REQUIRED" && !sheetName) {
+        return mockErrors.validation([
+          { field: "sheetName", code: "REQUIRED", message: "가져올 시트를 골라 주세요." },
+        ]);
+      }
+      if (sheetName) upload.selectedSheetName = sheetName;
       upload.status = "SPLITTING";
       upload.failureCode = null;
       upload.retryable = false;

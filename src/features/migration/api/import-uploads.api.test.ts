@@ -138,6 +138,21 @@ describe("큰 파일 조각 올리기", () => {
     ]);
   });
 
+  it("시트를 골라야 하는 파일은 고르기 전에 나누기를 부르지 않는다", async () => {
+    const waiting = upload({
+      status: "FAILED",
+      failureCode: "SHEET_REQUIRED",
+      retryable: true,
+      receivedParts: [0, 1, 2],
+      sheetNames: ["고객", "예전 고객"],
+    });
+    reply = () => Response.json(waiting);
+    expect(await send({ uploadId: 31 })).toMatchObject({ sheetNames: ["고객", "예전 고객"] });
+    expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      "GET /api/import-uploads/31",
+    ]);
+  });
+
   it("다른 묶음에서 올리던 파일이면 조각을 보내지 않고 그 묶음을 알려 준다", async () => {
     reply = () => Response.json(upload({ sessionId: 3 }));
     const error = await send().catch((caught: unknown) => caught);
