@@ -113,6 +113,13 @@ async function recheckButton() {
   return button;
 }
 
+/** 남은 담당이 있어 다시 보내기 전에 묻는 창에서 진행한다. */
+async function confirmRecheck(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await recheckButton());
+  const dialog = await screen.findByRole("dialog", { name: "인계 결과를 다시 확인할까요?" });
+  await user.click(within(dialog).getByRole("button", { name: "다시 확인하기" }));
+}
+
 function isDisabled(name: string): boolean {
   return screen.getByRole("button", { name }).matches(":disabled");
 }
@@ -291,6 +298,56 @@ describe("퇴사·휴직 전 업무 인계", () => {
     release();
   });
 
+  it("첫 요청이 서버에 닿지 않았으면, 그사이 늘어난 건수를 보이고 물은 뒤에만 넘긴다", async () => {
+    const sent = vi.fn();
+    server.use(
+      http.post(HANDOVER_PATH, () => {
+        sent();
+        return sent.mock.calls.length === 1 ? HttpResponse.error() : undefined;
+      }),
+    );
+    const { user } = await chooseReceiver();
+    await confirmHandover(user);
+    await screen.findByText(/넘어갔는지 확인하지 못했습니다/);
+    getMockOfficeState().detail.assignedCounts.customers = 9;
+
+    await user.click(await recheckButton());
+    const dialog = await screen.findByRole("dialog", { name: "인계 결과를 다시 확인할까요?" });
+    expect(dialog.textContent).toContain("진행 고객 9건, 매물 7건, 업무 1건");
+    expect(dialog.textContent).toContain("김대표님으로 바꿉니다");
+    await user.click(within(dialog).getByRole("button", { name: "취소" }));
+    expect(sent).toHaveBeenCalledTimes(1);
+    expect(isDisabled("접근 정지")).toBe(true);
+
+    await confirmRecheck(user);
+    expect(await screen.findByText(/김대표님에게 진행 고객 9건/)).not.toBeNull();
+    expect(sent).toHaveBeenCalledTimes(2);
+  });
+
+  it("지금 건수를 읽지 못하면 그 사실을 알리고 물은 뒤에만 다시 보낸다", async () => {
+    rememberUnconfirmedHandover(OWNER, 2, {
+      request: { toMembershipId: 1, kinds: ["CUSTOMER"] },
+      key: "handover-key",
+      sentAt: new Date().getTime(),
+    });
+    const sent = vi.fn();
+    const user = userEvent.setup();
+    await reopen();
+    const recheck = await recheckButton();
+    server.use(
+      http.get("/api/memberships/:membershipId", () => mockErrors.forbidden()),
+      http.post(HANDOVER_PATH, () => {
+        sent();
+        return undefined;
+      }),
+    );
+    await user.click(recheck);
+    const dialog = await screen.findByRole("dialog", { name: "인계 결과를 다시 확인할까요?" });
+    expect(dialog.textContent).toContain("지금 맡은 건수를 읽지 못했습니다");
+    expect(dialog.textContent).not.toMatch(/\d건/);
+    expect(sent).not.toHaveBeenCalled();
+  });
+
   it("다시 확인한 결과가 확실한 거절이면 기억을 지운다", async () => {
     rememberUnconfirmedHandover(OWNER, 2, {
       request: { toMembershipId: 1, kinds: ["CUSTOMER"] },
@@ -302,7 +359,7 @@ describe("퇴사·휴직 전 업무 인계", () => {
     );
     const user = userEvent.setup();
     await reopen();
-    await user.click(await recheckButton());
+    await confirmRecheck(user);
     expect(await screen.findByText(/상태나 담당이 바뀌어 넘기지 못했습니다/)).not.toBeNull();
     expect(window.sessionStorage.length).toBe(0);
     await waitFor(() => expect(isDisabled("접근 정지")).toBe(false));
@@ -414,8 +471,10 @@ describe("퇴사·휴직 전 업무 인계", () => {
       queryClient: holdingClient(),
     });
     const recheck = await recheckButton();
-    act(() => onlineManager.setOnline(false));
     await user.click(recheck);
+    const dialog = await screen.findByRole("dialog", { name: "인계 결과를 다시 확인할까요?" });
+    act(() => onlineManager.setOnline(false));
+    await user.click(within(dialog).getByRole("button", { name: "다시 확인하기" }));
     await waitFor(() => expect(recheck.getAttribute("aria-busy")).toBe("true"));
     vi.useFakeTimers({ toFake: ["Date"], now: sentAt + HANDOVER_KEY_TTL_MS });
     act(() => onlineManager.setOnline(true));

@@ -59,7 +59,9 @@ test("인계 응답을 잃고 새로고침해도 잠금을 지키고 같은 키�
   await expect(page.getByRole("button", { name: "내보내기" })).toBeDisabled();
   expect(await sentKeys()).toHaveLength(1);
 
+  // 새로고침하면 모의 서버가 처음 상태로 돌아가 담당이 남아 있으므로, 다시 보내기 전에 묻는다.
   await page.getByRole("button", { name: "인계 결과 다시 확인" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "다시 확인하기" }).click();
   await expect(page.getByText(/을 넘겼습니다/)).toBeVisible();
   await expect(page.getByRole("button", { name: "접근 정지" })).toBeEnabled();
   const keys = await sentKeys();

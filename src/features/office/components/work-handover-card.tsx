@@ -38,7 +38,7 @@ import {
   rememberUnconfirmedHandover,
 } from "@/shared/session/unconfirmed-handover";
 import type { UnconfirmedHandover } from "@/shared/session/unconfirmed-handover";
-import { handOverWork } from "../api/office.api";
+import { countHandoverTasks, fetchMembershipDetail, handOverWork } from "../api/office.api";
 import { useHandoverTaskCount } from "../hooks/office-queries";
 import { describeOfficeError, isApiCode, isApiStatus } from "../model/messages";
 
@@ -59,7 +59,7 @@ type Attempt = {
 };
 
 const UNCONFIRMED_MESSAGE =
-  "넘어갔는지 확인하지 못했습니다. ‘인계 결과 다시 확인’을 누르면 같은 인계가 두 번 처리되지 않습니다.";
+  "넘어갔는지 확인하지 못했습니다. ‘인계 결과 다시 확인’을 누르면 같은 인계를 두 번 처리하지 않고 결과를 확인합니다.";
 
 const STORAGE_BLOCKED_MESSAGE =
   "브라우저가 이 사이트의 저장을 막고 있어 업무를 넘기지 않았습니다. 저장하지 못하면 중간에 연결이 끊겼을 때 넘어갔는지 확인할 수 없습니다. 브라우저 설정에서 이 사이트의 데이터 저장을 허용하거나 다른 브라우저에서 다시 넘겨 주세요.";
@@ -105,6 +105,33 @@ function resultText(result: WorkHandoverResponse, receiver: string): string {
   return `${receiver}에게 ${moved}을 넘겼습니다.${left}`;
 }
 
+/** 남은 담당만 "진행 고객 4건, 매물 7건"처럼 적는다. */
+function describeRemaining(kinds: readonly HandoverKind[], counts: HandoverCounts): string {
+  return kinds
+    .filter((kind) => counts[kind] > 0)
+    .map((kind) => `${KIND_LABEL[kind]} ${counts[kind]}건`)
+    .join(", ");
+}
+
+type HandoverCounts = Record<HandoverKind, number>;
+
+/** 다시 보내기 직전의 담당 건수. 화면에 남은 건수는 처음 누른 때의 것일 수 있어 새로 읽는다. 읽지 못하면 null이다. */
+async function readLatestCounts(membershipId: number): Promise<HandoverCounts | null> {
+  try {
+    const [latest, manualTasks] = await Promise.all([
+      fetchMembershipDetail(membershipId),
+      countHandoverTasks(membershipId).catch(() => null),
+    ]);
+    return {
+      CUSTOMER: latest.assignedCounts.customers,
+      PROPERTY: latest.assignedCounts.properties,
+      TASK: manualTasks ?? latest.assignedCounts.tasks,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** 접근 정지·내보내기 전에 받을 사람을 정해 고객·매물·업무를 넘긴다. */
 export function WorkHandoverCard({
   detail,
@@ -133,6 +160,13 @@ export function WorkHandoverCard({
   const [expiredKey, setExpiredKey] = useState<string>();
   const [result, setResult] = useState<string>();
   const [confirming, setConfirming] = useState<WorkHandoverRequest | null>(null);
+  // 결과를 모르는 요청을 다시 보내기 전에 묻는 내용. counts가 null이면 지금 건수를 읽지 못했다.
+  const [resending, setResending] = useState<{
+    sent: UnconfirmedHandover;
+    counts: HandoverCounts | null;
+  } | null>(null);
+  const [isReadingCounts, setIsReadingCounts] = useState(false);
+  const readingCounts = useRef(false);
   const [epoch] = useState(() => readTabPrincipalEpoch("member"));
   const sending = useRef(false);
   const messageRef = useRef<HTMLDivElement>(null);
@@ -177,7 +211,7 @@ export function WorkHandoverCard({
     onSuccess: async (response, { handover: sent, principal, membershipId }) => {
       forgetUnconfirmedHandover(principal, membershipId, sent.key);
       // 확인 창을 먼저 닫아야 결과 안내로 옮긴 포커스가 되돌려지지 않는다.
-      setConfirming(null);
+      closeDialogs();
       if (epoch !== readTabPrincipalEpoch("member")) return;
       setResult(resultText(response, receiverOf(response.toMembershipId)));
       setReceiverId("");
@@ -185,7 +219,7 @@ export function WorkHandoverCard({
       await onChanged();
     },
     onError: async (caught, { handover: sent, principal, membershipId, isRecheck }) => {
-      setConfirming(null);
+      closeDialogs();
       if (caught instanceof HandoverExpiredError) {
         // 처음 보내는 인계였으면 서버에 간 적이 없으므로 확인할 결과도 없다.
         if (!isRecheck) forgetUnconfirmedHandover(principal, membershipId, sent.key);
@@ -233,26 +267,47 @@ export function WorkHandoverCard({
     },
   });
 
+  function closeDialogs() {
+    setConfirming(null);
+    setResending(null);
+  }
+
+  /**
+   * 처음 요청이 서버에 닿지 않았으면 다시 보낼 때 처음으로 인계되고, 그사이 새로 맡은 것까지 넘어간다.
+   * 그래서 남은 담당이 있거나 건수를 읽지 못했으면 먼저 묻는다. 남은 담당이 없으면 결과만 확인하게 된다.
+   */
+  async function recheck(sent: UnconfirmedHandover) {
+    if (sending.current || readingCounts.current) return;
+    readingCounts.current = true;
+    setIsReadingCounts(true);
+    setError(undefined);
+    const latest = await readLatestCounts(detail.membershipId);
+    readingCounts.current = false;
+    setIsReadingCounts(false);
+    if (latest && sent.request.kinds.every((kind) => latest[kind] === 0)) send(sent, true);
+    else setResending({ sent, counts: latest });
+  }
+
   function send(sent: UnconfirmedHandover, isRecheck: boolean) {
     if (sending.current) return;
     setError(undefined);
     setResult(undefined);
     onConflict(undefined);
     if (epoch !== readTabPrincipalEpoch("member")) {
-      setConfirming(null);
+      closeDialogs();
       setError("로그인한 계정이 바뀌었습니다. 화면을 새로 열어 주세요.");
       return;
     }
     const principal = readConfirmedSessionPrincipal("member");
     if (principal === null) {
       // 누구의 요청인지 모르면 새로고침 뒤에 결과를 다시 확인할 수 없으므로 보내지 않는다.
-      setConfirming(null);
+      closeDialogs();
       setError("로그인한 계정을 아직 확인하지 못했습니다. 잠시 뒤 다시 눌러 주세요.");
       void queryClient.invalidateQueries({ queryKey: authContextQueryKey });
       return;
     }
     if (!isRecheck && !rememberUnconfirmedHandover(principal, detail.membershipId, sent)) {
-      setConfirming(null);
+      closeDialogs();
       setError(STORAGE_BLOCKED_MESSAGE);
       return;
     }
@@ -315,11 +370,11 @@ export function WorkHandoverCard({
                 } else if (isExpired(unconfirmed)) {
                   setExpiredKey(unconfirmed.key);
                 } else {
-                  send(unconfirmed, true);
+                  void recheck(unconfirmed);
                 }
               }}
               onKeyDown={blockHeldKeyRepeat}
-              isLoading={handover.isPending}
+              isLoading={handover.isPending || isReadingCounts}
             >
               {expired ? "직접 확인했습니다" : "인계 결과 다시 확인"}
             </Button>
@@ -439,6 +494,37 @@ export function WorkHandoverCard({
         }}
         onCancel={() => {
           if (!handover.isPending) setConfirming(null);
+        }}
+      />
+      <ConfirmDialog
+        isOpen={resending !== null}
+        title="인계 결과를 다시 확인할까요?"
+        message={
+          resending ? (
+            <div className="flex flex-col gap-2">
+              <p>앞선 인계가 처리됐으면 결과만 확인하고 담당은 더 바뀌지 않습니다.</p>
+              <p>
+                처리되지 않았으면 {detail.displayName}님이 지금 맡은{" "}
+                {resending.counts
+                  ? describeRemaining(resending.sent.request.kinds, resending.counts)
+                  : resending.sent.request.kinds.map((kind) => KIND_LABEL[kind]).join("·")}
+                의 담당을 {receiverOf(resending.sent.request.toMembershipId)}으로 바꿉니다. 처음
+                넘긴 뒤에 새로 맡은 것도 함께 넘어갑니다.
+              </p>
+              {resending.counts ? null : (
+                <p>지금 맡은 건수를 읽지 못했습니다. 건수를 확인하고 넘기려면 취소해 주세요.</p>
+              )}
+            </div>
+          ) : null
+        }
+        confirmLabel="다시 확인하기"
+        isPending={handover.isPending}
+        guardConfirm
+        onConfirm={() => {
+          if (resending) send(resending.sent, true);
+        }}
+        onCancel={() => {
+          if (!handover.isPending) setResending(null);
         }}
       />
     </Card>
