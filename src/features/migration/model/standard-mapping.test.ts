@@ -103,7 +103,7 @@ describe("표준 연결 보완", () => {
       source.disposition = "EXCLUDED";
       source.excludedReason = "SENSITIVE";
       source.mappedTargetField = null;
-      const state = initialState(data, true);
+      const state = initialState(data);
       const warning = mappingWarning(data, state, "PROPERTY");
       if (name === "매물명") expect(warning).toContain(name);
       else expect(warning).toBeNull();
