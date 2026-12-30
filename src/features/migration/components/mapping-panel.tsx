@@ -48,7 +48,7 @@ import {
   validateMapping,
 } from "../model/mapping-model";
 import { SessionRunningError } from "../api/import-sessions.api";
-import { mappingWarning } from "../model/standard-mapping";
+import { mappingWarning, completeStandardMapping } from "../model/standard-mapping";
 import type { MappingProblems, MappingState, RowStatus } from "../model/mapping-model";
 
 type Props = {
@@ -119,6 +119,7 @@ const STATUS_TONE: Record<RowStatus, "teal" | "amber" | "gray"> = {
 };
 
 function MappingForm({
+  mappingUnavailable,
   onDraftChange,
   batchId,
   version,
@@ -129,6 +130,7 @@ function MappingForm({
   sourceSystem,
   onSourceSystemChange,
 }: Props & {
+  mappingUnavailable: boolean;
   initial: Awaited<ReturnType<typeof fetchVersionedMappingSuggestion>>;
   /**
    * 이 폼이 확인받은 배치 버전. 보통은 제안의 버전이다. 이 화면의 시트 변경 뒤 첫 제안이 도착하기 전에 다른 탭이
@@ -244,9 +246,17 @@ function MappingForm({
   // 이전 미리보기에서 실행해 버리지 않도록 변경된 열·출처와 실제 저장 응답을 비교한다.
   const draftKey = mappingKey({ batchId, body: buildMappingBody(state, sourceSystem) });
   const [edited, setEdited] = useState(false);
-  const blocked = Boolean(warning) || (edited && (!confirmed || confirmed.key !== draftKey));
+  const standard = completeStandardMapping(data, state, initial.batch.targetType);
+  const blocked =
+    mappingUnavailable ||
+    isStale ||
+    isReloading ||
+    data.availableTargetFields.length === 0 ||
+    Boolean(warning) ||
+    (edited && (!confirmed || confirmed.key !== draftKey));
   useLayoutEffect(() => {
     onDraftChange(blocked);
+    return () => onDraftChange(true);
   }, [blocked, onDraftChange]);
 
   async function submit() {
@@ -360,6 +370,26 @@ function MappingForm({
           : IMPORT_COPY.legacyUnmappedHint}
       </p>
       {warning ? <FormAlert>{warning}</FormAlert> : null}
+      {standard ? (
+        <div>
+          <Button
+            size="sm"
+            variant="outlined"
+            disabled={isLocked || isReloading || isStale || savingElsewhere}
+            onClick={() => {
+              setEdited(true);
+              setState(standard);
+              setErrors({});
+              setError(undefined);
+              setMessage(
+                "표준 양식의 열을 연결했습니다. 각 항목과 원본 시스템 이름을 확인한 뒤 매핑을 확정하세요.",
+              );
+            }}
+          >
+            표준 양식의 미연결 열 채우기
+          </Button>
+        </div>
+      ) : null}
       {dealFields.length > 0 ? (
         <FormNotice announce={false}>
           {IMPORT_COPY.propertyFieldsMissing(dealFields, preserves)}
@@ -676,6 +706,7 @@ export function MappingPanel({ batchId, version, isLocked, onDraftChange, before
                   version={version}
                   isLocked={isLocked || sheetChanging}
                   beforeSave={beforeSave}
+                  mappingUnavailable={query.isError || query.isPlaceholderData || sheetChanging}
                   initial={initial}
                   baseVersion={sheetChanged ? ownSheetVersion : initial.batch.version}
                   sourceSystem={sourceSystem}

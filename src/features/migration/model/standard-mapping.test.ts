@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { MappingSuggestionWire } from "../api/wire";
 import { initialState } from "./mapping-model";
-import { mappingWarning } from "./standard-mapping";
+import { mappingWarning, completeStandardMapping } from "./standard-mapping";
 import workbook from "./workbook.json";
 
 function suggestion(names: string[], values: string[] = []): MappingSuggestionWire {
@@ -55,5 +55,56 @@ describe("표준 양식 열 연결", () => {
   it("임의 양식은 이름만 있어도 연결할 수 있다", () => {
     const data = suggestion(["매물명"], ["propertyName"]);
     expect(mappingWarning(data, initialState(data), "PROPERTY")).toBeNull();
+  });
+});
+
+describe("표준 연결 보완", () => {
+  function property() {
+    const data = suggestion([...workbook.매물].reverse());
+    data.availableTargetFields = [
+      "propertySourceId",
+      "propertyName",
+      "propertyAddress",
+      "propertyAddressDetail",
+      "exclusiveAreaSqm",
+      "commonAreaSqm",
+      "supplyAreaSqm",
+      "landAreaSqm",
+      "grossFloorAreaSqm",
+      "moveInDate",
+      "moveInNegotiable",
+      "maintenanceFeeAmount",
+      "maintenanceFeeItems",
+      "occupancyStatus",
+      "propertyDescription",
+      "propertyMemo",
+    ].map((field) => ({ field, label: field, type: "string", required: field === "propertyName" }));
+    return data;
+  }
+  it("추천이 없고 열 순서가 바뀐 표준 양식에서 16개를 이름으로 연결한다", () => {
+    const data = property();
+    const original = initialState(data);
+    const result = completeStandardMapping(data, original, "PROPERTY");
+    expect(original.selection.매물번호).toBe("EXTRA_INFO");
+    expect(result?.selection.매물번호).toBe("propertySourceId");
+    expect(result?.selection.점유상태).toBe("occupancyStatus");
+    expect(result && mappingWarning(data, result, "PROPERTY")).toBeNull();
+    expect(result && completeStandardMapping(data, result, "PROPERTY")).toBeNull();
+  });
+  it("수정한 열, 제외 열, 다른 종류, 제목 누락, 구형 서버의 항목 누락을 덮어쓰지 않는다", () => {
+    const data = property();
+    const state = initialState(data);
+    state.selection.매물명 = "propertyMemo";
+    expect(completeStandardMapping(data, state, "PROPERTY")).toBeNull();
+    expect(completeStandardMapping(data, initialState(data), "CUSTOMER")).toBeNull();
+    data.sourceColumns[0].disposition = "EXCLUDED";
+    data.sourceColumns[0].excludedReason = "SENSITIVE";
+    expect(completeStandardMapping(data, initialState(data), "PROPERTY")).toBeNull();
+    const other = property();
+    other.sourceColumns[0].name = "다른 열";
+    expect(completeStandardMapping(other, initialState(other), "PROPERTY")).toBeNull();
+    const legacy = property();
+    legacy.availableTargetFields.pop();
+    expect(completeStandardMapping(legacy, initialState(legacy), "PROPERTY")).toBeNull();
   });
 });
