@@ -145,6 +145,7 @@ describe("업무 구분과 검색", () => {
     await waitFor(() => expect(screen.queryByText("내 업무 하나")).toBeNull());
     expect(await screen.findByText("함께 할 업무")).not.toBeNull();
     expect(window.location.href).not.toContain(encodeURIComponent("열쇠"));
+    expect(decodeURIComponent(window.location.href)).not.toContain("열쇠");
     await user.clear(screen.getByLabelText("업무 검색"));
     expect(await screen.findByText("내 업무 하나")).not.toBeNull();
   });
