@@ -476,17 +476,18 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)},
       expect(response.status()).toBe(201);
       const { exportId } = (await response.json()) as { exportId: number };
       await expect(page.getByText("내보내기가 완료되었습니다.")).toBeVisible({ timeout: 30_000 });
-      const link = page.getByRole("link", { name: "파일 내려받기" });
-      await expect(link).toHaveAttribute(
-        "href",
-        new RegExp(`exports/${world.b.officeId}/${exportId}-.+\\.zip`),
-      );
+      const button = page.getByRole("button", { name: "파일 내려받기" });
+      await expect(button).toBeVisible();
+      await expect(page.locator("a[href*='/exports/']")).toHaveCount(0);
       const status = await pageApi<{ status: string; downloadUrl: string }>(
         page,
         "GET",
         `/api/exports/${exportId}`,
       );
       expect(status.body.status).toBe("COMPLETED");
+      expect(new URL(status.body.downloadUrl).pathname).toMatch(
+        new RegExp("exports/" + world.b.officeId + "/" + exportId + "-.+[.]zip$"),
+      );
       await captureEvidence(page, "j29-export-completed.png");
       console.log(`J29 exportId=${exportId} downloadHost=${new URL(status.body.downloadUrl).host}`);
       const otherOffice = await loginAs(browser, world.a.owner.email);
