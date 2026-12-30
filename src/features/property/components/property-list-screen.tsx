@@ -570,10 +570,10 @@ function PropertyListBody({
         <CreateLink href="/properties/new" isDisabled={isReadOnly}>
           매물 등록
         </CreateLink>
-        <div className="min-w-[260px] max-w-[856px] flex-1">
+        <div className="min-w-0 max-w-[856px] flex-[1_1_260px]">
           <SearchField
             label="매물 검색"
-            placeholder="매물명, 주소 또는 연결 고객명을 입력해 주세요."
+            placeholder="매물명·주소·고객명"
             value={draft.keyword}
             onValueChange={(value) => update("keyword", value)}
             onSearch={search}
