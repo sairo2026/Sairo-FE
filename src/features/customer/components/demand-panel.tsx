@@ -2,11 +2,12 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { CustomerDetail } from "../api/wire";
+import { TaskDialog } from "@/features/home/components/task-dialog";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { DetailList } from "@/shared/components/feedback/page-parts";
-import { Button } from "@/shared/components/ui/button";
+import { Button, ButtonLink } from "@/shared/components/ui/button";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
 import { SelectField } from "@/shared/components/ui/select-field";
 import { TextField } from "@/shared/components/ui/text-field";
@@ -22,6 +23,7 @@ import type { DealType } from "../model/labels";
 import { describeCustomerError, isApiCode } from "../model/messages";
 import { htmlMarkupError } from "@/shared/lib/html-markup";
 import { topicParticle } from "@/shared/lib/korean";
+import { useOfficeAccess } from "@/shared/session/office-access-context";
 
 type Condition = CustomerDetail["demandConditions"][number];
 
@@ -273,8 +275,20 @@ function DemandForm({
   );
 }
 
-function CandidateList({ conditionId }: { conditionId: number }) {
+function CandidateList({
+  customer,
+  conditionId,
+}: {
+  customer: CustomerDetail;
+  conditionId: number;
+}) {
   const query = useCandidateProperties(conditionId, true);
+  const { isReadOnly } = useOfficeAccess();
+  const listId = useId();
+  const [taskProperty, setTaskProperty] = useState<{ id: string; label: string } | null>(null);
+  const [isTaskCreated, setIsTaskCreated] = useState(false);
+  // 새 조율과 업무는 진행 중인 고객에게만 만든다. 희망조건 수정 권한(접수 일시 중지)과는 별개다.
+  const canStart = !isReadOnly && !customer.deletedAt && customer.status !== "ARCHIVED";
   if (query.isPending) {
     return (
       <p role="status" className="text-caption text-ink-2">
@@ -294,23 +308,72 @@ function CandidateList({ conditionId }: { conditionId: number }) {
       <p className="text-caption text-ink-2">
         희망조건을 단순 필터로 찾은 결과이며 적합성을 보증하지 않습니다.
       </p>
+      {isTaskCreated ? (
+        <FormNotice>
+          업무를 만들었습니다.{" "}
+          <Link href="/tasks" className="font-semibold underline underline-offset-2">
+            업무 목록 보기
+          </Link>
+        </FormNotice>
+      ) : null}
       {query.data.items.length === 0 ? (
         <p className="text-caption text-ink-2">조건에 맞는 후보 매물이 없습니다.</p>
       ) : (
-        <ul className="flex flex-col gap-1">
-          {query.data.items.map((item) => (
-            <li key={`${item.propertyId}-${item.dealType}`} className="text-body text-ink">
-              <Link
-                href={`/properties/${item.propertyId}`}
-                className="font-semibold text-primary hover:underline"
+        <ul className="flex flex-col divide-y divide-line">
+          {query.data.items.map((item, index) => {
+            const nameId = `${listId}-${index}`;
+            return (
+              <li
+                key={`${item.propertyId}-${item.dealType}`}
+                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2 text-body text-ink"
               >
-                {item.name}
-              </Link>{" "}
-              · {isDealType(item.dealType) ? DEAL_TYPE_LABEL[item.dealType] : item.dealType}
-            </li>
-          ))}
+                <span id={nameId} className="min-w-0 break-words">
+                  <Link
+                    href={`/properties/${item.propertyId}`}
+                    className="font-semibold text-primary hover:underline"
+                  >
+                    {item.name}
+                  </Link>{" "}
+                  · {isDealType(item.dealType) ? DEAL_TYPE_LABEL[item.dealType] : item.dealType}
+                </span>
+                {canStart ? (
+                  <span className="flex flex-wrap gap-2">
+                    <ButtonLink
+                      href={`/coordinations/new?customerId=${customer.customerId}&propertyId=${item.propertyId}`}
+                      variant="outlined"
+                      size="sm"
+                      aria-describedby={nameId}
+                    >
+                      방문 조율 만들기
+                    </ButtonLink>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-describedby={nameId}
+                      onClick={() => {
+                        setIsTaskCreated(false);
+                        setTaskProperty({ id: String(item.propertyId), label: item.name });
+                      }}
+                    >
+                      업무 만들기
+                    </Button>
+                  </span>
+                ) : null}
+              </li>
+            );
+          })}
         </ul>
       )}
+      <TaskDialog
+        isOpen={taskProperty !== null}
+        task={null}
+        initialRelated={{
+          customer: { id: String(customer.customerId), label: customer.name },
+          property: taskProperty ?? undefined,
+        }}
+        onCreated={() => setIsTaskCreated(true)}
+        onClose={() => setTaskProperty(null)}
+      />
     </div>
   );
 }
@@ -377,7 +440,9 @@ function ConditionCard({
           {showCandidates ? "후보 매물 닫기" : "후보 매물 보기"}
         </Button>
       </div>
-      {showCandidates ? <CandidateList conditionId={condition.conditionId} /> : null}
+      {showCandidates ? (
+        <CandidateList customer={customer} conditionId={condition.conditionId} />
+      ) : null}
     </li>
   );
 }

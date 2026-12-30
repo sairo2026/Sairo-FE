@@ -7,6 +7,7 @@ import { migrationHandlers } from "./migration";
 import { migrationSupportHandlers } from "./migration-support";
 import { legalNoticeHandlers } from "./legal-notices";
 import { officeHandlers } from "./office";
+import { legalIdentityHandlers } from "./legal-identity";
 import { addressHandlers } from "./address";
 import { propertyHandlers } from "./property";
 import { settingsHandlers } from "./settings";
@@ -55,6 +56,7 @@ export const handlers = [
   ...accountHandlers,
   ...settingsHandlers,
   ...officeHandlers,
+  ...legalIdentityHandlers,
   ...legalNoticeHandlers,
   ...subprocessingConsentHandlers,
   ...migrationHandlers,
