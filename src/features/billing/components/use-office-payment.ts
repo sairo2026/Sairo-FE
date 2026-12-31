@@ -134,7 +134,13 @@ export function useOfficePayment(source: PaymentSource) {
       )
         lock.declined = true;
       if (!owns(ticket, "sending")) return;
-      const unknown = isPaymentResultUnknown(caught);
+      const retryConflict =
+        !ticket.isFirstPayment &&
+        ticket.invoiceId !== null &&
+        caught instanceof ApiError &&
+        caught.status === 409 &&
+        caught.code !== "PAYMENT_VERIFYING";
+      const unknown = retryConflict || isPaymentResultUnknown(caught);
       if (unknown) {
         finish(ticket, { phase: "checking" });
         if (
