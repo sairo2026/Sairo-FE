@@ -8,6 +8,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useEffect } from "react";
+import { fetchInvoice } from "../api/billing.api";
 import { ApiError } from "@/shared/api/api-error";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import type { PaymentAttempt, SubscriptionCurrent } from "../api/wire";
@@ -41,8 +42,8 @@ type Submission = {
 };
 
 // 사무소 전환 때 조회와 처리 내역은 모두 폐기한다. 같은 탭에서 결과 대사가 필요한
-// 사무소만 기억하고 이전 사용자·카드·청구서·응답이나 결제 요청 자체는 보관하지 않는다.
-type PaymentLock = { token: symbol; declined: boolean };
+// 사무소와 재결제 대사에 필요한 청구서 번호만 메모리에 둔다. 카드와 응답 본문은 보관하지 않는다.
+type PaymentLock = { token: symbol; declined: boolean; retryId: number | null };
 const unresolved = new WeakMap<QueryClient, Map<number, PaymentLock>>();
 
 /** 같은 탭의 결제 화면들이 공유한다. 결제 정보나 잠금을 브라우저 저장소에 남기지 않는다. */
@@ -127,7 +128,7 @@ export function useOfficePayment(source: PaymentSource) {
       // 사무소를 떠난 사이의 확정 거절은 응답 본문을 남기지 않고 같은 요청에만 표시한다.
       if (
         lock?.token === ticket.token &&
-        ticket.isFirstPayment &&
+        (ticket.isFirstPayment || lock.retryId !== null) &&
         caught instanceof ApiError &&
         caught.status === 402 &&
         caught.code === "PAYMENT_FAILED"
@@ -201,7 +202,11 @@ export function useOfficePayment(source: PaymentSource) {
     if (typeof officeId === "number") {
       const locks = unresolved.get(client) ?? new Map<number, PaymentLock>();
       if (locks.has(officeId)) return false;
-      locks.set(officeId, { token, declined: false });
+      locks.set(officeId, {
+        token,
+        declined: false,
+        retryId: subscription.status === "PRE_PAYMENT" ? null : invoiceId,
+      });
       unresolved.set(client, locks);
     }
     const latest = subscription.latestInvoice;
@@ -225,20 +230,57 @@ export function useOfficePayment(source: PaymentSource) {
     const locks = unresolved.get(client);
     const lock = locks?.get(officeId);
     if (!lock?.declined || !locks) return;
-    return (fresh: SubscriptionCurrent) => {
-      if (
-        locks.get(officeId) !== lock ||
-        !owns(state, "checking") ||
-        fresh.status !== "PRE_PAYMENT" ||
-        fresh.latestInvoice?.status !== "FAILED"
-      )
-        return false;
+    return async (fresh: SubscriptionCurrent) => {
+      const current = () => locks.get(officeId) === lock && owns(state, "checking");
+      if (!current() || fresh.latestInvoice?.status !== "FAILED") return false;
+      const id = lock.retryId;
+      if (id === null) {
+        if (fresh.status !== "PRE_PAYMENT") return false;
+      } else {
+        if (
+          fresh.latestInvoice.invoiceId !== id ||
+          !(
+            fresh.status === "PAST_DUE_GRACE" ||
+            fresh.status === "PAST_DUE_RESTRICTED" ||
+            (fresh.status === "ENDED" && fresh.isInReturnPeriod)
+          )
+        )
+          return false;
+        const detail = await client.fetchQuery({
+          queryKey: billingKeys.invoice(id),
+          queryFn: () => fetchInvoice(id),
+          staleTime: 0,
+          retry: false,
+        });
+        const status = client.getQueryState<SubscriptionCurrent>(billingKeys.subscription);
+        if (
+          !current() ||
+          status?.status !== "success" ||
+          status.isInvalidated ||
+          status.fetchStatus !== "idle" ||
+          // fetchQuery가 돌려준 새 객체와 캐시가 유지한 객체는 같지 않을 수 있다.
+          status.data?.status !== fresh.status ||
+          status.data.latestInvoice?.invoiceId !== id ||
+          status.data.latestInvoice.status !== "FAILED" ||
+          status.data.outstandingAmount !== fresh.outstandingAmount ||
+          status.data.isInReturnPeriod !== fresh.isInReturnPeriod ||
+          detail.invoiceId !== id ||
+          detail.status !== "FAILED" ||
+          detail.refundedAmount !== 0 ||
+          detail.amount <= 0 ||
+          detail.amount !== fresh.outstandingAmount
+        )
+          return false;
+      }
       locks.delete(officeId);
       client.setQueryData<PaymentState>(state.key, {
         ...state,
         phase: "finished",
         notice: undefined,
-        error: "첫 결제가 거절됐습니다. 카드와 청구 내역을 확인해 주세요.",
+        error:
+          id === null
+            ? "첫 결제가 거절됐습니다. 카드와 청구 내역을 확인해 주세요."
+            : "재결제가 거절됐습니다. 카드와 청구 내역을 확인해 주세요.",
       });
       return true;
     };
@@ -246,6 +288,9 @@ export function useOfficePayment(source: PaymentSource) {
 
   function confirm(subscription: SubscriptionCurrent) {
     if (!state || !owns(state, "checking")) return;
+    const retryId =
+      typeof officeId === "number" ? unresolved.get(client)?.get(officeId)?.retryId : null;
+    if (retryId != null && subscription.latestInvoice?.invoiceId !== retryId) return;
     if (subscription.status === "ACTIVE" && typeof officeId === "number")
       unresolved.get(client)?.delete(officeId);
     client.setQueryData<PaymentState>(state.key, {

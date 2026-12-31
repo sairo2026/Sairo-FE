@@ -72,6 +72,108 @@ async function readyRetryButton() {
 }
 
 describe("구독 현황", () => {
+  it.each(["동일 청구서", "다른 청구서", "다른 금액", "응답 유실", "대사 실패"])(
+    "미납 재결제 중 사무소를 왕복한 뒤 확정 거절을 다시 대사한다 (%s)",
+    async (reason) => {
+      const user = userEvent.setup();
+      const release = Promise.withResolvers<void>();
+      const post = vi.fn();
+      billingState.subscription = buildSubscription({
+        ...readyRetry(),
+        status: "PAST_DUE_GRACE",
+        canRetryPayment: true,
+        outstandingAmount: 59900,
+      });
+      server.use(
+        http.post("/api/subscriptions/retry-payment/confirmed", async () => {
+          post();
+          await release.promise;
+          return reason === "응답 유실"
+            ? HttpResponse.error()
+            : errorResponse(402, "PAYMENT_FAILED", "거절");
+        }),
+      );
+      const first = show();
+      const client = first.queryClient;
+      try {
+        await user.click(await readyRetryButton());
+        await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+        const original = client
+          .getMutationCache()
+          .getAll()
+          .find((item) => item.state.status === "pending");
+        first.unmount();
+        client.clear();
+        const other = renderOffice(<SubscriptionScreen />, {
+          role: "OWNER",
+          context: { officeId: 13 },
+          queryClient: client,
+        });
+        await readyRetryButton();
+        expect(screen.queryByRole("button", { name: "결제 결과 다시 확인" })).toBeNull();
+        release.resolve();
+        await waitFor(() => expect(original?.state.status).toBe("error"));
+        expect(screen.queryByText(/재결제가 거절됐습니다/)).toBeNull();
+        other.unmount();
+        client.clear();
+        if (reason === "다른 청구서") {
+          billingState.subscription.latestInvoice = { invoiceId: 48, status: "FAILED" };
+          billingState.invoices = [buildInvoiceItem({ invoiceId: 48, status: "FAILED" })];
+        }
+        if (reason === "다른 금액")
+          billingState.invoices = [
+            buildInvoiceItem({ invoiceId: 47, status: "FAILED", amount: 19900 }),
+          ];
+        if (reason === "대사 실패")
+          server.use(http.get("/api/billing/invoices/47", () => mockErrors.server()));
+        show(client);
+        const check = await screen.findByRole("button", { name: "결제 결과 다시 확인" });
+        await user.click(check);
+        if (reason === "동일 청구서") {
+          await screen.findByText(/재결제가 거절됐습니다/);
+          await readyRetryButton();
+        } else {
+          await waitFor(() => expect(check.getAttribute("aria-disabled")).not.toBe("true"));
+          const retry = screen.getByRole("button", { name: "지금 재결제" });
+          expect(retry.getAttribute("aria-disabled")).toBe("true");
+          await user.click(retry);
+        }
+        expect(post).toHaveBeenCalledTimes(1);
+      } finally {
+        release.resolve();
+      }
+    },
+  );
+
+  it.each(["PAYMENT_SYSTEM_UNAVAILABLE", "FEATURE_NOT_OPEN", "UNKNOWN"])(
+    "기존 결제수단 재시도와 신규 등록 차단을 구분한다 (%s)",
+    async (blocked) => {
+      billingState.subscription = buildSubscription({
+        ...readyRetry(),
+        status: "PAST_DUE_GRACE",
+        canRetryPayment: true,
+        outstandingAmount: 59900,
+        readiness: {
+          hasBillingKey: true,
+          hasValidConsent: true,
+          cardRegistrationAvailable: false,
+          cardRegistrationBlockedReason: blocked,
+        },
+      });
+      const post = vi.fn(() => HttpResponse.error());
+      server.use(http.post("/api/subscriptions/retry-payment/confirmed", post));
+      const { queryClient } = show();
+      const retry = await screen.findByRole("button", { name: "지금 재결제" });
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      const existing = blocked === "PAYMENT_SYSTEM_UNAVAILABLE";
+      await waitFor(() =>
+        expect(retry.getAttribute("aria-disabled")).toBe(existing ? null : "true"),
+      );
+      await userEvent.setup().click(retry);
+      if (existing) await screen.findByRole("button", { name: "결제 결과 다시 확인" });
+      expect(post).toHaveBeenCalledTimes(existing ? 1 : 0);
+    },
+  );
   it.each([
     "기존 결제 완료",
     "현재 청구 없음",

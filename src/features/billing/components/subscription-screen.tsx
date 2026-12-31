@@ -502,16 +502,19 @@ function StatusBody({
       </div>
     );
   }
-  if (renewalConsentMissed) return null;
+  if (renewalConsentMissed && !subscription.nextChargeAt && !subscription.cancellationEffectiveAt)
+    return null;
   // 다음 결제 금액의 분해는 서버가 믿을 수 있는 값을 줄 때만 붙이고, 아니면 기존 문구를 그대로 쓴다.
   const nextSplit =
     typeof subscription.nextChargeAmount === "number"
       ? serverSplitOf(subscription.nextChargeAmount, subscription.nextChargeBreakdown)
       : null;
   const nextChargeText =
-    nextSplit && typeof subscription.nextChargeAmount === "number"
-      ? amountWithSplitText(subscription.nextChargeAmount, nextSplit)
-      : `${formatKrw(subscription.nextChargeAmount)}(부가세 포함)`;
+    subscription.nextChargeAmount == null
+      ? "금액 확인 필요"
+      : nextSplit && typeof subscription.nextChargeAmount === "number"
+        ? amountWithSplitText(subscription.nextChargeAmount, nextSplit)
+        : `${formatKrw(subscription.nextChargeAmount)}(부가세 포함)`;
   // 이용 기간이 지났는데 다음 결제일이 없는 이용 중 구독은 자동 결제가 잡혀 있지 않다. 이용은 계속된다.
   const noChargeNote =
     status === "ACTIVE" && !subscription.nextChargeAt && isPeriodPassed(subscription)
@@ -663,7 +666,7 @@ function SubscriptionActions({
         ]);
         // 요청 전 최신 청구서와 다른 청구서가 결제 완료가 됐거나, 같은 청구서가 미결제에서 결제 완료로 바뀐 경우에만 이번 결제가 승인된 것으로 본다.
         // 요청 전에도 이미 결제 완료였던 청구서는 이번 결제의 증거가 아니므로 확인 중 상태를 풀지 않는다.
-        if (confirmDecline?.(fresh)) return;
+        if (await confirmDecline?.(fresh)) return;
         const latest = fresh.latestInvoice;
         const baseline = pendingPayment?.baseline ?? null;
         const changedSinceRequest =
@@ -1177,10 +1180,17 @@ function SubscriptionView({
     refetchOnMount: "always",
   });
   // 이미 발행된 미납은 향후 정상가 갱신 여부와 분리해 이번 청구의 근거만 확인한다.
+  // 신규 카드 등록용 키가 없어도 기존 결제수단 경로는 열려 있을 수 있다.
+  // 사무소가 미개방이거나 응답으로 판정할 수 없으면 요청하지 않는다.
+  const existingCardAvailable =
+    (subscription.readiness.cardRegistrationAvailable === true &&
+      !subscription.readiness.cardRegistrationBlockedReason) ||
+    (subscription.readiness.cardRegistrationAvailable === false &&
+      subscription.readiness.cardRegistrationBlockedReason === "PAYMENT_SYSTEM_UNAVAILABLE");
   const allowPastDueRetry =
     pastDue &&
     retryId !== null &&
-    subscription.readiness.cardRegistrationAvailable === true &&
+    existingCardAvailable &&
     retryDetail.isSuccess &&
     retryDetail.fetchStatus === "idle" &&
     matchesOutstanding(subscription, retryDetail.data);
@@ -1189,7 +1199,7 @@ function SubscriptionView({
   // 그 전 서버에서는 눌러도 실패하는 단추 대신 문의 안내를 보인다.
   const allowEndedRetry =
     ended &&
-    subscription.readiness.cardRegistrationAvailable !== undefined &&
+    existingCardAvailable &&
     !legacyClosed &&
     subscription.readiness.hasBillingKey &&
     subscription.readiness.hasValidConsent &&
