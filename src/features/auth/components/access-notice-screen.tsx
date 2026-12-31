@@ -1,4 +1,5 @@
 "use client";
+import { useCanOfferWebPurchase } from "@/shared/lib/native-app";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
@@ -30,6 +31,7 @@ function pickRedirectTarget(
 
 /** 접근 상태별로 지금 할 수 있는 동작을 안내한다. 접근 상태는 서버 판정 결과를 쓴다. */
 export function AccessNoticeScreen() {
+  const purchase = useCanOfferWebPurchase();
   const router = useRouter();
   const queryClient = useQueryClient();
   const query = useAuthContext();
@@ -73,7 +75,13 @@ export function AccessNoticeScreen() {
     <main className="mx-auto w-full max-w-xl px-4 py-16">
       <Card>
         <h1 className="text-h1 font-bold text-ink">{notice.title}</h1>
-        <p className="mt-3 text-body text-ink-2">{notice.description}</p>
+        <p className="mt-3 text-body text-ink-2">
+          {!purchase &&
+          query.data?.accessCondition === "VERIFIED_UNPAID" &&
+          query.data.role === "OWNER"
+            ? "사무소 인증을 완료했습니다. 구독 상태를 확인해 주세요."
+            : notice.description}
+        </p>
         {notice.details.length > 0 ? (
           <ul className="mt-4 list-disc pl-5 text-caption text-ink-2">
             {notice.details.map((detail) => (
@@ -86,7 +94,7 @@ export function AccessNoticeScreen() {
             query.data?.accessCondition === "VERIFIED_UNPAID" &&
             action.href === AUTH_ROUTES.billing ? (
               <ButtonLink key={action.href} href={action.href} variant="submit" size="form">
-                {action.label}
+                {purchase ? action.label : "구독 현황 확인"}
               </ButtonLink>
             ) : (
               <Link

@@ -1,4 +1,5 @@
 "use client";
+import { useCanOfferWebPurchase } from "@/shared/lib/native-app";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
@@ -419,6 +420,7 @@ function PendingTable({
 }
 
 export function MemberRequestsScreen() {
+  const purchase = useCanOfferWebPurchase();
   const { role, context } = useOfficeAccess();
   const launch = useLaunchAvailability();
   const beforePayment = context.accessCondition === "VERIFIED_UNPAID";
@@ -455,7 +457,7 @@ export function MemberRequestsScreen() {
             비즈니스 5명입니다. 결제 전에는 직원도 업무 화면을 사용할 수 없습니다.
           </MutedNote>
           <ButtonLink href="/billing" variant="submit" size="form">
-            구독·결제 시작
+            {purchase ? "구독·결제 시작" : "구독 현황 확인"}
           </ButtonLink>
         </div>
       ) : null}

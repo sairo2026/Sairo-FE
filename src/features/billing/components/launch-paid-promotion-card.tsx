@@ -1,4 +1,5 @@
 "use client";
+import { useCanOfferWebPurchase } from "@/shared/lib/native-app";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
@@ -1326,6 +1327,7 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
     query.dataUpdatedAt,
   );
   const officeId = useOfficeAccess().context.officeId ?? null;
+  const purchase = useCanOfferWebPurchase();
   const [eligibleOfficeId, setEligibleOfficeId] = useState<number | null>(null);
   if (data?.state === "ELIGIBLE" && eligibleOfficeId !== officeId) setEligibleOfficeId(officeId);
   if (!data) {
@@ -1334,7 +1336,7 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
       eligibleOfficeId !== null &&
       eligibleOfficeId === officeId &&
       query.data?.unavailableReason === "APPLICATION_CLOSED";
-    return justClosed ? (
+    return purchase && justClosed ? (
       <FormAlert variant="notice">
         {/* 다른 탭에서 시작한 결제가 확인 중일 수 있으므로 청구 기록이 있으면 결제 여부를 말하지 않는다. */}
         {applicationJustClosedCopy(
@@ -1370,6 +1372,21 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
     !renewalPending &&
     (state === "PAID_PERIOD" || state === "FREE_PERIOD" || state === "NORMAL_BILLING");
 
+  if (!purchase) {
+    if (!contract) return null;
+    return (
+      <Card title="프로모션 이용내역" tone="panel">
+        <div className="flex flex-col gap-4">
+          <ContractSummary contract={contract} />
+          {withdrawn && <p>신청을 철회했습니다.</p>}
+          {!withdrawn && state !== "NOT_AVAILABLE" && schedule && (
+            <ScheduleView schedule={schedule} monthly={contract.monthlyAmountWon} />
+          )}
+          {canWithdraw && <WithdrawAction contract={contract} />}
+        </div>
+      </Card>
+    );
+  }
   return (
     <Card title="출시 프로모션" tone="panel">
       <div className="flex flex-col gap-4">

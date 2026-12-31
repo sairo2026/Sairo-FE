@@ -1,4 +1,5 @@
 "use client";
+import { useCanOfferWebPurchase } from "@/shared/lib/native-app";
 
 import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
@@ -745,6 +746,7 @@ function SubscriptionActions({
           vat: flatRate.vatAmountWon,
         })
       : null;
+  const purchase = useCanOfferWebPurchase();
   const isPaying = payment.sending;
   const verifying = isPaymentInFlight(subscription);
   // 정액 계약 확인값을 보내지 않는 첫 결제는 서버가 이전에 실패한 청구서를 그 금액 그대로 다시 청구한다.
@@ -755,6 +757,7 @@ function SubscriptionActions({
     subscription.outstandingAmount !== 0 &&
     subscription.outstandingAmount !== chargeAmount;
   const canStartPayment =
+    purchase &&
     status === "PRE_PAYMENT" &&
     !unpaidAmountMismatch &&
     isReady &&
@@ -776,6 +779,7 @@ function SubscriptionActions({
     subscription.paymentMethod?.registeredAt,
   ]);
   const canRetry =
+    purchase &&
     !renewalConsentMissed &&
     Number.isSafeInteger(subscription.outstandingAmount) &&
     subscription.outstandingAmount > 0 &&
@@ -813,19 +817,23 @@ function SubscriptionActions({
           {COPY.payBlockedVerifying} <TextLink href="/support">결제 확인 문의하기</TextLink>
         </MutedNote>
       ) : null}
-      {status === "PRE_PAYMENT" && !promotionFirstPayment && promotionCheck === "pending" ? (
+      {purchase &&
+      status === "PRE_PAYMENT" &&
+      !promotionFirstPayment &&
+      promotionCheck === "pending" ? (
         <MutedNote>
           출시 프로모션 적용 여부를 확인하고 있습니다. 확인이 끝나면 결제할 수 있습니다.
         </MutedNote>
       ) : null}
       {/* 받아 둔 계약이 있어도 재조회가 실패하면 신청 카드가 결제를 닫으므로, 다시 확인할 길은 항상 남긴다. */}
-      {status === "PRE_PAYMENT" && promotionCheck === "error" ? (
+      {purchase && status === "PRE_PAYMENT" && promotionCheck === "error" ? (
         <FormAlert variant="notice">
           출시 프로모션 적용 여부를 확인하지 못해 실제 결제 금액을 정할 수 없습니다. 다시 확인한 뒤
           결제해 주세요.
         </FormAlert>
       ) : null}
-      {status === "PRE_PAYMENT" &&
+      {purchase &&
+      status === "PRE_PAYMENT" &&
       !promotionFirstPayment &&
       !promotionApplicable &&
       flatRatePayment === null &&
@@ -847,7 +855,8 @@ function SubscriptionActions({
       ) : null}
       <div className="flex flex-wrap gap-3">
         {/* 출시 프로모션 계약이 첫 결제를 기다리면 할인 금액을 안내하는 프로모션 카드의 버튼 하나로만 결제한다. */}
-        {status === "PRE_PAYMENT" &&
+        {purchase &&
+        status === "PRE_PAYMENT" &&
         !promotionFirstPayment &&
         !promotionApplicable &&
         promotion?.conversionStatus !== "RECONCILIATION_REQUIRED" ? (
@@ -862,12 +871,13 @@ function SubscriptionActions({
             지금 결제
           </Button>
         ) : null}
-        {status === "PRE_PAYMENT" && promotionCheck === "error" ? (
+        {purchase && status === "PRE_PAYMENT" && promotionCheck === "error" ? (
           <Button variant="outlined" onClick={onRecheckPromotion}>
             프로모션 다시 확인
           </Button>
         ) : null}
-        {status === "PRE_PAYMENT" &&
+        {purchase &&
+        status === "PRE_PAYMENT" &&
         !promotionFirstPayment &&
         !promotionApplicable &&
         flatRatePayment === null &&
@@ -936,7 +946,7 @@ function SubscriptionActions({
         ) : null}
       </div>
       <ConfirmDialog
-        isOpen={dialog === "pay"}
+        isOpen={purchase && dialog === "pay"}
         title="지금 결제"
         size={flatRate ? "form" : undefined}
         buttonSize={flatRate ? "form" : undefined}
@@ -1097,6 +1107,7 @@ function SubscriptionView({
   const conversion = useFlatRatePaidConversion();
   const statusClient = useQueryClient();
   const acceptedQuoteId = useAcceptedQuoteId();
+  const purchase = useCanOfferWebPurchase();
   const rate = conversion.data;
   // 이전 구매 동의 경로가 열려 있는지는 서버가 구독 조회로 알려 준다. 값이 없는 이전 서버에서는 이어가기 응답으로 가늠한다.
   const refundClosed = paidPromotion.data?.unavailableReason === "CLOSED_BY_REFUND";
@@ -1368,19 +1379,35 @@ function SubscriptionView({
             )}
           </span>
         </div>
-        <StatusBody
-          consentPath={consentPath}
-          subscription={subscription}
-          chargeAmount={chargeAmount}
-          chargeSplit={chargeSplit}
-          promotion={promotion}
-          freeUseActive={freeUseActive}
-          freeChecking={freeChecking}
-          promotionFirstPayment={promotionFirstPayment}
-          promotionEligible={promotionEligible}
-          renewalConsentMissed={renewalConsentMissed}
-          normalPaymentNotice={normalPaymentNotice}
-        />
+        {purchase ? (
+          <StatusBody
+            consentPath={consentPath}
+            subscription={subscription}
+            chargeAmount={chargeAmount}
+            chargeSplit={chargeSplit}
+            promotion={promotion}
+            freeUseActive={freeUseActive}
+            freeChecking={freeChecking}
+            promotionFirstPayment={promotionFirstPayment}
+            promotionEligible={promotionEligible}
+            renewalConsentMissed={renewalConsentMissed}
+            normalPaymentNotice={normalPaymentNotice}
+          />
+        ) : (
+          <div className="flex flex-col gap-2 text-body text-ink-2">
+            {subscription.currentPeriodEnd && (
+              <p>현재 이용 기간 종료일 {formatSeoulDate(subscription.currentPeriodEnd)}</p>
+            )}
+            {subscription.cancellationEffectiveAt && (
+              <p>해지 예정일 {formatSeoulDate(subscription.cancellationEffectiveAt)}</p>
+            )}
+            <p>
+              앱에서는 구독 상태와 이용 내역을 확인할 수 있습니다. 결제 결과가 확인 중이면 다시
+              결제하지 마세요.
+            </p>
+            <TextLink href="/support">고객지원</TextLink>
+          </div>
+        )}
         <div className="mt-5">
           <SubscriptionActions
             allowEndedRetry={allowEndedRetry}
@@ -1403,7 +1430,7 @@ function SubscriptionView({
         </div>
       </Card>
       <LaunchPaidPromotionCard subscription={subscription} />
-      {firstPaidGuide ? (
+      {purchase && firstPaidGuide ? (
         <GeneralFirstPaidGuide
           guide={firstPaidGuide}
           currentPath="/billing"
@@ -1416,19 +1443,23 @@ function SubscriptionView({
           }}
         />
       ) : null}
-      {promotionEligible || (firstPaidGuide && !blockedConsent) ? null : (
+      {purchase && (promotionEligible || (firstPaidGuide && !blockedConsent)) ? null : (
         <FlatRatePaidConversionCard
           subscription={subscription}
-          receiptOnly={blockedConsent || (checkingGeneral && rate?.state === "CONSENTED")}
+          receiptOnly={
+            !purchase || blockedConsent || (checkingGeneral && rate?.state === "CONSENTED")
+          }
         />
       )}
-      <LaunchPromotionStatus hideGeneralBenefit={hidesGeneralBenefit} />
+      {purchase && <LaunchPromotionStatus hideGeneralBenefit={hidesGeneralBenefit} />}
       <UserSeatCapacity />
       <Card title="결제수단">
         {subscription.paymentMethod ? (
           <p className="text-body text-ink">
             {cardLabel(subscription.paymentMethod.cardIssuer, subscription.paymentMethod.cardLast4)}
           </p>
+        ) : !purchase ? (
+          <p className="text-body text-ink-2">등록된 카드가 없습니다.</p>
         ) : freeUseActive ? (
           <p className="text-body text-ink-2">
             무료 이용 중에는 카드를 등록하지 않아도 되고 카드가 청구되지 않습니다.
@@ -1448,7 +1479,8 @@ function SubscriptionView({
           </p>
         )}
         {!subscription.paymentMethod &&
-        (freeUseActive ||
+        (!purchase ||
+          freeUseActive ||
           freeChecking ||
           subscription.readiness.cardRegistrationAvailable === false) ? null : (
           <div className="mt-3">
@@ -1460,10 +1492,12 @@ function SubscriptionView({
       </Card>
       <Card title="요금과 내역">
         <ul className="flex flex-col">
-          <li>
-            <RowLink href="/billing/plans">요금제 안내와 예상 금액</RowLink>
-          </li>
-          {legacyClosed ? null : (
+          {purchase && (
+            <li>
+              <RowLink href="/billing/plans">요금제 안내와 예상 금액</RowLink>
+            </li>
+          )}
+          {!purchase || legacyClosed ? null : (
             <li>
               <RowLink href="/billing/consent">구독 구매 동의</RowLink>
             </li>

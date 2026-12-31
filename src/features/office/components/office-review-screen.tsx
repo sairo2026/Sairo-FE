@@ -1,4 +1,5 @@
 "use client";
+import { useCanOfferWebPurchase } from "@/shared/lib/native-app";
 
 import { useMutation } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
@@ -69,6 +70,7 @@ function evidenceHref(registrationId: number) {
 
 function StatusBody({ registration }: { registration: OfficeRegistrationStatusResponse }) {
   const router = useRouter();
+  const purchase = useCanOfferWebPurchase();
   const { role } = useOfficeAccess();
   const refresh = useRefreshOfficeState();
   const [confirmingCancel, setConfirmingCancel] = useState(false);
@@ -229,7 +231,7 @@ function StatusBody({ registration }: { registration: OfficeRegistrationStatusRe
         {status === "APPROVED" && role === "OWNER" ? (
           <>
             <ButtonLink href="/billing" variant="submit" size="form">
-              구독·결제 시작
+              {purchase ? "구독·결제 시작" : "구독 현황 확인"}
             </ButtonLink>
             <ButtonLink href="/members/requests" variant="ghost" size="form">
               직원 초대·참여 승인

@@ -58,6 +58,35 @@ function retryingClient() {
 }
 
 describe("구독 현황", () => {
+  it.each(["PRE_PAYMENT", "ACTIVE", "PAST_DUE_GRACE"] as const)(
+    "앱 내 %s에서 구매와 재결제는 닫고 조회 및 해지 권리를 보존한다",
+    async (status) => {
+      window.__SAIRO_APP__ = { platform: "ios" };
+      billingState.subscription = buildSubscription({
+        status,
+        currentPeriodEnd: "2099-03-01T00:00:00+09:00",
+        canRetryPayment: true,
+        outstandingAmount: status === "PAST_DUE_GRACE" ? 59000 : 0,
+        readiness: { hasBillingKey: true, hasValidConsent: true },
+      });
+      try {
+        show();
+        await screen.findByRole("link", { name: "결제 내역" });
+        expect(screen.getByRole("link", { name: "환불 신청 내역" })).toBeTruthy();
+        expect(screen.getByRole("link", { name: "자료 반환과 보관 안내" })).toBeTruthy();
+        expect(
+          screen.queryByRole("button", { name: /지금 결제|지금 재결제|다시 구독하기|첫 결제하기/ }),
+        ).toBeNull();
+        expect(
+          screen.queryByRole("link", { name: /요금제 안내|구독 구매 동의|카드 등록/ }),
+        ).toBeNull();
+        if (status === "ACTIVE")
+          expect(screen.getByRole("button", { name: "해지 예약" })).toBeTruthy();
+      } finally {
+        delete window.__SAIRO_APP__;
+      }
+    },
+  );
   it("구독이 활성으로 바뀌면 대표의 이전 접근 상태도 서버에서 다시 확인하도록 한다", async () => {
     const client = retryingClient();
     client.setQueryData(authContextQueryKey, { accessCondition: "VERIFIED_UNPAID" });

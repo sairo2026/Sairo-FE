@@ -1,4 +1,5 @@
 "use client";
+import { useCanOfferWebPurchase } from "@/shared/lib/native-app";
 
 import Link from "next/link";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -21,6 +22,7 @@ import { PageHeader } from "@/shared/components/ui/page-header";
 import { formatKrw, formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/format";
 
 export function PromotionPeriodsScreen() {
+  const purchase = useCanOfferWebPurchase();
   const periods = usePromotionPeriods();
   const current = useCurrentPromotion();
   const subscription = useSubscription();
@@ -73,7 +75,10 @@ export function PromotionPeriodsScreen() {
         title="무료 프로모션 이용내역"
         description="카드 결제 없이 제공된 구독기간과 할인 내역을 확인합니다."
       />
-      {role === "OWNER" && current.data === null && subscription.data?.status === "PRE_PAYMENT" ? (
+      {purchase &&
+      role === "OWNER" &&
+      current.data === null &&
+      subscription.data?.status === "PRE_PAYMENT" ? (
         <Card title="프로모션 코드 적용">
           <p className="mb-4 text-body text-ink-2">
             승인된 코드를 적용하면 카드 청구 없이 무료 이용기간이 시작됩니다. 무료 종료 뒤에는 별도
@@ -134,7 +139,7 @@ export function PromotionPeriodsScreen() {
                   ? null
                   : ` 현재 요금 기준 예상 월 금액은 ${formatKrw(promotion.potentialPaidAmount)}입니다.`}
               </p>
-              {promotion.conversionStatus === "CONVERSION_PENDING" ? (
+              {purchase && promotion.conversionStatus === "CONVERSION_PENDING" ? (
                 subscription.data?.readiness.legacyPurchaseConsentAvailable === false ? (
                   <Link
                     className="mt-4 inline-block text-body font-semibold text-primary hover:underline"
