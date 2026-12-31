@@ -1,4 +1,5 @@
 import type { MappingSuggestionWire } from "../api/wire";
+import { dealTypeLabel } from "./contract-import";
 import { formatKrw } from "@/shared/lib/format";
 import { EXTRA_INFO, UNMAPPED, isDealTarget, isSensitiveColumn } from "./mapping-model";
 import type { MappingState } from "./mapping-model";
@@ -94,12 +95,16 @@ export function dealSuggestion(data: MappingSuggestionWire, state: MappingState)
       }
       result.manager = proposal(item, (value) => value);
     } else if (item.field === DEAL_TYPE) {
-      if (item.values.some((value) => !Object.hasOwn(REQUIRED_AMOUNTS, value))) {
+      // 회수 파일의 표준 코드도 한글 원본과 같은 필수 금액 검사를 거친다.
+      const label = (value: string) =>
+        value === "반전세" ? "월세" : dealTypeLabel(value.toUpperCase());
+      const types = item.values.map(label);
+      if (types.some((value) => !Object.hasOwn(REQUIRED_AMOUNTS, value))) {
         hold(item, "매매, 전세, 월세 중 하나로 읽을 수 없는 값이 있습니다.");
         continue;
       }
-      dealTypes = item.values;
-      proposals.push(proposal(item, (value) => (value === "반전세" ? "월세" : value)));
+      dealTypes = types;
+      proposals.push(proposal(item, label));
     } else {
       if (item.values.some((value) => certainAmount(value, item.column) === null)) {
         hold(item, "금액 단위를 확실히 읽을 수 없는 값이 있습니다.");

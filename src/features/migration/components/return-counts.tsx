@@ -119,10 +119,42 @@ export function ReturnCounts({ exportId }: { exportId: number }) {
               <p>이 집계에는 재반입용 엑셀 기록이 없습니다. 표별 CSV를 확인하세요.</p>
             ) : (
               <>
-                <p>
-                  재반입용 엑셀 {formatCount(report.volumes)}개 · reimport 폴더의 번호 순서대로 같은
-                  출처 이름을 쓰고 자료 종류에 맞는 시트를 선택하세요.
-                </p>
+                {report.extended ? (
+                  <>
+                    <p className="font-semibold text-ink">
+                      같은 출처 이름으로 고객 → 확장 매물 → 계약 순서로 가져오세요.
+                    </p>
+                    <p>
+                      reimport에서 고객 시트만 먼저 가져오세요. 이어서 reimport-v2의 property 파일과
+                      contract 파일을 종류별로 번호 순서대로 모두 가져오세요. 빈 시트는 건너뛰세요.
+                    </p>
+                    <FormAlert>
+                      기존 16열 매물을 먼저 가져오면 같은 번호의 확장 매물이 중복으로 제외될 수
+                      있습니다.
+                    </FormAlert>
+                    <p>
+                      거래유형과 금액, 담당자 연결을 미리보기에서 확인하세요. 금액은 원 단위입니다.
+                      reference-v2는 대조용이므로 가져오지 마세요.
+                    </p>
+                    {report.extended.map((item) => (
+                      <p key={item.label}>
+                        {item.label} · {formatCount(item.volumes)}개 · 기록{" "}
+                        {formatCount(item.written)}건(변환·주의 {formatCount(item.normalized)}건
+                        포함) · 제외 {formatCount(item.excluded)}건 · 미지원{" "}
+                        {formatCount(item.unsupported)}건 · 오류 {formatCount(item.failed)}건
+                      </p>
+                    ))}
+                    <p>
+                      파일에 담긴 건수입니다. 실제 저장·실패·중복은 가져오기 결과에서 확인하세요.
+                    </p>
+                    <p className="font-semibold text-ink">기존 양식 · 고객 시트만 사용</p>
+                  </>
+                ) : (
+                  <p>
+                    재반입용 엑셀 {formatCount(report.volumes)}개 · reimport 폴더의 번호 순서대로
+                    같은 출처 이름을 쓰고 자료 종류에 맞는 시트를 선택하세요.
+                  </p>
+                )}
                 {report.sheets.map((sheet) => (
                   <section key={sheet.label}>
                     <p className="font-semibold text-ink">
@@ -148,10 +180,17 @@ export function ReturnCounts({ exportId }: { exportId: number }) {
                     </details>
                   </section>
                 ))}
-                <p>
-                  엑셀에는 고객 7열과 매물 16열만 담깁니다. 거래 금액, 관계, 상태, 담당자와 첨부는
-                  자동 복원되지 않습니다. CSV와 첨부가 포함된 원본 ZIP을 보관하세요.
-                </p>
+                {report.extended ? (
+                  <p>
+                    계약 정산·첨부와 담당자 배정 이력은 자동 복원되지 않습니다. 소유·점유 관계와
+                    미지원 항목은 원본 CSV와 대조하고 ZIP을 보관하세요.
+                  </p>
+                ) : (
+                  <p>
+                    엑셀에는 고객 7열과 매물 16열만 담깁니다. 거래 금액, 관계, 상태, 담당자와 첨부는
+                    자동 복원되지 않습니다. CSV와 첨부가 포함된 원본 ZIP을 보관하세요.
+                  </p>
+                )}
               </>
             )}
           </div>

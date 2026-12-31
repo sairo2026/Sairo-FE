@@ -38,6 +38,36 @@ function suggestion(
 const run = (data: MappingSuggestionWire) => dealSuggestion(data, initialState(data));
 
 describe("거래 조건과 담당자 연결", () => {
+  it("회수본 V2의 거래 코드와 원 단위 금액을 함께 제안하고 미확정 상태를 보존한다", () => {
+    const data = suggestion([
+      ["거래유형", "propertyDealType", ["SALE", "Jeonse", "monthly"]],
+      ["매매가", "propertySalePrice", ["10000"]],
+      ["보증금", "propertyDepositAmount", ["0"]],
+      ["월세", "propertyMonthlyRentAmount", ["1000"]],
+    ]);
+    const result = run(data);
+    expect(result.held).toEqual([]);
+    expect(result.deal).toHaveLength(4);
+    expect(result.deal[0]?.samples).toEqual([
+      { before: "SALE", after: "매매" },
+      { before: "Jeonse", after: "전세" },
+      { before: "monthly", after: "월세" },
+    ]);
+    expect(initialState(data).selection.거래유형).toBe(EXTRA_INFO);
+  });
+  it.each(["JEONSE", "MONTHLY", "OTHER", "constructor"])(
+    "회수본 V2 %s에 필요한 금액이 없거나 유형이 불확실하면 보류한다",
+    (code) => {
+      expect(
+        run(
+          suggestion([
+            ["거래유형", "propertyDealType", [code]],
+            ["매매가", "propertySalePrice", ["1000"]],
+          ]),
+        ).deal,
+      ).toEqual([]);
+    },
+  );
   it("추천이 와도 확정한 연결이 아니면 연결하지 않고 메모에 남긴다", () => {
     const data = suggestion([["거래유형", "propertyDealType", ["매매"]]]);
     expect(initialState(data).selection).toEqual({ 거래유형: EXTRA_INFO });

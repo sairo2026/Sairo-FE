@@ -69,7 +69,7 @@ const MONEY_FIELDS = [
 const DEAL_TYPE_LABEL: Record<string, string> = { SALE: "매매", JEONSE: "전세", MONTHLY: "월세" };
 
 export function dealTypeLabel(code: string): string {
-  return DEAL_TYPE_LABEL[code] ?? code;
+  return Object.hasOwn(DEAL_TYPE_LABEL, code) ? (DEAL_TYPE_LABEL[code] ?? code) : code;
 }
 
 /** 미리보기의 바뀔 값. 거래 조건과 계약 항목만 화면 말로 바꾸고 나머지는 서버가 준 값을 그대로 보인다. */

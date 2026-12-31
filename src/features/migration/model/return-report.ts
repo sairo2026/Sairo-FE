@@ -79,6 +79,54 @@ function summary(
   };
 }
 
+const extendedBooks = [
+  ["PROPERTY", "reimport-v2/property", "확장 매물", "data/property.csv"],
+  ["CONTRACT", "reimport-v2/contract", "계약", "data/contract.csv"],
+  ["CONTACTS", "reference-v2/contacts", "소유·점유 대조", "data/property_owner_occupant.csv"],
+  ["SOURCE_IDS", "reference-v2/source-ids", "원본 번호 대조", null],
+] as const;
+
+// V2는 기록한 행이 없는 종류에 파일을 만들지 않는다. 기존 양식은 빈 한 권도 허용한다.
+function extendedSummary(manifest: Record<string, unknown>, rows: Record<string, unknown>) {
+  const files = new Set(
+    Object.keys(rows).filter(
+      (key) => key.startsWith("reimport-v2/") || key.startsWith("reference-v2/"),
+    ),
+  );
+  if (!Object.hasOwn(manifest, "workbooksV2") && files.size === 0) return null;
+  const stats = object(object(manifest.workbooksV2).counts);
+  if (Object.keys(stats).length !== extendedBooks.length) throw new Error("확장 집계 불일치");
+  const result = extendedBooks.map(([kind, prefix, label, source]) => {
+    const item = object(stats[kind]);
+    const read = count(item.read);
+    const written = count(item.written);
+    const normalized = count(item.normalized);
+    const excluded = count(item.excluded);
+    const unsupported = count(item.unsupported);
+    const failed = count(item.failed);
+    if (
+      (source && read !== count(rows[source])) ||
+      read !== count(written + excluded + unsupported + failed) ||
+      normalized > written
+    )
+      throw new Error("확장 행 수 불일치");
+    let volumes = 0,
+      total = 0;
+    for (let n = 1; files.size > 0; n++) {
+      const path = prefix + "-" + n + ".xlsx";
+      if (!files.delete(path)) break;
+      const size = count(rows[path]);
+      if (size === 0 || size > 5000) throw new Error("확장 분권 오류");
+      total = count(total + size);
+      volumes++;
+    }
+    if (total !== written) throw new Error("확장 분권 합계 불일치");
+    return { label, volumes, written, normalized, excluded, unsupported, failed };
+  });
+  if (files.size) throw new Error("확장 분권 불일치");
+  return result;
+}
+
 // 파일에서 온 이름·경로·설명·식별자는 결과에 담지 않는다.
 export function returnReport(raw: unknown, exportId: number) {
   const manifest = object(raw);
@@ -100,7 +148,9 @@ export function returnReport(raw: unknown, exportId: number) {
   const books = Object.keys(rows).filter((key) => key.startsWith("reimport/"));
   const customers = count(rows["data/customer.csv"]);
   const properties = count(rows["data/property.csv"]);
-  const base = { included, missing, customers, properties };
+  const extended = extendedSummary(manifest, rows);
+  if (extended && books.length === 0) throw new Error("고객 양식 누락");
+  const base = { included, missing, customers, properties, extended };
   if (!Object.hasOwn(manifest, "standardWorkbooks") && books.length === 0)
     return { ...base, volumes: 0, sheets: null };
   const stats = object(object(manifest.standardWorkbooks).counts);
