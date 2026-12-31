@@ -1,6 +1,12 @@
 "use client";
 
-import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  skipToken,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useEffect } from "react";
 import { ApiError } from "@/shared/api/api-error";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
@@ -34,15 +40,33 @@ type Submission = {
   refresh: () => Promise<unknown>;
 };
 
+// 사무소 전환 때 조회와 처리 내역은 모두 폐기한다. 같은 탭에서 결과 대사가 필요한
+// 사무소만 기억하고 이전 사용자·카드·청구서·응답이나 결제 요청 자체는 보관하지 않는다.
+const unresolved = new WeakMap<QueryClient, Set<number>>();
+
 /** 같은 탭의 결제 화면들이 공유한다. 결제 정보나 잠금을 브라우저 저장소에 남기지 않는다. */
 export function useOfficePayment(source: PaymentSource) {
   const client = useQueryClient();
   const { context } = useOfficeAccess();
-  const key = billingKeys.pendingPaymentCheck(context.officeId);
+  const officeId = context.officeId;
+  const key = billingKeys.pendingPaymentCheck(officeId);
   const { data: state } = useQuery<PaymentState | null>({
     queryKey: key,
     queryFn: skipToken,
     gcTime: Infinity,
+    initialData: (): PaymentState | null => {
+      if (typeof officeId !== "number" || !unresolved.get(client)?.has(officeId)) return null;
+      // 새 토큰으로 읽기 전용 확인만 복원한다. 전환 전의 지연 응답은 새 화면을 수정하지 못한다.
+      return {
+        key,
+        token: Symbol(),
+        source: "subscription",
+        phase: "checking",
+        invoiceId: null,
+        baseline: null,
+        isFirstPayment: false,
+      };
+    },
   });
 
   // 확정된 안내는 화면을 떠날 때 지우되, 전송 중·미확정 상태는 계속 보존한다.
@@ -64,6 +88,9 @@ export function useOfficePayment(source: PaymentSource) {
 
   function finish(ticket: PaymentTicket, result: Pick<PaymentState, "phase" | "notice" | "error">) {
     if (!owns(ticket, "sending")) return;
+    const owner = ticket.key[2];
+    if (result.phase === "finished" && typeof owner === "number")
+      unresolved.get(client)?.delete(owner);
     client.setQueryData<PaymentState>(ticket.key, { ...ticket, ...result });
   }
 
@@ -152,6 +179,12 @@ export function useOfficePayment(source: PaymentSource) {
     }
     const existing = client.getQueryData<PaymentState | null>(key);
     if (existing && existing.phase !== "finished") return false;
+    if (typeof officeId === "number") {
+      const locks = unresolved.get(client) ?? new Set<number>();
+      if (locks.has(officeId)) return false;
+      locks.add(officeId);
+      unresolved.set(client, locks);
+    }
     const latest = subscription.latestInvoice;
     const ticket: PaymentTicket = {
       key,
@@ -168,6 +201,8 @@ export function useOfficePayment(source: PaymentSource) {
 
   function confirm(subscription: SubscriptionCurrent) {
     if (!state || !owns(state, "checking")) return;
+    if (subscription.status === "ACTIVE" && typeof officeId === "number")
+      unresolved.get(client)?.delete(officeId);
     client.setQueryData<PaymentState>(state.key, {
       ...state,
       source,

@@ -181,8 +181,15 @@ export function FlatRatePaidConversionCard({
     },
   });
 
-  const data = visiblePaidConversion(query.data, subscription);
-  if (!data || (receiptOnly && data.state !== "CONSENTED")) return null;
+  const data = receiptOnly
+    ? subscription.status === "PRE_PAYMENT" &&
+      query.isSuccess &&
+      query.data?.enabled &&
+      query.data.state === "CONSENTED"
+      ? query.data
+      : null
+    : visiblePaidConversion(query.data, subscription);
+  if (!data) return null;
   const reconsent = isPaidReconsent(subscription);
 
   if (data.state === "NOT_AVAILABLE") {
