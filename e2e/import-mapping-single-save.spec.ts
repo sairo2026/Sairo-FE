@@ -98,15 +98,15 @@ test("저장이 끝난 직후 더블 클릭이 다시 와도 같은 저장은 �
   expect(seen.puts).toEqual(["1"]);
 });
 
-test("터치 화면에서 매핑 확정을 두 번 빠르게 눌러도 저장 요청은 한 번이다", async ({
-  page,
-}, testInfo) => {
-  test.skip(testInfo.project.name !== "mobile", "터치 입력은 모바일 프로젝트에서만 확인한다");
-  const seen = recordRequests(page);
-  const confirm = await openMapping(page);
-  await confirm.tap();
-  await confirm.tap();
-  await expectPreview(page);
-  await quiet(page);
-  expect(seen.puts).toEqual(["1"]);
+test.describe("터치 입력", () => {
+  test.use({ hasTouch: true });
+  test("터치 화면에서 매핑 확정을 두 번 빠르게 눌러도 저장 요청은 한 번이다", async ({ page }) => {
+    const seen = recordRequests(page);
+    const confirm = await openMapping(page);
+    await confirm.tap();
+    await confirm.tap();
+    await expectPreview(page);
+    await quiet(page);
+    expect(seen.puts).toEqual(["1"]);
+  });
 });

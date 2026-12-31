@@ -46,6 +46,10 @@ function record(key: string, value: unknown) {
   );
 }
 
+// 각 경로는 새 브라우저 컨텍스트와 독립된 모의 자료를 사용한다.
+// 파일 전체를 한 묶음으로 배정하면 다음 CI 묶음에 시험이 하나도 배정되지 않을 수 있다.
+test.describe.configure({ mode: "parallel" });
+
 test.beforeEach(async ({ page }) => {
   await fixMockClock(page);
 });
