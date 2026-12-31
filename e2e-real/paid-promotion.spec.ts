@@ -315,7 +315,12 @@ async function verifyRenewal(browser: Browser, email: string) {
     console.log("SAIRO-EVIDENCE synthetic decline, mismatched amount rejected without attempt");
     const button = page.getByRole("button", { name: "지금 재결제", exact: true });
     await expect(button).toBeEnabled();
-    await expect(page.getByText(testPlan().regularText, { exact: false }).first()).toBeVisible();
+    const debt = page
+      .locator("dt")
+      .filter({ hasText: /^밀린 금액$/ })
+      .locator("xpath=following-sibling::dd[1]");
+    await expect(debt).toBeVisible();
+    await expect(debt).toHaveText(testPlan().regularText);
     const sent = page.waitForResponse(
       (r) => new URL(r.url()).pathname === endpoint && r.request().method() === "POST",
     );
@@ -338,6 +343,21 @@ async function verifyRenewal(browser: Browser, email: string) {
     await expect(page.getByText("구독 중", { exact: true }).first()).toBeVisible();
     await expect(button).toHaveCount(0);
     expect(counts()).toEqual(["2", "3"]);
+    writeFileSync(join(dir, "replayed"), "", { flag: "wx" });
+    await expect
+      .poll(
+        () =>
+          existsSync(join(dir, "failed"))
+            ? "failed"
+            : existsSync(join(dir, "verified"))
+              ? "ready"
+              : "pending",
+        { timeout: 15000 },
+      )
+      .toBe("ready");
+    console.log(
+      "SAIRO-EVIDENCE all three synthetic gateway requests matched unique ledger attempts and amounts",
+    );
     console.log("SAIRO-EVIDENCE synthetic confirmed retry 200 and duplicate 409 on same invoice");
   } finally {
     await late.context.close();

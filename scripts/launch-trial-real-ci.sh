@@ -509,6 +509,7 @@ if [[ -n "${E2E_PAID_MONTHS:-}" ]]; then
         WHERE i.status='PAID' AND i.amount=$monthly_won
         GROUP BY i.id HAVING count(*)=2 AND count(*) FILTER (WHERE a.result='SUCCESS')=1
           AND count(*) FILTER (WHERE a.result='FAILED')=1);")" == t ]]
+    [[ -f "$E2E_CYCLE_DIR/verified" && ! -f "$E2E_CYCLE_DIR/failed" ]]
     echo 'Synthetic renewal reconciled with one failed attempt and one success on one invoice.'
     exit 0
   fi

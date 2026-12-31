@@ -64,7 +64,11 @@ class RenewalFixture {
             stub.respondWith(PaymentGateway.PaymentStatus.SUCCEEDED);
           }
           if (stub.charges().size() != 2) throw new IllegalStateException("Expected one renewal");
+          verifyCommands(stub, jdbc, 2);
           advance(dir, "declined", due.plusSeconds(60));
+          await(dir, "replayed", deadline);
+          verifyCommands(stub, jdbc, 3);
+          Files.createFile(dir.resolve("verified"));
         } catch (Exception ex) {
           System.err.println("Synthetic renewal fixture stopped: " + ex.getClass().getSimpleName());
           try { Files.createFile(dir.resolve("failed")); }
@@ -74,6 +78,23 @@ class RenewalFixture {
       worker.setDaemon(true);
       worker.start();
     };
+  }
+
+  private static void verifyCommands(StubPaymentGateway stub, JdbcTemplate jdbc, int expected) {
+    var charges = stub.charges();
+    if (charges.size() != expected
+        || charges.stream().map(PaymentGateway.ChargeCommand::orderId).distinct().count() != expected) {
+      throw new IllegalStateException("Unexpected synthetic charge count");
+    }
+    for (var charge : charges) {
+      Integer matches = jdbc.queryForObject(
+          "SELECT count(*) FROM billing_charge_attempt a JOIN billing_invoice i ON i.id=a.invoice_id "
+              + "WHERE a.pg_order_id=? AND a.pg_environment='TEST' AND i.amount=?",
+          Integer.class, charge.orderId(), charge.amount());
+      if (!Integer.valueOf(1).equals(matches)) {
+        throw new IllegalStateException("Unmatched synthetic charge");
+      }
+    }
   }
 
   private static void await(Path dir, String phase, long deadline) throws Exception {
