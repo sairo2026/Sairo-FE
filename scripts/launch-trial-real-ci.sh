@@ -79,6 +79,14 @@ done
 # The legacy launch scenario exercises the original calendar date. Newer migrations stamp the
 # special-issuance pause with PostgreSQL time, so use that same clock for the paused scenario.
 wall_clock_fixture=${E2E_SPECIAL_ISSUANCE_PAUSED:-0}
+if [[ -n "${E2E_PAID_MONTHS:-}" ]]; then
+  [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$LAUNCH_BE_REF" == "$INPUT_BE_REF" ]]
+  [[ "$E2E_PAID_MONTHS" == 1 || "$E2E_PAID_MONTHS" == 3 ]]
+  [[ -z "${SAIRO_TOSS_SECRET_KEY:-}" && -z "${SAIRO_TOSS_LIVE_SECRET_KEY:-}" ]]
+  [[ -z "${E2E_JOURNEY_WORLD:-}" && -z "${E2E_EVIDENCE_DIR:-}" ]]
+  # Keep both PostgreSQL's ledger clock and the server clock on the disposable runner.
+  wall_clock_fixture=1
+fi
 export E2E_CLOCK_OFFSET_MS
 E2E_CLOCK_OFFSET_MS=0
 if [[ "$wall_clock_fixture" != 1 ]]; then
@@ -99,6 +107,16 @@ import org.springframework.context.annotation.Profile;
 @Configuration(proxyBeanMethods = false)
 @Profile("local & local-e2e & !prod & !migrate")
 class LaunchTrialBrowserClock {
+  @Bean
+  @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name = "e2e.paid.months")
+  Object verifySyntheticGateway(com.sairo.be.global.port.PaymentGateway gateway) {
+    if (!gateway.getClass().getName().equals("com.sairo.be.global.port.stub.StubPaymentGateway")) {
+      throw new IllegalStateException("Only the synthetic gateway is permitted");
+    }
+    System.out.println("SAIRO_SYNTHETIC_GATEWAY_VERIFIED");
+    return new Object();
+  }
+
   @Bean
   @Primary
   Clock launchTrialBusinessClock(@Value("${E2E_CLOCK_OFFSET_MS}") long offsetMillis) {
@@ -251,6 +269,12 @@ mapfile -t boot_jars < <(find "$backend_path/build/libs" -maxdepth 1 -type f -na
   export SAIRO_BOOTSTRAP_OPERATOR_EMAIL=bootstrap@launch-e2e.example.invalid
   export SAIRO_BOOTSTRAP_OPERATOR_INVITATION_FILE="$E2E_BOOTSTRAP_INVITATION_FILE"
   export SAIRO_BILLING_CHARGING_STARTED=false
+  if [[ -n "${E2E_PAID_MONTHS:-}" ]]; then
+    export SAIRO_BILLING_LAUNCH_PAID_PROMOTION_PROGRAM=SYNTHETIC_PURCHASE
+    export SAIRO_BILLING_LAUNCH_PAID_PROMOTION_ENABLED=true
+    export SAIRO_BILLING_LAUNCH_PAID_PROMOTION_STATEMENT_VERSION=V2
+    export SAIRO_BILLING_REFUND_SUBSCRIPTION_END_ENABLED=true
+  fi
   if [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
     export SAIRO_BILLING_WITHDRAWAL_ORIGINALS_ENABLED=true
     export SAIRO_BILLING_WITHDRAWAL_ORIGINALS_SYNTHETIC_SCHEDULES=true
@@ -411,6 +435,28 @@ run_browser_specs() {
   fi
   return "$status"
 }
+
+# Only the additional step may select this suite. The default job already proved no charges.
+if [[ -n "${E2E_PAID_MONTHS:-}" ]]; then
+  grep -qx 'SAIRO_SYNTHETIC_GATEWAY_VERIFIED' "$private_dir/backend.log"
+  run_browser_specs e2e-real/paid-promotion.spec.ts
+  jq -e '.stats | .expected == 1 and .unexpected == 0 and .flaky == 0 and .skipped == 0' \
+    "$private_dir/playwright.json" >/dev/null
+  [[ "$(sql -c "SET TIME ZONE 'Asia/Seoul'; SELECT
+    (SELECT count(*) FROM billing_invoice) = 1 AND
+    (SELECT count(*) FROM billing_charge_attempt) = 1 AND
+    (SELECT count(*) FROM billing_launch_paid_promotion_claim) = 1 AND
+    (SELECT count(*) FROM billing_launch_paid_promotion_benefit) = 1 AND
+    EXISTS (SELECT FROM billing_launch_paid_promotion_benefit b
+      JOIN billing_invoice i ON i.id=b.first_invoice_id AND i.office_id=b.office_id
+      JOIN billing_charge_attempt a ON a.invoice_id=i.id
+      WHERE i.status='PAID' AND i.amount=29500 AND b.first_payment_amount_won=i.amount
+        AND b.normal_monthly_amount_won=59000 AND b.free_months=$E2E_PAID_MONTHS
+        AND b.paid_period_ends_at = b.paid_period_starts_at + interval '1 month'
+        AND b.free_period_ends_at = b.paid_period_starts_at + make_interval(months => 1+$E2E_PAID_MONTHS));")" == t ]]
+  echo 'Synthetic purchase reconciled with one invoice, one attempt, one claim and one benefit.'
+  exit 0
+fi
 
 status=0
 if [[ "${E2E_VERIFY_PUBLIC_ENTRY:-0}" == 1 ]]; then

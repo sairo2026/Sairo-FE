@@ -1,0 +1,165 @@
+import { expect, test, type Browser, type Locator } from "@playwright/test";
+import { API_ORIGIN, FRONT_ORIGIN } from "./support/env";
+import { loginViaUi, openPublicPage, pageApi } from "./support/flows";
+import { approveRegistration, registerOffice, registerStubCard } from "./support/office-setup";
+import { prepareOperator } from "./support/operator-setup";
+import { operatorStepUp, storedOperatorLogin, xsrfHeaders } from "./support/ops";
+import { DB_CONTAINER, DB_NAME, sqlValue } from "./support/tenancy-db";
+
+const policyPath = "/api/ops/launch-paid-promotion-policies";
+const promotion = "/api/subscriptions/launch-paid-promotion";
+
+async function schedule(browser: Browser, months: number) {
+  const start = new Date(Date.now() - 60_000).toISOString();
+  const data = {
+    programCode: "SYNTHETIC_PURCHASE",
+    action: "SCHEDULE",
+    effectiveAt: start,
+    applicationStartsAt: start,
+    applicationEndsAt: new Date(Date.now() + 86_400_000).toISOString(),
+    firstPaymentDiscountPercent: 50,
+    freeMonthsAfterFirstPayment: months,
+    eligiblePlanCodes: ["PERSONAL", "PRO", "BUSINESS"],
+    capacity: null,
+    firstPaymentDeadlineAt: null,
+    excludeSpecialTargets: true,
+    publicVisible: true,
+    publicTitle: "격리 프로모션",
+    publicDescription: `첫 결제 50% 할인, 이어서 ${months}개월 무료`,
+    internalDescription: "일회용 시험 사무소",
+    evidenceReference: "SYNTHETIC-PURCHASE",
+  };
+  let id: number;
+  const reviewer = await storedOperatorLogin(browser, "reviewer");
+  try {
+    await operatorStepUp(reviewer);
+    const resp = await reviewer.context.request.post(policyPath, {
+      data,
+      headers: await xsrfHeaders(reviewer.context),
+      maxRedirects: 0,
+    });
+    expect(resp.status()).toBe(201);
+    id = (await resp.json()).id;
+    expect(Number.isSafeInteger(id)).toBe(true);
+  } finally {
+    await reviewer.context.close();
+  }
+  const billing = await storedOperatorLogin(browser, "billing");
+  try {
+    await operatorStepUp(billing);
+    const resp = await billing.context.request.post(`${policyPath}/${id}/approve`, {
+      data,
+      headers: await xsrfHeaders(billing.context),
+      maxRedirects: 0,
+    });
+    expect(resp.status()).toBe(200);
+  } finally {
+    await billing.context.close();
+  }
+}
+
+async function confirmV2(card: Locator, label: string) {
+  const button = card.getByRole("button", { name: label, exact: true });
+  const checks = card.getByRole("checkbox");
+  await expect(checks).toHaveCount(2);
+  for (const check of await checks.all()) {
+    await expect(button).toBeDisabled();
+    await expect(check).not.toBeChecked();
+    await check.press("Space");
+    await expect(check).toBeChecked();
+  }
+  await expect(button).toBeEnabled();
+  await button.click();
+}
+
+if (process.env.E2E_PAID_MONTHS) {
+  test("격리 유료 계약과 두 동의, 첫 승인 후 원장과 확정 일정 재조회", async ({
+    browser,
+    request,
+  }) => {
+    test.setTimeout(360_000);
+    expect(process.env.GITHUB_ACTIONS).toBe("true");
+    expect(process.env.RUNNER_ENVIRONMENT).toBe("github-hosted");
+    expect(process.env.GITHUB_EVENT_NAME).toBe("workflow_dispatch");
+    expect(API_ORIGIN).toBe("http://127.0.0.1:8080");
+    expect(FRONT_ORIGIN).toBe("http://localhost:3000");
+    expect(DB_CONTAINER).toBe("sairo-launch-postgres");
+    expect(DB_NAME).toBe("sairo_launch_e2e");
+    const months = Number(process.env.E2E_PAID_MONTHS);
+    expect([1, 3]).toContain(months);
+
+    await prepareOperator(browser, request, "reviewer", ["심사담당", "운영담당"]);
+    await prepareOperator(browser, request, "billing", ["결제담당"]);
+    await schedule(browser, months);
+    console.log("SAIRO-EVIDENCE synthetic policy scheduled by two operators");
+
+    const { context, page } = await openPublicPage(browser);
+    try {
+      const office = await registerOffice(page, request, "합성 시험 대표", "합성 유료 시험 사무소");
+      await approveRegistration(browser, office.registrationId);
+      await context.clearCookies();
+      await loginViaUi(page, office.owner.email, /\/(home|billing|access)$/);
+      await page.goto("/billing");
+      const card = page
+        .getByRole("heading", { name: "출시 프로모션", exact: true })
+        .locator("xpath=ancestor::section[1]");
+      const readPromotion = async () => {
+        const result = await pageApi(page, "GET", promotion);
+        expect(result.status).toBe(200);
+        return result.body;
+      };
+      expect(await readPromotion()).toMatchObject({
+        state: "ELIGIBLE",
+        policy: { freeMonths: months, discountPercent: 50 },
+      });
+      await expect(card).toContainText(`첫 결제 50% 할인, 이어서 ${months}개월 무료`);
+      await card.getByRole("radio", { name: /^프로/ }).click();
+      await expect(card.getByLabel("신청 확정 문구", { exact: true })).toBeVisible();
+      await expect(card).toContainText("29,500원");
+      await confirmV2(card, "이 요금제로 신청 확정");
+      await expect(card.getByRole("link", { name: "카드 등록", exact: true })).toBeVisible();
+      const contract = {
+        planCode: "PRO",
+        monthlyAmountWon: 59000,
+        firstPaymentAmountWon: 29500,
+        freeMonths: months,
+      };
+      expect(await readPromotion()).toMatchObject({ state: "CARD_REQUIRED", contract });
+      await registerStubCard(page);
+      await page.goto("/billing");
+      await expect(card.getByLabel("동의할 문구", { exact: true })).toBeVisible();
+      await confirmV2(card, "결제 조건 동의 기록");
+      await card.getByRole("button", { name: "첫 결제 29,500원 결제하기", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "첫 결제를 진행할까요?" });
+      await expect(dialog).toBeVisible();
+      expect(sqlValue("SELECT count(*) FROM billing_invoice")).toBe("0");
+      expect(sqlValue("SELECT count(*) FROM billing_charge_attempt")).toBe("0");
+      console.log("SAIRO-EVIDENCE contract and V2 consent alone produced no charges");
+      const paid = page.waitForResponse(
+        (r) =>
+          new URL(r.url()).pathname === "/api/subscriptions/first-payment" &&
+          r.request().method() === "POST",
+      );
+      await dialog.getByRole("button", { name: "결제하기", exact: true }).click();
+      expect((await paid).ok()).toBe(true);
+      await expect(dialog).toBeHidden();
+      await page.reload();
+      await expect(card).toContainText(`할인 결제 기간이 끝나면 ${months}개월 무료`);
+      await expect(card.getByLabel("확정 일정", { exact: true })).toBeVisible();
+      await expect(card.getByRole("button", { name: /첫 결제 .*결제하기/ })).toHaveCount(0);
+      expect(await readPromotion()).toMatchObject({
+        state: "PAID_PERIOD",
+        contract,
+        schedule: { confirmed: true, renewalConsentRecorded: false },
+      });
+      const current = await pageApi(page, "GET", "/api/subscriptions/current");
+      expect(current.status).toBe(200);
+      expect(current.body).toMatchObject({ status: "ACTIVE" });
+      console.log(
+        `SAIRO-EVIDENCE one stub approval, confirmed ${months}-month benefit, no renewal consent`,
+      );
+    } finally {
+      await context.close();
+    }
+  });
+}
