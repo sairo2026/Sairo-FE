@@ -89,6 +89,12 @@ if [[ -n "${E2E_PAID_MONTHS:-}" ]]; then
   [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$LAUNCH_BE_REF" == "$INPUT_BE_REF" ]]
   [[ "$E2E_PAID_MONTHS" == 1 || "$E2E_PAID_MONTHS" == 3 || "$E2E_PAID_MONTHS" == regular ]]
   [[ -z "${E2E_JOURNEY_WORLD:-}" && -z "${E2E_EVIDENCE_DIR:-}" ]]
+  case "${E2E_PAID_PLAN:-}" in
+    PERSONAL) monthly_won=39000; first_won=19500 ;;
+    PRO) monthly_won=59000; first_won=29500 ;;
+    BUSINESS) monthly_won=79000; first_won=39500 ;;
+    *) echo 'Missing or unexpected synthetic plan' >&2; exit 1 ;;
+  esac
   # Keep both PostgreSQL's ledger clock and the server clock on the disposable runner.
   wall_clock_fixture=1
 fi
@@ -470,7 +476,7 @@ if [[ -n "${E2E_PAID_MONTHS:-}" ]]; then
           AND pe.subscription_id=i.subscription_id AND pe.paid_consent_id=p.id
         WHERE ce.statement_version='FLAT_RATE_CONTRACT_V2' AND ce.amount_limit=i.amount
           AND pe.statement_version='FLAT_RATE_PAID_CONVERSION_V2' AND pe.amount_limit=i.amount
-          AND i.status='PAID' AND i.amount=59000 AND a.result='SUCCESS' AND a.pg_environment='TEST'
+          AND i.status='PAID' AND i.amount=$monthly_won AND a.result='SUCCESS' AND a.pg_environment='TEST'
           AND e.status='INELIGIBLE' AND e.offer='NONE');")" == t ]]
     echo 'Synthetic regular purchase reconciled with one invoice and one attempt, no trial or benefit.'
     exit 0
@@ -485,8 +491,8 @@ if [[ -n "${E2E_PAID_MONTHS:-}" ]]; then
       JOIN billing_charge_attempt a ON a.invoice_id=i.id
       JOIN billing_launch_paid_promotion_claim c ON c.contract_id=b.contract_id AND c.office_id=b.office_id
       WHERE a.result='SUCCESS' AND a.pg_environment='TEST' AND c.program_code='SYNTHETIC_PURCHASE'
-        AND i.status='PAID' AND i.amount=29500 AND b.first_payment_amount_won=i.amount
-        AND b.normal_monthly_amount_won=59000 AND b.free_months=$E2E_PAID_MONTHS
+        AND i.status='PAID' AND i.amount=$first_won AND b.first_payment_amount_won=i.amount
+        AND b.normal_monthly_amount_won=$monthly_won AND b.free_months=$E2E_PAID_MONTHS
         AND b.paid_period_ends_at = b.paid_period_starts_at + interval '1 month'
         AND b.free_period_ends_at = b.paid_period_starts_at + make_interval(months => 1+$E2E_PAID_MONTHS));")" == t ]]
   echo 'Synthetic purchase reconciled with one invoice, one attempt, one claim and one benefit.'

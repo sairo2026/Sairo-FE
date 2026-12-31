@@ -226,7 +226,11 @@ jobs:
         run: |
           [[ "$INPUT_BE_REF" =~ ^[a-f0-9]{40}$ && "$INPUT_BE_REF" == "$LAUNCH_BE_REF" ]]
           [[ "$E2E_PAID_MONTHS" == 1 || "$E2E_PAID_MONTHS" == 3 || "$E2E_PAID_MONTHS" == regular ]]
-          bash scripts/launch-trial-real-ci.sh
+          set -euo pipefail
+          for plan in PRO PERSONAL BUSINESS; do
+            echo "Fresh synthetic ledger for $plan"
+            E2E_PAID_PLAN="$plan" bash scripts/launch-trial-real-ci.sh
+          done
 
       - name: Upload verified synthetic download samples for Excel
         if: success() && inputs.verify_retry_csv
