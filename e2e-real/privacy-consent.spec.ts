@@ -312,7 +312,7 @@ function checkDisplay(value: Record<string, unknown>) {
     ]);
 }
 const compactViews = new WeakSet<Page>();
-async function verifyOpsConsent(browser: Browser) {
+async function verifyOpsConsent(browser: Browser, withdrawRequired: () => Promise<unknown>) {
   expect(DB_CONTAINER).toBe("sairo-launch-postgres");
   expect(DB_NAME).toBe("sairo_launch_e2e");
   const officeId = world.a.officeId;
@@ -334,11 +334,32 @@ async function verifyOpsConsent(browser: Browser) {
     const read = page.getByRole("button", { name: "재위탁 동의 상태 조회" });
     await expect(read).toBeVisible();
     expect(counts()).toEqual(before);
+    const active = page.getByRole("heading", { name: "필수 · 서비스 운영 · 동의 완료" });
+    const observed = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === path && r.request().method() === "GET",
+    );
+    await read.click();
+    const first = await observed;
+    expect(first.status()).toBe(200);
+    expect(first.headers()["cache-control"]).toContain("no-store");
+    expect(await first.json()).toMatchObject({
+      officeId,
+      required: { state: "CONSENTED" },
+      optional: { state: "WITHDRAWN" },
+    });
+    await expect(active).toBeVisible();
+    expect(counts()).toEqual({ audits: before.audits + 1, events: before.events });
+    const start = Date.now();
+    await withdrawRequired();
+    const changed = { audits: before.audits + 1, events: before.events + 1 };
+    expect(counts()).toEqual(changed);
     const response = page.waitForResponse(
       (r) => new URL(r.url()).pathname === path && r.request().method() === "GET",
     );
     await read.click();
+    await expect(active).toHaveCount(0);
     const status = await response;
+    expect(Date.now() - start).toBeLessThan(60_000);
     expect(status.status()).toBe(200);
     expect(status.headers()["cache-control"]).toContain("no-store");
     const body = await status.json();
@@ -367,13 +388,34 @@ async function verifyOpsConsent(browser: Browser) {
       page.getByRole("heading", { name: "선택 · 고객 이메일 인증 · 철회" }),
     ).toBeVisible();
     await expect(page.locator("time").filter({ hasText: "KST" })).toHaveCount(4);
-    expect(counts()).toEqual({ audits: before.audits + 1, events: before.events });
+    expect(counts()).toEqual({ audits: changed.audits + 1, events: changed.events });
     await expect(page.getByText("조회 시간이 만료되었습니다. 다시 조회하세요.")).toBeVisible({
       timeout: 70_000,
     });
     await expect(required).toHaveCount(0);
-    expect(counts()).toEqual({ audits: before.audits + 1, events: before.events });
+    expect(counts()).toEqual({ audits: changed.audits + 1, events: changed.events });
+    const nextOffice = world.b.officeId;
+    expect(nextOffice).not.toBe(officeId);
+    await page.goto(`/ops/offices/${nextOffice}`);
+    await expect(read).toBeVisible();
+    await expect(page.getByText(/현재 고지 .*수탁사 목록/)).toHaveCount(0);
+    const next = page.waitForResponse(
+      (r) =>
+        new URL(r.url()).pathname === `/api/ops/offices/${nextOffice}/subprocessing-consent` &&
+        r.request().method() === "GET",
+    );
+    await read.click();
+    const second = await next;
+    expect(second.status()).toBe(200);
+    expect((await second.json()).officeId).toBe(nextOffice);
+    await expect(page.getByText(/현재 고지 .*수탁사 목록/)).toBeVisible();
+    await page.goto(`/ops/offices/${officeId}`);
+    await expect(read).toBeVisible();
+    await expect(required).toHaveCount(0);
+    await expect(page.getByText(/현재 고지 .*수탁사 목록/)).toHaveCount(0);
+    expect(counts()).toEqual({ audits: changed.audits + 1, events: changed.events });
     evidence("OPS 단건 조회 · 감사 · 철회 구분 · 만료 · 원장 유지", status.status());
+    evidence("OPS 60초 안에 철회 재조회 및 사무소 왕복", second.status());
   } finally {
     await operator.context.close();
   }
@@ -693,14 +735,18 @@ test("재위탁 동의: 대표가 문서를 보고 필수 → 선택 동의, 이
     await expect(
       requiredDialog.getByText("선택 항목은 필수 동의가 있어야 쓸 수 있으므로 함께 철회됩니다."),
     ).toBeVisible();
-    await clickAndExpect(
-      page,
-      () => requiredDialog.getByRole("button", { name: "필수 동의 철회" }).click(),
-      "POST",
-      `${OFFICE_CONSENT_PATH}/withdrawals`,
-      "재위탁 필수 철회",
-      200,
-    );
+    const withdrawRequired = () =>
+      clickAndExpect(
+        page,
+        () => requiredDialog.getByRole("button", { name: "필수 동의 철회" }).click(),
+        "POST",
+        `${OFFICE_CONSENT_PATH}/withdrawals`,
+        "재위탁 필수 철회",
+        200,
+      );
+
+    if (process.env.E2E_OPS_CONSENT === "1") await verifyOpsConsent(browser, withdrawRequired);
+    else await withdrawRequired();
     await expect(requiredDialog).toBeHidden();
     await expect(page.getByText("철회함", { exact: true })).toHaveCount(2);
     await expect(page.getByText(REQUIRED_WITHDRAWAL_NOTICE)).toBeVisible();
@@ -731,7 +777,6 @@ test("재위탁 동의: 대표가 문서를 보고 필수 → 선택 동의, 이
         .getByRole("table", { name: "동의·철회 이력" })
         .getByRole("cell", { name: "철회", exact: true }),
     ).toHaveCount(2);
-    if (process.env.E2E_OPS_CONSENT === "1") await verifyOpsConsent(browser);
   } finally {
     await owner.context.close();
   }

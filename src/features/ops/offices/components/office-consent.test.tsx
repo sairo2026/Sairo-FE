@@ -92,6 +92,114 @@ describe("사무소 재위탁 동의 조회", () => {
       expect(screen.queryByText(/미동의/)).toBeNull();
     },
   );
+  it.each(["계정", "사무소", "권한", "백그라운드"])(
+    "%s 변경 직후 늦은 조회가 새 결과를 바꾸지 않는다",
+    async (kind) => {
+      const gate = Promise.withResolvers<void>();
+      const started = Promise.withResolvers<void>();
+      const returned = Promise.withResolvers<void>();
+      let requests = 0;
+      server.use(
+        http.get(path, async ({ params }) => {
+          requests++;
+          if (requests === 1) {
+            started.resolve();
+            await gate.promise;
+            returned.resolve();
+            return HttpResponse.json(status);
+          }
+          return HttpResponse.json({
+            ...status,
+            officeId: Number(params.id),
+            currentNoticeVersion: "new",
+            required: { state: "WITHDRAWN", lastConsent, lastWithdrawal: lastConsent },
+          });
+        }),
+      );
+      const view = open();
+      check();
+      await started.promise;
+      if (kind === "백그라운드") fireEvent(window, new Event("pagehide"));
+      else
+        view.rerender(
+          <OpsSessionProvider
+            value={{
+              operatorId: kind === "계정" ? 2 : 1,
+              name: "검증",
+              roles: kind === "권한" ? ["EXEC_VIEW"] : ["SUPPORT"],
+            }}
+          >
+            <OfficeConsent officeId={kind === "사무소" ? 502 : 501} />
+          </OpsSessionProvider>,
+        );
+      try {
+        expect(screen.queryByText(/현재 고지/)).toBeNull();
+        if (kind !== "권한") {
+          check();
+          await screen.findByText(/현재 고지 new/);
+        }
+      } finally {
+        gate.resolve();
+      }
+      await act(async () => {
+        await returned.promise;
+      });
+      expect(screen.queryByText(/현재 고지 v2/)).toBeNull();
+      if (kind === "권한") expect(screen.queryByRole("button")).toBeNull();
+      else expect(screen.getByText(/서비스 운영 · 철회/)).toBeTruthy();
+    },
+  );
+  it("60초 안에 다시 조회할 때 이전 동의 내역을 즉시 지우며 오류와 철회를 구분한다", async () => {
+    let reads = 0;
+    server.use(
+      http.get(path, () => {
+        reads++;
+        if (reads === 2) return HttpResponse.json({}, { status: 503 });
+        const required =
+          reads === 1
+            ? { state: "CONSENTED", lastConsent }
+            : { state: "WITHDRAWN", lastConsent, lastWithdrawal: lastConsent };
+        return HttpResponse.json({ ...status, required });
+      }),
+    );
+    open();
+    check();
+    await screen.findByText(/서비스 운영 · 동의 완료/);
+    check();
+    expect(screen.queryByText(/서비스 운영 · 동의 완료/)).toBeNull();
+    await screen.findByText(/동의 상태를 조회하지 못했습니다/);
+    expect(screen.queryByText(/현재 고지/)).toBeNull();
+    check();
+    await screen.findByText(/서비스 운영 · 철회/);
+    expect(reads).toBe(3);
+  });
+  it("요청이 60초 걸리면 지연된 응답으로 유효 시간을 연장하지 않는다", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const gate = Promise.withResolvers<void>();
+    const started = Promise.withResolvers<void>();
+    server.use(
+      http.get(path, async () => {
+        started.resolve();
+        await gate.promise;
+        return HttpResponse.json(status);
+      }),
+    );
+    open();
+    check();
+    await started.promise;
+    try {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60001);
+      });
+      expect(screen.getByText(/조회 시간이 만료/)).toBeTruthy();
+    } finally {
+      gate.resolve();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10);
+      });
+    }
+    expect(screen.queryByText(/현재 고지/)).toBeNull();
+  });
   it("60초 후 다시 조회하기 전까지 이력을 지운다", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     server.use(http.get(path, () => HttpResponse.json(status)));

@@ -79,8 +79,11 @@ type Status = z.infer<typeof statusSchema>;
 function ConsentRead({ officeId }: { officeId: number }) {
   const [result, setResult] = useState<"idle" | "pending" | "error" | "expired" | Status>("idle");
   const active = useRef<AbortController | null>(null);
+  const expiry = useRef<number | null>(null);
   useEffect(() => {
     function hide() {
+      if (expiry.current !== null) window.clearTimeout(expiry.current);
+      expiry.current = null;
       active.current?.abort();
       active.current = null;
       setResult((current) => (current === "idle" ? "idle" : "expired"));
@@ -93,19 +96,25 @@ function ConsentRead({ officeId }: { officeId: number }) {
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pagehide", hide);
+      if (expiry.current !== null) window.clearTimeout(expiry.current);
       active.current?.abort();
     };
   }, []);
-  useEffect(() => {
-    if (typeof result === "string") return;
-    const timer = window.setTimeout(() => setResult("expired"), 60_000);
-    return () => window.clearTimeout(timer);
-  }, [result]);
 
   async function read() {
     if (active.current) return;
     const request = new AbortController();
     active.current = request;
+    // 조회 자체가 감사 대상이다. 뒤에서 자동 재조회하지 않고, 대기 시간까지 포함해 만료한다.
+    if (expiry.current !== null) window.clearTimeout(expiry.current);
+    const started = Date.now();
+    const lifetime = 60_000;
+    expiry.current = window.setTimeout(() => {
+      request.abort();
+      if (active.current === request) active.current = null;
+      expiry.current = null;
+      setResult("expired");
+    }, lifetime);
     setResult("pending");
     try {
       const data = await apiFetch(`/api/ops/offices/${officeId}/subprocessing-consent`, {
@@ -114,9 +123,17 @@ function ConsentRead({ officeId }: { officeId: number }) {
         retry: false,
         schema: statusSchema,
       });
-      if (!request.signal.aborted) setResult(data.officeId === officeId ? data : "error");
+      if (request.signal.aborted || active.current !== request) return;
+      const elapsed = Date.now() - started;
+      if (elapsed < 0 || elapsed >= lifetime) setResult("expired");
+      else if (data.officeId === officeId) setResult(data);
+      else throw new Error("조회 대상을 확인할 수 없습니다.");
     } catch {
-      if (!request.signal.aborted) setResult("error");
+      if (!request.signal.aborted && active.current === request) {
+        if (expiry.current !== null) window.clearTimeout(expiry.current);
+        expiry.current = null;
+        setResult("error");
+      }
     } finally {
       if (active.current === request) active.current = null;
     }
@@ -146,6 +163,9 @@ function ConsentRead({ officeId }: { officeId: number }) {
         ) : null}
         {typeof result !== "string" ? (
           <>
+            <p className="text-caption text-ink-2">
+              조회 시점의 기록입니다. 변경 여부는 다시 조회해 확인하세요.
+            </p>
             <p role="status" className="break-all text-body text-ink">
               현재 고지 {result.currentNoticeVersion} · 수탁사 목록{" "}
               {result.currentProviderListVersion}
