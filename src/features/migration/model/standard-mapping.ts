@@ -63,7 +63,11 @@ export function mappingWarning(data: MappingSuggestionWire, state: MappingState,
   }
   const headers = expectedHeaders(title, names);
   const other = title === "매물" ? "고객" : "매물";
-  if (expectedHeaders(other, names).every((name) => names.includes(name))) {
+  // 한 시트에 두 유형의 열을 모두 담은 파일은 사용자가 선택한 유형의 이름 열을 우선한다.
+  if (
+    !names.includes(title + "명") &&
+    expectedHeaders(other, names).every((name) => names.includes(name))
+  ) {
     return `선택한 자료는 ${other} 양식입니다. ${title} 시트와 자료 종류를 확인하세요.`;
   }
   // 표준 번호와 연락처를 메모로만 옮기면 재반입과 검색이 달라진다.

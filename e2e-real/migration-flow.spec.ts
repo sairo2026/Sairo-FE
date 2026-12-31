@@ -199,6 +199,8 @@ async function uploadToMapping(page: Page, target: Target, file: UploadFile | st
 type StoredCustomer = {
   name?: string;
   phone?: string | null;
+  secondaryPhone?: string | null;
+  isCorporation?: boolean;
   email?: string | null;
   memo?: string | null;
 };
@@ -1663,20 +1665,50 @@ test("화면에서 받은 간편 양식 한 부를 고객·매물로 따로 가�
     const file = { name: download.suggestedFilename(), mimeType: XLSX_MIME, buffer };
     for (const target of ["CUSTOMER", "PROPERTY"] as const) {
       const id = await openStandard(page, target, file, source);
-      expect(await summaryCount(page, "새로 만들 행")).toBe(1);
+      expect(await summaryCount(page, "새로 만들 행")).toBe(30);
       expect(await summaryCount(page, "오류 행")).toBe(0);
       await executeAndWait(page, id);
-      await expectCounts(page, id, { total: 1, succeeded: 1, failed: 0, skipped: 0 });
+      await expectCounts(page, id, { total: 30, succeeded: 30, failed: 0, skipped: 0 });
+      expect(DB_CONTAINER).toBe("sairo-launch-postgres");
+      expect(DB_NAME).toBe("sairo_launch_e2e");
+      if (!Number.isSafeInteger(id) || !Number.isSafeInteger(world.b.officeId))
+        throw new Error("합성 배치 확인 실패");
+      const sourceCount = sqlValue(`SELECT count(DISTINCT source_id) FROM import_record_link
+        WHERE office_id=${world.b.officeId} AND batch_id=${id} AND source_type='${target}'
+        AND source_id ~ '^[0-9]{5}$' AND source_id BETWEEN '00001' AND '00030'`);
+      expect(Number(sourceCount)).toBe(30);
       if (target === "CUSTOMER") {
-        expect(await findCustomers(page, prefix + "고객")).toHaveLength(1);
+        const name = prefix + "고객30";
+        const customers = await findCustomers(page, name);
+        expect(customers).toHaveLength(1);
+        await expectStoredCustomer(page, must(customers[0], "고객").customerId, {
+          name,
+          phone: "010-3700-0030",
+          email: "",
+          memo: "합성 메모",
+        });
+        const stored = await pageApi<StoredCustomer>(
+          page,
+          "GET",
+          `/api/customers/${must(customers[0], "고객").customerId}`,
+        );
+        expect(stored.status).toBe(200);
+        expect(stored.body).toMatchObject({
+          secondaryPhone: "010-3800-0030",
+          isCorporation: false,
+        });
       } else {
-        await checkActivation(page, id, prefix, 1);
+        await checkActivation(page, id, prefix, 30);
       }
       await openStandard(page, target, file, source);
-      expect(await summaryCount(page, "중복 제외")).toBe(1);
+      expect(await summaryCount(page, "중복 제외")).toBe(30);
       await expect(page.getByRole("button", { name: "가져오기 실행" })).toBeDisabled();
     }
-    evidence("간편 양식 내려받기와 같은 원본 재반입", { customer: 1, property: 1, duplicates: 2 });
+    evidence("간편 양식 내려받기와 같은 원본 재반입", {
+      customer: 30,
+      property: 30,
+      duplicates: 60,
+    });
   } finally {
     await context.close();
   }

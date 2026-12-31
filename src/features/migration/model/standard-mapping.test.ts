@@ -52,6 +52,15 @@ describe("표준 양식 열 연결", () => {
     state.selection.보조연락처 = "customerSecondaryPhone";
     expect(mappingWarning(data, state, "CUSTOMER")).toBeNull();
   });
+  it("매물명과 주소가 있는 혼합 양식을 고객 시트로 단정하지 않는다", () => {
+    for (const customer of [workbook.고객, workbook.고객.filter((name) => name !== "법인여부")]) {
+      const data = suggestion(
+        ["매물명", "매물번호", "기본주소", ...customer],
+        ["propertyName", "propertySourceId", "propertyAddress"],
+      );
+      expect(mappingWarning(data, initialState(data), "PROPERTY")).toBeNull();
+    }
+  });
   it("임의 양식은 이름만 있어도 연결할 수 있다", () => {
     const data = suggestion(["매물명"], ["propertyName"]);
     expect(mappingWarning(data, initialState(data), "PROPERTY")).toBeNull();
