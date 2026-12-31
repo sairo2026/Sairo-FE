@@ -555,7 +555,8 @@ SQL
 fi
 echo 'Disposable DB has Flyway V53 and the synthetic launch catalog.'
 
-setsid npm run start -- --hostname 127.0.0.1 --port "$E2E_PORT" >"$private_dir/frontend.log" 2>&1 &
+# Playwright holds a local connection across operator pauses. Do not replay a write on reset.
+setsid npm run start -- --hostname 127.0.0.1 --port "$E2E_PORT" --keepAliveTimeout 65000 >"$private_dir/frontend.log" 2>&1 &
 frontend_pid=$!
 if ! wait_for_http "http://127.0.0.1:$E2E_PORT/coming-soon" "$frontend_pid" 30; then
   echo 'The production FE build did not start on loopback.' >&2
@@ -564,6 +565,26 @@ fi
 curl --fail --silent --show-error --max-time 5 "http://127.0.0.1:$E2E_PORT/api/public/launch-offer" \
   | jq -e '.published == true and .purchaseEnabled == false and (.plans | length == 3)' >/dev/null
 echo 'FE proxy serves the pinned BE launch offer. Live purchase is disabled.'
+# Exercise reuse across the former idle boundary on a public, read-only loopback page.
+python3 - "$E2E_PORT" <<'PYIDLE'
+import http.client, sys, time
+conn = http.client.HTTPConnection("127.0.0.1", int(sys.argv[1]), timeout=10)
+try:
+    for index in range(2):
+        conn.request("GET", "/coming-soon")
+        response = conn.getresponse()
+        response.read()
+        if not 200 <= response.status < 400 or conn.sock is None:
+            sys.exit("Loopback page failed or closed its connection.")
+        if index == 0:
+            first = conn.sock
+            time.sleep(7)
+        elif conn.sock is not first:
+            sys.exit("Loopback socket unexpectedly replaced.")
+finally:
+    conn.close()
+print("Loopback HTTP connection reused after idle.")
+PYIDLE
 
 run_browser_specs() {
   local status=0

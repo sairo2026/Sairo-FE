@@ -317,12 +317,12 @@ async function verifyOpsConsent(browser: Browser, withdrawRequired: () => Promis
   expect(DB_NAME).toBe("sairo_launch_e2e");
   const officeId = world.a.officeId;
   const path = `/api/ops/offices/${officeId}/subprocessing-consent`;
-  const counts = () =>
+  const counts = (target = officeId) =>
     sqlRows<{ audits: number; events: number }>(`
     SELECT
       (SELECT count(*) FROM ops_audit_log WHERE action_type='SUBPROCESSING_STATUS_VIEWED'
-        AND target_type='OFFICE' AND target_id=${officeId}) AS audits,
-      (SELECT count(*) FROM office_subprocessing_consent_event WHERE office_id=${officeId}) AS events
+        AND target_type='OFFICE' AND target_id=${target}) AS audits,
+      (SELECT count(*) FROM office_subprocessing_consent_event WHERE office_id=${target}) AS events
   `)[0];
   const operator = await adminSession(browser);
   try {
@@ -338,6 +338,7 @@ async function verifyOpsConsent(browser: Browser, withdrawRequired: () => Promis
     const observed = page.waitForResponse(
       (r) => new URL(r.url()).pathname === path && r.request().method() === "GET",
     );
+    const start = Date.now();
     await read.click();
     const first = await observed;
     expect(first.status()).toBe(200);
@@ -349,10 +350,10 @@ async function verifyOpsConsent(browser: Browser, withdrawRequired: () => Promis
     });
     await expect(active).toBeVisible();
     expect(counts()).toEqual({ audits: before.audits + 1, events: before.events });
-    const start = Date.now();
     await withdrawRequired();
     const changed = { audits: before.audits + 1, events: before.events + 1 };
     expect(counts()).toEqual(changed);
+    await expect(active).toBeVisible();
     const response = page.waitForResponse(
       (r) => new URL(r.url()).pathname === path && r.request().method() === "GET",
     );
@@ -396,9 +397,13 @@ async function verifyOpsConsent(browser: Browser, withdrawRequired: () => Promis
     expect(counts()).toEqual({ audits: changed.audits + 1, events: changed.events });
     const nextOffice = world.b.officeId;
     expect(nextOffice).not.toBe(officeId);
+    const other = counts(nextOffice);
+    if (!other)
+      throw new Error("두 번째 사무소 감사와 동의 원장의 최초 건수를 확인하지 못했습니다.");
     await page.goto(`/ops/offices/${nextOffice}`);
     await expect(read).toBeVisible();
     await expect(page.getByText(/현재 고지 .*수탁사 목록/)).toHaveCount(0);
+    expect(counts(nextOffice)).toEqual(other);
     const next = page.waitForResponse(
       (r) =>
         new URL(r.url()).pathname === `/api/ops/offices/${nextOffice}/subprocessing-consent` &&
@@ -408,12 +413,16 @@ async function verifyOpsConsent(browser: Browser, withdrawRequired: () => Promis
     const second = await next;
     expect(second.status()).toBe(200);
     expect((await second.json()).officeId).toBe(nextOffice);
+    expect(second.headers()["cache-control"]).toContain("no-store");
+    const afterOther = { audits: other.audits + 1, events: other.events };
+    expect(counts(nextOffice)).toEqual(afterOther);
     await expect(page.getByText(/현재 고지 .*수탁사 목록/)).toBeVisible();
     await page.goto(`/ops/offices/${officeId}`);
     await expect(read).toBeVisible();
     await expect(required).toHaveCount(0);
     await expect(page.getByText(/현재 고지 .*수탁사 목록/)).toHaveCount(0);
     expect(counts()).toEqual({ audits: changed.audits + 1, events: changed.events });
+    expect(counts(nextOffice)).toEqual(afterOther);
     evidence("OPS 단건 조회 · 감사 · 철회 구분 · 만료 · 원장 유지", status.status());
     evidence("OPS 60초 안에 철회 재조회 및 사무소 왕복", second.status());
   } finally {

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -34,7 +35,17 @@ function check() {
   fireEvent.click(screen.getByRole("button", { name: "재위탁 동의 상태 조회" }));
 }
 function open() {
-  return renderOpsScreen(<OfficeConsent officeId={501} />, ["SUPPORT"]);
+  const view = renderOpsScreen(<OfficeConsent officeId={501} />, ["SUPPORT"]);
+  return (officeId: number, operatorId = 1, revoked = false) =>
+    view.rerender(
+      <QueryClientProvider client={view.queryClient}>
+        <OpsSessionProvider
+          value={{ operatorId, name: "검증", roles: revoked ? ["EXEC_VIEW"] : ["SUPPORT"] }}
+        >
+          <OfficeConsent officeId={officeId} />
+        </OpsSessionProvider>
+      </QueryClientProvider>,
+    );
 }
 describe("사무소 재위탁 동의 조회", () => {
   it("경영조회는 요청할 수 없다", () => {
@@ -69,15 +80,13 @@ describe("사무소 재위탁 동의 조회", () => {
         }),
       ),
     );
-    const view = open();
+    const switchSession = open();
     check();
     await screen.findByText(/서비스 운영 · 동의 완료/);
     expect(screen.getByText(/이메일 인증 · 철회/)).toBeTruthy();
-    view.rerender(
-      <OpsSessionProvider value={{ operatorId: 1, name: "담당", roles: ["SUPPORT"] }}>
-        <OfficeConsent officeId={502} />
-      </OpsSessionProvider>,
-    );
+    switchSession(502);
+    expect(screen.queryByText(/현재 고지/)).toBeNull();
+    switchSession(501);
     expect(screen.queryByText(/현재 고지/)).toBeNull();
   });
   it.each([403, 503, 200])(
@@ -116,22 +125,11 @@ describe("사무소 재위탁 동의 조회", () => {
           });
         }),
       );
-      const view = open();
+      const switchSession = open();
       check();
       await started.promise;
       if (kind === "백그라운드") fireEvent(window, new Event("pagehide"));
-      else
-        view.rerender(
-          <OpsSessionProvider
-            value={{
-              operatorId: kind === "계정" ? 2 : 1,
-              name: "검증",
-              roles: kind === "권한" ? ["EXEC_VIEW"] : ["SUPPORT"],
-            }}
-          >
-            <OfficeConsent officeId={kind === "사무소" ? 502 : 501} />
-          </OpsSessionProvider>,
-        );
+      else switchSession(kind === "사무소" ? 502 : 501, kind === "계정" ? 2 : 1, kind === "권한");
       try {
         expect(screen.queryByText(/현재 고지/)).toBeNull();
         if (kind !== "권한") {
