@@ -59,8 +59,8 @@ function open() {
     role: "OWNER",
   });
 }
-function Options({ retry = false }: { retry?: boolean }) {
-  const state = useImportExecutionOptions(302, true, retry, true);
+function Options({ retry = false, recovery = false }: { retry?: boolean; recovery?: boolean }) {
+  const state = useImportExecutionOptions(302, true, retry, true, false, recovery);
   return (
     <>
       {state.options}
@@ -284,4 +284,26 @@ it("미리보기를 다시 요청해 실패하면 이전 결과로 확정할 수
   await user.click(screen.getByRole("button", { name: "선택한 매물 미리보기" }));
   await screen.findByText(/미리보기를 확인하지 못했습니다/);
   expect(screen.queryByRole("button", { name: "확인한 1건 활성 등록" })).toBeNull();
+});
+
+it("회수본의 담당자는 기본 대표로 미리 고르지 않고 대표가 직접 선택해야 한다", async () => {
+  server.use(http.get(path, () => HttpResponse.json(data)));
+  const user = userEvent.setup();
+  renderOffice(<Options recovery />, { role: "OWNER" });
+  const picker = await screen.findByLabelText("가져올 매물의 기본 담당자");
+  await waitFor(() => expect(picker).toHaveProperty("disabled", false));
+  expect(picker).toHaveProperty("value", "");
+  expect(screen.getByText("실행 대상 미지정")).toHaveProperty("disabled", true);
+  await user.selectOptions(picker, "2");
+  expect(screen.getByText("실행 대상 2")).toHaveProperty("disabled", false);
+  await user.selectOptions(picker, "");
+  expect(screen.getByText("실행 대상 미지정")).toHaveProperty("disabled", true);
+  await user.selectOptions(picker, "1");
+  expect(screen.getByText("실행 대상 1")).toHaveProperty("disabled", false);
+});
+it("회수본 담당자 확인이 필요하면 직원에게 기본 담당 실행을 허용하지 않는다", async () => {
+  renderOffice(<Options recovery />, { role: "AGENT", canImport: true });
+  expect(await screen.findByText(/대표가 담당자를 직접 선택/)).not.toBeNull();
+  expect(screen.getByText("실행 대상 미지정")).toHaveProperty("disabled", true);
+  expect(screen.queryByLabelText("가져올 매물의 기본 담당자")).toBeNull();
 });

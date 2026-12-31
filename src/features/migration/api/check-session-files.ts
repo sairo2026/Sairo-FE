@@ -3,6 +3,7 @@ import {
   readTabPrincipalEpoch,
 } from "@/shared/session/session-principal";
 import { initialState, validateMapping, EXCLUDE } from "../model/mapping-model";
+import { needsRecoveryManager } from "../model/recovery-manager";
 import { IMPORT_COPY } from "../model/messages";
 import { previewNewCount } from "../model/preview-counts";
 import { selectedSheetWarning } from "../model/sheet-warning";
@@ -29,6 +30,7 @@ export async function checkSessionFiles(
 ) {
   const epoch = readTabPrincipalEpoch("member");
   const reports: Record<number, string> = {};
+  let recovery = false;
   const check = () => {
     if (
       !current() ||
@@ -93,7 +95,15 @@ export async function checkSessionFiles(
       if (!preview.rows.length || newRows <= 0 || newRows > summary.rowCount)
         throw fail("가져올 행을 확인하지 못했습니다. 파일별 미리보기를 확인하세요.");
       const excluded = Object.values(state.selection).filter((value) => value === EXCLUDE).length;
+      const needsChoice =
+        targetType === "PROPERTY" &&
+        needsRecoveryManager(
+          preview,
+          suggestion.sourceColumns.map((c) => c.name),
+        );
+      recovery ||= needsChoice;
       reports[batchId] =
+        (needsChoice ? "담당자 직접 선택 필요 · " : "") +
         "신규 " +
         newRows +
         "행 · 오류 " +
@@ -110,5 +120,5 @@ export async function checkSessionFiles(
       );
     }
   }
-  return { reports, epoch };
+  return { reports, epoch, recovery };
 }

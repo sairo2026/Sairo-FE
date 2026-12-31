@@ -191,6 +191,7 @@ const PreviewRowSchema = z.object({
 });
 
 const PreviewSummaryWireSchema = ImportPreviewResponseSchema.shape.summary.extend({
+  recoveryManagerRequired: z.boolean().nullish(),
   newCount: z.number().optional(),
   alreadyImportedCount: z.number().optional(),
   duplicateInFileCount: z.number().optional(),

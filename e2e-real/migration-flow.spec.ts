@@ -1777,6 +1777,7 @@ if (process.env.E2E_EXTENDED_RETURN === "1" && process.env.E2E_RETURN_ROUNDTRIP 
     const parts = JSON.parse(readFileSync(join(directory, "parts.json"), "utf8")) as {
       target: Target;
       ids: string[];
+      versioned: boolean;
     }[];
     expect(parts.some((p) => p.target === "CUSTOMER")).toBe(true);
     expect(parts.some((p) => p.target === "PROPERTY")).toBe(true);
@@ -1804,7 +1805,8 @@ if (process.env.E2E_EXTENDED_RETURN === "1" && process.env.E2E_RETURN_ROUNDTRIP 
             PROPERTY: ["매물번호", "propertySourceId"],
             CONTRACT: ["계약번호", "contractSourceId"],
           } as const;
-          const [header, field] = idColumn[part.target];
+          const [idHeader, field] = idColumn[part.target];
+          const header = part.versioned ? "회수V2" + idHeader : idHeader;
           await expect(mappingSelect(page, header)).toHaveValue(field);
           if (part.target === "PROPERTY") {
             await expect(
@@ -1837,6 +1839,16 @@ if (process.env.E2E_EXTENDED_RETURN === "1" && process.env.E2E_RETURN_ROUNDTRIP 
         expect(total).toBeGreaterThan(0);
         expect(await summaryCount(page, "오류 행")).toBe(0);
         expect(await summaryCount(page, "새로 만들 행")).toBe(total);
+        if (part.target === "PROPERTY" && part.versioned) {
+          const manager = page.getByLabel("가져올 매물의 기본 담당자", { exact: true });
+          await expect(manager).toBeEnabled();
+          await expect(manager).toHaveValue("");
+          await expect(page.getByRole("button", { name: "가져오기 실행" })).toBeDisabled();
+          await manager.selectOption({ label: "회수 시험 담당" });
+          console.log(
+            "SAIRO-EVIDENCE ROUNDTRIP marked V2 required explicit assignment before execution",
+          );
+        }
         await executeAndWait(page, batch);
         await expectCounts(page, batch, { total, succeeded: total, failed: 0, skipped: 0 });
         expect(Number.isSafeInteger(batch)).toBe(true);

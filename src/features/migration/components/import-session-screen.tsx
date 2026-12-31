@@ -328,6 +328,7 @@ function SessionBody({
   const [confirming, setConfirming] = useState<{
     ready: ImportSessionFile[];
     reports: Record<number, string>;
+    recovery: boolean;
     epoch: number;
     /** 열 연결이 남은 파일 수와, 그중 계약보다 먼저 가져와야 할 고객·매물 파일 수. */
     waiting: number;
@@ -571,14 +572,16 @@ function SessionBody({
     mutationFn: (targets: ImportSessionFile[]) =>
       checkSessionFiles(targets, context.officeId, session.sessionId, () => active.current),
     onMutate: () => setFeedback(undefined),
-    onSuccess: ({ reports, epoch }, targets) => {
+    onSuccess: ({ reports, epoch, recovery }, targets) => {
       if (
         !active.current ||
         isSessionPrincipalPending("member") ||
         epoch !== readTabPrincipalEpoch("member")
       )
         return;
+      setManagerId(undefined);
       setConfirming({
+        recovery,
         ready: targets,
         reports,
         epoch,
@@ -623,6 +626,7 @@ function SessionBody({
   const hasContract = confirmingType("CONTRACT");
   const hasProperty = confirmingType("PROPERTY");
   const needsManager = role === "OWNER" && (hasProperty || hasContract);
+  const missingChoice = Boolean(confirming?.recovery && (!needsManager || managerId === undefined));
   const stoppedFile = files.find(({ batch }) => batch.batchId === session.stoppedBatchId)?.batch;
   const mappingTargets = (file: ImportSessionFile) =>
     files.filter(
@@ -950,8 +954,15 @@ function SessionBody({
               <p>{CONTRACT_IMPORT_COPY.sessionMissingBefore(confirming.waitingBeforeContract)}</p>
             ) : null}
             {typeof remaining === "number" ? <p>{IMPORT_COPY.quota(remaining)}</p> : null}
+            {confirming?.recovery && !needsManager ? (
+              <FormNotice>
+                이 묶음은 대표가 담당자를 직접 선택해야 합니다. 파일별 미리보기에서 대상을
+                확인하세요.
+              </FormNotice>
+            ) : null}
             {needsManager ? (
               <ManagerPicker
+                explicit={confirming?.recovery}
                 serverDefault
                 contract={hasContract}
                 property={hasProperty}
@@ -963,10 +974,11 @@ function SessionBody({
           </div>
         }
         confirmLabel="실행"
+        confirmDisabled={missingChoice || blocked || busy}
         isPending={actionMutation.isPending}
         guardConfirm
         onConfirm={() => {
-          if (!confirming || blocked || busy) return;
+          if (!confirming || blocked || busy || missingChoice) return;
           actionMutation.mutate({
             action: "execute",
             targets: confirming.ready,

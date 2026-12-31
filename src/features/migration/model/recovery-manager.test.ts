@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+import type { ImportPreview } from "../api/wire";
+import { needsRecoveryManager } from "./recovery-manager";
+import workbook from "./workbook.json";
+
+const old = [
+  ...workbook.매물,
+  "매물건물명",
+  "거래유형",
+  "매매가(원)",
+  "보증금(원)",
+  "월세(원)",
+  "담당자",
+];
+function preview(flag?: boolean, code?: string): ImportPreview {
+  return {
+    rows: [
+      {
+        sourceRowNumber: 2,
+        sourceValues: {},
+        normalizedValues: {},
+        duplicateJudgement: "NEW",
+        warnings: code
+          ? [{ severity: "WARN", field: "propertyManagerName", code, message: "확인" }]
+          : [],
+      },
+    ],
+    page: 0,
+    size: 1,
+    totalElements: 2,
+    summary: {
+      rowCount: 2,
+      duplicateCount: 0,
+      newCount: 2,
+      warningCount: 1,
+      errorRowCount: 0,
+      relationMatchCount: 0,
+      recoveryManagerRequired: flag,
+    },
+  };
+}
+describe("회수본 담당자 확인", () => {
+  it("개별 경고는 다른 집계와 모순돼도 대표 확인을 우선한다", () => {
+    expect(needsRecoveryManager(preview(false, "RECOVERY_MANAGER_REQUIRED"), [])).toBe(true);
+  });
+  it("다른 페이지의 경고도 집계로 확인한다", () => {
+    expect(needsRecoveryManager(preview(true), [])).toBe(true);
+    expect(needsRecoveryManager(preview(false), old)).toBe(false);
+  });
+  it("전체 표시가 없는 서버는 화면 밖 경고와 회수본 열 구성을 함께 확인한다", () => {
+    expect(needsRecoveryManager(preview(), old)).toBe(true);
+    expect(needsRecoveryManager(preview(), ["회수V2매물번호"])).toBe(true);
+    expect(needsRecoveryManager(preview(), workbook.매물)).toBe(false);
+    const clean = preview();
+    clean.summary.warningCount = 0;
+    expect(needsRecoveryManager(clean, old)).toBe(false);
+  });
+});

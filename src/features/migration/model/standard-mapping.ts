@@ -43,6 +43,20 @@ function targetFor(title: "고객" | "매물", header: string) {
 }
 
 export function mappingWarning(data: MappingSuggestionWire, state: MappingState, type: string) {
+  for (const [name, target, field] of [
+    ["회수V2매물번호", "PROPERTY", "propertySourceId"],
+    ["회수V2계약번호", "CONTRACT", "contractSourceId"],
+  ] as const) {
+    if (
+      data.sourceColumns.some((column) => column.name === name) &&
+      (type !== target || state.selection[name] !== field)
+    ) {
+      return (
+        name +
+        " 열은 해당 자료의 원본 번호에 연결하세요. 회수본의 원본 번호를 제외하거나 다른 항목에 연결할 수 없습니다."
+      );
+    }
+  }
   const title = type === "CUSTOMER" ? "고객" : type === "PROPERTY" ? "매물" : null;
   if (!title) return null;
   const source = data.sourceColumns;

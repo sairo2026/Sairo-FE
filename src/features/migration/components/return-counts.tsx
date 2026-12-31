@@ -134,8 +134,10 @@ export function ReturnCounts({ exportId }: { exportId: number }) {
                     </FormAlert>
                     <p>
                       미리보기 전에 열 연결 화면에서 거래유형·금액과 담당자를 확인하고 고른 항목을
-                      연결하세요. 제안이 없으면 직접 연결하세요. 금액은 원 단위입니다.
-                      reference-v2는 대조용이므로 가져오지 마세요.
+                      연결하세요. 제안이 없으면 직접 연결하세요. 금액은 원 단위입니다. 다른
+                      사무소에서 회수한 매물은 이름이 같아도 담당자가 다를 수 있습니다. 직접 선택
+                      안내가 나오면 대표가 배정 범위를 확인한 뒤 담당자를 고르세요. reference-v2는
+                      대조용이므로 가져오지 마세요.
                     </p>
                     {report.extended.map((item) => (
                       <p key={item.label}>

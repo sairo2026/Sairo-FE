@@ -16,7 +16,7 @@ def check(ok):
 def strings(node):
     return "".join(part.text or "" for part in node.iterfind(".//{*}t"))
 
-def read_volume(raw, headers):
+def read_volume(raw, headers, recovery=None):
     with ZipFile(io.BytesIO(raw)) as book:
         sheets = ET.fromstring(book.read("xl/workbook.xml")).findall(".//{*}sheet")
         check([sheet.get("name") for sheet in sheets] == list(headers))
@@ -34,7 +34,15 @@ def read_volume(raw, headers):
             root = ET.fromstring(book.read(f"xl/worksheets/sheet{n}.xml"))
             check(root.find(".//{*}f") is None)
             rows = root.findall(".//{*}row")
-            check([value(c) for c in rows[0].findall("{*}c")] == headers[title])
+            actual=[value(c) for c in rows[0].findall("{*}c")]
+            required=headers[title]
+            if recovery is not None:
+                marked=["회수V2"+required[0], *required[1:]]
+                check(actual==marked or actual==required)
+                recovery.add(actual==marked)
+                check(len(recovery)==1)
+            else:
+                check(actual==required)
             records = []
             for row in rows[1:]:
                 cells = row.findall("{*}c")
@@ -57,13 +65,14 @@ def extended_return(archive, report, names, counts, base, headers, expected):
     pending={name for name in names if name.startswith(("reference-v2/","reimport-v2/"))}
     check(pending == {key for key in counts if key.startswith(("reference-v2/","reimport-v2/"))})
     plan=[]
+    recovery=set()
     def stage(kind, raw, records):
         if not records:
             return
         ids=[row["A"] for row in records]
         check(len(set(ids))==len(ids) and all(x.isdecimal() for x in ids))
         (base / f"part-{len(plan)}.xlsx").write_bytes(raw)
-        plan.append(dict(target=kind,ids=ids))
+        plan.append(dict(target=kind,ids=ids,versioned=(recovery=={True})))
     for n in range(1,len([k for k in names if k.startswith("reimport/") and k.endswith(".xlsx")])+1):
         raw=archive.read(f"reimport/SAIRO-{n}.xlsx")
         stage("CUSTOMER",raw,read_volume(raw, headers)[0])
@@ -77,7 +86,7 @@ def extended_return(archive, report, names, counts, base, headers, expected):
             path=f"{prefix}-{n}.xlsx"
             pending.remove(path)
             raw=archive.read(path)
-            rows,=read_volume(raw,{title:columns})
+            rows,=read_volume(raw,{title:columns},recovery if kind in ("PROPERTY","CONTRACT") else None)
             check(0<len(rows)==counts[path]<=5000)
             found.extend(rows)
             if kind in ("PROPERTY","CONTRACT"):

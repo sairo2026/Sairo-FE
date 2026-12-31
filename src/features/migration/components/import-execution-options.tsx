@@ -38,6 +38,7 @@ export function useImportExecutionOptions(
   enabled: boolean,
   /** 계약은 서버의 매물 활성 등록 설정과 상관없이 고른 담당자를, 고르지 않으면 실행한 사람을 담당자로 저장한다. */
   contract = false,
+  recovery = false,
 ) {
   const batches = useImportBatches();
   const { role, canImport } = useOfficeAccess();
@@ -55,14 +56,14 @@ export function useImportExecutionOptions(
   // 묶음을 받는 서버는 담당자를 보내지 않은 다시 처리에서 처음 실행의 담당자를 그대로 쓴다.
   const keepsManager = retry && batches.data?.sessions === true;
   const pickedId = picked?.batchId === batchId ? picked.id : undefined;
-  const selected = pickedId ?? (keepsManager ? undefined : owner);
+  const selected = pickedId ?? (keepsManager || recovery ? undefined : owner);
   const pick = (id: number | undefined) =>
     setPicked(id === undefined ? undefined : { batchId, id });
   const historyOk = batches.isSuccess && !batches.isFetching;
   const executing = batches.data?.items.some((item) => item.status === "EXECUTING");
   const remaining = remainingRuns(batches);
   const quotaOut = !retry && typeof remaining === "number" && remaining <= 0;
-  const canRun =
+  const ready =
     enabled &&
     canUseImport(role, canImport) &&
     historyOk &&
@@ -72,6 +73,8 @@ export function useImportExecutionOptions(
       (!query.isFetching &&
         (finishedOnly ||
           (query.isSuccess && (query.data !== null || picked?.batchId !== batchId)))));
+  const canRun =
+    ready && (!recovery || (canAssign && pickedId !== undefined && (finishedOnly || !!query.data)));
   const managingMembershipId = canPickContractManager
     ? pickedId
     : canAssign && (finishedOnly || (query.isSuccess && query.data)) && selected
@@ -122,9 +125,10 @@ export function useImportExecutionOptions(
           <ManagerPicker
             owner={owner}
             serverDefault={finishedOnly}
+            explicit={recovery}
             keepsManager={keepsManager}
             value={selected}
-            disabled={!canRun}
+            disabled={!ready}
             onChange={pick}
           />
         ) : (
@@ -133,6 +137,11 @@ export function useImportExecutionOptions(
             주세요.
           </FormNotice>
         )
+      ) : recovery ? (
+        <FormAlert>
+          이 회수본은 대표가 담당자를 직접 선택해야 합니다. 대표에게 파일과 대상 범위를 확인해
+          달라고 요청하세요.
+        </FormAlert>
       ) : property && role === "AGENT" ? (
         // 직원이 실행한 매물의 기본 담당자는 서버 버전에 따라 대표이거나 실행한 직원이고, 응답으로는 구분할 수 없다.
         <p className="text-caption text-ink-2">
@@ -155,8 +164,10 @@ export function ManagerPicker({
   onChange,
   contract = false,
   property = !contract,
+  explicit = false,
   keepsManager = false,
 }: {
+  explicit?: boolean;
   contract?: boolean;
   /** 여러 파일 묶음에서는 매물과 계약의 담당자를 한 번에 고를 수 있다. */
   property?: boolean;
@@ -172,14 +183,22 @@ export function ManagerPicker({
   const choices = (members.data?.items ?? []).filter(
     (item) => item.role === "OWNER" || item.role === "AGENT",
   );
-  const defaultId = keepsManager
-    ? undefined
-    : serverDefault
-      ? choices.find((item) => item.role === "OWNER")?.membershipId
-      : owner;
+  const defaultId =
+    keepsManager || explicit
+      ? undefined
+      : serverDefault
+        ? choices.find((item) => item.role === "OWNER")?.membershipId
+        : owner;
   const displayValue = value ?? defaultId;
   return (
     <div className="grid gap-2">
+      {explicit ? (
+        <FormNotice>
+          회수본에서 담당자를 확인하지 못한 매물이 있습니다. 이름만으로 연결하지 않습니다. 이번
+          실행에서 배정할 담당자를 직접 선택하세요. 매물별로 다르게 배정해야 하면 실행 전에 파일과
+          범위를 확인하세요.
+        </FormNotice>
+      ) : null}
       <MemberSelectField
         label={
           contract
@@ -192,8 +211,9 @@ export function ManagerPicker({
         disabled={disabled || !members.isSuccess}
         options={[
           ...(keepsManager ? [{ value: "", label: "처음 실행할 때의 담당자" }] : []),
+          ...(explicit ? [{ value: "", label: "담당자 직접 선택" }] : []),
           ...(displayValue === null || displayValue === undefined
-            ? keepsManager
+            ? keepsManager || explicit
               ? []
               : [{ value: "", label: serverDefault ? "대표 (서버 기본)" : "담당자 선택" }]
             : !choices.some((m) => m.membershipId === displayValue)
@@ -211,7 +231,7 @@ export function ManagerPicker({
         ]}
         onValueChange={(id) => {
           if (id) onChange(Number(id));
-          else if (keepsManager) onChange(undefined);
+          else if (keepsManager || explicit) onChange(undefined);
         }}
       />
       {members.isError ? (

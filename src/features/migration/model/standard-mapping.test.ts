@@ -174,3 +174,15 @@ it("표준 고객 양식에 다른 열을 더해도 연결이 빠진 번호와 �
   expect(warning).toContain("보조연락처");
   expect(completeStandardMapping(data, state, "CUSTOMER")).toBeNull();
 });
+
+it.each([
+  ["회수V2매물번호", "PROPERTY", "propertySourceId"],
+  ["회수V2계약번호", "CONTRACT", "contractSourceId"],
+])("회수본의 %s를 다른 종류나 보존 항목으로 돌리지 않는다", (name, target, field) => {
+  const data = suggestion([name, "제목"]);
+  const state = initialState(data, true);
+  expect(mappingWarning(data, state, target)).toContain("원본 번호");
+  state.selection[name] = field;
+  expect(mappingWarning(data, state, "CUSTOMER")).toContain("원본 번호");
+  expect(mappingWarning(data, state, target)).toBeNull();
+});

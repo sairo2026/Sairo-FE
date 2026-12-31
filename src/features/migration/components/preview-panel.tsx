@@ -19,7 +19,9 @@ import {
   useExcludedColumns,
   useImportBatches,
   useImportPreview,
+  useMappingSuggestion,
 } from "../hooks/migration-queries";
+import { needsRecoveryManager } from "../model/recovery-manager";
 import { useImportExecutionOptions } from "./import-execution-options";
 import { previewValue, rowCodeGuide } from "../model/contract-import";
 import { DUPLICATE_JUDGEMENT, ENTITY_TYPE_LABEL, targetFieldLabel } from "../model/labels";
@@ -151,12 +153,22 @@ function PreviewBody({
 }) {
   const queryClient = useQueryClient();
   const isContract = targetType === "CONTRACT";
+  // 열 연결 패널의 기존 자료만 구독한다. 원본 파일을 다시 요청하지 않는다.
+  const mapping = useMappingSuggestion(batchId, false).data;
+  const requiresManager =
+    targetType === "PROPERTY" &&
+    needsRecoveryManager(
+      data,
+      mapping?.suggestion.sourceColumns.map((c) => c.name) ??
+        Object.keys(data.rows[0]?.sourceValues ?? {}),
+    );
   const execution = useImportExecutionOptions(
     batchId,
     targetType === "PROPERTY",
     false,
     !isLocked,
     isContract,
+    requiresManager,
   );
   const tellsExcluded = useImportBatches().data?.sessions === true;
   const excluded = useExcludedColumns(batchId, version, tellsExcluded);
@@ -467,6 +479,7 @@ export function PreviewPanel({ batchId, version, isLocked, targetType }: Props) 
         {(snapshot) =>
           snapshot ? (
             <PreviewBody
+              key={`${batchId}-${snapshot.version}`}
               batchId={batchId}
               targetType={targetType}
               version={snapshot.version}
