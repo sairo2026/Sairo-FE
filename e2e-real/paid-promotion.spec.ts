@@ -1,3 +1,5 @@
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { API_ORIGIN, FRONT_ORIGIN } from "./support/env";
 import { loginViaUi, openPublicPage, pageApi } from "./support/flows";
@@ -226,6 +228,122 @@ async function checkRegularPurchase(browser: Browser, page: Page) {
   console.log("SAIRO-EVIDENCE regular subscription active after stub approval");
 }
 
+async function verifyRenewal(browser: Browser, email: string) {
+  const dir = process.env.E2E_CYCLE_DIR;
+  if (
+    !dir ||
+    !process.env.RUNNER_TEMP ||
+    !dir.startsWith(process.env.RUNNER_TEMP + "/sairo-launch.") ||
+    testPlan().code !== "PERSONAL"
+  )
+    throw new Error("격리 갱신 전용 설정 누락");
+  const advance = async (command: "before" | "renew", phase: "window" | "declined") => {
+    writeFileSync(join(dir, command), "", { flag: "wx" });
+    await expect
+      .poll(
+        () =>
+          existsSync(join(dir, "failed"))
+            ? "failed"
+            : existsSync(join(dir, phase))
+              ? "ready"
+              : "pending",
+        { timeout: 25000 },
+      )
+      .toBe("ready");
+    const offset = Number(readFileSync(join(dir, phase), "utf8"));
+    if (!Number.isSafeInteger(offset) || offset <= 0) throw new Error("격리 시각 누락");
+    const { page, context } = await openPublicPage(browser);
+    await context.clock.install({ time: Date.now() + offset });
+    try {
+      await loginViaUi(page, email, /\/(home|billing|access)$/);
+      await page.goto("/billing");
+      return { page, context };
+    } catch (error) {
+      await context.close();
+      throw error;
+    }
+  };
+  const counts = () => [
+    sqlValue("SELECT count(*) FROM billing_invoice"),
+    sqlValue("SELECT count(*) FROM billing_charge_attempt"),
+  ];
+  expect(counts()).toEqual(["1", "1"]);
+  const early = await advance("before", "window");
+  try {
+    const card = early.page
+      .getByRole("heading", { name: "출시 프로모션", exact: true })
+      .locator("xpath=ancestor::section[1]");
+    await expect(card.getByLabel("동의할 문구", { exact: true })).toBeVisible();
+    await expect(card).toContainText(testPlan().regularText);
+    await confirmV2(card, "정상 요금 전환 동의 기록");
+    await expect
+      .poll(async () => (await pageApi(early.page, "GET", promotion)).body)
+      .toMatchObject({
+        state: "FREE_PERIOD",
+        schedule: { confirmed: true, renewalConsentRecorded: true },
+      });
+    expect(counts()).toEqual(["1", "1"]);
+    console.log("SAIRO-EVIDENCE synthetic renewal consent at D-7 without charge");
+  } finally {
+    await early.context.close();
+  }
+  const late = await advance("renew", "declined");
+  try {
+    const { page } = late;
+    const amount = testPlan().monthly;
+    const current = async () =>
+      await pageApi<{ latestInvoice: { invoiceId: number } }>(
+        page,
+        "GET",
+        "/api/subscriptions/current",
+      );
+    expect(counts()).toEqual(["2", "2"]);
+    const before = await current();
+    expect(before.status).toBe(200);
+    expect(before.body).toMatchObject({
+      status: "PAST_DUE_GRACE",
+      outstandingAmount: amount,
+      canRetryPayment: true,
+      latestInvoice: { status: "FAILED" },
+    });
+    const invoiceId = before.body.latestInvoice.invoiceId;
+    expect(Number.isSafeInteger(invoiceId) && invoiceId > 0).toBe(true);
+    const endpoint = "/api/subscriptions/retry-payment/confirmed";
+    const wrong = await pageApi(page, "POST", endpoint, { invoiceId, amount: amount + 1 });
+    expect(wrong.status).toBe(409);
+    expect(counts()).toEqual(["2", "2"]);
+    console.log("SAIRO-EVIDENCE synthetic decline, mismatched amount rejected without attempt");
+    const button = page.getByRole("button", { name: "지금 재결제", exact: true });
+    await expect(button).toBeEnabled();
+    await expect(page.getByText(testPlan().regularText, { exact: false }).first()).toBeVisible();
+    const sent = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === endpoint && r.request().method() === "POST",
+    );
+    await button.click();
+    const response = await sent;
+    expect(response.request().postDataJSON()).toEqual({ invoiceId, amount });
+    expect(response.status()).toBe(200);
+    await expect(button).toHaveCount(0);
+    const after = await current();
+    expect(after.status).toBe(200);
+    expect(after.body).toMatchObject({
+      status: "ACTIVE",
+      canRetryPayment: false,
+      outstandingAmount: 0,
+      latestInvoice: { invoiceId, status: "PAID" },
+    });
+    const replay = await pageApi(page, "POST", endpoint, { invoiceId, amount });
+    expect(replay.status).toBe(409);
+    await page.reload();
+    await expect(page.getByText("구독 중", { exact: true }).first()).toBeVisible();
+    await expect(button).toHaveCount(0);
+    expect(counts()).toEqual(["2", "3"]);
+    console.log("SAIRO-EVIDENCE synthetic confirmed retry 200 and duplicate 409 on same invoice");
+  } finally {
+    await late.context.close();
+  }
+}
+
 if (process.env.E2E_PAID_MONTHS) {
   test("격리 유료 계약과 두 동의, 첫 승인 후 원장과 확정 일정 재조회", async ({
     browser,
@@ -251,10 +369,6 @@ if (process.env.E2E_PAID_MONTHS) {
     if (!regular) console.log("SAIRO-EVIDENCE synthetic policy scheduled by two operators");
 
     const { context, page } = await openPublicPage(browser);
-    await context.route("**/*", (route) => {
-      const url = new URL(route.request().url());
-      return [FRONT_ORIGIN, API_ORIGIN].includes(url.origin) ? route.continue() : route.abort();
-    });
     try {
       const office = await registerOffice(page, request, "합성 시험 대표", "합성 유료 시험 사무소");
       await approveRegistration(browser, office.registrationId);
@@ -346,6 +460,10 @@ if (process.env.E2E_PAID_MONTHS) {
       expect(current.status).toBe(200);
       expect(current.body).toMatchObject({ status: "ACTIVE" });
       await checkPaidSeats(page);
+      if (process.env.E2E_VERIFY_RENEWAL === "1") {
+        await page.close();
+        await verifyRenewal(browser, office.owner.email);
+      }
       console.log(
         `SAIRO-EVIDENCE one stub approval, confirmed ${months}-month benefit, no renewal consent`,
       );

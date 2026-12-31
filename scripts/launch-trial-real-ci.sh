@@ -136,6 +136,17 @@ class LaunchTrialBrowserClock {
 }
 JAVA
 
+if [[ "${E2E_VERIFY_RENEWAL:-0}" == 1 ]]; then
+  [[ "$E2E_PAID_MONTHS" == 1 && "$E2E_PAID_PLAN" == PERSONAL && "$E2E_CLOCK_OFFSET_MS" == 0 ]]
+  export E2E_CYCLE_DIR="$private_dir/cycle"
+  mkdir "$E2E_CYCLE_DIR"
+  fixtures="$backend_path/src/test/java/com/sairo/be/e2e"
+  [[ ! -e "$fixtures/RenewalFixture.java" ]]
+  cp e2e-real/support/RenewalFixture.java "$fixtures/"
+  sed -i 's/return Clock.offset(Clock.systemUTC(), Duration.ofMillis(offsetMillis));/return new RenewalFixture.MovingClock(java.time.ZoneOffset.UTC);/' "$fixtures/LaunchTrialBrowserClock.java"
+  grep -Fq 'new RenewalFixture.MovingClock' "$fixtures/LaunchTrialBrowserClock.java"
+fi
+
 # 합성 사진은 러너 전용 임시 디렉터리에만 둔다. 운영 저장소·서명 URL에는 접근하지 않는다.
 if [[ "${E2E_VERIFY_PHOTO_PARTS:-0}" == 1 ]]; then
   [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 && "${NEXT_PUBLIC_PROPERTY_PHOTO_PARTS_ENABLED:-}" == true ]]
@@ -234,6 +245,10 @@ gradle.projectsEvaluated {
             include 'com/sairo/be/e2e/E2EMessagesController.class'
             include 'com/sairo/be/e2e/E2EIntegrationIsolation.class'
             include 'com/sairo/be/e2e/LaunchTrialBrowserClock.class'
+            if (System.getenv('E2E_VERIFY_RENEWAL') == '1') {
+                include 'com/sairo/be/e2e/RenewalFixture.class'
+                include 'com/sairo/be/e2e/RenewalFixture$MovingClock.class'
+            }
             include 'com/sairo/be/e2e/LaunchPhotoObservation.class'
         }
         from(backend.sourceSets.test.output.resourcesDir) {
@@ -479,6 +494,24 @@ if [[ -n "${E2E_PAID_MONTHS:-}" ]]; then
   run_browser_specs e2e-real/paid-promotion.spec.ts
   jq -e '.stats | .expected == 1 and .unexpected == 0 and .flaky == 0 and .skipped == 0' \
     "$private_dir/playwright.json" >/dev/null
+  if [[ "${E2E_VERIFY_RENEWAL:-0}" == 1 ]]; then
+    [[ "$(sql -c "SELECT
+      (SELECT count(*) FROM billing_invoice) = 2 AND
+      (SELECT count(*) FROM billing_charge_attempt) = 3 AND
+      NOT EXISTS (SELECT FROM billing_charge_attempt WHERE pg_environment IS DISTINCT FROM 'TEST') AND
+      (SELECT count(*) FROM billing_launch_paid_promotion_claim) = 1 AND
+      (SELECT count(*) FROM billing_launch_paid_promotion_benefit) = 1 AND
+      EXISTS (SELECT FROM billing_invoice i JOIN billing_charge_attempt a ON a.invoice_id=i.id
+        JOIN billing_launch_paid_promotion_benefit b ON b.first_invoice_id=i.id AND b.office_id=i.office_id
+        WHERE i.status='PAID' AND i.amount=$first_won AND a.result='SUCCESS' AND b.free_months=1) AND
+      EXISTS (SELECT FROM billing_invoice i JOIN billing_charge_attempt a ON a.invoice_id=i.id
+        JOIN billing_launch_paid_promotion_benefit b ON b.office_id=i.office_id AND b.first_invoice_id<>i.id
+        WHERE i.status='PAID' AND i.amount=$monthly_won
+        GROUP BY i.id HAVING count(*)=2 AND count(*) FILTER (WHERE a.result='SUCCESS')=1
+          AND count(*) FILTER (WHERE a.result='FAILED')=1);")" == t ]]
+    echo 'Synthetic renewal reconciled with one failed attempt and one success on one invoice.'
+    exit 0
+  fi
   if [[ "$E2E_PAID_MONTHS" == regular ]]; then
     [[ "$(sql -c "SELECT
       (SELECT count(*) FROM billing_invoice) = 1 AND
