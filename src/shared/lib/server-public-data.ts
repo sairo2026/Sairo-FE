@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { isolateHostedApi } from "./hosted-api";
 import { TermsCatalogResponseSchema } from "@/lib/api/contracts/auth.schema";
 import {
   PublicLaunchOfferResponseSchema,
@@ -21,6 +22,7 @@ async function loadPublicJson<T>(
   schema: ZodType<T>,
   { noStore = false, redirect }: { noStore?: boolean; redirect?: RequestRedirect } = {},
 ): Promise<T | undefined> {
+  if (isolateHostedApi(process.env)) return undefined;
   try {
     const response = await fetch(`${API_TARGET}${path}`, {
       headers: { Accept: "application/json" },
