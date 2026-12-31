@@ -508,6 +508,31 @@ describe("묶음의 계약", () => {
     expect(within(target).getByRole("option", { name: "매물" })).not.toBeNull();
   });
 
+  it("빈 사무소에서 계약을 남겨 두고 선행 자료만 확인하여 보낸다", async () => {
+    migrationState.targetTypes = ["CUSTOMER", "PROPERTY", "CONTRACT"];
+    const session = addMockSession();
+    addMockSessionFile(session, { fileName: "계약.csv", targetType: "CONTRACT", version: 5 }, true);
+    const property = addMockSessionFile(
+      session,
+      { fileName: "매물.csv", targetType: "PROPERTY", version: 3 },
+      true,
+    );
+    const bodies: unknown[] = [];
+    server.use(
+      http.post("/api/import-sessions/:sessionId/execute", async ({ request }) => {
+        bodies.push(await request.clone().json());
+      }),
+    );
+    const user = userEvent.setup();
+    open();
+    await press(user, "고객·매물 먼저 실행");
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/계약 파일 1개는 이번에 실행하지 않습니다/)).not.toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: "실행" }));
+    await waitFor(() =>
+      expect(bodies).toEqual([{ files: [{ batchId: property.detail.batchId, version: 3 }] }]),
+    );
+  });
   it("계약을 받는 서버에서는 계약을 골라 묶음에 넣고 실행 순서를 알린다", async () => {
     migrationState.targetTypes = ["CUSTOMER", "PROPERTY", "CONTRACT"];
     addMockSession();

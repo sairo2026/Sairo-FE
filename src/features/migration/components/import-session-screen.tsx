@@ -327,6 +327,7 @@ function SessionBody({
   // 실행 확인 창을 연 순간의 대상. 창을 열어 둔 사이 목록이 바뀌어도 확인받는 범위는 바뀌지 않는다.
   const [confirming, setConfirming] = useState<{
     ready: ImportSessionFile[];
+    deferred: ImportSessionFile[];
     reports: Record<number, string>;
     recovery: boolean;
     epoch: number;
@@ -389,7 +390,9 @@ function SessionBody({
       throw new NotSentError();
     }
     if (isSessionBusy(current)) throw new AlreadyRunningError();
-    const changes = changesSince(targets, current, action === "execute" ? isReady : isRetryable);
+    const checked =
+      action === "execute" && confirming ? [...targets, ...confirming.deferred] : targets;
+    const changes = changesSince(checked, current, action === "execute" ? isReady : isRetryable);
     if (changes.length > 0) throw new TargetsChangedError(changes);
   }
 
@@ -569,10 +572,10 @@ function SessionBody({
     onSettled: () => {
       checkingFiles.current = false;
     },
-    mutationFn: (targets: ImportSessionFile[]) =>
+    mutationFn: ({ targets }: { targets: ImportSessionFile[]; deferred: ImportSessionFile[] }) =>
       checkSessionFiles(targets, context.officeId, session.sessionId, () => active.current),
     onMutate: () => setFeedback(undefined),
-    onSuccess: ({ reports, epoch, recovery }, targets) => {
+    onSuccess: ({ reports, epoch, recovery }, { targets, deferred }) => {
       if (
         !active.current ||
         isSessionPrincipalPending("member") ||
@@ -583,6 +586,7 @@ function SessionBody({
       setConfirming({
         recovery,
         ready: targets,
+        deferred,
         reports,
         epoch,
         waiting: summary.waitingMapping,
@@ -611,6 +615,14 @@ function SessionBody({
   const pending = actionMutation.isPending || fileMutation.isPending || preflight.isPending;
   const blocked = inputLocked || pending || unconfirmed;
   const ready = files.filter(isReady);
+  const priorFiles = ready.filter(
+    (file) => file.batch.targetType === "CUSTOMER" || file.batch.targetType === "PROPERTY",
+  );
+  const contracts = ready.filter((file) => file.batch.targetType === "CONTRACT");
+  const canSeparate =
+    priorFiles.length > 0 &&
+    contracts.length > 0 &&
+    priorFiles.length + contracts.length === ready.length;
   const retryable = files.filter(isRetryable);
   // 한 묶음의 파일 수 한도와 같아 보통은 넘지 않는다. 넘으면 일부를 빼고 보내지 않고 이유를 알린다.
   const overLimit = running
@@ -763,12 +775,31 @@ function SessionBody({
                 onClick={() => {
                   if (checkingFiles.current) return;
                   checkingFiles.current = true;
-                  preflight.mutate(ready);
+                  preflight.mutate({ targets: ready, deferred: [] });
                 }}
               >
                 차례대로 실행
               </Button>
             )}
+            {!running && canSeparate ? (
+              <div className="grid gap-2">
+                <Button
+                  variant="outlined"
+                  disabled={blocked || busy || priorFiles.length > SESSION_MAX_FILES}
+                  onClick={() => {
+                    if (checkingFiles.current) return;
+                    checkingFiles.current = true;
+                    preflight.mutate({ targets: priorFiles, deferred: contracts });
+                  }}
+                >
+                  고객·매물 먼저 실행
+                </Button>
+                <p className="text-caption text-ink-2">
+                  처음 옮기는 자료라면 고객과 매물을 먼저 가져오세요. 완료 후 같은 출처의 원본
+                  번호로 계약 미리보기를 다시 확인하고 실행하세요.
+                </p>
+              </div>
+            ) : null}
             {!running && retryable.length > 0 ? (
               <Button
                 variant="outlined"
@@ -944,6 +975,12 @@ function SessionBody({
                 ))}
               </ul>
             </ScrollArea>
+            {confirming && confirming.deferred.length > 0 ? (
+              <p>
+                계약 파일 {confirming.deferred.length}개는 이번에 실행하지 않습니다. 고객과 매물의
+                결과를 확인한 뒤 계약을 다시 확인해 주세요.
+              </p>
+            ) : null}
             {confirming && confirming.waiting > 0 ? (
               <p>
                 열 연결이 남은 파일 {confirming.waiting}개는 실행하지 않습니다. 실행이 끝난 뒤 열

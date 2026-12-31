@@ -53,6 +53,24 @@ def read_volume(raw, headers, recovery=None):
             results.append(records)
         return results
 
+def legacy_copy(raw, title, columns, records):
+    # Exercise the unmarked format separately. The original bytes remain the primary fixture.
+    buf = io.BytesIO()
+    label = columns[0].encode()
+    marked = "회수V2".encode() + label
+    seen = 0
+    with ZipFile(io.BytesIO(raw)) as book, ZipFile(buf, "w") as out:
+        for info in book.infolist():
+            data = book.read(info)
+            if info.filename in ("xl/worksheets/sheet1.xml", "xl/sharedStrings.xml"):
+                seen += data.count(marked)
+                data = data.replace(marked, label)
+            out.writestr(info, data)
+    check(seen == 1)
+    legacy = buf.getvalue()
+    check(read_volume(legacy, {title: columns}) == [records])
+    return legacy
+
 def extended_return(archive, report, names, counts, base, headers, expected):
     schema = {
         "PROPERTY": ("reimport-v2/property","매물", headers["매물"] + ["매물건물명","거래유형","매매가(원)","보증금(원)","월세(원)","담당자"]),
@@ -90,6 +108,9 @@ def extended_return(archive, report, names, counts, base, headers, expected):
             check(0<len(rows)==counts[path]<=5000)
             found.extend(rows)
             if kind in ("PROPERTY","CONTRACT"):
+                if recovery == {True}:
+                    legacy = legacy_copy(raw, title, columns, rows)
+                    (base / f"legacy-{len(plan)}.xlsx").write_bytes(legacy)
                 stage(kind,raw,rows)
             n+=1
         check(len(found)==record["written"])

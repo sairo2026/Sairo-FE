@@ -48,7 +48,11 @@ import {
   validateMapping,
 } from "../model/mapping-model";
 import { SessionRunningError } from "../api/import-sessions.api";
-import { mappingWarning, completeStandardMapping } from "../model/standard-mapping";
+import {
+  mappingWarning,
+  completeStandardMapping,
+  mappedRecoveryColumns,
+} from "../model/standard-mapping";
 import type { MappingProblems, MappingState, RowStatus } from "../model/mapping-model";
 
 type Props = {
@@ -246,6 +250,7 @@ function MappingForm({
   // 이전 미리보기에서 실행해 버리지 않도록 변경된 열·출처와 실제 저장 응답을 비교한다.
   const draftKey = mappingKey({ batchId, body: buildMappingBody(state, sourceSystem) });
   const [edited, setEdited] = useState(false);
+  const isRecovery = !!mappedRecoveryColumns(data, initial.batch.targetType);
   const standard = completeStandardMapping(data, state, initial.batch.targetType);
   const blocked =
     mappingUnavailable ||
@@ -394,7 +399,7 @@ function MappingForm({
               );
             }}
           >
-            표준 양식의 미연결 열 채우기
+            {isRecovery ? "회수본의 미연결 열 채우기" : "표준 양식의 미연결 열 채우기"}
           </Button>
         </div>
       ) : null}

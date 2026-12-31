@@ -1,3 +1,5 @@
+import { recoveryLayout } from "./recovery-layout";
+import { isDealTarget, isSensitiveColumn } from "./mapping-model";
 import type { MappingSuggestionWire } from "../api/wire";
 import { EXCLUDE, EXTRA_INFO, UNMAPPED, type MappingState } from "./mapping-model";
 import workbook from "./workbook.json";
@@ -42,6 +44,14 @@ function targetFor(title: "고객" | "매물", header: string) {
   return columns[title][workbook[title].indexOf(header)];
 }
 
+export function mappedRecoveryColumns(data: MappingSuggestionWire, type: string) {
+  return recoveryLayout(
+    data.sourceColumns.map((c) => c.name),
+    type,
+    columns.매물,
+  );
+}
+
 export function mappingWarning(data: MappingSuggestionWire, state: MappingState, type: string) {
   for (const [name, target, field] of [
     ["회수V2매물번호", "PROPERTY", "propertySourceId"],
@@ -57,6 +67,19 @@ export function mappingWarning(data: MappingSuggestionWire, state: MappingState,
       );
     }
   }
+  const recovery = mappedRecoveryColumns(data, type);
+  if (recovery) {
+    const missing = recovery
+      .filter(([name, field]) => state.selection[name] !== field)
+      .map(([name]) => name);
+    return missing.length
+      ? "회수본은 빈 열도 원래 항목에 연결해야 합니다. 연결을 확인할 열은 " +
+          missing.join(", ") +
+          "입니다."
+      : null;
+  }
+  if (data.sourceColumns.some(({ name }) => name.startsWith("회수V2")))
+    return "회수본의 자료 종류와 전체 열 구성을 확인하세요. 매물 22열, 계약 19열을 그대로 사용하세요.";
   const title = type === "CUSTOMER" ? "고객" : type === "PROPERTY" ? "매물" : null;
   if (!title) return null;
   const source = data.sourceColumns;
@@ -113,6 +136,28 @@ export function completeStandardMapping(
   state: MappingState,
   type: string,
 ): MappingState | null {
+  const recovery = mappedRecoveryColumns(data, type);
+  if (recovery) {
+    const selection = { ...state.selection };
+    let changed = false;
+    for (const [name, field] of recovery) {
+      if (selection[name] === field) continue;
+      const source = data.sourceColumns.find((c) => c.name === name);
+      if (
+        !source ||
+        source.disposition === "EXCLUDED" ||
+        isSensitiveColumn(data, name) ||
+        !data.availableTargetFields.some((f) => f.field === field) ||
+        (selection[name] !== UNMAPPED && selection[name] !== EXTRA_INFO)
+      )
+        return null;
+      // 값이 있는 거래 조건과 담당자는 별도 비교·확인 절차를 유지한다.
+      if (isDealTarget(field) && source.sampleValues.some((value) => value?.trim())) return null;
+      selection[name] = field;
+      changed = true;
+    }
+    return changed ? { ...state, selection } : null;
+  }
   const title = type === "CUSTOMER" ? "고객" : type === "PROPERTY" ? "매물" : null;
   if (!title) return null;
   const headers = expectedHeaders(

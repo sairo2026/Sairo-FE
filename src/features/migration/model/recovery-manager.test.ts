@@ -43,6 +43,19 @@ describe("회수본 담당자 확인", () => {
   it("개별 경고는 다른 집계와 모순돼도 대표 확인을 우선한다", () => {
     expect(needsRecoveryManager(preview(false, "RECOVERY_MANAGER_REQUIRED"), [])).toBe(true);
   });
+  it("중복 제외나 오류 행만 남은 경우에는 담당자를 요구하지 않는다", () => {
+    const excluded = preview(false, "RECOVERY_MANAGER_REQUIRED");
+    excluded.rows[0].duplicateJudgement = "ALREADY_IMPORTED";
+    expect(needsRecoveryManager(excluded, old)).toBe(false);
+    const invalid = preview(false, "RECOVERY_MANAGER_REQUIRED");
+    invalid.rows[0].warnings?.push({
+      severity: "ERROR",
+      field: "propertyName",
+      code: "REQUIRED",
+      message: "확인",
+    });
+    expect(needsRecoveryManager(invalid, old)).toBe(false);
+  });
   it("다른 페이지의 경고도 집계로 확인한다", () => {
     expect(needsRecoveryManager(preview(true), [])).toBe(true);
     expect(needsRecoveryManager(preview(false), old)).toBe(false);

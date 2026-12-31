@@ -1,19 +1,16 @@
 import type { ImportPreview } from "../api/wire";
-import workbook from "./workbook.json";
-
-const legacy = [
-  ...workbook.매물,
-  "매물건물명",
-  "거래유형",
-  "매매가(원)",
-  "보증금(원)",
-  "월세(원)",
-  "담당자",
-];
+import { recoveryPropertyHeaders as legacy } from "./recovery-layout";
 
 // 회수본의 담당자는 같은 이름만으로 연결하지 않는다. 행 경고는 페이지에 따라 달라질 수 있다.
 export function needsRecoveryManager(preview: ImportPreview, headers: string[]) {
-  if (preview.rows.some((row) => row.warnings?.some((w) => w.code === "RECOVERY_MANAGER_REQUIRED")))
+  if (
+    preview.rows.some(
+      (row) =>
+        row.duplicateJudgement === "NEW" &&
+        !row.warnings?.some((w) => w.severity === "ERROR") &&
+        row.warnings?.some((w) => w.code === "RECOVERY_MANAGER_REQUIRED"),
+    )
+  )
     return true;
   const { recoveryManagerRequired, warningCount, rowCount } = preview.summary;
   if (typeof recoveryManagerRequired === "boolean") return recoveryManagerRequired;

@@ -1798,15 +1798,22 @@ if (process.env.E2E_EXTENDED_RETURN === "1" && process.env.E2E_RETURN_ROUNDTRIP 
           mimeType: XLSX_MIME,
           buffer: readFileSync(join(directory, `part-${n}.xlsx`)),
         };
-        const open = async () => {
-          const { batchId } = await uploadToMapping(page, part.target, file);
+        const open = async (legacy = false) => {
+          const input = legacy
+            ? {
+                ...file,
+                name: `legacy-${n}.xlsx`,
+                buffer: readFileSync(join(directory, `legacy-${n}.xlsx`)),
+              }
+            : file;
+          const { batchId } = await uploadToMapping(page, part.target, input);
           const idColumn = {
             CUSTOMER: ["고객번호", "customerSourceId"],
             PROPERTY: ["매물번호", "propertySourceId"],
             CONTRACT: ["계약번호", "contractSourceId"],
           } as const;
           const [idHeader, field] = idColumn[part.target];
-          const header = part.versioned ? "회수V2" + idHeader : idHeader;
+          const header = !legacy && part.versioned ? "회수V2" + idHeader : idHeader;
           await expect(mappingSelect(page, header)).toHaveValue(field);
           if (part.target === "PROPERTY") {
             await expect(
@@ -1818,12 +1825,17 @@ if (process.env.E2E_EXTENDED_RETURN === "1" && process.env.E2E_RETURN_ROUNDTRIP 
             await expect(mappingSelect(page, "거래유형")).toHaveValue("propertyDealType");
             await expect(mappingSelect(page, "매매가(원)")).toHaveValue("propertySalePrice");
             await expect(mappingSelect(page, "담당자")).toHaveValue("propertyManagerName");
+          }
+          if (part.target !== "CUSTOMER") {
+            const fill = page.getByRole("button", { name: "회수본의 미연결 열 채우기" });
+            if (await fill.isVisible()) await fill.click();
+          }
+          if (part.target === "PROPERTY") {
             for (const [column, target] of Object.entries({
               매물건물명: "propertyBuildingName",
               "보증금(원)": "propertyDepositAmount",
               "월세(원)": "propertyMonthlyRentAmount",
             })) {
-              await mappingSelect(page, column).selectOption(target);
               await expect(mappingSelect(page, column)).toHaveValue(target);
             }
           }
@@ -1834,20 +1846,34 @@ if (process.env.E2E_EXTENDED_RETURN === "1" && process.env.E2E_RETURN_ROUNDTRIP 
           await confirmMapping(page, batchId, source);
           return batchId;
         };
-        const batch = await open();
-        const total = part.ids.length;
-        expect(total).toBeGreaterThan(0);
-        expect(await summaryCount(page, "오류 행")).toBe(0);
-        expect(await summaryCount(page, "새로 만들 행")).toBe(total);
-        if (part.target === "PROPERTY" && part.versioned) {
+        const requireAssignment = async () => {
           const manager = page.getByLabel("가져올 매물의 기본 담당자", { exact: true });
           await expect(manager).toBeEnabled();
           await expect(manager).toHaveValue("");
           await expect(page.getByRole("button", { name: "가져오기 실행" })).toBeDisabled();
+          return manager;
+        };
+        const total = part.ids.length;
+        if (part.versioned && part.target !== "CUSTOMER") {
+          await open(true);
+          expect(await summaryCount(page, "오류 행")).toBe(0);
+          expect(await summaryCount(page, "새로 만들 행")).toBe(total);
+          if (part.target === "PROPERTY") await requireAssignment();
+          console.log(`SAIRO-EVIDENCE ROUNDTRIP legacy ${part.target} preview=${total}`);
+        }
+        const batch = await open();
+        expect(total).toBeGreaterThan(0);
+        expect(await summaryCount(page, "오류 행")).toBe(0);
+        expect(await summaryCount(page, "새로 만들 행")).toBe(total);
+        if (
+          part.target === "PROPERTY" &&
+          (part.versioned ||
+            (await page.getByLabel("가져올 매물의 기본 담당자", { exact: true }).inputValue()) ===
+              "")
+        ) {
+          const manager = await requireAssignment();
           await manager.selectOption({ label: "회수 시험 담당" });
-          console.log(
-            "SAIRO-EVIDENCE ROUNDTRIP marked V2 required explicit assignment before execution",
-          );
+          console.log("SAIRO-EVIDENCE ROUNDTRIP V2 required explicit assignment before execution");
         }
         await executeAndWait(page, batch);
         await expectCounts(page, batch, { total, succeeded: total, failed: 0, skipped: 0 });

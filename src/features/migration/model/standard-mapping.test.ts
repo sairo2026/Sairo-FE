@@ -184,5 +184,77 @@ it.each([
   expect(mappingWarning(data, state, target)).toContain("원본 번호");
   state.selection[name] = field;
   expect(mappingWarning(data, state, "CUSTOMER")).toContain("원본 번호");
-  expect(mappingWarning(data, state, target)).toBeNull();
+  expect(mappingWarning(data, state, target)).toContain("전체 열 구성");
+});
+
+it.each(["", "회수V2"])(
+  "%s 매물 22열은 빈 가격 열도 모두 있어야 하며 직접 고른 매핑은 유지한다",
+  (prefix) => {
+    const names = [
+      prefix + "매물번호",
+      ...workbook.매물.slice(1),
+      "매물건물명",
+      "거래유형",
+      "매매가(원)",
+      "보증금(원)",
+      "월세(원)",
+      "담당자",
+    ];
+    const fields = [
+      "propertySourceId",
+      "propertyName",
+      "propertyAddress",
+      "propertyAddressDetail",
+      "exclusiveAreaSqm",
+      "commonAreaSqm",
+      "supplyAreaSqm",
+      "landAreaSqm",
+      "grossFloorAreaSqm",
+      "moveInDate",
+      "moveInNegotiable",
+      "maintenanceFeeAmount",
+      "maintenanceFeeItems",
+      "occupancyStatus",
+      "propertyDescription",
+      "propertyMemo",
+      "propertyBuildingName",
+      "propertyDealType",
+      "propertySalePrice",
+      "propertyDepositAmount",
+      "propertyMonthlyRentAmount",
+      "propertyManagerName",
+    ];
+    const data = suggestion(names, fields);
+    data.availableTargetFields = fields.map((field) => ({
+      field,
+      label: field,
+      type: "string",
+      required: false,
+    }));
+    const state = initialState(data, true);
+    state.selection["보증금(원)"] = "EXTRA_INFO";
+    expect(mappingWarning(data, state, "PROPERTY")).toContain("보증금(원)");
+    const filled = completeStandardMapping(data, state, "PROPERTY");
+    expect(filled?.selection["보증금(원)"]).toBe("propertyDepositAmount");
+    expect(filled && mappingWarning(data, filled, "PROPERTY")).toBeNull();
+    state.selection["보증금(원)"] = "propertySalePrice";
+    expect(completeStandardMapping(data, state, "PROPERTY")).toBeNull();
+    state.selection["보증금(원)"] = "EXTRA_INFO";
+    const col = data.sourceColumns.find((c) => c.name === "보증금(원)");
+    if (!col) throw new Error("합성 열 누락");
+    col.sampleValues = ["123"];
+    expect(completeStandardMapping(data, state, "PROPERTY")).toBeNull();
+  },
+);
+it.each(["", "회수V2"])("%s 계약 19열은 매도인과 매수인 연결을 서로 바꾸지 않는다", (prefix) => {
+  const names = (
+    prefix +
+    "계약번호,매물번호,거래유형,체결일,매매가(원),보증금(원),월세(원),잔금일,임대시작일,임대만기일,종료여부,실제종료일,매도인임대인,임대인연락처,임대인고객번호,매수인임차인,임차인연락처,임차인고객번호,계약메모"
+  ).split(",");
+  const data = suggestion(names);
+  const state = initialState(data, true);
+  state.selection[names[0]] = "contractSourceId";
+  expect(mappingWarning(data, state, "CONTRACT")).toContain("임대인고객번호");
+  state.selection["임대인고객번호"] = "contractBuyerSourceId";
+  expect(completeStandardMapping(data, state, "CONTRACT")).toBeNull();
 });
