@@ -1,4 +1,8 @@
-import { forgetSessionPrincipal, markSessionChangeAnnounced } from "./session-principal";
+import {
+  forgetConfirmedSessionPrincipalInTab,
+  forgetSessionPrincipal,
+  markSessionChangeAnnounced,
+} from "./session-principal";
 import { clearUnconfirmedHandovers } from "./unconfirmed-handover";
 
 /**
@@ -58,6 +62,8 @@ function parseMessage(value: unknown): SessionMessage | null {
  */
 export function announceSessionChange(change: SessionChange): void {
   if (typeof window === "undefined") return;
+  // 캐시된 주체가 없어도 이전 요청이 새 로그인으로 이어지지 않게 한다.
+  forgetConfirmedSessionPrincipalInTab(change.scope);
   if (change.type === "signed-in") markSessionChangeAnnounced(change.scope);
   else {
     forgetSessionPrincipal(change.scope);
@@ -83,11 +89,24 @@ function closeChannel(channel?: BroadcastChannel): void {
 type MemberShell = {
   sessionChanged?: (type: SessionChange["type"]) => void;
   sessionExpired?: () => void;
+  sessionConfirmed?: () => void;
 };
 
 function memberShell(): MemberShell | undefined {
   if (window.top !== window) return;
   return (window as Window & { __sairoShell?: MemberShell }).__sairoShell;
+}
+
+/** 회원 접근 상태의 새 응답을 확인했다. 앱은 만료 뒤 한 번만 복귀하며 회원 정보는 넘기지 않는다. */
+export function notifyMemberSessionConfirmed(): void {
+  if (typeof window === "undefined") return;
+  try {
+    const path = window.location.pathname;
+    if (path === "/ops" || path.startsWith("/ops/")) return;
+    memberShell()?.sessionConfirmed?.();
+  } catch {
+    // 앱 통로의 사용 가능 여부와 웹의 접근 상태는 별도로 판단한다.
+  }
 }
 
 /** 회원 업무 중 만료된 경우에만 앱의 임시 작업을 정리한다. 복귀 경로와 로그인 화면은 웹이 관리한다. */

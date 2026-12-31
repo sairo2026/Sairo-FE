@@ -86,6 +86,7 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     return subscribeApiAuthEvents((event) => {
       const isOps = isOpsPath(pathnameRef.current);
+      if (event.scope && (event.scope === "operator") !== isOps) return;
       if (event.type === "session-expired") {
         if (!isOps) clearSignupDraftForSessionChange();
         if (sessionExpiryRef.current) return;
@@ -249,7 +250,9 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
   }, [queryClient]);
 
   useEffect(() => {
-    setStepUpHandler(() => {
+    setStepUpHandler((scope) => {
+      if (scope && (scope === "operator") !== isOpsPath(pathnameRef.current))
+        return Promise.resolve(false);
       if (sessionExpiryRef.current) return Promise.resolve(false);
       if (pendingStepUp.current) return pendingStepUp.current;
       const operatorId = isOpsPath(pathnameRef.current)

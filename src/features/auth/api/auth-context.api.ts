@@ -13,7 +13,9 @@ import {
   recoverOperatorSession,
   writeTrustedDeviceHint,
 } from "@/features/ops/trusted-device/trusted-device-api";
-import { ApiError, apiFetch } from "@/shared/api/client";
+import { ApiError, ApiNetworkError, apiFetch } from "@/shared/api/client";
+import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
+import { notifyMemberSessionConfirmed } from "@/shared/session/session-broadcast";
 
 // 구버전 서버와 함께 쓰는 동안 생성된 계약은 그대로 두고 새 응답만 확장한다.
 const sessionContextSchema = AuthContextResponseSchema.extend({
@@ -22,12 +24,17 @@ const sessionContextSchema = AuthContextResponseSchema.extend({
 export type SessionContext = z.infer<typeof sessionContextSchema>;
 
 /** 접근 상태를 직접 판정하는 요청이라 만료 전역 처리 없이 호출자가 401을 해석한다. */
-export function fetchAuthContext() {
-  return apiFetch("/api/auth/context", {
+export async function fetchAuthContext() {
+  const epoch = readTabPrincipalEpoch("member");
+  const context = await apiFetch("/api/auth/context", {
     schema: sessionContextSchema,
     cache: "no-store",
     skipAuthEvents: true,
   });
+  if (readTabPrincipalEpoch("member") !== epoch) throw new ApiNetworkError("aborted");
+  // 같은 계정의 소셜 로그인은 주체가 바뀌지 않아도 앱의 만료 상태를 해제해야 한다.
+  notifyMemberSessionConfirmed();
+  return context;
 }
 
 export function fetchTermsReconsent() {

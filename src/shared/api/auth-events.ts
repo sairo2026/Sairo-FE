@@ -1,10 +1,12 @@
+import type { SessionScope } from "../session/session-broadcast";
 import type { ApiError } from "./api-error";
 
-export type ApiAuthEvent =
+export type ApiAuthEvent = { scope?: SessionScope } & (
   | { type: "session-expired"; error: ApiError }
   | { type: "reconsent-required"; error: ApiError }
   | { type: "office-restricted"; error: ApiError }
-  | { type: "consent-required"; error: ApiError };
+  | { type: "consent-required"; error: ApiError }
+);
 
 type Listener = (event: ApiAuthEvent) => void;
 
@@ -22,7 +24,7 @@ export function emitApiAuthEvent(event: ApiAuthEvent): void {
 }
 
 /** 재인증이 필요한 요청이 401을 받았을 때 재인증을 진행하고 성공 여부를 돌려주는 함수. */
-export type StepUpHandler = () => Promise<boolean>;
+export type StepUpHandler = (scope?: SessionScope) => Promise<boolean>;
 
 let stepUpHandler: StepUpHandler | null = null;
 

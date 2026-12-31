@@ -185,6 +185,21 @@ describe("결과를 모르는 인계의 세션 경계", () => {
 });
 
 describe("앱 회원 세션 만료", () => {
+  it("회원 화면에서 운영자 요청의 만료가 도착해도 새 세션을 유지한다", () => {
+    const sessionExpired = vi.fn();
+    vi.stubGlobal("__sairoShell", { sessionExpired });
+    const client = renderProvider(seedMember);
+    act(() =>
+      emitApiAuthEvent({
+        type: "session-expired",
+        scope: "operator",
+        error: new ApiError(401, { code: "UNAUTHENTICATED", message: "로그인 필요" }),
+      }),
+    );
+    expect(sessionExpired).not.toHaveBeenCalled();
+    expect(client.getQueryData(authContextQueryKey)).toBeDefined();
+    expect(screen.queryByText("화면")).not.toBeNull();
+  });
   function expire() {
     emitApiAuthEvent({
       type: "session-expired",
