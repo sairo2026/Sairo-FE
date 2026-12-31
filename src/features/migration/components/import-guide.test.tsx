@@ -32,8 +32,12 @@ describe("샘플 파일", () => {
 describe("자료 가져오기 가이드의 연결하지 않은 열 안내", () => {
   afterEach(cleanup);
 
-  it("종류 선택 전에도 샘플과 분리된 빈 엑셀 한 개를 제공한다", () => {
+  it("종류 선택 전에도 간편 양식과 법인여부를 포함한 기존 빈 양식을 제공한다", () => {
     render(<ImportGuide targetType="" />);
+    const simple = screen.getByRole("link", { name: /간편 양식/ });
+    expect(simple.getAttribute("download")).toBe("SAIRO_고객_매물_간편.xlsx");
+    expect(simple.getAttribute("href")).toBe("/import-simple.xlsx");
+    expect(screen.getByText("간편 고객 6열")).toBeTruthy();
     const link = screen.getByRole("link", { name: /빈 양식/ });
     expect(link.getAttribute("download")).toBe("SAIRO_고객_매물_입력양식.xlsx");
     expect(link.getAttribute("href")).toBe("/import-template.xlsx");

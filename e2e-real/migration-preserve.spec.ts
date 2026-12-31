@@ -136,6 +136,14 @@ test("연결하지 않은 열은 추가 정보로 보존되고 결과·매물 �
       (step, status) => evidence(`consent ${step}`, { status }),
     );
     await page.goto("/import");
+    const simple = page.getByRole("link", { name: /고객·매물 간편 양식/ });
+    await expect(simple).toBeVisible();
+    const [blank] = await Promise.all([page.waitForEvent("download"), simple.click()]);
+    expect(blank.suggestedFilename()).toBe("SAIRO_고객_매물_간편.xlsx");
+    expect(
+      (await readFile(await blank.path())).equals(await readFile("public/import-simple.xlsx")),
+    ).toBe(true);
+    await expect(simple).toBeInViewport();
     const downloaded = page.waitForEvent("download");
     await page.getByRole("link", { name: /고객·매물 빈 양식/ }).click();
     const file = await downloaded;

@@ -371,6 +371,13 @@ function MappingForm({
           : IMPORT_COPY.legacyUnmappedHint}
       </p>
       {warning ? <FormAlert>{warning}</FormAlert> : null}
+      {initial.batch.targetType === "PROPERTY" &&
+      !data.sourceColumns.some((column) => state.selection[column.name] === "propertyAddress") ? (
+        <FormAlert variant="notice">
+          기본주소에 연결한 열이 없습니다. 주소가 없는 매물은 임시저장되고 방문 후보에 나타나지
+          않습니다. 주소가 있는 열을 기본주소에 연결하거나, 초안으로 가져온 뒤 매물에서 보완하세요.
+        </FormAlert>
+      ) : null}
       {standard ? (
         <div>
           <Button

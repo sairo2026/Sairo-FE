@@ -97,7 +97,9 @@ describe("미연결 열 보존(서버가 지원할 때)", () => {
     const user = userEvent.setup();
     openBatch(302);
     const fill = await screen.findByRole("button", { name: "표준 양식의 미연결 열 채우기" });
+    expect(screen.getByText(/기본주소에 연결한 열이 없습니다/)).toBeTruthy();
     await user.click(fill);
+    expect(screen.queryByText(/기본주소에 연결한 열이 없습니다/)).toBeNull();
     expect(
       (screen.getByLabelText("매물번호 열에 연결할 사이로 항목") as HTMLSelectElement).value,
     ).toBe("propertySourceId");

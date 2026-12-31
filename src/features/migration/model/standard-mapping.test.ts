@@ -59,6 +59,33 @@ describe("표준 양식 열 연결", () => {
 });
 
 describe("표준 연결 보완", () => {
+  it("간편 양식도 순서에 관계없이 표준 열만 연결하고 다른 종류를 막는다", () => {
+    const names = ["고객번호", "고객명", "연락처", "보조연락처", "이메일", "고객메모"];
+    const fields = [
+      "customerSourceId",
+      "customerName",
+      "customerPhone",
+      "customerSecondaryPhone",
+      "customerEmail",
+      "customerMemo",
+    ];
+    const data = suggestion([...names].reverse());
+    data.availableTargetFields = fields.map((field) => ({
+      field,
+      label: field,
+      type: "string",
+      required: field === "customerName",
+    }));
+    const completed = completeStandardMapping(data, initialState(data), "CUSTOMER");
+    expect(completed?.selection).toEqual(Object.fromEntries(names.map((n, i) => [n, fields[i]])));
+    const wrong = suggestion(names, ["propertyName"]);
+    expect(mappingWarning(wrong, initialState(wrong), "PROPERTY")).toContain("고객 양식");
+    const mixed = suggestion(names, [...fields.slice(0, 4), "EXTRA_INFO", "customerMemo"]);
+    expect(mappingWarning(mixed, initialState(mixed), "CUSTOMER")).toContain("이메일");
+    const extra = suggestion([...names, "추가"]);
+    extra.availableTargetFields = data.availableTargetFields;
+    expect(completeStandardMapping(extra, initialState(extra), "CUSTOMER")).toBeNull();
+  });
   function property() {
     const data = suggestion([...workbook.매물].reverse());
     data.availableTargetFields = [

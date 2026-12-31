@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import type { Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
@@ -29,7 +30,7 @@ import { buildXlsx, parseCsv } from "./support/tabular-files";
  * 자료 이전 전체 흐름을 실제 BE와 실제 화면으로 확인한다. 합성 자료만 쓰고 격리 사무소(B)에서만 돈다.
  * 올릴 수 있는 파일(구글 시트 CSV·xlsx·엑셀 CP949 CSV·제품 샘플), 올릴 수 없는 파일, 자동·직접 매핑, 미리보기, 실행,
  * 건수 대사, 실패한 줄 내려받기(응답 헤더·BOM·한글·행별 사유), 실패 줄 수정·재처리, 새로고침 뒤 조회, 고객·매물 상세 이동을 본다.
- * 사무소 B에서 기존 3회와 표준 양식 3회를 실행한다. 별도 재업로드 시험을 켜면 총 8회다.
+ * 사무소 B에서 기존 3회와 표준 양식 3회, 간편 양식 2회를 실행한다. 재업로드 시험을 켜면 총 10회다.
  * E2E_VERIFY_MIGRATION_PRESERVE=1 로 명시했을 때만 돈다.
  */
 test.skip(
@@ -1640,7 +1641,47 @@ async function checkActivation(page: Page, batchId: number, prefix: string, coun
   evidence("T02 담당자·빈 면적 5종·활성·방문 후보 대사", { rows: count });
 }
 
-// 같은 합성 사무소에서 실행 3회. 같은 출처 재반입은 중복 미리보기까지이며 새 행을 만들지 않는다.
+// 같은 합성 사무소에서 간편 2회, 기존 양식 3회 실행. 같은 출처 재반입은 중복 미리보기까지이며 새 행을 만들지 않는다.
+
+test("화면에서 받은 간편 양식 한 부를 고객·매물로 따로 가져오고 중복을 확인한다", async ({
+  browser,
+}) => {
+  const { context, page } = await loginAs(browser, world.b.owner.email);
+  const prefix = "simple" + TAG;
+  const source = "book-" + prefix;
+  try {
+    await page.goto("/import");
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("link", { name: /고객·매물 간편 양식/ }).click(),
+    ]);
+    const blank = readFileSync(await download.path());
+    expect(blank.equals(readFileSync("public/import-simple.xlsx"))).toBe(true);
+    const buffer = execFileSync("python3", ["scripts/fill-import-example.py", prefix], {
+      input: blank,
+    });
+    const file = { name: download.suggestedFilename(), mimeType: XLSX_MIME, buffer };
+    for (const target of ["CUSTOMER", "PROPERTY"] as const) {
+      const id = await openStandard(page, target, file, source);
+      expect(await summaryCount(page, "새로 만들 행")).toBe(1);
+      expect(await summaryCount(page, "오류 행")).toBe(0);
+      await executeAndWait(page, id);
+      await expectCounts(page, id, { total: 1, succeeded: 1, failed: 0, skipped: 0 });
+      if (target === "CUSTOMER") {
+        expect(await findCustomers(page, prefix + "고객")).toHaveLength(1);
+      } else {
+        await checkActivation(page, id, prefix, 1);
+      }
+      await openStandard(page, target, file, source);
+      expect(await summaryCount(page, "중복 제외")).toBe(1);
+      await expect(page.getByRole("button", { name: "가져오기 실행" })).toBeDisabled();
+    }
+    evidence("간편 양식 내려받기와 같은 원본 재반입", { customer: 1, property: 1, duplicates: 2 });
+  } finally {
+    await context.close();
+  }
+});
+
 for (const count of [30, 3000]) {
   test(`표준 두 시트 · T02 ${count}건의 내부 활성과 방문 후보를 대사한다`, async ({ browser }) => {
     const { context, page } = await loginAs(browser, world.b.owner.email);

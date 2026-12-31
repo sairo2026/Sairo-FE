@@ -32,6 +32,16 @@ const columns = {
   ],
 } as const;
 
+export const simpleCustomerHeaders = workbook.고객.filter((name) => name !== "법인여부");
+
+function expectedHeaders(title: "고객" | "매물", names: string[]) {
+  return title === "고객" && !names.includes("법인여부") ? simpleCustomerHeaders : workbook[title];
+}
+
+function targetFor(title: "고객" | "매물", header: string) {
+  return columns[title][workbook[title].indexOf(header)];
+}
+
 export function mappingWarning(data: MappingSuggestionWire, state: MappingState, type: string) {
   const title = type === "CUSTOMER" ? "고객" : type === "PROPERTY" ? "매물" : null;
   if (!title) return null;
@@ -51,12 +61,9 @@ export function mappingWarning(data: MappingSuggestionWire, state: MappingState,
       : "열 이름에 맞는 추천 항목이 없습니다.";
     return `연결된 항목이 없습니다. ${title} 시트와 첫 행의 열 이름을 확인하세요. ${reason} ${title}명 열을 직접 연결한 뒤 번호 등 주요 항목도 확인하세요. 잘못 올렸다면 가져오기 이력에서 이 파일의 상태를 확인하세요.`;
   }
-  const headers = workbook[title];
+  const headers = expectedHeaders(title, names);
   const other = title === "매물" ? "고객" : "매물";
-  if (
-    names.length >= workbook[other].length &&
-    workbook[other].every((name) => names.includes(name))
-  ) {
+  if (expectedHeaders(other, names).every((name) => names.includes(name))) {
     return `선택한 자료는 ${other} 양식입니다. ${title} 시트와 자료 종류를 확인하세요.`;
   }
   // 표준 번호와 연락처를 메모로만 옮기면 재반입과 검색이 달라진다.
@@ -64,17 +71,17 @@ export function mappingWarning(data: MappingSuggestionWire, state: MappingState,
   const critical = title === "고객" ? ["고객번호", "연락처", "보조연락처"] : ["매물번호"];
   const lost = critical.filter((name) => {
     if (!names.includes(name) || state.selection[name] === EXCLUDE) return false;
-    const field = columns[title][headers.indexOf(name)];
+    const field = targetFor(title, name);
     return field !== undefined && state.selection[name] !== field;
   });
   if (lost.length)
     return `${lost.join(", ")} 열을 해당 항목에 연결하세요. 원본 번호와 연락처를 추가 정보로만 보존하면 중복 확인이나 검색에 사용할 수 없습니다.`;
   // 임의 파일의 비슷한 제목을 근거로 연결을 바꾸지 않는다.
   if (headers.every((name) => names.includes(name))) {
-    const missing = headers.filter((name, i) => {
+    const missing = headers.filter((name) => {
       // 제외한 선택 열은 민감한 원본을 다시 연결하도록 요구하지 않는다.
       if (state.selection[name] === EXCLUDE && name !== title + "명") return false;
-      return state.selection[name] !== columns[title][i];
+      return state.selection[name] !== targetFor(title, name);
     });
     if (missing.length)
       return `표준 양식과 연결이 다른 열이 있습니다. ${missing.join(", ")} 열을 해당 항목에 연결하세요. 목록에 항목이 없으면 실행하지 말고 지원을 요청하세요.`;
@@ -90,12 +97,15 @@ export function completeStandardMapping(
 ): MappingState | null {
   const title = type === "CUSTOMER" ? "고객" : type === "PROPERTY" ? "매물" : null;
   if (!title) return null;
-  const headers = workbook[title];
+  const headers = expectedHeaders(
+    title,
+    data.sourceColumns.map(({ name }) => name),
+  );
   if (headers.length !== data.sourceColumns.length) return null;
   const selection = { ...state.selection };
   let changed = false;
-  for (const [i, header] of headers.entries()) {
-    const target = columns[title][i];
+  for (const header of headers) {
+    const target = targetFor(title, header);
     const source = data.sourceColumns.find((column) => column.name === header);
     if (
       !source ||

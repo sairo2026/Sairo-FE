@@ -7,6 +7,14 @@ test("좁은 화면에서 고객·매물 빈 엑셀을 원본 그대로 받는�
   await useMockOfficeRole(page, "OWNER");
   await page.setViewportSize({ width: 320, height: 720 });
   await page.goto("/import");
+  const simple = page.getByRole("link", { name: /고객·매물 간편 양식/ });
+  await expect(simple).toBeVisible();
+  const [blank] = await Promise.all([page.waitForEvent("download"), simple.click()]);
+  expect(blank.suggestedFilename()).toBe("SAIRO_고객_매물_간편.xlsx");
+  expect(
+    (await readFile(await blank.path())).equals(await readFile("public/import-simple.xlsx")),
+  ).toBe(true);
+  await expect(simple).toBeInViewport();
   const link = page.getByRole("link", { name: /고객·매물 빈 양식/ });
   await expect(link).toBeVisible();
   const [file] = await Promise.all([page.waitForEvent("download"), link.click()]);

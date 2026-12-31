@@ -1,5 +1,6 @@
 "use client";
 
+import { simpleCustomerHeaders } from "../model/standard-mapping";
 import workbook from "../model/workbook.json";
 import { Card } from "@/shared/components/ui/card";
 import { targetTypeLabel } from "../model/labels";
@@ -34,11 +35,21 @@ export function ImportGuide({
       <div className="flex flex-col gap-5">
         <div className="flex flex-col gap-2 rounded-control border border-line p-4 text-caption text-ink">
           <a
+            href="/import-simple.xlsx"
+            download="SAIRO_고객_매물_간편.xlsx"
+            className="w-fit rounded-sm font-semibold text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
+          >
+            고객·매물 간편 양식 내려받기 (Excel)
+          </a>
+          <p>
+            간편 양식은 고객 6열과 매물 16열입니다. 법인 고객을 구분할 때만 아래 양식을 사용하세요.
+          </p>
+          <a
             href="/import-template.xlsx"
             download="SAIRO_고객_매물_입력양식.xlsx"
             className="w-fit rounded-sm font-semibold text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
           >
-            고객·매물 빈 양식 내려받기 (Excel)
+            고객·매물 빈 양식 내려받기 (법인여부 포함, Excel)
           </a>
           <p>
             필요한 시트만 2행부터 작성하세요. 고객은 고객명, 매물은 매물명이 필수입니다. 두 종류를
@@ -55,6 +66,13 @@ export function ImportGuide({
               <p>
                 면적은 ㎡, 관리비는 원 단위입니다. 입주협의가 예이면 입주가능일을 비우세요. 매물의
                 활성 등록과 방문 후보 노출에는 별도 조건이 있습니다.
+              </p>
+              <p>
+                <strong>간편 고객 6열</strong> · {simpleCustomerHeaders.join(", ")}
+              </p>
+              <p>
+                법인여부는 사무소가 아닌 고객의 구분입니다. 법인이면 예, 개인이면 아니오로
+                입력하세요. 선택 항목이므로 비워 둘 수 있습니다.
               </p>
               {Object.entries(workbook).map(([sheet, names]) => (
                 <p key={sheet}>
