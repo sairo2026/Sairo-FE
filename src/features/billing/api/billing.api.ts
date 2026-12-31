@@ -156,15 +156,6 @@ export function requestConfirmedRetryPayment(invoiceId: number, amount: number) 
   });
 }
 
-export function requestRetryPayment() {
-  return apiFetch("/api/subscriptions/retry-payment", {
-    method: "POST",
-    retry: false,
-    timeoutMs: PAYMENT_REQUEST_TIMEOUT_MS,
-    schema: PaymentAttemptWireSchema,
-  });
-}
-
 export function cancelSubscription() {
   return apiFetch("/api/subscriptions/cancel", {
     method: "POST",

@@ -935,8 +935,11 @@ export const billingHandlers = [
     const current = billingState.subscription;
     const invoice = billingState.invoices.find((row) => row.invoiceId === invoiceId);
     if (
-      current.status !== "ENDED" ||
-      !current.isInReturnPeriod ||
+      !(
+        (current.status === "ENDED" && current.isInReturnPeriod) ||
+        current.status === "PAST_DUE_GRACE" ||
+        current.status === "PAST_DUE_RESTRICTED"
+      ) ||
       !current.canRetryPayment ||
       !current.readiness.hasValidConsent ||
       !current.readiness.hasBillingKey ||
@@ -945,6 +948,7 @@ export const billingHandlers = [
       current.latestInvoice.status !== invoice.status ||
       !["UNBILLED", "FAILED"].includes(invoice.status) ||
       invoice.amount !== amount ||
+      invoice.amount > invoice.consentAmountLimit ||
       amount <= 0 ||
       invoice.refundedAmount !== 0 ||
       amount !== current.outstandingAmount

@@ -18,7 +18,7 @@ import {
   PAYMENT_REQUEST_TIMEOUT_MS,
   registerBillingKey,
   requestFirstPayment,
-  requestRetryPayment,
+  requestConfirmedRetryPayment,
 } from "../api/billing.api";
 import { flatRatePaidConversionKey } from "../api/flat-rate-paid-conversion.api";
 import { billingKeys, subscriptionRefetchInterval } from "../hooks/billing-queries";
@@ -57,7 +57,109 @@ function retryingClient() {
   });
 }
 
+function readyRetry() {
+  billingState.invoices = [buildInvoiceItem({ invoiceId: 47, status: "FAILED" })];
+  return {
+    latestInvoice: { invoiceId: 47, status: "FAILED" },
+    readiness: { hasBillingKey: true, hasValidConsent: true, cardRegistrationAvailable: true },
+  };
+}
+
+async function readyRetryButton() {
+  const button = await screen.findByRole("button", { name: "지금 재결제" });
+  await waitFor(() => expect(button.getAttribute("aria-disabled")).toBeNull());
+  return button;
+}
+
 describe("구독 현황", () => {
+  it.each([
+    "기존 결제 완료",
+    "현재 청구 없음",
+    "미납 2건 합계",
+    "회수된 동의",
+    "결제 미개방",
+    "카드 없음",
+    "상세 상태 변경",
+    "동의 범위 초과",
+    "환불 기록",
+    "상세 조회 실패",
+    "청구 구간 없음",
+  ])("%s 상태면 미납 재결제를 보내지 않는다", async (reason) => {
+    const current = { invoiceId: 47, status: reason === "기존 결제 완료" ? "PAID" : "FAILED" };
+    billingState.subscription = buildSubscription({
+      status: "PAST_DUE_RESTRICTED",
+      canRetryPayment: true,
+      outstandingAmount: reason === "미납 2건 합계" ? 118000 : 59000,
+      latestInvoice: reason === "현재 청구 없음" ? null : current,
+      readiness: {
+        hasBillingKey: reason !== "카드 없음",
+        hasValidConsent: reason !== "회수된 동의",
+        cardRegistrationAvailable: reason !== "결제 미개방",
+      },
+    });
+    billingState.invoices = [
+      buildInvoiceItem({
+        invoiceId: 47,
+        status: reason === "상세 상태 변경" ? "PAID" : current.status,
+        amount: 59000,
+        refundedAmount: reason === "환불 기록" ? 100 : 0,
+        consentAmountLimit: reason === "동의 범위 초과" ? 29500 : 59000,
+        ...(reason === "청구 구간 없음" ? { periodStart: null } : {}),
+      }),
+    ];
+    if (reason === "상세 조회 실패")
+      server.use(http.get("/api/billing/invoices/47", () => mockErrors.server()));
+    const post = vi.fn(() => HttpResponse.error());
+    server.use(http.post(/\/api\/subscriptions\/retry-payment(?:\/confirmed)?$/, post));
+    const { queryClient } = show();
+    const button = await screen.findByRole("button", { name: "지금 재결제" });
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    await userEvent.setup().click(button);
+    expect(post).not.toHaveBeenCalled();
+  });
+  it.each(["PAST_DUE_GRACE", "PAST_DUE_RESTRICTED"] as const)(
+    "미납 청구서 지정 후에만 재결제하고 409 뒤에는 대사만 한다 (%s)",
+    async (status) => {
+      billingState.subscription = buildSubscription({
+        status,
+        outstandingAmount: 59000,
+        canRetryPayment: true,
+        latestInvoice: { invoiceId: 47, status: "FAILED" },
+        readiness: { hasBillingKey: true, hasValidConsent: true, cardRegistrationAvailable: true },
+      });
+      billingState.invoices = [
+        buildInvoiceItem({
+          invoiceId: 47,
+          status: "FAILED",
+          amount: 59000,
+          consentAmountLimit: 59000,
+        }),
+      ];
+      const confirmed = vi.fn();
+      const legacy = vi.fn(() => HttpResponse.error());
+      server.use(
+        http.post("/api/subscriptions/retry-payment", legacy),
+        http.post("/api/subscriptions/retry-payment/confirmed", async ({ request }) => {
+          confirmed(await request.json());
+          return errorResponse(409, "INVALID_TRANSITION", "확인 필요");
+        }),
+      );
+      const user = userEvent.setup();
+      show();
+      const retry = await screen.findByRole("button", { name: "지금 재결제" });
+      await waitFor(() => expect(retry.getAttribute("aria-disabled")).toBeNull());
+      await user.click(retry);
+      await waitFor(() => expect(legacy.mock.calls.length + confirmed.mock.calls.length).toBe(1));
+      expect(legacy).not.toHaveBeenCalled();
+      expect(confirmed).toHaveBeenCalledWith({ invoiceId: 47, amount: 59000 });
+      await user.click(await screen.findByRole("button", { name: "결제 결과 다시 확인" }));
+      await waitFor(() => expect(retry.getAttribute("aria-disabled")).toBe("true"));
+      await user.click(retry);
+      expect(confirmed).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it("구독이 활성으로 바뀌면 대표의 이전 접근 상태도 서버에서 다시 확인하도록 한다", async () => {
     const client = retryingClient();
     client.setQueryData(authContextQueryKey, { accessCondition: "VERIFIED_UNPAID" });
@@ -582,6 +684,7 @@ describe("구독 현황", () => {
 
   it("결제 결과를 확인 중이면 중복 결제를 막는다는 안내를 보여준다", async () => {
     billingState.subscription = buildSubscription({
+      ...readyRetry(),
       status: "PAST_DUE_GRACE",
       canRetryPayment: true,
       outstandingAmount: 59900,
@@ -590,18 +693,19 @@ describe("구독 현황", () => {
       terminationAt: "2027-03-11T00:00:00+09:00",
     });
     server.use(
-      http.post("/api/subscriptions/retry-payment", () =>
+      http.post("/api/subscriptions/retry-payment/confirmed", () =>
         errorResponse(409, "PAYMENT_VERIFYING", "확인 중"),
       ),
     );
     const user = userEvent.setup();
     show();
-    await user.click(await screen.findByRole("button", { name: "지금 재결제" }));
+    await user.click(await readyRetryButton());
     expect((await screen.findByRole("alert")).textContent).toContain("중복 결제를 막기 위해");
   });
 
   it("재결제 응답이 유실되면 청구서를 조회하고 재결제를 다시 요청하지 않는다", async () => {
     billingState.subscription = buildSubscription({
+      ...readyRetry(),
       status: "PAST_DUE_GRACE",
       outstandingAmount: 59_900,
       canRetryPayment: true,
@@ -609,30 +713,24 @@ describe("구독 현황", () => {
     let attempts = 0;
     let invoiceLookups = 0;
     server.use(
-      http.post("/api/subscriptions/retry-payment", () => {
+      http.post("/api/subscriptions/retry-payment/confirmed", () => {
         attempts += 1;
         return HttpResponse.error();
       }),
-      http.get("/api/billing/invoices", () => {
-        invoiceLookups += 1;
-        return HttpResponse.json({
-          items: [],
-          page: 0,
-          size: 25,
-          totalElements: 0,
-          totalPages: 0,
-        });
+      http.get("/api/billing/invoices/47", () => {
+        if (attempts > 0) invoiceLookups += 1;
       }),
     );
     const user = userEvent.setup();
     show();
-    const retry = await screen.findByRole("button", { name: "지금 재결제" });
+    const retry = await readyRetryButton();
     await user.click(retry);
 
     expect(await screen.findByText(/결제 결과를 확인하고 있습니다/)).not.toBeNull();
     expect(retry.getAttribute("aria-disabled")).toBe("true");
+    const beforeCheck = invoiceLookups;
     await user.click(screen.getByRole("button", { name: "결제 결과 다시 확인" }));
-    await waitFor(() => expect(invoiceLookups).toBe(1));
+    await waitFor(() => expect(invoiceLookups).toBe(beforeCheck + 1));
     await user.click(retry);
     expect(attempts).toBe(1);
   });
@@ -662,39 +760,25 @@ describe("구독 현황", () => {
     await waitFor(() => expect(screen.queryByText(/결제 결과를 확인하고 있습니다/)).toBeNull());
   });
 
-  it("재결제 응답이 유실됐을 때 요청 전부터 결제 완료였던 청구서로는 확인 중 상태를 풀지 않는다", async () => {
+  it("미납 화면에 이미 결제된 청구서만 있으면 재결제를 요청하거나 완료로 간주하지 않는다", async () => {
     billingState.subscription = buildSubscription({
+      ...readyRetry(),
       status: "PAST_DUE_GRACE",
-      outstandingAmount: 59_900,
+      outstandingAmount: 59900,
       canRetryPayment: true,
       latestInvoice: { invoiceId: 5, status: "PAID" },
     });
-    let attempts = 0;
-    server.use(
-      http.post("/api/subscriptions/retry-payment", () => {
-        attempts += 1;
-        return HttpResponse.error();
-      }),
-    );
+    const post = vi.fn(() => HttpResponse.error());
+    server.use(http.post(/\/api\/subscriptions\/retry-payment(?:\/confirmed)?$/, post));
     const user = userEvent.setup();
-    show();
+    const { queryClient } = show();
     const retry = await screen.findByRole("button", { name: "지금 재결제" });
-    await user.click(retry);
-    expect(await screen.findByText(/결제 결과를 확인하고 있습니다/)).not.toBeNull();
-    await user.click(screen.getByRole("button", { name: "결제 결과 다시 확인" }));
-    // 이전 달 청구서가 PAID일 뿐이라 이번 결제의 증거가 아니다. 잠금과 안내가 유지돼야 한다.
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "결제 결과 다시 확인" }).hasAttribute("disabled"),
-      ).toBe(false),
-    );
-    expect(screen.queryByText("청구서에서 결제 완료를 확인했습니다.")).toBeNull();
-    expect(screen.getByText(/결제 결과를 확인하고 있습니다/)).not.toBeNull();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
     expect(retry.getAttribute("aria-disabled")).toBe("true");
     await user.click(retry);
-    expect(attempts).toBe(1);
+    expect(post).not.toHaveBeenCalled();
+    expect(screen.queryByText("청구서에서 결제 완료를 확인했습니다.")).toBeNull();
   });
-
   it("결제 응답을 기다리는 사이 구독 조회가 먼저 결제 완료를 가져와도 확인 중 상태의 기준은 요청 전 값이다", async () => {
     billingState.subscription = buildSubscription({
       status: "PRE_PAYMENT",
@@ -758,10 +842,11 @@ describe("구독 현황", () => {
     for (const [path, subscription, open] of [
       [
         "/api/subscriptions/first-payment",
-        buildSubscription({
-          status: "PRE_PAYMENT",
-          readiness: { hasBillingKey: true, hasValidConsent: true },
-        }),
+        () =>
+          buildSubscription({
+            status: "PRE_PAYMENT",
+            readiness: { hasBillingKey: true, hasValidConsent: true },
+          }),
         async (user: ReturnType<typeof userEvent.setup>) => {
           await user.click(await screen.findByRole("button", { name: "지금 결제" }));
           await user.click(
@@ -770,18 +855,20 @@ describe("구독 현황", () => {
         },
       ],
       [
-        "/api/subscriptions/retry-payment",
-        buildSubscription({
-          status: "PAST_DUE_GRACE",
-          canRetryPayment: true,
-          outstandingAmount: 59_900,
-        }),
+        "/api/subscriptions/retry-payment/confirmed",
+        () =>
+          buildSubscription({
+            ...readyRetry(),
+            status: "PAST_DUE_GRACE",
+            canRetryPayment: true,
+            outstandingAmount: 59_900,
+          }),
         async (user: ReturnType<typeof userEvent.setup>) => {
-          await user.click(await screen.findByRole("button", { name: "지금 재결제" }));
+          await user.click(await readyRetryButton());
         },
       ],
     ] as const) {
-      billingState.subscription = subscription;
+      billingState.subscription = subscription();
       let attempts = 0;
       server.use(
         http.post(path, () => {
@@ -826,13 +913,14 @@ describe("구독 현황", () => {
 
   it("지금 재결제를 빠르게 두 번 눌러도 결제 요청은 한 번만 나간다", async () => {
     billingState.subscription = buildSubscription({
+      ...readyRetry(),
       status: "PAST_DUE_GRACE",
       outstandingAmount: 59_900,
       canRetryPayment: true,
     });
     let attempts = 0;
     server.use(
-      http.post("/api/subscriptions/retry-payment", async () => {
+      http.post("/api/subscriptions/retry-payment/confirmed", async () => {
         attempts += 1;
         await delay(150);
         return HttpResponse.error();
@@ -840,7 +928,7 @@ describe("구독 현황", () => {
     );
     const user = userEvent.setup();
     show();
-    await user.dblClick(await screen.findByRole("button", { name: "지금 재결제" }));
+    await user.dblClick(await readyRetryButton());
     expect(await screen.findByText(/결제 결과를 확인하고 있습니다/)).not.toBeNull();
     expect(attempts).toBe(1);
   });
@@ -850,15 +938,15 @@ describe("구독 현황", () => {
     async (outcome) => {
       const invoiceId = 47;
       billingState.subscription = buildSubscription({
+        ...readyRetry(),
         status: "PAST_DUE_GRACE",
         outstandingAmount: 59_900,
         canRetryPayment: true,
-        latestInvoice: { invoiceId, status: "FAILED" },
       });
       const gate = Promise.withResolvers<void>();
       const posted = vi.fn();
       server.use(
-        http.post("/api/subscriptions/retry-payment", async () => {
+        http.post("/api/subscriptions/retry-payment/confirmed", async () => {
           posted();
           await gate.promise;
           if (outcome === "거절") return errorResponse(402, "PAYMENT_FAILED", "거절");
@@ -873,7 +961,7 @@ describe("구독 현황", () => {
       const user = userEvent.setup();
       const first = show();
       try {
-        await user.click(await screen.findByRole("button", { name: "지금 재결제" }));
+        await user.click(await readyRetryButton());
         await waitFor(() => expect(posted).toHaveBeenCalledTimes(1));
         first.unmount();
         show(first.queryClient);
@@ -1097,7 +1185,7 @@ describe("구독 현황", () => {
 
   it.each([
     ["/api/subscriptions/first-payment", () => requestFirstPayment()],
-    ["/api/subscriptions/retry-payment", () => requestRetryPayment()],
+    ["/api/subscriptions/retry-payment/confirmed", () => requestConfirmedRetryPayment(47, 59900)],
     [
       "/api/subscriptions/billing-key",
       () => registerBillingKey({ authKey: "a", customerKey: "c", cardNoticeVersion: "1" }),
@@ -1119,15 +1207,16 @@ describe("구독 현황", () => {
         status,
         outstandingAmount: first ? 0 : 59_900,
         canRetryPayment: !first,
-        readiness: { hasBillingKey: true, hasValidConsent: true },
+        readiness: { hasBillingKey: true, hasValidConsent: true, cardRegistrationAvailable: true },
         latestInvoice: first ? null : { invoiceId, status: "FAILED" },
       });
-      billingState.invoices = [buildInvoiceItem({ invoiceId, status: "PAID" })];
+      billingState.invoices = [buildInvoiceItem({ invoiceId, status: "FAILED" })];
       const posted = vi.fn();
       server.use(
         http.post(
-          first ? "/api/subscriptions/first-payment" : "/api/subscriptions/retry-payment",
+          first ? "/api/subscriptions/first-payment" : "/api/subscriptions/retry-payment/confirmed",
           () => {
+            billingState.invoices = [buildInvoiceItem({ invoiceId, status: "PAID" })];
             posted();
             billingState.subscription = {
               ...billingState.subscription,
@@ -1171,14 +1260,14 @@ describe("구독 현황", () => {
   it("재결제 응답 유실 뒤 기존 청구서가 결제 완료됐는지 확인한다", async () => {
     const invoiceId = 47;
     billingState.subscription = buildSubscription({
+      ...readyRetry(),
       status: "PAST_DUE_GRACE",
       outstandingAmount: 59_900,
       canRetryPayment: true,
-      latestInvoice: { invoiceId, status: "FAILED" },
     });
-    billingState.invoices = [buildInvoiceItem({ invoiceId, status: "PAID" })];
     server.use(
-      http.post("/api/subscriptions/retry-payment", () => {
+      http.post("/api/subscriptions/retry-payment/confirmed", () => {
+        billingState.invoices = [buildInvoiceItem({ invoiceId, status: "PAID" })];
         billingState.subscription = buildSubscription({
           status: "ACTIVE",
           latestInvoice: { invoiceId, status: "PAID" },
@@ -1189,7 +1278,7 @@ describe("구독 현황", () => {
 
     const user = userEvent.setup();
     show();
-    await user.click(await screen.findByRole("button", { name: "지금 재결제" }));
+    await user.click(await readyRetryButton());
     await user.click(await screen.findByRole("button", { name: "결제 결과 다시 확인" }));
     expect(await screen.findByText("청구서에서 결제 완료를 확인했습니다.")).not.toBeNull();
   });
@@ -1197,20 +1286,20 @@ describe("구독 현황", () => {
   it("청구서 상세만 결제 완료이고 현재 청구 상태가 미납이면 완료를 표시하지 않는다", async () => {
     const invoiceId = 47;
     billingState.subscription = buildSubscription({
+      ...readyRetry(),
       status: "PAST_DUE_GRACE",
       outstandingAmount: 59_900,
       canRetryPayment: true,
-      latestInvoice: { invoiceId, status: "FAILED" },
     });
-    billingState.invoices = [buildInvoiceItem({ invoiceId, status: "PAID" })];
     server.use(
-      http.post("/api/subscriptions/retry-payment", () =>
-        errorResponse(408, "TEMPORARY_ERROR", "응답 중단"),
-      ),
+      http.post("/api/subscriptions/retry-payment/confirmed", () => {
+        billingState.invoices = [buildInvoiceItem({ invoiceId, status: "PAID" })];
+        return errorResponse(408, "TEMPORARY_ERROR", "응답 중단");
+      }),
     );
     const user = userEvent.setup();
     show();
-    const retry = await screen.findByRole("button", { name: "지금 재결제" });
+    const retry = await readyRetryButton();
     await user.click(retry);
     const check = await screen.findByRole("button", { name: "결제 결과 다시 확인" });
     await user.click(check);
@@ -1225,6 +1314,7 @@ describe("구독 현황", () => {
     let subscriptionReadFailed = false;
     let attempts = 0;
     billingState.subscription = buildSubscription({
+      ...readyRetry(),
       status: "PAST_DUE_GRACE",
       outstandingAmount: 59_900,
       canRetryPayment: true,
@@ -1233,7 +1323,7 @@ describe("구독 현황", () => {
       http.get("/api/subscriptions/current", () =>
         subscriptionReadFailed ? mockErrors.server() : HttpResponse.json(billingState.subscription),
       ),
-      http.post("/api/subscriptions/retry-payment", () => {
+      http.post("/api/subscriptions/retry-payment/confirmed", () => {
         attempts += 1;
         subscriptionReadFailed = true;
         return errorResponse(408, "TEMPORARY_ERROR", "응답 중단");
@@ -1241,7 +1331,7 @@ describe("구독 현황", () => {
     );
     const user = userEvent.setup();
     show();
-    await user.click(await screen.findByRole("button", { name: "지금 재결제" }));
+    await user.click(await readyRetryButton());
     // 이미 불러온 구독 화면은 다시 불러오기에 실패해도 유지되고 안내만 더해진다. 그동안에도 재결제는 잠겨 있어야 한다.
     const refetch = await screen.findByRole("button", { name: "다시 불러오기" });
     expect(screen.getByText(/최신 내용을 불러오지 못했습니다/)).not.toBeNull();
@@ -1261,23 +1351,23 @@ describe("구독 현황", () => {
   it("결제 결과를 다시 확인할 때 구독 조회가 실패하면 결제 완료로 보지 않고 재결제를 계속 잠근다", async () => {
     let subscriptionReadFailed = false;
     billingState.subscription = buildSubscription({
+      ...readyRetry(),
       status: "PAST_DUE_GRACE",
       outstandingAmount: 59_900,
       canRetryPayment: true,
-      latestInvoice: { invoiceId: 47, status: "FAILED" },
     });
-    billingState.invoices = [buildInvoiceItem({ invoiceId: 47, status: "PAID" })];
     server.use(
       http.get("/api/subscriptions/current", () =>
         subscriptionReadFailed ? mockErrors.server() : HttpResponse.json(billingState.subscription),
       ),
-      http.post("/api/subscriptions/retry-payment", () =>
-        errorResponse(408, "TEMPORARY_ERROR", "응답 중단"),
-      ),
+      http.post("/api/subscriptions/retry-payment/confirmed", () => {
+        billingState.invoices = [buildInvoiceItem({ invoiceId: 47, status: "PAID" })];
+        return errorResponse(408, "TEMPORARY_ERROR", "응답 중단");
+      }),
     );
     const user = userEvent.setup();
     show();
-    await user.click(await screen.findByRole("button", { name: "지금 재결제" }));
+    await user.click(await readyRetryButton());
     const check = await screen.findByRole("button", { name: "결제 결과 다시 확인" });
     subscriptionReadFailed = true;
     await user.click(check);
@@ -1290,18 +1380,19 @@ describe("구독 현황", () => {
 
   it("카드나 동의가 없으면 결제 수단 필요 오류를 보여준다", async () => {
     billingState.subscription = buildSubscription({
+      ...readyRetry(),
       status: "PAST_DUE_GRACE",
       outstandingAmount: 59_900,
       canRetryPayment: true,
     });
     server.use(
-      http.post("/api/subscriptions/retry-payment", () =>
+      http.post("/api/subscriptions/retry-payment/confirmed", () =>
         errorResponse(402, "PAYMENT_METHOD_REQUIRED", "필요"),
       ),
     );
     const user = userEvent.setup();
     show();
-    await user.click(await screen.findByRole("button", { name: "지금 재결제" }));
+    await user.click(await readyRetryButton());
     expect((await screen.findByRole("alert")).textContent).toContain(
       "결제수단 등록과 결제 조건 동의가 먼저 필요합니다",
     );
@@ -1891,12 +1982,13 @@ describe("구독 흐름 보완", () => {
 
   it("미납 상태의 재결제도 확인 중이면 완료라고 하지 않는다", async () => {
     billingState.subscription = buildSubscription({
+      ...readyRetry(),
       status: "PAST_DUE_GRACE",
       outstandingAmount: 59_900,
       canRetryPayment: true,
     });
     server.use(
-      http.post("/api/subscriptions/retry-payment", () => {
+      http.post("/api/subscriptions/retry-payment/confirmed", () => {
         billingState.subscription = {
           ...billingState.subscription,
           latestInvoice: { invoiceId: 9, status: "VERIFYING" },
@@ -1906,7 +1998,7 @@ describe("구독 흐름 보완", () => {
     );
     const user = userEvent.setup();
     show();
-    await user.click(await screen.findByRole("button", { name: "지금 재결제" }));
+    await user.click(await readyRetryButton());
     expect(await screen.findByText(/결제사에 결제 결과를 확인하고 있습니다/)).not.toBeNull();
     expect(screen.queryByText("결제가 완료됐습니다.")).toBeNull();
   });
@@ -2041,7 +2133,7 @@ describe("유료 이어가기와 구독 화면", () => {
       expect(screen.queryByRole("link", { name: "구독 구매 동의하기" })).toBeNull();
       // 서버가 이용 인원으로 계산한 구간을 고른 요금제처럼 보이지 않는다.
       expect(screen.getByText(/요금제 선택 전 · 현재 이용 인원 \d+명/)).not.toBeNull();
-      expect(screen.getByText(/아직 확정한 요금제가 없어/)).not.toBeNull();
+      expect(await screen.findByText(/아직 확정한 요금제가 없어/)).not.toBeNull();
       expect(screen.getByRole("link", { name: "요금제 안내" }).getAttribute("href")).toBe(
         "/billing/plans",
       );
