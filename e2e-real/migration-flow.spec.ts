@@ -1583,11 +1583,21 @@ function standardFixture(prefix: string, count: number): UploadFile {
 
 async function openStandard(page: Page, target: Target, file: UploadFile, source: string) {
   const { batchId, body } = await uploadToMapping(page, target, file);
-  expect(body.selectedSheetName).toBe("고객");
+  const sheet = page.getByLabel("가져올 시트");
+  const expected = target === "PROPERTY" ? "매물" : "고객";
+  expect(body.selectedSheetName).toBe(expected);
+  expect((await readBatch(page, batchId)).selectedSheetName).toBe(expected);
+  await expect(sheet).toHaveValue(expected);
   if (target === "PROPERTY") {
+    // 자동 선택이 맞아도 사용자가 다른 시트로 변경할 수 있다.
+    await sheet.selectOption("고객");
     await expect(page.getByText(/현재 고객 시트가 선택되어 있습니다/)).toBeVisible();
     await expect(page.getByRole("button", { name: "매핑 확정하고 미리보기" })).toBeDisabled();
-    await page.getByLabel("가져올 시트").selectOption("매물");
+    expect((await readBatch(page, batchId)).selectedSheetName).toBe("고객");
+    await sheet.selectOption("매물");
+    await expect(sheet).toHaveValue(expected);
+    expect((await readBatch(page, batchId)).selectedSheetName).toBe(expected);
+    await expect(page.getByText(/현재 고객 시트가 선택되어 있습니다/)).toHaveCount(0);
     await expect(mappingSelect(page, "매물명")).toHaveValue("propertyName");
     await expect(mappingSelect(page, "매물번호")).toHaveValue("propertySourceId");
     await expect(mappingSelect(page, "기본주소")).toHaveValue("propertyAddress");
