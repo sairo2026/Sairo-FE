@@ -233,6 +233,7 @@ function MappingForm({
       setData(latest.suggestion);
       setDraftVersion(latest.batch.version);
       setEdited(false);
+      setEditedColumns(new Set());
       setConfirmed(null);
       setState(initialState(latest.suggestion, isMappingSaved(latest.batch.status)));
       onSourceSystemChange("");
@@ -251,7 +252,8 @@ function MappingForm({
   const draftKey = mappingKey({ batchId, body: buildMappingBody(state, sourceSystem) });
   const [edited, setEdited] = useState(false);
   const isRecovery = !!mappedRecoveryColumns(data, initial.batch.targetType);
-  const standard = completeStandardMapping(data, state, initial.batch.targetType);
+  const [editedColumns, setEditedColumns] = useState<ReadonlySet<string>>(new Set());
+  const standard = completeStandardMapping(data, state, initial.batch.targetType, editedColumns);
   const blocked =
     mappingUnavailable ||
     isStale ||
@@ -452,6 +454,7 @@ function MappingForm({
                       disabled={isLocked || isReloading}
                       onChange={(event) => {
                         const next = event.target.value;
+                        setEditedColumns((current) => new Set(current).add(column.name));
                         setState((current) => ({
                           ...current,
                           selection: { ...current.selection, [column.name]: next },

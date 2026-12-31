@@ -135,13 +135,14 @@ export function completeStandardMapping(
   data: MappingSuggestionWire,
   state: MappingState,
   type: string,
+  edited?: ReadonlySet<string>,
 ): MappingState | null {
   const recovery = mappedRecoveryColumns(data, type);
   if (recovery) {
     const selection = { ...state.selection };
     let changed = false;
     for (const [name, field] of recovery) {
-      if (selection[name] === field) continue;
+      if (selection[name] === field || edited?.has(name)) continue;
       const source = data.sourceColumns.find((c) => c.name === name);
       if (
         !source ||
@@ -177,7 +178,7 @@ export function completeStandardMapping(
       !data.availableTargetFields.some((field) => field.field === target)
     )
       return null;
-    if (selection[header] === target) continue;
+    if (selection[header] === target || edited?.has(header)) continue;
     if (selection[header] !== UNMAPPED && selection[header] !== EXTRA_INFO) return null;
     selection[header] = target;
     changed = true;

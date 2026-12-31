@@ -328,6 +328,7 @@ function SessionBody({
   const [confirming, setConfirming] = useState<{
     ready: ImportSessionFile[];
     deferred: ImportSessionFile[];
+    duplicates: ImportSessionFile[];
     reports: Record<number, string>;
     recovery: boolean;
     epoch: number;
@@ -391,7 +392,9 @@ function SessionBody({
     }
     if (isSessionBusy(current)) throw new AlreadyRunningError();
     const checked =
-      action === "execute" && confirming ? [...targets, ...confirming.deferred] : targets;
+      action === "execute" && confirming
+        ? [...targets, ...confirming.deferred, ...confirming.duplicates]
+        : targets;
     const changes = changesSince(checked, current, action === "execute" ? isReady : isRetryable);
     if (changes.length > 0) throw new TargetsChangedError(changes);
   }
@@ -575,7 +578,7 @@ function SessionBody({
     mutationFn: ({ targets }: { targets: ImportSessionFile[]; deferred: ImportSessionFile[] }) =>
       checkSessionFiles(targets, context.officeId, session.sessionId, () => active.current),
     onMutate: () => setFeedback(undefined),
-    onSuccess: ({ reports, epoch, recovery }, { targets, deferred }) => {
+    onSuccess: ({ reports, epoch, recovery, duplicates }, { targets, deferred }) => {
       if (
         !active.current ||
         isSessionPrincipalPending("member") ||
@@ -585,7 +588,8 @@ function SessionBody({
       setManagerId(undefined);
       setConfirming({
         recovery,
-        ready: targets,
+        ready: targets.filter(({ batch }) => !duplicates.has(batch.batchId)),
+        duplicates: targets.filter(({ batch }) => duplicates.has(batch.batchId)),
         deferred,
         reports,
         epoch,
@@ -975,6 +979,20 @@ function SessionBody({
                 ))}
               </ul>
             </ScrollArea>
+            {confirming && confirming.duplicates.length > 0 ? (
+              <details>
+                <summary>
+                  모든 행이 중복된 파일 {confirming.duplicates.length}개는 실행하지 않습니다.
+                </summary>
+                <ul aria-label="중복으로 건너뛸 파일">
+                  {confirming.duplicates.map(({ batch }) => (
+                    <li className="break-all" key={batch.batchId}>
+                      {batch.fileName} · {confirming.reports[batch.batchId]}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ) : null}
             {confirming && confirming.deferred.length > 0 ? (
               <p>
                 계약 파일 {confirming.deferred.length}개는 이번에 실행하지 않습니다. 고객과 매물의

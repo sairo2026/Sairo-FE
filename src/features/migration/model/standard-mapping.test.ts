@@ -236,6 +236,15 @@ it.each(["", "회수V2"])(
     expect(mappingWarning(data, state, "PROPERTY")).toContain("보증금(원)");
     const filled = completeStandardMapping(data, state, "PROPERTY");
     expect(filled?.selection["보증금(원)"]).toBe("propertyDepositAmount");
+    const retained = completeStandardMapping(
+      data,
+      { ...state, selection: { ...state.selection, "월세(원)": "EXTRA_INFO" } },
+      "PROPERTY",
+      new Set(["보증금(원)"]),
+    );
+    expect(retained?.selection["보증금(원)"]).toBe("EXTRA_INFO");
+    expect(retained?.selection["월세(원)"]).toBe("propertyMonthlyRentAmount");
+    expect(retained && mappingWarning(data, retained, "PROPERTY")).toContain("보증금(원)");
     expect(filled && mappingWarning(data, filled, "PROPERTY")).toBeNull();
     state.selection["보증금(원)"] = "propertySalePrice";
     expect(completeStandardMapping(data, state, "PROPERTY")).toBeNull();
@@ -253,7 +262,7 @@ it.each(["", "회수V2"])("%s 계약 19열은 매도인과 매수인 연결을 �
   ).split(",");
   const data = suggestion(names);
   const state = initialState(data, true);
-  state.selection[names[0]] = "contractSourceId";
+  state.selection[prefix + "계약번호"] = "contractSourceId";
   expect(mappingWarning(data, state, "CONTRACT")).toContain("임대인고객번호");
   state.selection["임대인고객번호"] = "contractBuyerSourceId";
   expect(completeStandardMapping(data, state, "CONTRACT")).toBeNull();

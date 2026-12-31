@@ -31,6 +31,7 @@ export async function checkSessionFiles(
   const epoch = readTabPrincipalEpoch("member");
   const reports: Record<number, string> = {};
   let recovery = false;
+  const duplicates = new Set<number>();
   const check = () => {
     if (
       !current() ||
@@ -92,6 +93,17 @@ export async function checkSessionFiles(
       if (sheetWarning) throw fail(sheetWarning);
       const { summary } = preview;
       const newRows = previewNewCount(summary);
+      if (
+        preview.rows.length > 0 &&
+        newRows === 0 &&
+        summary.errorRowCount === 0 &&
+        summary.rowCount > 0 &&
+        summary.duplicateCount === summary.rowCount
+      ) {
+        duplicates.add(batchId);
+        reports[batchId] = "전부 중복 " + summary.duplicateCount + "행";
+        continue;
+      }
       if (!preview.rows.length || newRows <= 0 || newRows > summary.rowCount)
         throw fail("가져올 행을 확인하지 못했습니다. 파일별 미리보기를 확인하세요.");
       const excluded = Object.values(state.selection).filter((value) => value === EXCLUDE).length;
@@ -120,5 +132,7 @@ export async function checkSessionFiles(
       );
     }
   }
-  return { reports, epoch, recovery };
+  if (duplicates.size && duplicates.size === files.length)
+    throw new FileCheckError("확인한 파일의 모든 행이 중복되어 실행하지 않았습니다.");
+  return { reports, epoch, recovery, duplicates };
 }

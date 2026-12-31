@@ -36,13 +36,15 @@ export const recoveryPropertyHeaders = [
 ];
 export function recoveryLayout(names: string[], type: string, propertyFields: readonly string[]) {
   if (type !== "CONTRACT" && type !== "PROPERTY") return null;
-  const expected =
-    type === "CONTRACT"
-      ? contract
-      : [
-          ...workbook.매물.map((header, index) => [header, propertyFields[index]] as const),
-          ...extraProperty,
-        ];
+  const basic: (readonly [string, string])[] = [];
+  if (type === "PROPERTY") {
+    for (const [index, header] of workbook.매물.entries()) {
+      const field = propertyFields[index];
+      if (!field) return null;
+      basic.push([header, field]);
+    }
+  }
+  const expected = type === "CONTRACT" ? contract : [...basic, ...extraProperty];
   if (names.length !== expected.length || new Set(names).size !== expected.length) return null;
   const pairs = expected.map(
     ([name, target], index) =>

@@ -650,6 +650,70 @@ describe("확인한 파일 목록과 버전 보내기", () => {
       .getAllByRole("listitem")
       .map((item) => item.textContent);
 
+  it.each(["전체 중복", "일부 신규", "버전 변경"])(
+    "중복만 있는 파일을 제외하되 제외 대상을 다시 검사한다 · %s",
+    async (scenario) => {
+      const session = addMockSession();
+      const dupe = addMockSessionFile(session, { fileName: "중복.csv", version: 2 }, true);
+      const fresh =
+        scenario === "전체 중복"
+          ? null
+          : addMockSessionFile(session, { fileName: "신규.csv", version: 4 }, true);
+      const sent = record("execute");
+      server.use(
+        http.get("/api/import-batches/:batchId/preview", ({ params }) => {
+          if (Number(params.batchId) !== dupe.detail.batchId) return;
+          return HttpResponse.json({
+            rows: [
+              {
+                sourceRowNumber: 2,
+                duplicateJudgement: "ALREADY_IMPORTED",
+                sourceValues: {},
+                normalizedValues: {},
+                warnings: [],
+              },
+            ],
+            summary: {
+              rowCount: 1,
+              errorRowCount: 0,
+              warningCount: 0,
+              duplicateCount: 1,
+              newCount: 0,
+              alreadyImportedCount: 1,
+              duplicateInFileCount: 0,
+              duplicateExistingCount: 0,
+              relationMatchCount: 0,
+            },
+            page: 0,
+            size: 25,
+            totalElements: 1,
+          });
+        }),
+      );
+      const user = userEvent.setup();
+      open();
+      await user.click(await screen.findByRole("button", { name: "차례대로 실행" }));
+      if (!fresh) {
+        expect(await screen.findByText(/모든 행이 중복되어 실행하지 않았습니다/)).not.toBeNull();
+        expect(screen.queryByRole("dialog")).toBeNull();
+        expect(sent).toHaveLength(0);
+        return;
+      }
+      const dialog = within(await screen.findByRole("dialog"));
+      expect(dialog.getByText(/모든 행이 중복된 파일 1개/)).not.toBeNull();
+      expect(
+        within(dialog.getByRole("list", { name: "실행할 파일" })).getAllByRole("listitem"),
+      ).toHaveLength(1);
+      const confirmed = seen(fresh);
+      if (scenario === "버전 변경") dupe.detail.version += 1;
+      await user.click(dialog.getByRole("button", { name: "실행" }));
+      if (scenario === "버전 변경") {
+        expect((await changedList()).join(" ")).toContain("중복.csv");
+        expect(sent).toHaveLength(0);
+      } else await waitFor(() => expect(sent.map(({ body }) => body.files)).toEqual([[confirmed]]));
+    },
+  );
+
   it.each(["열 미연결", "조회 실패", "버전 변경"])(
     "묶음 미리보기에서 %s이면 실행을 보내지 않는다",
     async (scenario) => {

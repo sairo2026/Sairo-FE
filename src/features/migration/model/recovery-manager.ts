@@ -15,9 +15,13 @@ export function needsRecoveryManager(preview: ImportPreview, headers: string[]) 
   const { recoveryManagerRequired, warningCount, rowCount } = preview.summary;
   if (typeof recoveryManagerRequired === "boolean") return recoveryManagerRequired;
   // 전체 플래그가 없는 버전은 경고가 표시 범위 밖에 있을 수 있다. 일반 양식에는 적용하지 않는다.
+  if (preview.summary.newCount === 0) return false;
+  const visibleWarnings = preview.rows.filter((row) =>
+    row.warnings?.some(({ severity }) => severity === "WARNING" || severity === "WARN"),
+  ).length;
   const known = new Set(headers);
   return (
-    warningCount > 0 &&
+    warningCount > visibleWarnings &&
     rowCount > preview.rows.length &&
     (known.has("회수V2매물번호") ||
       (known.size === legacy.length && legacy.every((header) => known.has(header))))
