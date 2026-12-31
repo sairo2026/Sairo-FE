@@ -689,6 +689,7 @@ if [[ -n "${E2E_PAID_MONTHS:-}" ]]; then
       EXISTS (SELECT FROM billing_invoice i JOIN billing_charge_attempt a ON a.invoice_id=i.id
         JOIN billing_launch_paid_promotion_benefit b ON b.first_invoice_id=i.id AND b.office_id=i.office_id
         WHERE i.status='PAID' AND i.amount=$first_won AND a.result='SUCCESS' AND b.free_months=1
+          AND (i.paid_at AT TIME ZONE 'Asia/Seoul')::time = TIME '00:00:10'
           AND i.billing_period_start < i.paid_at AND i.paid_at = b.paid_period_starts_at AND i.service_period_end = b.paid_period_ends_at
           AND i.service_period_end = ((i.paid_at AT TIME ZONE 'Asia/Seoul') + interval '1 month') AT TIME ZONE 'Asia/Seoul'
           AND i.paid_at < a.resolved_at) AND

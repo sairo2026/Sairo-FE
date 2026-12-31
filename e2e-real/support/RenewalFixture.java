@@ -63,6 +63,12 @@ class RenewalFixture {
           if (chargeService.reconcile(id).isEmpty() || chargeService.reconcile(id).isPresent()) {
             throw new IllegalStateException("Expected exactly one reconciliation");
           }
+          Instant recorded = jdbc.queryForObject(
+              "SELECT paid_at FROM billing_invoice WHERE id=? AND status='PAID'",
+              (rs, row) -> rs.getTimestamp(1).toInstant(), id);
+          if (!approved.equals(recorded)) {
+            throw new IllegalStateException("First approval instant does not match the gateway");
+          }
           verifyCommands(stub, jdbc, 1);
           stub.respondWith(PaymentGateway.PaymentStatus.SUCCEEDED);
           advance(dir, "settled", resolved.plusSeconds(1));
