@@ -232,8 +232,15 @@ jobs:
       - name: Run isolated real BE browser journey
         run: bash scripts/launch-trial-real-ci.sh
 
-      - name: Upload verified synthetic download samples for Excel
+      - name: Require the verified retry CSV on the runner
         if: success() && inputs.verify_retry_csv
+        run: |
+          shopt -s nullglob
+          samples=(synthetic-retry/*.csv)
+          [[ ${#samples[@]} == 1 && -f "${samples[0]}" && ! -L "${samples[0]}" && -s "${samples[0]}" ]]
+
+      - name: Upload verified synthetic download samples for Excel
+        if: success() && inputs.verify_retry_csv && github.event.repository.private
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: synthetic-retry-csv
