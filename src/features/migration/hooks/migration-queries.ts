@@ -2,7 +2,11 @@
 
 import { useQuery, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { ApiError } from "@/shared/api/api-error";
-import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
+import { checkLegacyRecoveryPages } from "../model/recovery-manager";
+import {
+  isSessionPrincipalPending,
+  readTabPrincipalEpoch,
+} from "@/shared/session/session-principal";
 import { isImportStaff } from "@/shared/session/import-access";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import {
@@ -237,10 +241,34 @@ export function useImportPreview(batchId: number, version: number, params: PageP
   const batchKey = useBatchKey(batchId);
   return useQuery({
     queryKey: migrationKeys.preview(batchId, version, params),
-    queryFn: async () => {
-      const preview = await fetchImportPreview({ batchId, ...params });
+    queryFn: async ({ signal }) => {
+      const epoch = readTabPrincipalEpoch("member");
+      const ensureActive = () => {
+        if (
+          signal.aborted ||
+          isSessionPrincipalPending("member") ||
+          readTabPrincipalEpoch("member") !== epoch
+        )
+          throw new Error("현재 사무소에서 다시 확인해 주세요.");
+      };
+      const first = await fetchImportPreview({ batchId, ...params });
+      ensureActive();
+      const mapping = queryClient.getQueryData<
+        Awaited<ReturnType<typeof fetchVersionedMappingSuggestion>>
+      >(migrationKeys.suggestion(batchId));
+      const headers =
+        mapping?.suggestion.sourceColumns.map((c) => c.name) ??
+        Object.keys(first.rows[0]?.sourceValues ?? {});
+      const preview = await checkLegacyRecoveryPages(first, headers, async (page, size) => {
+        ensureActive();
+        const part = await fetchImportPreview({ batchId, page, size });
+        ensureActive();
+        return part;
+      });
+      ensureActive();
       // 상세 화면이 읽은 버전과 응답 후의 버전이 같을 때만 이 미리보기를 사용한다.
       const current = await fetchImportBatch(batchId);
+      ensureActive();
       if (current.version !== version) {
         adoptNewerBatch(queryClient, batchKey, current);
         return null;

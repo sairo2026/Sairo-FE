@@ -3,7 +3,7 @@ import {
   readTabPrincipalEpoch,
 } from "@/shared/session/session-principal";
 import { initialState, validateMapping, EXCLUDE } from "../model/mapping-model";
-import { needsRecoveryManager } from "../model/recovery-manager";
+import { needsRecoveryManager, checkLegacyRecoveryPages } from "../model/recovery-manager";
 import { IMPORT_COPY } from "../model/messages";
 import { previewNewCount } from "../model/preview-counts";
 import { selectedSheetWarning } from "../model/sheet-warning";
@@ -68,7 +68,21 @@ export async function checkSessionFiles(
         (required && !Object.values(state.selection).includes(required))
       )
         throw fail("필수 연결을 확인할 수 없습니다. 파일별 열 연결을 확인하세요.");
-      const preview = await fetchImportPreview({ batchId, page: 0, size: 25 });
+      const first = await fetchImportPreview({ batchId, page: 0, size: 25 });
+      check();
+      const preview =
+        targetType === "PROPERTY"
+          ? await checkLegacyRecoveryPages(
+              first,
+              suggestion.sourceColumns.map((c) => c.name),
+              async (page, size) => {
+                check();
+                const part = await fetchImportPreview({ batchId, page, size });
+                check();
+                return part;
+              },
+            )
+          : first;
       check();
       const detail = await fetchImportBatch(batchId);
       check();

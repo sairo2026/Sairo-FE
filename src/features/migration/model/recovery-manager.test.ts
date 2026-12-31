@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ImportPreview } from "../api/wire";
-import { needsRecoveryManager } from "./recovery-manager";
+import { needsRecoveryManager, checkLegacyRecoveryPages } from "./recovery-manager";
 import workbook from "./workbook.json";
 
 const old = [
@@ -81,5 +81,78 @@ describe("회수본 담당자 확인", () => {
     const clean = preview();
     clean.summary.warningCount = 0;
     expect(needsRecoveryManager(clean, old)).toBe(false);
+  });
+});
+
+describe("구판의 회수본 경고 위치 확인", () => {
+  function page(index: number, size: number, reason?: string): ImportPreview {
+    const basis = preview();
+    const row = basis.rows[0];
+    if (!row) throw new Error("행 누락");
+    return {
+      ...basis,
+      page: index,
+      size,
+      totalElements: 201,
+      summary: { ...basis.summary, rowCount: 201, newCount: 200, duplicateCount: 1 },
+      rows: Array.from({ length: Math.min(size, 201 - index * size) }, (_, n) => {
+        const pos = index * size + n;
+        const warning = pos === 100 && reason;
+        return {
+          ...row,
+          sourceRowNumber: pos + 2,
+          duplicateJudgement: warning && reason === "중복" ? "ALREADY_IMPORTED" : "NEW",
+          warnings: warning
+            ? [
+                {
+                  severity: "WARNING",
+                  code: "RECOVERY_MANAGER_REQUIRED",
+                  field: "propertyManagerName",
+                  message: "확인",
+                },
+                ...(reason === "오류"
+                  ? [
+                      {
+                        severity: "ERROR",
+                        code: "REQUIRED",
+                        field: "propertyName",
+                        message: "확인",
+                      },
+                    ]
+                  : []),
+              ]
+            : [],
+        };
+      }),
+    };
+  }
+  it.each(["중복", "오류", "신규"])(
+    "화면 밖에만 있는 %s 행의 경고를 확인한 뒤 멈춘다",
+    async (reason) => {
+      const read = vi.fn(async (i: number, s: number) => page(i, s, reason));
+      const target = page(0, 25);
+      const checked = await checkLegacyRecoveryPages(target, old, read);
+      expect(checked.summary.recoveryManagerRequired).toBe(reason === "신규");
+      expect(checked.rows).toBe(target.rows);
+      expect(read.mock.calls).toEqual([
+        [0, 100],
+        [1, 100],
+      ]);
+    },
+  );
+  it("신판과 보통 양식에서는 다시 읽지 않는다", async () => {
+    const read = vi.fn(async () => page(0, 100));
+    for (const flag of [false, true]) await checkLegacyRecoveryPages(preview(flag), old, read);
+    await checkLegacyRecoveryPages(page(0, 25), workbook.매물, read);
+    expect(read).not.toHaveBeenCalled();
+  });
+  it("페이지가 바뀌거나 확인이 중단되면 선택 불필요로 넘기지 않는다", async () => {
+    const first = page(0, 100);
+    await expect(checkLegacyRecoveryPages(first, old, async () => page(0, 100))).rejects.toThrow();
+    await expect(
+      checkLegacyRecoveryPages(first, old, async () => {
+        throw new Error("취소");
+      }),
+    ).rejects.toThrow("취소");
   });
 });
