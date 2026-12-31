@@ -21,6 +21,7 @@ import {
 import { createRefundRequest } from "../api/billing.api";
 import type { InvoiceDetail } from "../api/wire";
 import { billingKeys, useInvoice, useRefundRequestReasons } from "../hooks/billing-queries";
+import { firstPaidPeriodItem } from "../model/invoice-period";
 import { serverSplitOf } from "../model/amount-breakdown";
 import {
   ATTEMPT_RESULT,
@@ -174,6 +175,7 @@ function InvoiceView({ invoice }: { invoice: InvoiceDetail }) {
     supply: invoice.supplyAmount,
   });
   const supplyAmount = split ? split.supply : invoice.supplyAmount;
+  const paid = firstPaidPeriodItem(invoice);
   const vatAmount = split ? split.vat : invoice.vatAmount;
   return (
     <div className="flex flex-col gap-6">
@@ -184,6 +186,7 @@ function InvoiceView({ invoice }: { invoice: InvoiceDetail }) {
               label: "청구기간",
               value: formatBillingPeriod(invoice.periodStart, invoice.periodEnd),
             },
+            ...(paid ? [paid] : []),
             { label: "상태", value: <InvoiceStatusBadge status={invoice.status} /> },
             { label: "이용 인원", value: `${invoice.memberCount}명` },
             { label: "금액", value: `${formatKrw(invoice.amount)} (부가세 포함)` },

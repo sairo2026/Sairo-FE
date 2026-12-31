@@ -15,9 +15,17 @@ import {
 /** 일회성 청구서는 구독 이용기간이 없어 청구기간 시작이 비어 있다. */
 const invoicePeriodStart = z.iso.datetime({ offset: true }).nullable();
 
+// 구형 응답은 두 필드가 없다. 잘못된 시각은 미제공과 구분하고 나머지 청구 내역은 유지한다.
+const serviceTime = z.iso.datetime({ offset: true }).nullish().catch("");
+const firstPaidPeriod = {
+  firstPaidServiceStart: serviceTime,
+  firstPaidServiceEnd: serviceTime,
+};
+
 export const InvoiceListWireSchema = BillingInvoiceListResponseSchema.extend({
   items: z.array(
     BillingInvoiceListResponseSchema.shape.items.element.extend({
+      ...firstPaidPeriod,
       periodStart: invoicePeriodStart,
     }),
   ),
@@ -26,6 +34,7 @@ export type InvoiceList = z.infer<typeof InvoiceListWireSchema>;
 
 export const InvoiceDetailWireSchema = BillingInvoiceDetailResponseSchema.extend({
   periodStart: invoicePeriodStart,
+  ...firstPaidPeriod,
   attempts: z.array(
     BillingInvoiceDetailResponseSchema.shape.attempts.element.extend({
       receiptUrl: z.string().nullable().optional(),

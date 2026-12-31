@@ -38,6 +38,51 @@ afterEach(() => {
 
 afterAll(() => stopServer());
 
+describe("첫 승인 기준 유료 이용 기간", () => {
+  const firstPaidServiceStart = "2026-09-26T15:09:00Z";
+  const firstPaidServiceEnd = "2026-10-27T00:09:00+09:00";
+  const label = "첫 승인 기준 유료 이용 기간";
+  const actual = "2026-09-27 00:09 ~ 2026-10-27 00:09 (한국시간)";
+
+  it.each(["목록", "상세"])(
+    "%s에서 청구 당시와 승인 당시가 다르면 두 기간을 보존한다",
+    async (view) => {
+      billingState.invoices = [
+        { ...buildInvoiceItem(), firstPaidServiceStart, firstPaidServiceEnd },
+      ];
+      renderOffice(view === "목록" ? <InvoicesScreen /> : <InvoiceDetailScreen invoiceId={501} />, {
+        role: "OWNER",
+      });
+      expect(await screen.findByText("2026-09-26 ~ 2026-10-26")).not.toBeNull();
+      expect(screen.getByText(label)).not.toBeNull();
+      expect(screen.getByText(actual)).not.toBeNull();
+    },
+  );
+
+  it.each([
+    { firstPaidServiceStart, firstPaidServiceEnd: null },
+    { firstPaidServiceStart: null, firstPaidServiceEnd },
+    { firstPaidServiceStart: "invalid", firstPaidServiceEnd },
+    { firstPaidServiceStart, firstPaidServiceEnd: firstPaidServiceStart },
+    { firstPaidServiceStart: firstPaidServiceEnd, firstPaidServiceEnd: firstPaidServiceStart },
+  ])("불완전한 기간은 추정하지 않고 청구 내역은 유지한다 (%#)", async (period) => {
+    billingState.invoices = [{ ...buildInvoiceItem(), ...period }];
+    renderOffice(<InvoiceDetailScreen invoiceId={501} />, { role: "OWNER" });
+    expect(await screen.findByText("2026-09-26 ~ 2026-10-26")).not.toBeNull();
+    expect(screen.getByText("확인 필요")).not.toBeNull();
+  });
+
+  it.each([{}, { firstPaidServiceStart: null, firstPaidServiceEnd: null }])(
+    "구버전이나 별도 기간이 없는 청구서는 기간을 덧붙이지 않는다 (%#)",
+    async (period) => {
+      billingState.invoices = [{ ...buildInvoiceItem(), ...period }];
+      renderOffice(<InvoiceDetailScreen invoiceId={501} />, { role: "OWNER" });
+      expect(await screen.findByText("2026-09-26 ~ 2026-10-26")).not.toBeNull();
+      expect(screen.queryByText(label)).toBeNull();
+    },
+  );
+});
+
 describe("결제 내역", () => {
   it("불러오는 동안 로딩을 보여주고 청구서 행을 보여준다", async () => {
     renderOffice(<InvoicesScreen />, { role: "OWNER" });
