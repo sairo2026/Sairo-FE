@@ -971,7 +971,7 @@ describe("구독 현황", () => {
     },
   );
 
-  it.each(["전송 중", "결과 불명"])(
+  it.each(["전송 중", "결과 불명", "확정 거절", "응답 유실과 실패 청구서"])(
     "첫 결제 %s에 조회를 비우고 사무소를 왕복해도 다시 청구하지 않는다",
     async (timing) => {
       billingState.subscription = buildSubscription({
@@ -985,6 +985,7 @@ describe("구독 현황", () => {
         http.post("/api/subscriptions/first-payment", async () => {
           posted();
           await release.promise;
+          if (timing === "확정 거절") return errorResponse(402, "PAYMENT_FAILED", "거절");
           return HttpResponse.error();
         }),
       );
@@ -1002,6 +1003,10 @@ describe("구독 현황", () => {
           release.resolve();
           await screen.findByRole("button", { name: "결제 결과 다시 확인" });
         }
+        const firstRequest = client
+          .getMutationCache()
+          .getAll()
+          .find((item) => item.state.status === "pending");
         first.unmount();
         client.clear();
         const second = renderOffice(<SubscriptionScreen />, {
@@ -1014,11 +1019,24 @@ describe("구독 현황", () => {
         expect(screen.queryByRole("button", { name: "결제 결과 다시 확인" })).toBeNull();
         second.unmount();
         client.clear();
+        if (timing === "확정 거절" || timing === "응답 유실과 실패 청구서") {
+          billingState.subscription = buildSubscription({
+            ...billingState.subscription,
+            latestInvoice: { invoiceId: 45, status: "FAILED" },
+          });
+          release.resolve();
+          await waitFor(() => expect(firstRequest?.state.status).toBe("error"));
+        }
         show(client);
         const recheck = await screen.findByRole("button", { name: "결제 결과 다시 확인" });
         release.resolve();
         await user.click(recheck);
         const returned = screen.getByRole("button", { name: "지금 결제" });
+        if (timing === "확정 거절") {
+          await waitFor(() => expect(returned).toHaveProperty("disabled", false));
+          expect(posted).toHaveBeenCalledTimes(1);
+          return;
+        }
         expect(returned).toHaveProperty("disabled", true);
         await user.click(returned);
         expect(screen.queryByRole("dialog")).toBeNull();
@@ -2129,6 +2147,9 @@ describe("유료 이어가기와 구독 화면", () => {
         }),
       );
       await waitFor(() => expect(screen.getByText(conversion.statement)).toBeTruthy());
+      await screen.findByText("첫 결제 결과를 확인하고 있습니다");
+      expect(screen.queryByText("아직 결제를 시작할 수 없습니다")).toBeNull();
+      expect(screen.queryByText("첫 결제를 할 수 있습니다")).toBeNull();
       expect(screen.queryByText(/위 구독 현황의 지금 결제/)).toBeNull();
     },
   );
