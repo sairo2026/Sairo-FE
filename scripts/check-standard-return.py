@@ -45,6 +45,51 @@ def read_volume(raw, headers):
             results.append(records)
         return results
 
+def extended_return(archive, report, names, counts, base, headers, expected):
+    schema = {
+        "PROPERTY": ("reimport-v2/property","매물", headers["매물"] + ["매물건물명","거래유형","매매가(원)","보증금(원)","월세(원)","담당자"]),
+        "CONTRACT": ("reimport-v2/contract","계약","계약번호,매물번호,거래유형,체결일,매매가(원),보증금(원),월세(원),잔금일,임대시작일,임대만기일,종료여부,실제종료일,매도인임대인,임대인연락처,임대인고객번호,매수인임차인,임차인연락처,임차인고객번호,계약메모".split(",")),
+        "CONTACTS": ("reference-v2/contacts","소유와 점유 대조","관계번호,매물번호,고객번호,역할,시작일,종료일,고객명,연락처,보조연락처".split(",")),
+        "SOURCE_IDS": ("reference-v2/source-ids","원본 번호 대조","종류,회수번호,원본출처,원본번호".split(",")),
+    }
+    stats=report["workbooksV2"]["counts"]
+    check(set(stats) == set(schema))
+    pending={name for name in names if name.startswith(("reference-v2/","reimport-v2/"))}
+    check(pending == {key for key in counts if key.startswith(("reference-v2/","reimport-v2/"))})
+    plan=[]
+    def stage(kind, raw, records):
+        if not records:
+            return
+        ids=[row["A"] for row in records]
+        check(len(set(ids))==len(ids) and all(x.isdecimal() for x in ids))
+        (base / f"part-{len(plan)}.xlsx").write_bytes(raw)
+        plan.append(dict(target=kind,ids=ids))
+    for n in range(1,len([k for k in names if k.startswith("reimport/") and k.endswith(".xlsx")])+1):
+        raw=archive.read(f"reimport/SAIRO-{n}.xlsx")
+        stage("CUSTOMER",raw,read_volume(raw, headers)[0])
+    for kind,(prefix,title,columns) in schema.items():
+        record=stats[kind]
+        check(record["read"]==sum(record[key] for key in ("written","excluded","failed","unsupported")))
+        check(record["normalized"]<=record["written"])
+        n=1
+        found=[]
+        while f"{prefix}-{n}.xlsx" in pending:
+            path=f"{prefix}-{n}.xlsx"
+            pending.remove(path)
+            raw=archive.read(path)
+            rows,=read_volume(raw,{title:columns})
+            check(0<len(rows)==counts[path]<=5000)
+            found.extend(rows)
+            if kind in ("PROPERTY","CONTRACT"):
+                stage(kind,raw,rows)
+            n+=1
+        check(len(found)==record["written"])
+        if kind=="PROPERTY":
+            check(any(row["A"]==str(expected["property"]["id"]) and row["B"]==expected["property"]["name"] for row in found))
+            check(all(r.get("R") in (None,"","SALE","JEONSE","MONTHLY") for r in found))
+    check(not pending and {"CUSTOMER","PROPERTY"} <= {part["target"] for part in plan})
+    (base/"parts.json").write_text(json.dumps(plan),encoding="utf8")
+
 def main():
     check(os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted")
     check(os.environ["E2E_STANDARD_RETURN"] == "1" and sys.argv[1].isdigit())
@@ -86,6 +131,11 @@ def main():
             for dest, values in zip(sheets, part):
                 dest.extend(values)
         expected = json.load(sys.stdin)
+        if os.getenv("E2E_EXTENDED_RETURN") == "1":
+            extended_return(archive, report, names, counts, base, headers, expected)
+        else:
+            check("workbooksV2" not in report)
+            check(not any(n.startswith(("reimport-v2/", "reference-v2/")) for n in names))
         for kind, records in zip(("customer", "property"), sheets):
             values = [row["A"] for row in records]
             check(len(set(values)) == len(values) == stats.get(kind + ".written", 0))

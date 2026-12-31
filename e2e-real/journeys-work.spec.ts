@@ -670,11 +670,17 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)},
         ];
         await panel.click();
         await page.getByLabel("집계 파일 선택").setInputFiles(join(dir, "manifest.json"));
-        await expect(
-          page.getByText("재반입용 엑셀 " + volumes.toLocaleString("ko-KR") + "개", {
-            exact: false,
-          }),
-        ).toBeVisible();
+        if (process.env.E2E_EXTENDED_RETURN === "1") {
+          await expect(page.getByText(/고객 → 확장 매물 → 계약/)).toBeVisible();
+          await expect(page.getByText(/16열 매물을 먼저/)).toBeVisible();
+          await expect(page.getByText(/확장 매물 · [0-9,]+개 · 기록/)).toBeVisible();
+        } else {
+          await expect(
+            page.getByText("재반입용 엑셀 " + volumes.toLocaleString("ko-KR") + "개", {
+              exact: false,
+            }),
+          ).toBeVisible();
+        }
         for (const [label, count] of [
           ["고객", customers],
           ["매물", properties],

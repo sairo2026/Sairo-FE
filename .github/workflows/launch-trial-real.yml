@@ -32,6 +32,10 @@ on:
         required: false
         default: false
         type: boolean
+      verify_extended_return:
+        description: "빈 격리 사무소에서 전체 회수본의 확장 매물·계약과 재반입 결과를 대조한다. 표준 회수본 검사가 필요하다."
+        type: boolean
+        default: false
       verify_photo_parts:
         description: "격리 사무소의 매물 사진을 최대 10MiB까지 분할 전송하고 원본·저장소·목록·DB를 대조한다. verify_work_journeys와 be_ref 지정이 필요하다."
         required: false
@@ -108,6 +112,7 @@ jobs:
       LAUNCH_BE_REF: ${{ inputs.be_ref || 'bf9c6783e2e18ba5ef289673babe8ef5fbc8fcb1' }}
       E2E_ROUTINE_OPS_WITHOUT_STEP_UP: ${{ inputs.routine_ops_without_step_up && '1' || '0' }}
       E2E_VERIFY_WORK_JOURNEYS: ${{ inputs.verify_work_journeys && '1' || '0' }}
+      E2E_EXTENDED_RETURN: ${{ inputs.verify_extended_return && '1' || '0' }}
       E2E_STANDARD_RETURN: ${{ inputs.verify_standard_return && '1' || '0' }}
       E2E_VERIFY_PHOTO_PARTS: ${{ inputs.verify_photo_parts && '1' || '0' }}
       NEXT_PUBLIC_PROPERTY_PHOTO_PARTS_ENABLED: ${{ inputs.verify_photo_parts && inputs.verify_work_journeys && inputs.be_ref && 'true' || 'false' }}
@@ -164,6 +169,10 @@ jobs:
           fi
           if [[ "$E2E_MANUAL_SCREENSHOTS" == 1 && -z "$INPUT_BE_REF" ]]; then
             echo "manual_screenshots requires an explicit be_ref." >&2
+            exit 1
+          fi
+          if [[ "$E2E_EXTENDED_RETURN" == 1 && "$E2E_STANDARD_RETURN" != 1 ]]; then
+            echo "verify_extended_return requires verify_standard_return." >&2
             exit 1
           fi
           if [[ "$E2E_STANDARD_RETURN" == 1 && ( "$E2E_VERIFY_WORK_JOURNEYS" != 1 || -z "$INPUT_BE_REF" ) ]]; then

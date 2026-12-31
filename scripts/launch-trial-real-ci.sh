@@ -388,6 +388,9 @@ fi
   export SAIRO_BILLING_CHARGING_STARTED=false
   if [[ "${E2E_STANDARD_RETURN:-0}" == 1 ]]; then
     export SAIRO_EXPORT_STANDARD_WORKBOOKS_ENABLED=true
+    if [[ "${E2E_EXTENDED_RETURN:-0}" == 1 ]]; then
+      export SAIRO_MIGRATION_NEW_FIELDS_ENABLED=true
+    fi
   fi
   if [[ "${E2E_IMPORT_PARTS:-0}" == 1 ]]; then
     export SAIRO_MIGRATION_SESSIONS_ENABLED=true SAIRO_IMPORT_LARGE_UPLOAD_ENABLED=true SAIRO_IMPORT_XLS_CHUNKS_ENABLED=true
@@ -622,6 +625,11 @@ if ((baseline_status == 0)) && [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
   if [[ "${E2E_STANDARD_RETURN:-0}" == 1 ]]; then
     jq -e '[.. | objects | .stdout[]?.text? | strings | select(startswith("SAIRO-EVIDENCE RETURN "))] | length == 1' \
       "$private_dir/playwright.json" >/dev/null || { echo 'Missing isolated return verification.' >&2; exit 1; }
+  fi
+  if [[ "${E2E_EXTENDED_RETURN:-0}" == 1 ]]; then
+    [[ -s "$E2E_RETURN_DIR/parts.json" ]]
+    E2E_RETURN_ROUNDTRIP=1 E2E_VERIFY_MIGRATION_PRESERVE=1 run_browser_specs e2e-real/migration-flow.spec.ts -g '회수본 V2 빈 사무소'
+    jq -e '.stats.expected == 1 and .stats.unexpected == 0 and .stats.flaky == 0 and .stats.skipped == 0' "$private_dir/playwright.json" >/dev/null
   fi
   run_browser_specs e2e-real/ops-legal-withdrawal-originals.spec.ts || status=$?
   # 합성 방문·알림을 넣고 지우므로 업무 여정의 맨 끝에 돌린다.

@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { readFileSync } from "node:fs";
 import type { Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
@@ -23,7 +24,7 @@ import {
 } from "./support/migration-fixtures";
 import { ensureSubprocessingConsent } from "./support/subprocessing-consent";
 import workbook from "../src/features/migration/model/workbook.json";
-import { DB_CONTAINER, DB_NAME, sqlValue } from "./support/tenancy-db";
+import { DB_CONTAINER, DB_NAME, sqlRows, sqlValue } from "./support/tenancy-db";
 import { buildXlsx, parseCsv } from "./support/tabular-files";
 
 /**
@@ -91,7 +92,7 @@ function three<T>(items: T[]): [T, T, T] {
 }
 
 type UploadFile = { name: string; mimeType: string; buffer: Buffer };
-type Target = "CUSTOMER" | "PROPERTY";
+type Target = "CUSTOMER" | "PROPERTY" | "CONTRACT";
 type Issue = { code: string; message: string; fix: string; field: string | null };
 type ApiRow = {
   rowNumber: number;
@@ -1753,6 +1754,97 @@ for (const count of [30, 3000]) {
       await expect(page.getByRole("button", { name: "가져오기 실행" })).toBeDisabled();
       expect(await readQuota(page)).toBe(before);
       await checkActivation(page, batchId, prefix, count);
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+// 전체 ZIP 다운로드에서 대조한 파일만 사용한다. 이미 자료가 있는 원래 사무소로 재반입하지 않는다.
+if (process.env.E2E_EXTENDED_RETURN === "1" && process.env.E2E_RETURN_ROUNDTRIP === "1") {
+  test("회수본 V2 빈 사무소 재반입과 같은 출처 중복 대사", async ({ browser, request }) => {
+    const destination = must(world.returnOffice, "빈 사무소");
+    const office = destination.officeId;
+    expect(
+      Number.isSafeInteger(office) &&
+        office > 0 &&
+        office !== world.a.officeId &&
+        office !== world.b.officeId,
+    ).toBe(true);
+    expect(DB_CONTAINER).toBe("sairo-launch-postgres");
+    expect(DB_NAME).toBe("sairo_launch_e2e");
+    const directory = must(process.env.E2E_RETURN_DIR, "합성 회수본");
+    const parts = JSON.parse(readFileSync(join(directory, "parts.json"), "utf8")) as {
+      target: Target;
+      ids: string[];
+    }[];
+    expect(parts.some((p) => p.target === "CUSTOMER")).toBe(true);
+    expect(parts.some((p) => p.target === "PROPERTY")).toBe(true);
+    const { context, page } = await loginAs(browser, destination.owner.email);
+    const source = "return-" + TAG;
+    try {
+      const current = await pageApi<{ officeId: number }>(page, "GET", "/api/offices/current");
+      expect(current.status).toBe(200);
+      expect(current.body.officeId).toBe(office);
+      await ensureSubprocessingConsent(page, browser, request, `R${TAG}`, () => {});
+      for (const table of ["customer", "property", "import_record_link"])
+        expect(sqlValue(`SELECT count(*) FROM ${table} WHERE office_id=${office}`)).toBe("0");
+      for (const [n, part] of parts.entries()) {
+        expect(["CUSTOMER", "PROPERTY", "CONTRACT"]).toContain(part.target);
+        const file = {
+          name: `part-${n}.xlsx`,
+          mimeType: XLSX_MIME,
+          buffer: readFileSync(join(directory, `part-${n}.xlsx`)),
+        };
+        const open = async () => {
+          const { batchId } = await uploadToMapping(page, part.target, file);
+          const idColumn = {
+            CUSTOMER: ["고객번호", "customerSourceId"],
+            PROPERTY: ["매물번호", "propertySourceId"],
+            CONTRACT: ["계약번호", "contractSourceId"],
+          } as const;
+          const [header, field] = idColumn[part.target];
+          await expect(mappingSelect(page, header)).toHaveValue(field);
+          if (part.target === "PROPERTY") {
+            for (const [column, target] of Object.entries({
+              매물건물명: "propertyBuildingName",
+              거래유형: "propertyDealType",
+              "매매가(원)": "propertySalePrice",
+              "보증금(원)": "propertyDepositAmount",
+              "월세(원)": "propertyMonthlyRentAmount",
+              담당자: "propertyManagerName",
+            })) {
+              await mappingSelect(page, column).selectOption(target);
+              await expect(mappingSelect(page, column)).toHaveValue(target);
+            }
+          }
+          if (part.target === "CONTRACT") {
+            await expect(mappingSelect(page, "매물번호")).toHaveValue("contractPropertySourceId");
+            await expect(mappingSelect(page, "거래유형")).toHaveValue("contractDealType");
+          }
+          await confirmMapping(page, batchId, source);
+          return batchId;
+        };
+        const batch = await open();
+        const total = part.ids.length;
+        expect(total).toBeGreaterThan(0);
+        expect(await summaryCount(page, "오류 행")).toBe(0);
+        expect(await summaryCount(page, "새로 만들 행")).toBe(total);
+        await executeAndWait(page, batch);
+        await expectCounts(page, batch, { total, succeeded: total, failed: 0, skipped: 0 });
+        expect(Number.isSafeInteger(batch)).toBe(true);
+        const saved = sqlRows<{ source_id: string }>(
+          `SELECT source_id FROM import_record_link WHERE office_id=${office} AND batch_id=${batch} AND source_type='${part.target}'`,
+        );
+        expect(saved.map((x) => x.source_id).sort()).toEqual([...part.ids].sort());
+        await open();
+        expect(await summaryCount(page, "중복 제외")).toBe(total);
+        expect(await summaryCount(page, "새로 만들 행")).toBe(0);
+        await expect(page.getByRole("button", { name: "가져오기 실행" })).toBeDisabled();
+        console.log(
+          `SAIRO-EVIDENCE ROUNDTRIP ${part.target} rows=${total} links=${saved.length} duplicate=${total}`,
+        );
+      }
     } finally {
       await context.close();
     }
