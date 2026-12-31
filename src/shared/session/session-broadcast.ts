@@ -70,16 +70,52 @@ export function announceDetectedSignIn(scope: SessionScope): void {
   postSessionChange({ type: "signed-in", scope });
 }
 
+function closeChannel(channel?: BroadcastChannel): void {
+  try {
+    channel?.close();
+  } catch {
+    // 닫기 오류는 이미 전송한 세션 신호를 다시 보낼 이유가 아니다.
+  }
+}
+
+function notifyMemberShell(change: SessionChange): void {
+  if (change.scope !== "member" || window.top !== window) return;
+  if (change.type !== "signed-in" && change.type !== "signed-out") return;
+  try {
+    // 저장소 변경 이벤트는 쓴 문서에는 오지 않는다. 이동 전에 앱의 정리 신호만 보낸다.
+    const shell = (
+      window as Window & {
+        __sairoShell?: { sessionChanged?: (type: SessionChange["type"]) => void };
+      }
+    ).__sairoShell;
+    shell?.sessionChanged?.(change.type);
+  } catch {
+    // 앱 통로가 닫혔어도 다른 탭 통지는 계속한다.
+  }
+}
+
 function postSessionChange(change: SessionChange): void {
   for (const listener of localSessionListeners) listener(change);
-  const message: SessionMessage = { ...change, source: TAB_ID, at: Date.now() };
+  const message: SessionMessage = {
+    type: change.type,
+    scope: change.scope,
+    source: TAB_ID,
+    at: Date.now(),
+  };
+  let channel: BroadcastChannel | undefined;
   try {
     if (hasBroadcastChannel()) {
-      const channel = new BroadcastChannel(SESSION_CHANNEL_NAME);
+      channel = new BroadcastChannel(SESSION_CHANNEL_NAME);
       channel.postMessage(message);
-      channel.close();
       return;
     }
+  } catch {
+    // 생성 또는 전송이 거절된 환경에서도 아래 대체 경로를 쓴다.
+  } finally {
+    closeChannel(channel);
+  }
+  notifyMemberShell(change);
+  try {
     // storage 이벤트는 값이 바뀔 때만 다른 탭에 전달되므로 시각과 탭 값을 넣어 매번 다른 값으로 쓰고 바로 지운다.
     window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(message));
     window.localStorage.removeItem(SESSION_STORAGE_KEY);
@@ -96,11 +132,17 @@ export function subscribeSessionChanges(listener: (change: SessionChange) => voi
     if (message) listener({ type: message.type, scope: message.scope });
   };
 
-  if (hasBroadcastChannel()) {
-    const channel = new BroadcastChannel(SESSION_CHANNEL_NAME);
-    channel.onmessage = (event: MessageEvent) => deliver(event.data);
-    return () => channel.close();
+  let channel: BroadcastChannel | undefined;
+  try {
+    if (hasBroadcastChannel()) {
+      channel = new BroadcastChannel(SESSION_CHANNEL_NAME);
+      channel.onmessage = (event: MessageEvent) => deliver(event.data);
+    }
+  } catch {
+    closeChannel(channel);
+    channel = undefined;
   }
+  // 송신 탭에서만 채널 전송이 거절될 수 있어 저장소도 함께 구독한다.
 
   function onStorage(event: StorageEvent) {
     if (event.key !== SESSION_STORAGE_KEY || !event.newValue) return;
@@ -111,5 +153,8 @@ export function subscribeSessionChanges(listener: (change: SessionChange) => voi
     }
   }
   window.addEventListener("storage", onStorage);
-  return () => window.removeEventListener("storage", onStorage);
+  return () => {
+    window.removeEventListener("storage", onStorage);
+    closeChannel(channel);
+  };
 }
