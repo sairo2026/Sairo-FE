@@ -521,6 +521,28 @@ describe("출시 유료 프로모션 카드", () => {
     }
   });
 
+  it("마감 10분이 지난 뒤 열린 다음 정책도 신규 사무소가 다시 읽는다", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      prePayment(false);
+      openMockPaidPromotion(Date.now(), {
+        policyStatus: "CLOSED",
+        applicationEndsAtMs: Date.now() - 3_600_000,
+      });
+      show();
+      await screen.findByRole("button", { name: "지금 결제" });
+      expect(screen.queryByRole("heading", { name: "출시 프로모션" })).toBeNull();
+      openMockPaidPromotion(Date.now(), { freeMonths: 1 });
+      await act(() => vi.advanceTimersByTimeAsync(31_000));
+      expect(
+        within(await promotionCard()).getByText("첫 결제 50% 할인, 이어서 1개월 무료"),
+      ).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "지금 결제" })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   describe("신청 마감 시각", () => {
     const CONFIRM = "이 요금제로 신청 확정";
     const JUST_CLOSED = applicationJustClosedCopy(true);
@@ -1355,6 +1377,53 @@ describe("출시 유료 프로모션 카드", () => {
     expect(await within(card).findByText("정상 요금 전환 동의가 기록되었습니다.")).not.toBeNull();
     expect(within(card).queryByRole("button", { name: "정상 요금 전환 동의 기록" })).toBeNull();
     expect(charge).not.toHaveBeenCalled();
+  });
+
+  it("전환 동의 시작과 만료를 지나면 서버에서 새 일정을 읽고 이전 동의 입력을 남기지 않는다", async () => {
+    const user = userEvent.setup();
+    prePayment(true);
+    openMockPaidPromotion();
+    show();
+    await confirmPlan(user, "프로");
+    await within(await promotionCard()).findByRole("button", { name: "결제 조건 동의 기록" });
+    cleanup();
+    setMockPaidPromotion({ paidAtMs: Date.now() - 100 * DAY_MS });
+    billingState.subscription = { ...billingState.subscription, status: "ACTIVE" };
+    const current = must(await readLaunchPaidPromotion(null));
+    const schedule = must(current.schedule);
+    const consent = must(current.consent);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const start = Date.now() + 10_000;
+    const end = start + 10_000;
+    try {
+      server.use(
+        http.get("/api/subscriptions/launch-paid-promotion", () => {
+          const open = Date.now() >= start && Date.now() < end;
+          return HttpResponse.json({
+            ...current,
+            state: Date.now() >= end ? "NORMAL_BILLING" : "FREE_PERIOD",
+            reconsentRequired: open,
+            schedule: {
+              ...schedule,
+              renewalConsentOpensAt: new Date(start).toISOString(),
+              renewalConsentExpiresAt: new Date(end).toISOString(),
+            },
+            consent: open ? consent : { ...consent, statement: null, statementHash: null },
+          });
+        }),
+      );
+      show();
+      const card = within(await promotionCard());
+      const button = { name: "정상 요금 전환 동의 기록" };
+      expect(card.queryByRole("button", button)).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(10_100));
+      expect(await card.findByRole("button", button)).toBeTruthy();
+      await act(() => vi.advanceTimersByTimeAsync(10_100));
+      expect(await card.findByText("정상 요금 전환 동의 미완료")).toBeTruthy();
+      expect(card.queryByRole("button", button)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("전환 동의 기간인데 서버가 동의를 받지 않으면 동의를 기록하라고 안내하지 않는다", async () => {

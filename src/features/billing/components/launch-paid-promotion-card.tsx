@@ -73,10 +73,14 @@ import { PurchasePolicyLinks } from "./purchase-policy-links";
 const VERIFYING_POLL_MS = 10_000;
 const OPENING_POLL_MS = 30_000;
 
-/** 신청 전에는 신청 기간, 신청을 확정한 뒤에는 첫 결제 기한이 화면을 바꾸는 시각이다. */
+/** 신청 기간과 기존 계약의 첫 결제·정상 요금 전환 시각을 구분한다. */
 function promotionDeadlines(data: LaunchPaidPromotion | null | undefined) {
   return data?.contract
-    ? [data.contract.firstPaymentDeadlineAt]
+    ? [
+        data.contract.firstPaymentDeadlineAt,
+        data.schedule?.confirmed ? data.schedule.renewalConsentOpensAt : null,
+        data.schedule?.confirmed ? data.schedule.renewalConsentExpiresAt : null,
+      ]
     : [data?.policy?.applicationStartsAt, data?.policy?.applicationEndsAt];
 }
 
@@ -96,14 +100,22 @@ export function useLaunchPaidPromotion(
       if (data?.state === "PAYMENT_VERIFYING") return VERIFYING_POLL_MS;
       // 한 번 읽은 뒤의 일시적인 실패로 멈추지 않는다. 처음부터 읽지 못했으면 data가 없어 되풀이하지 않는다.
       const closed = data === null || (data?.state === "NOT_AVAILABLE" && !data.contract);
-      // 신청이 끝난 프로모션은 다시 열리기를 기다리지 않는다.
-      if (awaitOpening && closed && data?.unavailableReason !== "APPLICATION_CLOSED") {
-        return OPENING_POLL_MS;
+      // 이전 정책이 마감된 지 오래된 뒤에도 다음 정책이 시작될 수 있다.
+      if (awaitOpening && closed) {
+        const boundary = promotionBoundaryDelay(promotionDeadlines(data), new Date().getTime());
+        return boundary === false ? OPENING_POLL_MS : Math.min(boundary, OPENING_POLL_MS);
       }
       // 신청 마감이나 첫 결제 기한을 넘겨 열어 둔 화면에 끝난 조건의 신청·결제 단추가 남지 않게 한다.
       return promotionBoundaryDelay(promotionDeadlines(data), new Date().getTime());
     },
-    ...boundaryRefetchOptions<LaunchPaidPromotion | null>(promotionDeadlines),
+    ...boundaryRefetchOptions<LaunchPaidPromotion | null>(
+      promotionDeadlines,
+      (data) =>
+        awaitOpening &&
+        data?.state === "NOT_AVAILABLE" &&
+        !data.contract &&
+        data.unavailableReason === "APPLICATION_CLOSED",
+    ),
   });
 }
 
@@ -244,7 +256,13 @@ function Steps({ state }: { state: PromotionState }) {
 }
 
 /** 전환 동의 기간인데 서버가 동의를 받지 않는 상태. 자동 갱신이 멈춘 구독이라 정상 요금이 자동으로 결제되지 않는다. */
-function isRenewalStopped({ state, schedule, reconsentRequired }: LaunchPaidPromotion): boolean {
+function isRenewalStopped({
+  state,
+  schedule,
+  reconsentRequired,
+  consent,
+}: LaunchPaidPromotion): boolean {
+  if (consent?.statement !== null) return false;
   if (!schedule?.confirmed || schedule.renewalConsentRecorded !== false || reconsentRequired) {
     return false;
   }
@@ -1299,6 +1317,14 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
     data?.contract?.firstPaymentDeadlineAt,
     query.dataUpdatedAt,
   );
+  const checkOpens = useUnverifiedDeadline(
+    data?.schedule?.renewalConsentOpensAt,
+    query.dataUpdatedAt,
+  );
+  const checkExpires = useUnverifiedDeadline(
+    data?.schedule?.renewalConsentExpiresAt,
+    query.dataUpdatedAt,
+  );
   const officeId = useOfficeAccess().context.officeId ?? null;
   const [eligibleOfficeId, setEligibleOfficeId] = useState<number | null>(null);
   if (data?.state === "ELIGIBLE" && eligibleOfficeId !== officeId) setEligibleOfficeId(officeId);
@@ -1321,6 +1347,8 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
   const state = data.unavailableReason === "CLOSED_BY_REFUND" ? "NOT_AVAILABLE" : data.state;
   const withdrawn = Boolean(contract?.withdrawnAt);
   const renewalPending = Boolean(schedule?.confirmed && schedule.renewalConsentRecorded === false);
+  const checkingRenewal =
+    schedule?.confirmed && (checkOpens || checkExpires) && state !== "NOT_AVAILABLE";
   const checkingDeadline = state === "ELIGIBLE" && isUnverified;
   const badgeLabel = withdrawn
     ? "신청 철회"
@@ -1437,13 +1465,27 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
             </Button>
           </div>
         ) : null}
-        {state === "PAID_PERIOD" || state === "FREE_PERIOD" || state === "NORMAL_BILLING" ? (
+        {checkingRenewal ? (
+          <div className="flex flex-col items-start gap-3">
+            <p role="status" className="text-body text-ink">
+              정상 요금 전환 동의 상태를 다시 확인하고 있습니다.
+            </p>
+            <Button
+              variant="outlined"
+              size="sm"
+              isLoading={query.isFetching}
+              onClick={() => void refresh()}
+            >
+              전환 동의 상태 다시 확인
+            </Button>
+          </div>
+        ) : state === "PAID_PERIOD" || state === "FREE_PERIOD" || state === "NORMAL_BILLING" ? (
           <BenefitPeriod data={data} />
         ) : null}
-        {schedule && state !== "NOT_AVAILABLE" ? (
+        {!checkingRenewal && schedule && state !== "NOT_AVAILABLE" ? (
           <RenewalConsentNotice data={data} schedule={schedule} />
         ) : null}
-        {reconsent ? (
+        {!checkingRenewal && reconsent ? (
           <ConsentStep key={data.consent?.statementHash} data={data} kind="reconsent" />
         ) : null}
         {data.schedule && PRE_PAYMENT_STATES.includes(state) && contract ? (
