@@ -1465,6 +1465,86 @@ describe("출시 유료 프로모션 카드", () => {
     expect(card.queryByText(/동의 문구를 불러오지 못했습니다/)).toBeNull();
   });
 
+  it.each([false, true])(
+    "갱신 동의가 유효하지 않아도 발행된 청구서는 현재 구매 동의에 따라 별도 확인한다 (%s)",
+    async (hasValidConsent) => {
+      const user = userEvent.setup();
+      prePayment(true);
+      openMockPaidPromotion();
+      show();
+      await confirmPlan(user, "프로");
+      await within(await promotionCard()).findByRole("button", { name: "결제 조건 동의 기록" });
+      cleanup();
+      setMockPaidPromotion({ paidAtMs: Date.now() - 130 * DAY_MS });
+      billingState.subscription = {
+        ...billingState.subscription,
+        status: "PAST_DUE_GRACE",
+        canRetryPayment: true,
+        nextChargeAt: null,
+        outstandingAmount: 59000,
+        latestInvoice: { invoiceId: 47, status: "UNBILLED" },
+        readiness: { hasBillingKey: true, hasValidConsent, cardRegistrationAvailable: true },
+      };
+      billingState.invoices = [
+        buildInvoiceItem({
+          invoiceId: 47,
+          status: "UNBILLED",
+          amount: 59000,
+          consentAmountLimit: 59000,
+        }),
+      ];
+      const posted = vi.fn();
+      server.use(
+        http.post("/api/subscriptions/retry-payment/confirmed", async ({ request }) => {
+          posted(await request.json());
+          return HttpResponse.error();
+        }),
+      );
+      const { queryClient } = show();
+      const card = within(await promotionCard());
+      expect(await card.findByText("미납 청구 확인 필요")).not.toBeNull();
+      expect(card.queryByText(/예정된 자동결제는 진행되지 않습니다/)).toBeNull();
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      const button = await screen.findByRole("button", { name: "지금 재결제" });
+      expect(button.getAttribute("aria-disabled")).toBe(hasValidConsent ? null : "true");
+      await user.click(button);
+      if (hasValidConsent)
+        await waitFor(() => expect(posted).toHaveBeenCalledWith({ invoiceId: 47, amount: 59000 }));
+      expect(posted).toHaveBeenCalledTimes(hasValidConsent ? 1 : 0);
+    },
+  );
+  it.each([59000, null])(
+    "첫 정상가 납부 후 카드 변경으로 전환 동의가 유효하지 않아도 다음 청구 일정을 우선한다 (%s)",
+    async (nextChargeAmount) => {
+      const user = userEvent.setup();
+      prePayment(true);
+      openMockPaidPromotion();
+      show();
+      await confirmPlan(user, "프로");
+      await within(await promotionCard()).findByRole("button", { name: "결제 조건 동의 기록" });
+      cleanup();
+      setMockPaidPromotion({ paidAtMs: Date.now() - 160 * DAY_MS });
+      billingState.subscription = {
+        ...billingState.subscription,
+        status: "ACTIVE",
+        nextChargeAt: "2027-07-15T00:00:00+09:00",
+        latestInvoice: { invoiceId: 47, status: "PAID" },
+        nextChargeAmount,
+        readiness: { hasBillingKey: true, hasValidConsent: true },
+      };
+      show();
+      const card = within(await promotionCard());
+      await card.findByText("다음 결제 예정");
+      expect(
+        card.queryByText(/예정된 자동결제는 진행되지 않습니다|정상 요금 전환 동의 미완료/),
+      ).toBeNull();
+      const schedule = await screen.findByText(/다음 결제일 2027-07-15/);
+      expect(schedule.textContent).toContain(
+        nextChargeAmount === null ? "금액 확인 필요" : "59,000원",
+      );
+      expect(screen.queryByRole("button", { name: "지금 재결제" })).toBeNull();
+    },
+  );
   it("미동의로 전환 기한을 넘기면 청구 없음과 일반 재결제 차단을 표시한다", async () => {
     const user = userEvent.setup();
     prePayment(true);

@@ -50,7 +50,6 @@ import {
   fetchSubscription,
   listInvoices,
   requestFirstPayment,
-  requestRetryPayment,
   requestConfirmedRetryPayment,
   withdrawCancellation,
 } from "../api/billing.api";
@@ -513,16 +512,19 @@ function StatusBody({
       </div>
     );
   }
-  if (renewalConsentMissed) return null;
+  if (renewalConsentMissed && !subscription.nextChargeAt && !subscription.cancellationEffectiveAt)
+    return null;
   // 다음 결제 금액의 분해는 서버가 믿을 수 있는 값을 줄 때만 붙이고, 아니면 기존 문구를 그대로 쓴다.
   const nextSplit =
     typeof subscription.nextChargeAmount === "number"
       ? serverSplitOf(subscription.nextChargeAmount, subscription.nextChargeBreakdown)
       : null;
   const nextChargeText =
-    nextSplit && typeof subscription.nextChargeAmount === "number"
-      ? amountWithSplitText(subscription.nextChargeAmount, nextSplit)
-      : `${formatKrw(subscription.nextChargeAmount)}(부가세 포함)`;
+    subscription.nextChargeAmount === null || subscription.nextChargeAmount === undefined
+      ? "금액 확인 필요"
+      : nextSplit && typeof subscription.nextChargeAmount === "number"
+        ? amountWithSplitText(subscription.nextChargeAmount, nextSplit)
+        : `${formatKrw(subscription.nextChargeAmount)}(부가세 포함)`;
   // 이용 기간이 지났는데 다음 결제일이 없는 이용 중 구독은 자동 결제가 잡혀 있지 않다. 이용은 계속된다.
   const noChargeNote =
     status === "ACTIVE" && !subscription.nextChargeAt && isPeriodPassed(subscription)
@@ -602,6 +604,7 @@ function SubscriptionActions({
   promotionCheck = null,
   onRecheckPromotion,
   allowEndedRetry,
+  allowPastDueRetry,
   promotionHasPaymentStep,
   promotionApplicable,
   paymentBlock,
@@ -618,6 +621,7 @@ function SubscriptionActions({
   promotionCheck?: PromotionCheck;
   onRecheckPromotion?: () => void;
   allowEndedRetry: boolean;
+  allowPastDueRetry: boolean;
   promotionHasPaymentStep: boolean;
   /** 출시 프로모션을 신청할 수 있다. 할인 없이 정상 요금으로 결제하지 않도록 아래 신청 카드 하나로 안내한다. */
   promotionApplicable: boolean;
@@ -672,7 +676,7 @@ function SubscriptionActions({
         ]);
         // 요청 전 최신 청구서와 다른 청구서가 결제 완료가 됐거나, 같은 청구서가 미결제에서 결제 완료로 바뀐 경우에만 이번 결제가 승인된 것으로 본다.
         // 요청 전에도 이미 결제 완료였던 청구서는 이번 결제의 증거가 아니므로 확인 중 상태를 풀지 않는다.
-        if (confirmDecline?.(fresh)) return;
+        if (await confirmDecline?.(fresh)) return;
         const latest = fresh.latestInvoice;
         const baseline = pendingPayment?.baseline ?? null;
         const changedSinceRequest =
@@ -791,14 +795,14 @@ function SubscriptionActions({
   ]);
   const canRetry =
     purchase &&
-    !renewalConsentMissed &&
+    (status !== "ENDED" || !renewalConsentMissed) &&
     Number.isSafeInteger(subscription.outstandingAmount) &&
     subscription.outstandingAmount > 0 &&
     (status === "PAST_DUE_GRACE" || status === "PAST_DUE_RESTRICTED" || status === "ENDED") &&
     (subscription.isInReturnPeriod || status !== "ENDED");
   const canSubmitRetry =
     canRetry &&
-    (status !== "ENDED" || allowEndedRetry) &&
+    (status === "ENDED" ? allowEndedRetry : allowPastDueRetry) &&
     subscription.canRetryPayment &&
     !isPaying &&
     !verifying &&
@@ -906,6 +910,12 @@ function SubscriptionActions({
             결제 결과 다시 확인
           </Button>
         ) : null}
+        {canRetry && status !== "ENDED" && !allowPastDueRetry && !payment.locked ? (
+          <MutedNote>
+            미납 청구서와 금액, 결제수단과 동의 상태가 모두 확인되어야 재결제할 수 있습니다.{" "}
+            <TextLink href="/billing/invoices">청구 내역 보기</TextLink>
+          </MutedNote>
+        ) : null}
         {canRetry && status === "ENDED" && !allowEndedRetry ? (
           <MutedNote>
             재구독 금액과 동의 내역이 확인되기 전에는 결제할 수 없습니다.{" "}
@@ -919,22 +929,34 @@ function SubscriptionActions({
             disabled={!canSubmitRetry}
             onClick={() => {
               if (!canSubmitRetry) return;
-              const invoice = subscription.latestInvoice;
-              const invoiceId = invoice && invoice.status !== "PAID" ? invoice.invoiceId : null;
-              // 종료 계정은 검토한 청구서와 금액만 전송한다. 기존 재결제 경로로 대체하지 않는다.
+              const invoiceId = subscription.latestInvoice?.invoiceId;
+              if (!invoiceId) return;
+              // 갱신 동의와 이미 발행된 청구서는 별개다. 클릭 직전까지 같은 구독과 청구서가 유효해야 한다.
+              const current = queryClient.getQueryState<SubscriptionCurrent>(
+                billingKeys.subscription,
+              );
+              const detail = queryClient.getQueryState<Awaited<ReturnType<typeof fetchInvoice>>>(
+                billingKeys.invoice(invoiceId),
+              );
+              if (
+                current?.status !== "success" ||
+                current.isInvalidated ||
+                current.fetchStatus !== "idle" ||
+                current.data !== subscription ||
+                detail?.status !== "success" ||
+                detail.isInvalidated ||
+                detail.fetchStatus !== "idle" ||
+                !matchesOutstanding(subscription, detail.data)
+              )
+                return;
               setNotice(undefined);
               setError(undefined);
-              if (status === "ENDED") {
-                if (!allowEndedRetry || invoiceId === null) return;
-                payment.submit(
-                  subscription,
-                  invoiceId,
-                  () => requestConfirmedRetryPayment(invoiceId, subscription.outstandingAmount),
-                  refresh,
-                );
-                return;
-              }
-              payment.submit(subscription, invoiceId, requestRetryPayment, refresh);
+              payment.submit(
+                subscription,
+                invoiceId,
+                () => requestConfirmedRetryPayment(invoiceId, subscription.outstandingAmount),
+                refresh,
+              );
             }}
           >
             {status === "ENDED" ? "다시 구독하기" : "지금 재결제"}
@@ -1070,6 +1092,27 @@ function SubscriptionActions({
   );
 }
 
+function matchesOutstanding(
+  subscription: SubscriptionCurrent,
+  detail: Awaited<ReturnType<typeof fetchInvoice>> | undefined,
+) {
+  const latest = subscription.latestInvoice;
+  return Boolean(
+    detail &&
+    latest &&
+    detail.invoiceId === latest.invoiceId &&
+    (detail.status === "FAILED" || detail.status === "UNBILLED") &&
+    detail.status === latest.status &&
+    detail.periodStart !== null &&
+    detail.refundedAmount === 0 &&
+    Number.isSafeInteger(detail.amount) &&
+    detail.amount > 0 &&
+    detail.amount === subscription.outstandingAmount &&
+    Number.isSafeInteger(detail.consentAmountLimit) &&
+    detail.amount <= detail.consentAmountLimit,
+  );
+}
+
 function SubscriptionView({
   subscription,
   subscriptionReadConfirmed,
@@ -1132,16 +1175,17 @@ function SubscriptionView({
     (rate?.enabled === true && rate.state !== "NOT_AVAILABLE");
   // 사무소 미납 총액에는 다른 구독과 처리 중인 청구도 포함된다. 현재 구독의 단일 미납 청구를 확인한다.
   const latest = subscription.latestInvoice;
+  const pastDue =
+    subscription.status === "PAST_DUE_GRACE" || subscription.status === "PAST_DUE_RESTRICTED";
   const retryId =
     subscriptionReadConfirmed &&
-    ended &&
+    (ended || pastDue) &&
     subscription.outstandingAmount > 0 &&
     subscription.canRetryPayment &&
-    !legacyClosed &&
+    (!ended || !legacyClosed) &&
     subscription.readiness.hasBillingKey &&
     subscription.readiness.hasValidConsent &&
-    conversion.isSuccess &&
-    conversion.fetchStatus === "idle" &&
+    (!ended || (conversion.isSuccess && conversion.fetchStatus === "idle")) &&
     latest &&
     (latest.status === "FAILED" || latest.status === "UNBILLED") &&
     Number.isSafeInteger(latest.invoiceId) &&
@@ -1155,12 +1199,27 @@ function SubscriptionView({
     staleTime: 0,
     refetchOnMount: "always",
   });
+  // 이미 발행된 미납은 향후 정상가 갱신 여부와 분리해 이번 청구의 근거만 확인한다.
+  // 신규 카드 등록용 키가 없어도 기존 결제수단 경로는 열려 있을 수 있다.
+  // 사무소가 미개방이거나 응답으로 판정할 수 없으면 요청하지 않는다.
+  const existingCardAvailable =
+    (subscription.readiness.cardRegistrationAvailable === true &&
+      !subscription.readiness.cardRegistrationBlockedReason) ||
+    (subscription.readiness.cardRegistrationAvailable === false &&
+      subscription.readiness.cardRegistrationBlockedReason === "PAYMENT_SYSTEM_UNAVAILABLE");
+  const allowPastDueRetry =
+    pastDue &&
+    retryId !== null &&
+    existingCardAvailable &&
+    retryDetail.isSuccess &&
+    retryDetail.fetchStatus === "idle" &&
+    matchesOutstanding(subscription, retryDetail.data);
   // 이전 동의의 미납 청구만 재시도한다. 환불 종료 후에는 기존 동의의 금액으로 새 구독을 시작하지 않는다.
   // 청구서와 금액을 지정하는 재구독 경로는 카드 등록 가능 여부를 함께 알려 주는 서버부터 있다.
   // 그 전 서버에서는 눌러도 실패하는 단추 대신 문의 안내를 보인다.
   const allowEndedRetry =
     ended &&
-    subscription.readiness.cardRegistrationAvailable !== undefined &&
+    existingCardAvailable &&
     !legacyClosed &&
     subscription.readiness.hasBillingKey &&
     subscription.readiness.hasValidConsent &&
@@ -1171,14 +1230,7 @@ function SubscriptionView({
     retryId !== null &&
     retryDetail.isSuccess &&
     retryDetail.fetchStatus === "idle" &&
-    retryDetail.data.invoiceId === retryId &&
-    retryDetail.data.status === latest?.status &&
-    retryDetail.data.periodStart !== null &&
-    Number.isSafeInteger(retryDetail.data.amount) &&
-    retryDetail.data.refundedAmount === 0 &&
-    retryDetail.data.amount === subscription.outstandingAmount &&
-    retryDetail.data.amount <= retryDetail.data.consentAmountLimit &&
-    subscription.outstandingAmount > 0 &&
+    matchesOutstanding(subscription, retryDetail.data) &&
     subscription.outstandingAmount === preview.data.totalAmountInclVat &&
     (typeof subscription.nextChargeAmount !== "number" ||
       subscription.nextChargeAmount === subscription.outstandingAmount);
@@ -1423,6 +1475,7 @@ function SubscriptionView({
         <div className="mt-5">
           <SubscriptionActions
             allowEndedRetry={allowEndedRetry}
+            allowPastDueRetry={allowPastDueRetry}
             promotionHasPaymentStep={hasPromotionPaymentStep(
               subscription,
               paidPromotion.isSuccess ? paidPromotion.data : null,

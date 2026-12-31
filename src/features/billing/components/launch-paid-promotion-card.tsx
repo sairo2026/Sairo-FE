@@ -1253,7 +1253,11 @@ function BenefitPeriod({ data }: { data: LaunchPaidPromotion }) {
 function RenewalConsentNotice({
   data,
   schedule,
+  outstanding,
+  hasNextCharge,
 }: {
+  hasNextCharge: boolean;
+  outstanding: boolean;
   data: LaunchPaidPromotion;
   schedule: PromotionSchedule;
 }) {
@@ -1275,7 +1279,11 @@ function RenewalConsentNotice({
   if (data.state === "NORMAL_BILLING") {
     return (
       <FormNotice>
-        정상 요금 전환 동의가 기한 내에 기록되지 않았습니다. 예정된 자동결제는 진행되지 않습니다.
+        {hasNextCharge
+          ? "다음 결제가 예정되어 있습니다. 구독 현황에서 결제일과 금액을 확인해 주세요."
+          : outstanding
+            ? "현재 정상 요금 전환 동의와 별개로 이미 발행된 미납 청구서가 있습니다. 구독·결제에서 청구 내역을 확인해 주세요."
+            : "현재 유효한 정상 요금 전환 동의가 없어 예정된 자동결제는 진행되지 않습니다."}
       </FormNotice>
     );
   }
@@ -1348,6 +1356,11 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
   const { contract, schedule } = data;
   const state = data.unavailableReason === "CLOSED_BY_REFUND" ? "NOT_AVAILABLE" : data.state;
   const withdrawn = Boolean(contract?.withdrawnAt);
+  const hasNextCharge = Boolean(subscription.nextChargeAt && !subscription.cancellationEffectiveAt);
+  const outstanding =
+    subscription.outstandingAmount > 0 &&
+    (subscription.latestInvoice?.status === "FAILED" ||
+      subscription.latestInvoice?.status === "UNBILLED");
   const renewalPending = Boolean(schedule?.confirmed && schedule.renewalConsentRecorded === false);
   const checkingRenewal =
     schedule?.confirmed && (checkOpens || checkExpires) && state !== "NOT_AVAILABLE";
@@ -1357,7 +1370,11 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
     : checkingDeadline
       ? "신청 마감 확인 중"
       : state === "NORMAL_BILLING" && renewalPending
-        ? "정상 요금 전환 동의 미완료"
+        ? hasNextCharge
+          ? "다음 결제 예정"
+          : outstanding
+            ? "미납 청구 확인 필요"
+            : "정상 요금 전환 동의 미완료"
         : STATE_LABEL[state];
   const canWithdraw =
     subscription.status === "PRE_PAYMENT" &&
@@ -1500,7 +1517,12 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
           <BenefitPeriod data={data} />
         ) : null}
         {!checkingRenewal && schedule && state !== "NOT_AVAILABLE" ? (
-          <RenewalConsentNotice data={data} schedule={schedule} />
+          <RenewalConsentNotice
+            data={data}
+            schedule={schedule}
+            outstanding={outstanding}
+            hasNextCharge={hasNextCharge}
+          />
         ) : null}
         {!checkingRenewal && reconsent ? (
           <ConsentStep key={data.consent?.statementHash} data={data} kind="reconsent" />
