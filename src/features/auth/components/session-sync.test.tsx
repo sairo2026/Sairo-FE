@@ -50,6 +50,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   for (const channel of channels.splice(0)) channel.close();
 });
 
@@ -180,6 +181,50 @@ describe("결과를 모르는 인계의 세션 경계", () => {
     renderProvider((client) => client.setQueryData(authContextQueryKey, memberContext(12)));
     await vi.waitFor(() => expect(readUnconfirmedHandoverRaw(first, 2)).toBeNull());
     expect(readUnconfirmedHandoverRaw(second, 2)).not.toBeNull();
+  });
+});
+
+describe("앱 회원 세션 만료", () => {
+  function expire() {
+    emitApiAuthEvent({
+      type: "session-expired",
+      error: new ApiError(401, { code: "UNAUTHENTICATED", message: "로그인 필요" }),
+    });
+  }
+  it("기존 회원에게 만료를 한 번만 알리고 복귀 안내와 캐시 정리를 유지한다", () => {
+    const sessionExpired = vi.fn();
+    const sessionChanged = vi.fn();
+    vi.stubGlobal("__sairoShell", { sessionExpired, sessionChanged });
+    const client = renderProvider(seedMember);
+    act(expire);
+    act(expire);
+    expect(sessionExpired.mock.calls).toEqual([[]]);
+    expect(sessionChanged).not.toHaveBeenCalled();
+    expect(client.getQueryData(authContextQueryKey)).toBeUndefined();
+    expect(screen.getByRole("dialog", { name: "로그인 시간이 끝났습니다" })).not.toBeNull();
+    expect(screen.queryByText("화면")).toBeNull();
+  });
+  it("앱 통로가 닫혀도 만료 화면으로 전환한다", () => {
+    vi.stubGlobal("__sairoShell", {
+      sessionExpired() {
+        throw new Error("closed");
+      },
+    });
+    const client = renderProvider(seedMember);
+    act(expire);
+    expect(client.getQueryData(authContextQueryKey)).toBeUndefined();
+    expect(screen.queryByText("화면")).toBeNull();
+  });
+  it.each(["/login", "/ops/offices", "/signup"])("%s에서는 회원 만료를 보내지 않는다", (path) => {
+    const sessionExpired = vi.fn();
+    vi.stubGlobal("__sairoShell", { sessionExpired });
+    navigation.pathname = path;
+    renderProvider((client) => {
+      if (path === "/login") seedMember(client);
+      if (path.startsWith("/ops/")) client.setQueryData(operatorQueryKey, { operatorId: 12 });
+    });
+    act(expire);
+    expect(sessionExpired).not.toHaveBeenCalled();
   });
 });
 

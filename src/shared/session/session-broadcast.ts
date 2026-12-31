@@ -30,6 +30,8 @@ type SessionMessage = SessionChange & { source: string; at: number };
 
 export const SESSION_CHANNEL_NAME = "sairo-session";
 export const SESSION_STORAGE_KEY = "sairo:session-change";
+// 전송은 성공했지만 수신 탭에서 채널을 만들지 못한 경우에만 읽는 보조 신호다.
+const STORAGE_ONLY_KEY = SESSION_STORAGE_KEY + ":storage-only";
 
 // 같은 탭이 보낸 알림을 그 탭이 다시 처리하지 않도록 탭마다 다른 값을 붙인다.
 const TAB_ID =
@@ -78,17 +80,32 @@ function closeChannel(channel?: BroadcastChannel): void {
   }
 }
 
+type MemberShell = {
+  sessionChanged?: (type: SessionChange["type"]) => void;
+  sessionExpired?: () => void;
+};
+
+function memberShell(): MemberShell | undefined {
+  if (window.top !== window) return;
+  return (window as Window & { __sairoShell?: MemberShell }).__sairoShell;
+}
+
+/** 회원 업무 중 만료된 경우에만 앱의 임시 작업을 정리한다. 복귀 경로와 로그인 화면은 웹이 관리한다. */
+export function notifyMemberSessionExpiry(): void {
+  if (typeof window === "undefined") return;
+  try {
+    memberShell()?.sessionExpired?.();
+  } catch {
+    // 읽기 권한이나 서버 로그인 상태를 추정하지 않고 웹의 만료 처리를 계속한다.
+  }
+}
+
 function notifyMemberShell(change: SessionChange): void {
   if (change.scope !== "member" || window.top !== window) return;
   if (change.type !== "signed-in" && change.type !== "signed-out") return;
   try {
     // 저장소 변경 이벤트는 쓴 문서에는 오지 않는다. 이동 전에 앱의 정리 신호만 보낸다.
-    const shell = (
-      window as Window & {
-        __sairoShell?: { sessionChanged?: (type: SessionChange["type"]) => void };
-      }
-    ).__sairoShell;
-    shell?.sessionChanged?.(change.type);
+    memberShell()?.sessionChanged?.(change.type);
   } catch {
     // 앱 통로가 닫혔어도 다른 탭 통지는 계속한다.
   }
@@ -102,23 +119,25 @@ function postSessionChange(change: SessionChange): void {
     source: TAB_ID,
     at: Date.now(),
   };
+  let published = false;
   let channel: BroadcastChannel | undefined;
   try {
     if (hasBroadcastChannel()) {
       channel = new BroadcastChannel(SESSION_CHANNEL_NAME);
       channel.postMessage(message);
-      return;
+      published = true;
     }
   } catch {
     // 생성 또는 전송이 거절된 환경에서도 아래 대체 경로를 쓴다.
   } finally {
     closeChannel(channel);
   }
-  notifyMemberShell(change);
+  if (!published) notifyMemberShell(change);
+  const storageKey = published ? STORAGE_ONLY_KEY : SESSION_STORAGE_KEY;
   try {
     // storage 이벤트는 값이 바뀔 때만 다른 탭에 전달되므로 시각과 탭 값을 넣어 매번 다른 값으로 쓰고 바로 지운다.
-    window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(message));
-    window.localStorage.removeItem(SESSION_STORAGE_KEY);
+    window.localStorage.setItem(storageKey, JSON.stringify(message));
+    window.localStorage.removeItem(storageKey);
   } catch {
     // 저장소가 막힌 환경에서는 다른 탭이 다음 요청에서 세션 만료를 받아 로그인 화면으로 간다.
   }
@@ -145,7 +164,8 @@ export function subscribeSessionChanges(listener: (change: SessionChange) => voi
   // 송신 탭에서만 채널 전송이 거절될 수 있어 저장소도 함께 구독한다.
 
   function onStorage(event: StorageEvent) {
-    if (event.key !== SESSION_STORAGE_KEY || !event.newValue) return;
+    if (!event.newValue) return;
+    if (event.key !== SESSION_STORAGE_KEY && (channel || event.key !== STORAGE_ONLY_KEY)) return;
     try {
       deliver(JSON.parse(event.newValue));
     } catch {

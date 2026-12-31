@@ -15,6 +15,7 @@ import {
 } from "@/shared/api/auth-events";
 import { WORK_HOME_PATH } from "@/shared/lib/app-paths";
 import {
+  notifyMemberSessionExpiry,
   subscribeLocalSessionChanges,
   subscribeSessionChanges,
 } from "@/shared/session/session-broadcast";
@@ -95,6 +96,7 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
           if (pathnameRef.current !== loginRoute) {
             // 다시 로그인한 뒤 이 화면으로 돌아올 수 있게 경로만 탭 안에 잠시 둔다(운영 콘솔 제외).
             if (!isOps) {
+              notifyMemberSessionExpiry();
               saveReturnPath(pathnameRef.current, readConfirmedSessionPrincipal("member"));
             }
             updateSessionExpiry({ scope: isOps ? "operator" : "member", destination: null });

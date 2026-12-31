@@ -217,6 +217,25 @@ describe("앱 회원 세션 알림", () => {
     );
     expect(listener).toHaveBeenCalledExactlyOnceWith({ scope: "member", type: "signed-in" });
   });
+  it("받는 탭에서만 채널이 막힌 경우에도 로그인 알림을 한 번 받는다", () => {
+    const written = trackLocalWrites();
+    const fallback = vi.fn(),
+      normal = vi.fn();
+    const workingChannel = BroadcastChannel;
+    vi.stubGlobal("BroadcastChannel", undefined);
+    subscribe(fallback);
+    vi.stubGlobal("BroadcastChannel", workingChannel);
+    subscribe(normal);
+    announceSessionChange({ scope: "member", type: "signed-in" });
+    for (const [key, value] of written.mock.calls) {
+      if (!key.startsWith(SESSION_STORAGE_KEY)) continue;
+      const message = { ...JSON.parse(value), source: OTHER_TAB.source };
+      window.dispatchEvent(new StorageEvent("storage", { key, newValue: JSON.stringify(message) }));
+    }
+    expect(fallback).toHaveBeenCalledExactlyOnceWith({ scope: "member", type: "signed-in" });
+    expect(normal).not.toHaveBeenCalled();
+  });
+
   it("채널 전송과 앱 통로가 모두 실패해도 다른 탭에 보내고 채널을 닫는다", () => {
     const close = vi.fn();
     const sessionChanged = vi.fn(() => {
