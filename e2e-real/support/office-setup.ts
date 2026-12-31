@@ -123,8 +123,8 @@ export async function approveRegistration(
   }
 }
 
-/** Registers the card through the local-e2e billing stub, agrees and pays the first invoice. */
-export async function activateSubscription(page: Page) {
+/** Registers only the synthetic card on the local-e2e billing stub. */
+export async function registerStubCard(page: Page) {
   await page.goto("/billing/card");
   // Let the screen's own queries finish so the step-up and card session are not racing them.
   await page.waitForLoadState("networkidle", { timeout: 10_000 }).catch(() => undefined);
@@ -154,6 +154,11 @@ export async function activateSubscription(page: Page) {
     `/billing/card/result?authKey=local-e2e-auth&customerKey=${encodeURIComponent(session.body.customerKey)}&v=${encodeURIComponent(version)}`,
   );
   await expect(page.getByText(/결제수단이 등록됐습니다/).first()).toBeVisible();
+}
+
+/** Registers the card through the local-e2e billing stub, agrees and pays the first invoice. */
+export async function activateSubscription(page: Page) {
+  await registerStubCard(page);
   await page.goto("/billing/consent");
   for (const name of [/월 선불 자동결제에 동의/, /해지와 환불 조건을 확인/]) {
     const checkbox = page.getByRole("checkbox", { name });
