@@ -27,9 +27,11 @@ import {
   LaunchPaidPromotionSchema,
   type LaunchPaidPromotion,
 } from "../api/launch-paid-promotion.api";
+import { billingKeys } from "../hooks/billing-queries";
 import {
   PAYMENT_RESULT_UNKNOWN_COPY,
   PROMOTION_UNAVAILABLE_COPY,
+  applicationJustClosedCopy,
   promotionErrorCopy,
 } from "../model/launch-paid-promotion-copy";
 import {
@@ -470,6 +472,7 @@ describe("출시 유료 프로모션 카드", () => {
 
   describe("신청 마감 시각", () => {
     const CONFIRM = "이 요금제로 신청 확정";
+    const JUST_CLOSED = applicationJustClosedCopy(true);
 
     /** 요금제와 확인까지 마쳐 신청 확정 단추가 켜진 상태에서 시작한다. 응답은 시험이 정한 때에만 도착한다. */
     async function readyToConfirm(
@@ -559,7 +562,59 @@ describe("출시 유료 프로모션 카드", () => {
         response.release();
         await to(endsAt + 6_000);
         expect(screen.queryByRole("heading", { name: "출시 프로모션" })).toBeNull();
+        expect(screen.getByText(JUST_CLOSED)).not.toBeNull();
       }));
+
+    it("마감 직전에 누른 확정을 서버가 마감 뒤에 거절하면 신청되지 않았고 결제도 없다고 알린다", async () => {
+      const user = userEvent.setup();
+      prePayment(false);
+      openMockPaidPromotion();
+      const posted = vi.fn();
+      server.use(
+        http.post("/api/subscriptions/launch-paid-promotion/contract", () => {
+          posted();
+          setMockPaidPromotion({ policyStatus: "CLOSED" });
+          return errorResponse(409, "INVALID_TRANSITION", "신청 기간이 끝났습니다.");
+        }),
+      );
+      show();
+      await confirmPlan(user, "프로");
+      expect(await screen.findByText(JUST_CLOSED)).not.toBeNull();
+      expect(screen.queryByRole("heading", { name: "출시 프로모션" })).toBeNull();
+      expect(posted).toHaveBeenCalledTimes(1);
+    });
+
+    it("마감된 뒤 다른 탭의 결제가 확인 중이면 결제된 금액이 없다고 말하지 않는다", async () => {
+      prePayment(true);
+      openMockPaidPromotion();
+      const { queryClient } = show();
+      await promotionCard();
+      setMockPaidPromotion({ policyStatus: "CLOSED" });
+      await act(() => queryClient.invalidateQueries({ queryKey: launchPaidPromotionKeys.all }));
+      expect(await screen.findByText(JUST_CLOSED)).not.toBeNull();
+      billingState.subscription = {
+        ...billingState.subscription,
+        latestInvoice: { invoiceId: 501, status: "VERIFYING" },
+      };
+      await act(() => queryClient.invalidateQueries({ queryKey: billingKeys.subscription }));
+      expect(await screen.findByText(applicationJustClosedCopy(false))).not.toBeNull();
+      expect(screen.queryByText(JUST_CLOSED)).toBeNull();
+    });
+
+    it("처음부터 신청 기간이 끝나 있던 사무소에는 마감 안내를 따로 보이지 않는다", async () => {
+      prePayment(false);
+      openMockPaidPromotion();
+      setMockPaidPromotion({ policyStatus: "CLOSED" });
+      const { queryClient } = show();
+      await waitFor(() =>
+        expect(
+          queryClient.getQueryData<LaunchPaidPromotion>(launchPaidPromotionKeys.status(null))
+            ?.unavailableReason,
+        ).toBe("APPLICATION_CLOSED"),
+      );
+      expect(await screen.findByRole("heading", { name: "결제수단" })).not.toBeNull();
+      expect(screen.queryByText(JUST_CLOSED)).toBeNull();
+    });
 
     it("마감 전에 보낸 요청의 늦은 응답으로는 신청을 다시 열지 않는다", () =>
       readyToConfirm(async ({ endsAt, card, hold, canConfirm, to, refetch }) => {
@@ -1634,6 +1689,18 @@ describe("첫 결제 실패 안내", () => {
     expect(promotionErrorCopy(fail(408, "REQUEST_TIMEOUT"), "payment")).toBe(
       PAYMENT_RESULT_UNKNOWN_COPY,
     );
+  });
+});
+
+describe("신청 마감 직후 안내 문구", () => {
+  it("결제에 관한 말은 결제 전 사무소에만 한다", () => {
+    const prePaymentCopy = applicationJustClosedCopy(true);
+    expect(prePaymentCopy).toContain("신청 기간이 끝나 신청이 확정되지 않았습니다");
+    expect(prePaymentCopy).toContain("결제된 금액은 없습니다");
+    expect(prePaymentCopy).toContain("그 전에는 결제되지 않습니다");
+    const otherCopy = applicationJustClosedCopy(false);
+    expect(otherCopy).toContain("신청 기간이 끝나 신청이 확정되지 않았습니다");
+    expect(otherCopy).not.toContain("결제");
   });
 });
 
