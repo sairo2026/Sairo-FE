@@ -98,7 +98,9 @@ function reconcileRecoveryHint(operatorId: number, featureOn: boolean): void {
 
 /** 운영자 정보를 읽고, 같은 응답으로 이 브라우저의 복구 표시를 맞춘다. 운영자 정보 객체는 그대로 돌려준다. */
 async function fetchOperatorMeAndReconcile(): Promise<OperatorMe> {
+  const epoch = readTabPrincipalEpoch("operator");
   const me = await fetchOperatorMe();
+  if (readTabPrincipalEpoch("operator") !== epoch) throw new ApiNetworkError("aborted");
   reconcileRecoveryHint(me.operatorId, me.trustedDeviceEnabled === true);
   return me;
 }
@@ -109,12 +111,16 @@ async function fetchOperatorMeAndReconcile(): Promise<OperatorMe> {
  * 호출한 화면이 기존대로 로그인으로 보내게 한다. 단계 인증은 갱신으로 얻지 않는다.
  */
 export async function fetchOperatorMeRecovering(cachedOperatorId?: number): Promise<OperatorMe> {
+  const epoch = readTabPrincipalEpoch("operator");
   try {
     return await fetchOperatorMeAndReconcile();
   } catch (error) {
+    if (readTabPrincipalEpoch("operator") !== epoch) throw new ApiNetworkError("aborted");
     if (!(error instanceof ApiError) || !error.isSessionExpired) throw error;
     const expected = cachedOperatorId ?? readTrustedDeviceHint() ?? undefined;
-    if (!(await recoverOperatorSession(expected))) throw error;
+    const recovered = await recoverOperatorSession(expected);
+    if (readTabPrincipalEpoch("operator") !== epoch) throw new ApiNetworkError("aborted");
+    if (!recovered) throw error;
     return fetchOperatorMeAndReconcile();
   }
 }

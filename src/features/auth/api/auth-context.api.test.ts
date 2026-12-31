@@ -3,7 +3,7 @@ import { HttpResponse, http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { server, startMockServer } from "@/mocks/server";
 import { forgetConfirmedSessionPrincipalInTab } from "@/shared/session/session-principal";
-import { fetchAuthContext } from "./auth-context.api";
+import { fetchAuthContext, fetchOperatorMeRecovering } from "./auth-context.api";
 
 let stop: () => void;
 beforeAll(() => {
@@ -30,6 +30,30 @@ function serve(id: unknown) {
   );
 }
 
+describe("운영자 첫 확인", () => {
+  it.each([200, 401])(
+    "이전 운영자의 늦은 %i 응답을 복구 정보로 사용하지 않는다",
+    async (status) => {
+      server.use(
+        http.get("/api/ops/me", () => {
+          forgetConfirmedSessionPrincipalInTab("operator");
+          if (status === 401)
+            return HttpResponse.json(
+              { code: "UNAUTHENTICATED", message: "로그인 필요" },
+              { status },
+            );
+          return HttpResponse.json({
+            operatorId: 11,
+            name: "시험 담당",
+            roles: [],
+            trustedDeviceEnabled: true,
+          });
+        }),
+      );
+      await expect(fetchOperatorMeRecovering()).rejects.toMatchObject({ kind: "aborted" });
+    },
+  );
+});
 describe("앱 회원 재진입", () => {
   it.each([undefined, 11])(
     "만료 후 같은 회원의 접근 상태를 다시 확인한 경우만 앱에서 복귀한다 (%s)",

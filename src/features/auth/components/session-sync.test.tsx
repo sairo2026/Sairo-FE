@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/shared/api/api-error";
@@ -7,6 +7,7 @@ import { emitApiAuthEvent } from "@/shared/api/auth-events";
 import { createQueryClient } from "@/shared/api/query-client";
 import { SESSION_CHANNEL_NAME, announceSessionChange } from "@/shared/session/session-broadcast";
 import {
+  readTabPrincipalEpoch,
   SESSION_PRINCIPAL_STORAGE_PREFIX,
   consumeSessionChangeAnnounced,
 } from "@/shared/session/session-principal";
@@ -240,6 +241,53 @@ describe("앱 회원 세션 만료", () => {
     });
     act(expire);
     expect(sessionExpired).not.toHaveBeenCalled();
+  });
+});
+
+describe("최초 조회 중 다른 탭의 세션 전환", () => {
+  it.each(["signed-in", "signed-out"] as const)(
+    "%s 때 첫 응답을 폐기하고 새 세션을 한 번 조회한다",
+    async (type) => {
+      const client = renderProvider(() => {});
+      let finish!: (context: ReturnType<typeof memberContext>) => void;
+      const first = new Promise<ReturnType<typeof memberContext>>((resolve) => {
+        finish = resolve;
+      });
+      const queryFn = vi.fn().mockReturnValueOnce(first).mockResolvedValue(memberContext(20));
+      const observer = new QueryObserver(client, {
+        queryKey: authContextQueryKey,
+        queryFn,
+        retry: false,
+      });
+      const stop = observer.subscribe(() => {});
+      try {
+        expect(queryFn).toHaveBeenCalledTimes(1);
+        const epoch = readTabPrincipalEpoch("member");
+        sendFromOtherTab(type, "member");
+        await vi.waitFor(() => expect(readTabPrincipalEpoch("member")).toBeGreaterThan(epoch));
+        await vi.waitFor(() =>
+          expect(client.getQueryData(authContextQueryKey)).toMatchObject({ officeId: 20 }),
+        );
+        finish(memberContext(10));
+        await settle();
+        expect(queryFn).toHaveBeenCalledTimes(2);
+        expect(client.getQueryData(authContextQueryKey)).toMatchObject({ officeId: 20 });
+        expect(navigation.replace).not.toHaveBeenCalled();
+      } finally {
+        finish(memberContext(10));
+        stop();
+      }
+    },
+  );
+  it("로그인 화면의 직접 확인도 캐시가 비어 있으면 무효화한다", async () => {
+    navigation.pathname = "/login";
+    renderProvider(() => {});
+    const epoch = readTabPrincipalEpoch("member");
+    const operator = readTabPrincipalEpoch("operator");
+    sendFromOtherTab("signed-out", "member");
+    await vi.waitFor(() => expect(readTabPrincipalEpoch("member")).toBeGreaterThan(epoch));
+    expect(readTabPrincipalEpoch("operator")).toBe(operator);
+    expect(navigation.replace).not.toHaveBeenCalled();
   });
 });
 

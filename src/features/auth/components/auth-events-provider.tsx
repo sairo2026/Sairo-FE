@@ -21,6 +21,7 @@ import {
 } from "@/shared/session/session-broadcast";
 import type { SessionScope } from "@/shared/session/session-broadcast";
 import {
+  forgetConfirmedSessionPrincipalInTab,
   markSessionChangeAnnounced,
   readConfirmedSessionPrincipal,
 } from "@/shared/session/session-principal";
@@ -156,7 +157,17 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
       const wasSignedIn =
         queryClient.getQueryData(isOps ? operatorQueryKey : authContextQueryKey) !== undefined;
       const expiry = sessionExpiryRef.current;
-      if (!wasSignedIn && expiry?.scope !== change.scope) return;
+      if (!wasSignedIn && expiry?.scope !== change.scope) {
+        // 첫 확인이 아직 캐시에 없어도 이전 요청은 진행 중일 수 있다. 공개 화면은 이동시키지 않는다.
+        forgetConfirmedSessionPrincipalInTab(change.scope);
+        const queryKey = isOps ? operatorQueryKey : authContextQueryKey;
+        const state = queryClient.getQueryState(queryKey);
+        if (state && state.fetchStatus !== "idle") {
+          if (change.type === "signed-in") markSessionChangeAnnounced(change.scope);
+          void queryClient.resetQueries({ queryKey, exact: true });
+        }
+        return;
+      }
       // 이 탭이 이동한 화면에서 새 주체를 확인해도 다른 탭은 이미 알고 있으므로 다시 알리지 않는다.
       if (change.type === "signed-in") markSessionChangeAnnounced(change.scope);
       const loginRoute = isOps ? AUTH_ROUTES.opsLogin : AUTH_ROUTES.login;
