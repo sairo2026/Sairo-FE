@@ -1998,6 +1998,68 @@ describe("유료 이어가기와 구독 화면", () => {
     await waitFor(() => expect(button).toHaveProperty("disabled", false));
   });
 
+  it.each(["OFFICE_NOT_OPENED", "PAYMENT_VERIFYING"])(
+    "동의 뒤 사무소가 %s 상태로 바뀌면 열어 둔 결제 확인도 거절한다",
+    async (reason) => {
+      billingState.subscription = buildSubscription({
+        status: "PRE_PAYMENT",
+        nextChargeAmount: 59000,
+        readiness: {
+          hasBillingKey: true,
+          hasValidConsent: true,
+          legacyPurchaseConsentAvailable: false,
+        },
+      });
+      let ready = true;
+      const posted = vi.fn();
+      server.use(
+        http.get("/api/subscriptions/flat-rate-contract", () =>
+          HttpResponse.json({
+            enabled: true,
+            chargeEnabled: false,
+            generalFirstPaid: ready
+              ? { available: true, firstPaymentReady: true, reason: null, nextAction: "PAY" }
+              : { available: false, firstPaymentReady: false, reason, nextAction: "WAIT" },
+          }),
+        ),
+        http.get("/api/subscriptions/flat-rate-paid-conversion", () =>
+          HttpResponse.json({
+            ...conversion,
+            contractKind: "GENERAL_FIRST_PAID",
+            state: "CONSENTED",
+            priceRevision: 7,
+            firstPaymentAvailable: true,
+          }),
+        ),
+        http.post("/api/subscriptions/first-payment", () => {
+          posted();
+          return errorResponse(409, "INVALID_TRANSITION", "상태 변경");
+        }),
+      );
+      const user = userEvent.setup();
+      const { queryClient } = show();
+      const pay = await screen.findByRole("button", { name: "지금 결제" });
+      await waitFor(() => expect(pay).toHaveProperty("disabled", false));
+      await user.click(pay);
+      const dialog = await screen.findByRole("dialog");
+      ready = false;
+      await queryClient.invalidateQueries({ queryKey: ["billing", "flat-rate-contract"] });
+      await waitFor(() => expect(pay).toHaveProperty("disabled", true));
+      await user.click(within(dialog).getByRole("button", { name: "결제하기" }));
+      expect(posted).not.toHaveBeenCalled();
+      expect(
+        await screen.findByText(
+          reason === "OFFICE_NOT_OPENED"
+            ? "아직 결제를 시작할 수 없습니다"
+            : "첫 결제 결과를 확인하고 있습니다",
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByText(/위 구독 현황의 지금 결제/)).toBeNull();
+      expect(screen.getByText("동의한 문구")).toBeTruthy();
+      expect(screen.getByText(conversion.statement)).toBeTruthy();
+    },
+  );
+
   it("일반 정액 첫 결제에 동의한 계약 번호와 가격 리비전, 화면의 금액을 보낸다", async () => {
     billingState.subscription = buildSubscription({
       status: "PRE_PAYMENT",

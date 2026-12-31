@@ -1095,6 +1095,7 @@ function SubscriptionView({
   );
   // 유료 이어가기 계약이 있는 사무소는 이전 구매 동의 경로를 서버가 막는다. 안내와 링크를 이어가기 카드 하나로 모은다.
   const conversion = useFlatRatePaidConversion();
+  const statusClient = useQueryClient();
   const acceptedQuoteId = useAcceptedQuoteId();
   const rate = conversion.data;
   // 이전 구매 동의 경로가 열려 있는지는 서버가 구독 조회로 알려 준다. 값이 없는 이전 서버에서는 이어가기 응답으로 가늠한다.
@@ -1176,10 +1177,39 @@ function SubscriptionView({
     paidPromotion.data?.state === "NORMAL_BILLING" &&
     paidPromotion.data.schedule?.confirmed === true &&
     paidPromotion.data.schedule.renewalConsentRecorded === false;
+  const firstPaidStatus = firstPaid.data?.generalFirstPaid;
+  // 구매 동의가 있어도 사무소 개방과 결제 결과 확인이 우선이다. 구판의 정상 응답은 이 항목을 생략한다.
+  const generalContract =
+    rate?.contractKind === "GENERAL_FIRST_PAID" && subscription.status === "PRE_PAYMENT";
+  const checkingGeneral =
+    generalContract &&
+    (!asksFirstPaid ||
+      !firstPaid.isSuccess ||
+      firstPaid.fetchStatus !== "idle" ||
+      !subscriptionReadConfirmed ||
+      !conversion.isSuccess ||
+      conversion.fetchStatus !== "idle" ||
+      !paidPromotion.isSuccess ||
+      paidPromotion.fetchStatus !== "idle");
+  const blockedGeneral =
+    generalContract &&
+    firstPaidStatus !== undefined &&
+    firstPaidStatus !== null &&
+    (!firstPaidStatus.available ||
+      !firstPaidStatus.firstPaymentReady ||
+      (firstPaidStatus.reason !== undefined && firstPaidStatus.reason !== null) ||
+      firstPaidStatus.nextAction !== "PAY");
   let flatRatePayment: FirstPaymentRequest | null | undefined;
-  if (conversion.isPending || conversion.isError || refundClosed) {
+  if (
+    conversion.isPending ||
+    conversion.isError ||
+    refundClosed ||
+    checkingGeneral ||
+    blockedGeneral ||
+    promotionEligible
+  ) {
     flatRatePayment = null;
-  } else if (legacyClosed || rate?.contractId || promotionEligible) {
+  } else if (legacyClosed || rate?.contractId) {
     flatRatePayment =
       rate?.state === "CONSENTED" &&
       rate.firstPaymentAvailable &&
@@ -1255,25 +1285,37 @@ function SubscriptionView({
       ? `무료 기간은 ${promotionEnd(schedule.freePeriodEndsAt)}까지이며, 정상 요금은 ${promotionDate(schedule.renewalConsentOpensAt)}부터 전환 동의가 필요합니다.`
       : null;
   // 정상 요금 첫 결제는 서버가 이 사무소의 단계를 알려 준다. 동의·결제 단계는 유료로 이어가기 카드가 이미 안내한다.
-  const firstPaidStatus = firstPaid.data?.generalFirstPaid;
   // 동의나 결제 단계인데 그 카드를 보일 수 없으면 없는 단추를 안내하지 않고, 조건을 다시 확인하게 한다.
   const awaitsConversion = asksFirstPaid && needsPaidConversion(firstPaidStatus);
   const noContract =
     conversion.isSuccess && !refundClosed && !rate?.contractId && !awaitsConversion;
+  const blockedConsent = blockedGeneral && rate?.state === "CONSENTED";
   const firstPaidGuide =
-    asksFirstPaid &&
-    !awaitsConversion &&
-    promotionCheck === null &&
-    !refundClosed &&
-    (legacyClosed || firstPaidStatus?.available === true) &&
-    (visibleConversion === null || visibleConversion.state === "NOT_AVAILABLE")
-      ? describeGeneralFirstPaid(firstPaidStatus)
-      : null;
+    blockedConsent && !checkingGeneral && !refundClosed && promotionCheck === null
+      ? firstPaidStatus?.reason === "PAYMENT_VERIFYING"
+        ? {
+            title: "첫 결제 결과를 확인하고 있습니다",
+            body: "결제 결과가 확인될 때까지 다시 결제하지 마세요. 확인이 오래 걸리면 고객지원에 문의해 주세요.",
+            canRecheck: true,
+          }
+        : (describeGeneralFirstPaid(firstPaidStatus) ?? {
+            title: "첫 결제 상태를 확인해 주세요",
+            body: "현재 사무소의 결제 상태를 확인한 뒤 다시 진행해 주세요.",
+            canRecheck: true,
+          })
+      : asksFirstPaid &&
+          !awaitsConversion &&
+          promotionCheck === null &&
+          !refundClosed &&
+          (legacyClosed || firstPaidStatus?.available === true) &&
+          (visibleConversion === null || visibleConversion.state === "NOT_AVAILABLE")
+        ? describeGeneralFirstPaid(firstPaidStatus)
+        : null;
   const paymentBlock: PaymentBlock | null = firstPaidGuide
     ? null
     : conversion.isPending || firstPaid.isLoading
       ? "loading"
-      : conversion.isError
+      : conversion.isError || (generalContract && firstPaid.isError)
         ? "error"
         : noContract
           ? "no-contract"
@@ -1364,13 +1406,18 @@ function SubscriptionView({
           currentPath="/billing"
           isRefreshing={firstPaid.isFetching}
           onRecheck={() => {
+            void statusClient.invalidateQueries({ queryKey: billingKeys.subscription });
             void firstPaid.refetch();
             void conversion.refetch();
             void paidPromotion.refetch();
           }}
         />
-      ) : promotionEligible ? null : (
-        <FlatRatePaidConversionCard subscription={subscription} />
+      ) : null}
+      {promotionEligible || (firstPaidGuide && !blockedConsent) ? null : (
+        <FlatRatePaidConversionCard
+          subscription={subscription}
+          receiptOnly={blockedConsent || (checkingGeneral && rate?.state === "CONSENTED")}
+        />
       )}
       <LaunchPromotionStatus hideGeneralBenefit={hidesGeneralBenefit} />
       <UserSeatCapacity />

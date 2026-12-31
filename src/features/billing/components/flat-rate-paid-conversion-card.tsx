@@ -132,8 +132,10 @@ const NO_AUTO_CHARGE =
  */
 export function FlatRatePaidConversionCard({
   subscription,
+  receiptOnly = false,
 }: {
   subscription: SubscriptionCurrent;
+  receiptOnly?: boolean;
 }) {
   const client = useQueryClient();
   const query = useFlatRatePaidConversion();
@@ -180,7 +182,7 @@ export function FlatRatePaidConversionCard({
   });
 
   const data = visiblePaidConversion(query.data, subscription);
-  if (!data) return null;
+  if (!data || (receiptOnly && data.state !== "CONSENTED")) return null;
   const reconsent = isPaidReconsent(subscription);
 
   if (data.state === "NOT_AVAILABLE") {
@@ -250,7 +252,7 @@ export function FlatRatePaidConversionCard({
             </section>
           ) : null}
           <p role="status" className="text-caption text-ink-2">
-            {data.firstPaymentAvailable
+            {!receiptOnly && data.firstPaymentAvailable
               ? "동의를 기록했습니다. 동의만으로는 결제되지 않습니다. 위 구독 현황의 지금 결제를 직접 눌러 승인해야 첫 결제가 진행되며, 결제가 성공하기 전에는 유료 이용이 시작되지 않습니다."
               : "동의를 기록했습니다. 동의만으로는 결제되지 않습니다."}
           </p>
