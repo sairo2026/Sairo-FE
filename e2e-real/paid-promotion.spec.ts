@@ -26,16 +26,38 @@ function testPlan() {
 
 async function checkPaidSeats(page: Page) {
   const plan = testPlan();
-  const result = await pageApi(page, "GET", "/api/subscriptions/seat-capacity");
+  const result = await pageApi<Record<string, unknown>>(
+    page,
+    "GET",
+    "/api/subscriptions/seat-capacity",
+  );
   expect(result.status).toBe(200);
-  expect(result.body).toMatchObject({
+  const expected = {
     contractStatus: "ACTIVE",
     planCode: plan.code,
     occupiedSeats: 1,
     memberLimit: plan.seats,
     remainingSeats: plan.seats - 1,
     monthlyAmountWon: plan.monthly,
-  });
+  };
+  const mismatch = Object.entries(expected)
+    .filter(([key, value]) => result.body?.[key] !== value)
+    .map(([key]) => key);
+  const legacy = result.body?.contractStatus === "LEGACY";
+  const contractSeats =
+    sqlValue(
+      "SELECT count(*) FROM billing_flat_rate_contract WHERE member_limit=" +
+        plan.seats +
+        " AND plan_code='" +
+        plan.code +
+        "'",
+    ) === "1";
+  const seatTerm = sqlValue("SELECT count(*) FROM billing_office_seat_term") === "1";
+  console.log(
+    `SAIRO-EVIDENCE synthetic seats legacy=${legacy} term=${seatTerm} matchingContract=${contractSeats} mismatch=${mismatch.join(",") || "none"}`,
+  );
+  expect(result.body).toMatchObject(expected);
+  expect(contractSeats).toBe(true);
 }
 
 const policyPath = "/api/ops/launch-paid-promotion-policies";
