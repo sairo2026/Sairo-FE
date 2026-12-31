@@ -91,6 +91,42 @@ describe("Vercel 운영 빌드 검사", () => {
     expect((await run("2026-12-30T07:01:00+09:00", true)).allowed).toBe(false);
   });
 
+  it.each([
+    { NEXT_PUBLIC_VERCEL_ENV: "preview" },
+    { VERCEL_TARGET_ENV: "staging" },
+    { VERCEL_TARGET_ENV: "" },
+    { NEXT_PUBLIC_VERCEL_ENV: "" },
+    { VERCEL_ENV: "preview", VERCEL_TARGET_ENV: "production" },
+    { VERCEL_ENV: "development", NEXT_PUBLIC_VERCEL_ENV: "production" },
+  ])("운영 빌드 표시가 서로 다르면 시각 조회 전 거절한다 %j", async (extra) => {
+    const fetchImpl = clocks(night);
+    for (const afterBuild of [false, true]) {
+      const result = await checkProductionBuild({
+        env: { ...production, ...extra },
+        afterBuild,
+        fetchImpl,
+        now: () => night,
+      });
+      expect(result.allowed).toBe(false);
+    }
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("배포 표시가 모두 운영이면 시작과 종료 때 각각 시간을 검사한다", async () => {
+    const fetchImpl = clocks(night);
+    const env = {
+      ...production,
+      NEXT_PUBLIC_VERCEL_ENV: "production",
+      VERCEL_TARGET_ENV: "production",
+    };
+    for (const afterBuild of [false, true]) {
+      expect(
+        (await checkProductionBuild({ env, afterBuild, fetchImpl, now: () => night })).allowed,
+      ).toBe(true);
+    }
+    expect(fetchImpl).toHaveBeenCalledTimes(4);
+  });
+
   it("환경을 알 수 없으면 밤에도 거절한다", async () => {
     const unknown = [
       {},

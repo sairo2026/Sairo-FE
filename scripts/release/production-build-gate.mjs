@@ -35,7 +35,12 @@ async function readClock(url, fetchImpl) {
 
 /** 미리보기와 개발 환경이라고 분명히 적힌 빌드만 시간을 보지 않는다. 이 검사는 Vercel 빌드 명령에서만 부르므로 환경이 비어 있어도 거절한다. */
 function deployTarget(env) {
-  if (env.VERCEL_ENV === "production") return "production";
+  const production = env.VERCEL_ENV === "production";
+  // 운영 표시가 서로 다르면 서버의 API 격리와 빌드 판단이 어긋날 수 있다.
+  for (const hint of [env.VERCEL_TARGET_ENV, env.NEXT_PUBLIC_VERCEL_ENV]) {
+    if (hint !== undefined && (hint === "production") !== production) return "unknown";
+  }
+  if (production) return "production";
   return ["preview", "development"].includes(env.VERCEL_ENV) ? "other" : "unknown";
 }
 
