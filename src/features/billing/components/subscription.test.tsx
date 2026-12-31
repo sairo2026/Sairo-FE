@@ -58,13 +58,15 @@ function retryingClient() {
 }
 
 describe("구독 현황", () => {
-  it.each(["PRE_PAYMENT", "ACTIVE", "PAST_DUE_GRACE"] as const)(
+  it.each(["PRE_PAYMENT", "ACTIVE", "PAST_DUE_GRACE", "ENDED"] as const)(
     "앱 내 %s에서 구매와 재결제는 닫고 조회 및 해지 권리를 보존한다",
     async (status) => {
       window.__SAIRO_APP__ = { platform: "ios" };
       billingState.subscription = buildSubscription({
         status,
         currentPeriodEnd: "2099-03-01T00:00:00+09:00",
+        isInReturnPeriod: status === "ENDED",
+        returnPeriodEndsAt: status === "ENDED" ? "2099-03-31T00:00:00+09:00" : null,
         canRetryPayment: true,
         outstandingAmount: status === "PAST_DUE_GRACE" ? 59000 : 0,
         readiness: { hasBillingKey: true, hasValidConsent: true },
@@ -82,6 +84,12 @@ describe("구독 현황", () => {
         ).toBeNull();
         if (status === "ACTIVE")
           expect(screen.getByRole("button", { name: "해지 예약" })).toBeTruthy();
+        if (status === "ENDED") {
+          expect(screen.getByText("2099-03-31까지 자료를 내보낼 수 있습니다.")).toBeTruthy();
+          expect(
+            screen.getByRole("link", { name: "자료 내보내기 안내 보기" }).getAttribute("href"),
+          ).toBe("/billing/return-guide");
+        }
       } finally {
         delete window.__SAIRO_APP__;
       }

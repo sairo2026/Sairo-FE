@@ -191,6 +191,22 @@ function RowLink({ href, children }: { href: string; children: ReactNode }) {
   );
 }
 
+function ReturnPeriodNotice({ subscription }: { subscription: SubscriptionCurrent }) {
+  return (
+    <>
+      {" "}
+      {subscription.isInReturnPeriod && subscription.returnPeriodEndsAt ? (
+        <p className="text-body text-ink-2">
+          {formatSeoulDate(subscription.returnPeriodEndsAt)}까지 자료를 내보낼 수 있습니다.
+        </p>
+      ) : null}
+      {subscription.isInReturnPeriod ? (
+        <TextLink href="/billing/return-guide">자료 내보내기 안내 보기</TextLink>
+      ) : null}
+    </>
+  );
+}
+
 function StatusBody({
   subscription,
   chargeAmount,
@@ -485,14 +501,7 @@ function StatusBody({
         {subscription.outstandingAmount === 0 ? (
           <MutedNote>현재 미납 금액은 0원입니다. 별도로 납부할 금액이 없습니다.</MutedNote>
         ) : null}
-        {subscription.isInReturnPeriod && subscription.returnPeriodEndsAt ? (
-          <p className="text-body text-ink-2">
-            {formatSeoulDate(subscription.returnPeriodEndsAt)}까지 자료를 내보낼 수 있습니다.
-          </p>
-        ) : null}
-        {subscription.isInReturnPeriod ? (
-          <TextLink href="/billing/return-guide">자료 내보내기 안내 보기</TextLink>
-        ) : null}
+        <ReturnPeriodNotice subscription={subscription} />
         {renewalConsentMissed ? (
           <TextLink href="/support">다시 이용하는 방법 문의하기</TextLink>
         ) : subscription.isInReturnPeriod ? (
@@ -1403,6 +1412,7 @@ function SubscriptionView({
             {subscription.cancellationEffectiveAt && (
               <p>해지 예정일 {formatSeoulDate(subscription.cancellationEffectiveAt)}</p>
             )}
+            {subscription.status === "ENDED" && <ReturnPeriodNotice subscription={subscription} />}
             <p>
               앱에서는 구독 상태와 이용 내역을 확인할 수 있습니다. 결제 결과가 확인 중이면 다시
               결제하지 마세요.
