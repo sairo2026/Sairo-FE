@@ -33,6 +33,8 @@ import {
   DISCOUNT_MAX,
   DISCOUNT_MIN,
   FREE_MONTHS_MAX,
+  FREE_MONTHS_NOTICE,
+  canApplyFreeMonths,
   FREE_MONTHS_MIN,
   INTERNAL_DESCRIPTION_MAX,
   PAID_PLAN_CODES,
@@ -131,6 +133,9 @@ const APPROVE_TRANSITION_COPY =
   "이미 처리된 제안이거나, 지금 적용 중인 정책과 조치 조건이 맞지 않거나, 같은 적용 시작 시각의 승인 개정이 이미 있어 승인할 수 없습니다. 목록을 새로 확인해 주세요.";
 
 function describeApproveError(error: unknown, representative: boolean): string {
+  if (error instanceof ApiError && error.code === "UNSUPPORTED_PROMOTION_FREE_MONTHS") {
+    return FREE_MONTHS_NOTICE;
+  }
   const refused = representativeRefusal(error, representative);
   if (refused) return refused;
   if (error instanceof ApiError && error.code === "APPROVAL_INVALIDATED") {
@@ -223,9 +228,13 @@ function ProposalForm({
     }
   }
 
-  const failure = actions.propose.error
-    ? describeOpsError(actions.propose.error, "정책 제안을 등록하지 못했습니다.")
-    : fieldError;
+  const failure =
+    actions.propose.error instanceof ApiError &&
+    actions.propose.error.code === "UNSUPPORTED_PROMOTION_FREE_MONTHS"
+      ? FREE_MONTHS_NOTICE
+      : actions.propose.error
+        ? describeOpsError(actions.propose.error, "정책 제안을 등록하지 못했습니다.")
+        : fieldError;
 
   return (
     <Card
@@ -314,7 +323,11 @@ function ProposalForm({
             kind="number"
             size="form"
             required
-            hint={`${FREE_MONTHS_MIN}~${FREE_MONTHS_MAX} 사이 정수입니다.`}
+            hint={
+              draft.action === "PAUSE" || draft.action === "END"
+                ? `기존 정책의 값을 유지하세요 (${FREE_MONTHS_MIN}~${FREE_MONTHS_MAX}개월).`
+                : FREE_MONTHS_NOTICE
+            }
             value={draft.freeMonths}
             onValueChange={(value) => change({ freeMonths: value })}
           />
@@ -602,6 +615,11 @@ function PolicyBody() {
   async function confirmApprove() {
     const target = approving;
     if (!target) return;
+    if (!canApplyFreeMonths(target.action, target.freeMonthsAfterFirstPayment)) {
+      setApproving(null);
+      setNotice({ tone: "error", text: FREE_MONTHS_NOTICE });
+      return;
+    }
     // 재인증이 필요하면 공통 재인증 대화상자가 열리므로 확인 창은 요청 전에 닫아 두 창이 겹치지 않게 한다.
     setApproving(null);
     setNotice(null);
@@ -640,6 +658,9 @@ function PolicyBody() {
 
   function rowAction(row: PaidPolicyView) {
     if (row.status !== "PROPOSED") return null;
+    if (!canApplyFreeMonths(row.action, row.freeMonthsAfterFirstPayment)) {
+      return <span className="text-caption text-ink-2">{FREE_MONTHS_NOTICE}</span>;
+    }
     const own = row.proposedByOperatorId === session.operatorId;
     if (row.proposedByOperatorId === null || row.proposedByOperatorId === undefined) {
       return (

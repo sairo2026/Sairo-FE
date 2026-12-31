@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
+import { supportsFirstPurchaseMonths } from "../model/promotion-period";
 import { useEffect, useState } from "react";
 import { PaymentEmailNotice } from "./payment-email-notice";
 import { useOfficePayment } from "./use-office-payment";
@@ -487,7 +488,20 @@ function EligibleStep({ data, current }: { data: LaunchPaidPromotion; current: b
   const refresh = useRefreshPromotion();
   const keys = useIdempotencyKeyHolder();
   const publicOffer = usePublicLaunchOffer();
-  const publicPlans = publicOffer.data?.launchPaidPromotion?.plans ?? [];
+  const catalog = publicOffer.data?.launchPaidPromotion;
+  const policy = data.policy;
+  const publicPlans =
+    catalog &&
+    policy &&
+    catalog.applicationOpen &&
+    catalog.applicationEnabled &&
+    catalog.programCode === policy.programCode &&
+    catalog.firstPaymentDiscountPercent === policy.discountPercent &&
+    catalog.freeMonthsAfterFirstPayment === policy.freeMonths &&
+    Date.parse(catalog.applicationStartsAt) === Date.parse(policy.applicationStartsAt) &&
+    Date.parse(catalog.applicationEndsAt) === Date.parse(policy.applicationEndsAt)
+      ? catalog.plans
+      : [];
   const [plan, setPlan] = useState<PromotionPlanCode | null>(null);
   const [checkRevision, setCheckRevision] = useState(0);
   const selected = useLaunchPaidPromotion(plan, plan !== null);
@@ -524,7 +538,19 @@ function EligibleStep({ data, current }: { data: LaunchPaidPromotion; current: b
     void client.invalidateQueries({ queryKey: flatRatePaidConversionKey });
   }, [movedOn, answeredAt, client]);
 
-  const policy = data.policy;
+  // 자정이나 정책 갱신 때 일반 상태와 요금제별 응답이 다른 개정에 속할 수 있다.
+  const quote = selected.data?.offer;
+  const validQuote =
+    policy &&
+    quote &&
+    quote.policyRevisionId === policy.policyRevisionId &&
+    quote.freeMonths === policy.freeMonths &&
+    quote.discountPercent === policy.discountPercent &&
+    (quote.statementVersion !== "LAUNCH_PAID_PROMOTION_CONTRACT_V2" ||
+      supportsFirstPurchaseMonths(quote.freeMonths)) &&
+    quote.statement.trim() &&
+    quote.statementHash.trim() &&
+    quote.termsContentHash.trim();
   const offer =
     current &&
     plan &&
@@ -533,8 +559,12 @@ function EligibleStep({ data, current }: { data: LaunchPaidPromotion; current: b
     selected.fetchStatus === "idle" &&
     selected.data?.enabled &&
     selected.data.state === "ELIGIBLE" &&
-    selected.data.offer?.planCode === plan
-      ? selected.data.offer
+    !selected.data.offerUnavailableReason &&
+    !selected.data.unavailableReason &&
+    !selected.data.contract &&
+    validQuote &&
+    quote.planCode === plan
+      ? quote
       : null;
   const offerReason = selected.data?.offerUnavailableReason ?? null;
   const preview = offer ? (selected.data?.schedule ?? null) : null;
@@ -570,7 +600,14 @@ function EligibleStep({ data, current }: { data: LaunchPaidPromotion; current: b
         className="grid gap-3 sm:grid-cols-3"
       >
         {eligible.map((code) => {
-          const info = publicPlans.find((item) => item.planCode === code);
+          const info = publicPlans.find(
+            (item) =>
+              item.planCode === code &&
+              item.freeMonths === policy?.freeMonths &&
+              (offer?.planCode !== code ||
+                (item.firstPaymentAmountWon === offer.firstPaymentAmountWon &&
+                  item.monthlyAmountWon === offer.monthlyAmountWon)),
+          );
           return (
             <SelectableCard
               key={code}
@@ -621,7 +658,9 @@ function EligibleStep({ data, current }: { data: LaunchPaidPromotion; current: b
       {plan !== null && selected.data && !offer ? (
         <FormAlert variant="notice">
           {selected.data.state === "ELIGIBLE"
-            ? offerUnavailableCopy(offerReason)
+            ? quote && !validQuote && !offerReason
+              ? "신청 조건이 변경되었거나 일부 누락됐습니다. 조건을 다시 확인해 주세요."
+              : offerUnavailableCopy(offerReason)
             : promotionUnavailableCopy(selected.data.unavailableReason)}
         </FormAlert>
       ) : null}

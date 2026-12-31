@@ -1,3 +1,4 @@
+import { supportsFirstPurchaseMonths } from "@/features/billing/model/promotion-period";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { apiFetch } from "@/shared/api/client";
@@ -144,6 +145,14 @@ export const DISCOUNT_MIN = 1;
 export const DISCOUNT_MAX = 90;
 export const FREE_MONTHS_MIN = 0;
 export const FREE_MONTHS_MAX = 12;
+
+export const FREE_MONTHS_NOTICE =
+  "현재 첫 결제 동의에서 지원하는 무료 기간은 1개월 또는 3개월입니다.";
+
+export function canApplyFreeMonths(action: PaidPolicyAction, months: number) {
+  // 이미 운영 중인 구판을 중지하거나 종료할 때는 원래 기간을 보존한다.
+  return action === "PAUSE" || action === "END" || supportsFirstPurchaseMonths(months);
+}
 export const CAPACITY_MIN = 1;
 export const CAPACITY_MAX = 100000;
 export const PUBLIC_TITLE_MAX = 80;
@@ -323,6 +332,9 @@ export function toPaidPolicyRequest(
       ok: false,
       message: `첫 결제 뒤 무료 개월 수는 ${FREE_MONTHS_MIN}~${FREE_MONTHS_MAX} 사이의 정수로 입력해 주세요.`,
     };
+  }
+  if (!canApplyFreeMonths(draft.action, freeMonths)) {
+    return { ok: false, message: FREE_MONTHS_NOTICE };
   }
   const plans = PAID_PLAN_CODES.filter((code) => draft.plans.includes(code));
   if (plans.length === 0) return { ok: false, message: "대상 요금제를 하나 이상 고르세요." };
