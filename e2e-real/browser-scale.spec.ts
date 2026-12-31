@@ -164,12 +164,38 @@ function nextList(page: Page, base: "customers" | "properties", keyword?: string
   );
 }
 
-/** 응답 원문과 검색어는 남기지 않고, 동일 요청의 브라우저 네트워크 구간만 기록한다. */
-async function searchTiming(response: Response, started: number, visibleAt: number) {
+/** Playwright의 일부 요청은 시작 시각으로 -1을 반환한다. 같은 문서의 실제 네트워크 항목을 사용한다. */
+async function networkTiming(response: Response, since: number) {
   const failure = await response.finished();
   if (failure) throw failure;
+  const frame = response.frame();
+  const entries = await frame.evaluate(
+    ({ url, since }) => {
+      if (new URL(url).origin !== location.origin) return [];
+      return (performance.getEntriesByName(url, "resource") as PerformanceResourceTiming[])
+        .filter((e) => e.startTime >= since)
+        .map((e) => ({
+          startTime: performance.timeOrigin,
+          requestStart: e.requestStart,
+          responseStart: e.responseStart,
+          responseEnd: e.responseEnd,
+        }));
+    },
+    { url: response.url(), since },
+  );
+  expect(entries).toHaveLength(1);
+  const timing = entries[0];
+  if (!timing) throw new Error("리소스 측정값을 찾지 못했습니다.");
+  expect(timing.requestStart).toBeGreaterThan(0);
+  expect(timing.responseStart).toBeGreaterThanOrEqual(timing.requestStart);
+  expect(timing.responseEnd).toBeGreaterThanOrEqual(timing.responseStart);
+  return timing;
+}
+
+/** 응답 원문과 검색어는 남기지 않고, 동일 요청의 브라우저 네트워크 구간만 기록한다. */
+async function searchTiming(response: Response, started: number, visibleAt: number, since: number) {
   const req = response.request();
-  const timing = req.timing();
+  const timing = await networkTiming(response, since);
   const params = req.postDataJSON();
   const { criteria, size, page } = params;
   expect(page).toBe(0);
@@ -200,12 +226,13 @@ async function search(page: Page, path: string, label: string, keyword: string) 
     timeout: 60_000,
   });
   const field = page.getByLabel(label);
+  const since = await page.evaluate(() => performance.now());
   await field.fill(keyword);
   const listed = nextList(page, path === "/customers" ? "customers" : "properties", keyword);
   const started = Date.now();
   await field.press("Enter");
   const response = await listed;
-  return { started, response };
+  return { started, response, since };
 }
 
 test("대규모 사무소에서 목록·검색·필터·깊은 페이지가 실제 자료를 보여주는 시간", async ({
@@ -296,7 +323,7 @@ test("대규모 사무소에서 목록·검색·필터·깊은 페이지가 실�
             { timeout: 90000 },
           )
           .catch(() => null);
-        const { started, response } = await search(page, path, label, keyword);
+        const { started, response, since } = await search(page, path, label, keyword);
         // 검색 결과 행: 좁은 검색은 그 이름이 정확히 보여야 한다.
         const target = keyword.endsWith(` ${NARROW}`)
           ? page.locator(`${row}:has-text('${keyword}')`)
@@ -314,14 +341,12 @@ test("대규모 사무소에서 목록·검색·필터·깊은 페이지가 실�
         if (!count) throw new Error("동일 검색 조건 건수 응답 없음");
         expect(count.status()).toBe(200);
         expect(count.request().postDataJSON().limit).toBe(10000);
-        const cause = await count.finished();
-        if (cause) throw cause;
-        const c = count.request().timing();
+        const c = await networkTiming(count, since);
         expect(c.responseEnd).toBeGreaterThanOrEqual(c.requestStart);
         if (i > 0) {
           runsMs.push(visibleAt - started);
           timings.push({
-            ...(await searchTiming(response, started, visibleAt)),
+            ...(await searchTiming(response, started, visibleAt, since)),
             checked,
             countFirstByte: Math.round(c.responseStart - c.requestStart),
             countDone: Math.round(c.startTime + c.responseEnd - started),
