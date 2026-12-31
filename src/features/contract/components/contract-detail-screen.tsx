@@ -9,6 +9,7 @@ import type { ContractDetailResponse } from "@/lib/api/contracts/contract.schema
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { FormNotice } from "@/shared/components/feedback/form-frame";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
+import { CallLink } from "@/shared/components/ui/call-link";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button, ButtonLink } from "@/shared/components/ui/button";
 import { cn } from "@/shared/lib/cn";
@@ -100,7 +101,12 @@ function PartyCard({
                   </Link>
                 ) : null}
               </span>
-              {party.phone ? <span className="text-body text-ink">{party.phone}</span> : null}
+              {party.phone ? (
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="break-all text-body text-ink">{party.phone}</span>
+                  <CallLink phone={party.phone} name={party.name} />
+                </div>
+              ) : null}
             </li>
           ))}
         </ul>

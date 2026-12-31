@@ -54,6 +54,50 @@ function fillEffective(dialog: HTMLElement, label = "실제 효력") {
 }
 
 describe("계약 상세 세 가지 상태", () => {
+  it("계약에 공개된 당사자 번호는 복사하고 가려진 번호는 연결하지 않는다", async () => {
+    setMockContractState({
+      contracts: [
+        buildMockContract({
+          contractId: 9621,
+          sellerLandlordParties: [
+            {
+              partyId: 1,
+              sequenceNo: 1,
+              name: "예시 임대인",
+              phone: "+1 202 555 0135",
+              customerId: null,
+            },
+          ],
+          buyerTenantParties: [
+            {
+              partyId: 2,
+              sequenceNo: 1,
+              name: "예시 임차인",
+              phone: "010-****-****",
+              customerId: null,
+            },
+          ],
+        }),
+      ],
+    });
+    const user = userEvent.setup();
+    const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    try {
+      renderOffice(<ContractDetailScreen contractId={9621} />, { role: "OWNER" });
+      await screen.findByRole("heading", { name: "계약 당사자" });
+      expect(screen.getByRole("link", { name: "예시 임대인님께 전화" }).getAttribute("href")).toBe(
+        "tel:+12025550135",
+      );
+      expect(write).not.toHaveBeenCalled();
+      await user.click(screen.getByRole("button", { name: "예시 임대인님 번호 복사" }));
+      expect(write).toHaveBeenCalledWith("+12025550135");
+      expect(screen.queryByRole("button", { name: "예시 임차인님 번호 복사" })).toBeNull();
+      expect(screen.queryByRole("link", { name: "예시 임차인님께 전화" })).toBeNull();
+    } finally {
+      write.mockRestore();
+    }
+  });
+
   it("로딩 뒤 계약 상태·임대기간·잔금 상태를 따로 보여준다", async () => {
     renderOffice(<ContractDetailScreen contractId={9101} />, { role: "OWNER" });
     expect(document.querySelector("[aria-busy=true]")).not.toBeNull();
