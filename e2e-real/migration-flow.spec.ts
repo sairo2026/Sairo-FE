@@ -1852,23 +1852,43 @@ if (process.env.E2E_EXTENDED_RETURN === "1" && process.env.E2E_RETURN_ROUNDTRIP 
           `SAIRO-EVIDENCE ROUNDTRIP ${part.target} rows=${total} links=${saved.length} duplicate=${total}`,
         );
       }
+      const links = JSON.parse(readFileSync(join(directory, "links.json"), "utf8")) as Record<
+        string,
+        string
+      >;
+      for (const key of ["offer", "signed", "seller", "buyer", "contract"]) {
+        expect(typeof links[key]).toBe("string");
+        expect(links[key]).toMatch(/^[1-9][0-9]{0,18}$/);
+      }
+      expect(links.seller).not.toBe(links.buyer);
+      expect(links.offer).not.toBe(links.signed);
       expect(
         sqlValue(`SELECT count(*) FROM property_offer o
         JOIN property p ON p.id=o.property_id
+        JOIN import_record_link l ON l.target_entity_id=p.id AND l.office_id=p.office_id
+          AND l.source_type='PROPERTY' AND l.source_id='${links.offer}'
         JOIN office_membership m ON m.id=p.managing_membership_id AND m.office_id=p.office_id
         WHERE p.office_id=${office} AND o.deal_type='SALE' AND o.sale_price=385000000
-          AND m.status='APPROVED' AND m.role='OWNER'`),
+          AND m.status='APPROVED' AND m.role='AGENT'`),
       ).toBe("1");
       expect(
         sqlValue(`SELECT count(DISTINCT u.id) FROM contract c
+        JOIN import_record_link cl ON cl.target_entity_id=c.id AND cl.office_id=c.office_id
+          AND cl.source_type='CONTRACT' AND cl.source_id='${links.contract}'
         JOIN property p ON p.id=c.property_id AND p.office_id=c.office_id
+        JOIN import_record_link pl ON pl.target_entity_id=p.id AND pl.office_id=p.office_id
+          AND pl.source_type='PROPERTY' AND pl.source_id='${links.signed}'
         JOIN contract_party a ON a.contract_id=c.id AND a.removed_at IS NULL
         JOIN customer u ON u.id=a.customer_id AND u.office_id=c.office_id AND u.name=a.name
+        JOIN import_record_link ul ON ul.target_entity_id=u.id AND ul.office_id=c.office_id
+          AND ul.source_type='CUSTOMER'
+          AND ((a.side='SELLER_LANDLORD' AND ul.source_id='${links.seller}')
+            OR (a.side='BUYER_TENANT' AND ul.source_id='${links.buyer}'))
         WHERE c.office_id=${office} AND c.contract_status='SIGNED' AND c.deal_type='SALE'
           AND c.sale_price=450000000 AND p.name LIKE '계약대조매물%'`),
       ).toBe("2");
       console.log(
-        "SAIRO-EVIDENCE ROUNDTRIP offer amount and manager, signed contract, both linked customers verified",
+        "SAIRO-EVIDENCE ROUNDTRIP offer price and assigned agent, signed property and distinct seller and buyer verified",
       );
     } finally {
       await context.close();

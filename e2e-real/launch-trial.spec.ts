@@ -565,6 +565,11 @@ for (const scenario of specialIssuancePaused ? [] : scenarios) {
         expect(response.body.officeId).toBeGreaterThan(0);
         const key =
           scenario.offer === "GENERAL" ? "a" : scenario.offer === "OUTREACH" ? "b" : "returnOffice";
+        if (process.env.E2E_EXTENDED_RETURN === "1" && key !== "a") {
+          // 같은 이름으로 합성 직원을 각각 가입시켜, 두 사무소의 담당자 고유 번호는 서로 다르게 둔다.
+          const manager = await addMember(page, browser, request, "AGENT", "회수 시험 담당");
+          await manager.close();
+        }
         journeyWorld[key] = {
           owner: office.owner,
           officeName: office.officeName,

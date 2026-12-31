@@ -541,8 +541,12 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)},
           .getByRole("combobox", { name: "건물 카테고리" })
           .selectOption({ label: "아파트" });
         await page.getByLabel("매물 주소").fill(prop.address);
-        await page.getByLabel("담당자").selectOption({ label: world.b.owner.name });
-        if (process.env.E2E_EXTENDED_RETURN === "1") {
+        const expanded = process.env.E2E_EXTENDED_RETURN === "1";
+        let contractPropertyId: number | undefined;
+        await page
+          .getByLabel("담당자")
+          .selectOption({ label: expanded ? "회수 시험 담당" : world.b.owner.name });
+        if (expanded) {
           await page.getByRole("button", { name: "매매", exact: true }).click();
           await page.getByLabel(/^매매가/).fill("385000000");
         }
@@ -573,6 +577,7 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)},
           expect((await createdProperty).status()).toBe(201);
           await expect(page).toHaveURL(/\/properties\/\d+$/);
           const linkedProperty = Number(new URL(page.url()).pathname.split("/").at(-1));
+          contractPropertyId = linkedProperty;
           await page.goto(`/contracts/new?propertyId=${linkedProperty}`);
           await page.getByLabel(/거래 유형/).selectOption("SALE");
           await page.getByLabel(/담당자/).selectOption({ label: world.b.owner.name });
@@ -684,6 +689,7 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)},
           input: JSON.stringify({
             customers: received,
             property: { ...prop, id: pid },
+            contractPropertyId,
             photo: photoId,
             png: PNG_BYTES.toString("base64"),
           }),

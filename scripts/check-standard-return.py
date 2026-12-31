@@ -87,16 +87,23 @@ def extended_return(archive, report, names, counts, base, headers, expected):
         if kind=="PROPERTY":
             check(any(row["A"]==str(expected["property"]["id"]) and row["B"]==expected["property"]["name"] for row in found))
             check(any(row["A"]==str(expected["property"]["id"]) and row.get("R")=="SALE"
-                      and row.get("S")=="385000000" and row.get("V") for row in found))
+                      and row.get("S")=="385000000" and row.get("V")=="회수 시험 담당" for row in found))
             check(all(r.get("R") in (None,"","SALE","JEONSE","MONTHLY") for r in found))
         if kind=="CONTRACT":
             check(len(found)==1)
             contract=found[0]
             check(contract.get("C")=="SALE" and contract.get("E")=="450000000")
-            check({contract.get("O"),contract.get("R")} == {str(c["id"]) for c in expected["customers"]})
+            seller,buyer=expected["customers"]
+            check(seller["id"] != buyer["id"])
+            check((contract["O"],contract["R"]) == (str(seller["id"]),str(buyer["id"])))
+            check(contract["B"] == str(expected["contractPropertyId"]))
+            check((contract["M"],contract["P"]) == (seller["name"],buyer["name"]))
             check(contract["B"] != str(expected["property"]["id"]) and
                   any(contract["B"] in p["ids"] for p in plan if p["target"]=="PROPERTY"))
     check(not pending and {"CUSTOMER","PROPERTY","CONTRACT"} <= {part["target"] for part in plan})
+    links=dict(offer=str(expected["property"]["id"]),signed=str(expected["contractPropertyId"]),
+               seller=str(seller["id"]),buyer=str(buyer["id"]),contract=contract["A"])
+    (base/"links.json").write_text(json.dumps(links),encoding="utf8")
     (base/"parts.json").write_text(json.dumps(plan),encoding="utf8")
 
 def main():
