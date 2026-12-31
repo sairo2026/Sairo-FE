@@ -510,7 +510,7 @@ function StatusBody({
       ? serverSplitOf(subscription.nextChargeAmount, subscription.nextChargeBreakdown)
       : null;
   const nextChargeText =
-    subscription.nextChargeAmount == null
+    subscription.nextChargeAmount === null || subscription.nextChargeAmount === undefined
       ? "금액 확인 필요"
       : nextSplit && typeof subscription.nextChargeAmount === "number"
         ? amountWithSplitText(subscription.nextChargeAmount, nextSplit)

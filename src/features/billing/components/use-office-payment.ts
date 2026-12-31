@@ -290,7 +290,7 @@ export function useOfficePayment(source: PaymentSource) {
     if (!state || !owns(state, "checking")) return;
     const retryId =
       typeof officeId === "number" ? unresolved.get(client)?.get(officeId)?.retryId : null;
-    if (retryId != null && subscription.latestInvoice?.invoiceId !== retryId) return;
+    if (typeof retryId === "number" && subscription.latestInvoice?.invoiceId !== retryId) return;
     if (subscription.status === "ACTIVE" && typeof officeId === "number")
       unresolved.get(client)?.delete(officeId);
     client.setQueryData<PaymentState>(state.key, {
