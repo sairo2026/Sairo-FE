@@ -461,7 +461,16 @@ if [[ -n "${E2E_PAID_MONTHS:-}" ]]; then
       NOT EXISTS (SELECT FROM billing_launch_paid_promotion_benefit) AND
       EXISTS (SELECT FROM billing_invoice i JOIN billing_charge_attempt a ON a.invoice_id=i.id
         JOIN billing_launch_promotion_enrollment e ON e.office_id=i.office_id
-        WHERE i.status='PAID' AND i.amount=59000 AND a.result='SUCCESS' AND a.pg_environment='TEST'
+        JOIN billing_flat_rate_contract c ON c.office_id=i.office_id AND c.kind='GENERAL_FIRST_PAID'
+        JOIN billing_flat_rate_paid_consent p ON p.contract_id=c.id AND p.office_id=i.office_id
+          AND p.subscription_id=i.subscription_id AND p.purchase_consent_id=i.purchase_consent_id
+        JOIN billing_general_flat_rate_evidence ce ON ce.contract_id=c.id AND ce.office_id=i.office_id
+          AND ce.subscription_id=i.subscription_id AND ce.paid_consent_id IS NULL
+        JOIN billing_general_flat_rate_evidence pe ON pe.contract_id=c.id AND pe.office_id=i.office_id
+          AND pe.subscription_id=i.subscription_id AND pe.paid_consent_id=p.id
+        WHERE ce.statement_version='FLAT_RATE_CONTRACT_V2' AND ce.amount_limit=i.amount
+          AND pe.statement_version='FLAT_RATE_PAID_CONVERSION_V2' AND pe.amount_limit=i.amount
+          AND i.status='PAID' AND i.amount=59000 AND a.result='SUCCESS' AND a.pg_environment='TEST'
           AND e.status='INELIGIBLE' AND e.offer='NONE');")" == t ]]
     echo 'Synthetic regular purchase reconciled with one invoice and one attempt, no trial or benefit.'
     exit 0

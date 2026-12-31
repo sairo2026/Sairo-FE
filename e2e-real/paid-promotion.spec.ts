@@ -86,7 +86,8 @@ async function checkRegularPurchase(browser: Browser, page: Page) {
   expect(await steps()).toMatchObject({
     generalFirstPaid: { available: false, firstPaymentReady: false, reason: "OFFICE_NOT_OPENED" },
   });
-  await expect(page.getByRole("button", { name: "지금 결제", exact: true })).toHaveCount(0);
+  await expect(page.getByText("아직 결제를 시작할 수 없습니다", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "지금 결제", exact: true })).toBeDisabled();
   console.log("SAIRO-EVIDENCE regular purchase unavailable before individual opening");
   const billing = await storedOperatorLogin(browser, "billing");
   try {
@@ -131,7 +132,7 @@ async function checkRegularPurchase(browser: Browser, page: Page) {
   const accepted = posted(quotePath + "/" + quote.quoteId + "/accept");
   await accept.click();
   expect((await accepted).ok()).toBe(true);
-  await page.goto("/billing");
+  await expect(page).toHaveURL(/\/billing\/plans(?:[?#]|$)/);
   const card = (name: string) =>
     page.getByRole("heading", { name, exact: true }).locator("xpath=ancestor::section[1]");
   const contract = card("유료 정액 계약 확정");
@@ -159,6 +160,7 @@ async function checkRegularPurchase(browser: Browser, page: Page) {
   const current = await pageApi(page, "GET", "/api/subscriptions/current");
   expect(current.status).toBe(200);
   expect(current.body).toMatchObject({ status: "ACTIVE" });
+  await expect(page.getByText("구독 중", { exact: true }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "지금 결제", exact: true })).toHaveCount(0);
   console.log("SAIRO-EVIDENCE regular subscription active after stub approval");
 }
