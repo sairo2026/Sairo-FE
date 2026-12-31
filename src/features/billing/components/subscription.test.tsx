@@ -2055,6 +2055,8 @@ describe("유료 이어가기와 구독 화면", () => {
         ),
       ).toBeTruthy();
       expect(screen.queryByText(/위 구독 현황의 지금 결제/)).toBeNull();
+      expect(screen.getByText("동의한 문구")).toBeTruthy();
+      expect(screen.getByText(conversion.statement)).toBeTruthy();
     },
   );
 

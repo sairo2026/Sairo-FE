@@ -1095,6 +1095,7 @@ function SubscriptionView({
   );
   // 유료 이어가기 계약이 있는 사무소는 이전 구매 동의 경로를 서버가 막는다. 안내와 링크를 이어가기 카드 하나로 모은다.
   const conversion = useFlatRatePaidConversion();
+  const statusClient = useQueryClient();
   const acceptedQuoteId = useAcceptedQuoteId();
   const rate = conversion.data;
   // 이전 구매 동의 경로가 열려 있는지는 서버가 구독 조회로 알려 준다. 값이 없는 이전 서버에서는 이어가기 응답으로 가늠한다.
@@ -1181,13 +1182,22 @@ function SubscriptionView({
   const generalContract =
     rate?.contractKind === "GENERAL_FIRST_PAID" && subscription.status === "PRE_PAYMENT";
   const checkingGeneral =
-    generalContract && (!asksFirstPaid || !firstPaid.isSuccess || firstPaid.fetchStatus !== "idle");
+    generalContract &&
+    (!asksFirstPaid ||
+      !firstPaid.isSuccess ||
+      firstPaid.fetchStatus !== "idle" ||
+      !subscriptionReadConfirmed ||
+      !conversion.isSuccess ||
+      conversion.fetchStatus !== "idle" ||
+      !paidPromotion.isSuccess ||
+      paidPromotion.fetchStatus !== "idle");
   const blockedGeneral =
     generalContract &&
-    firstPaidStatus != null &&
+    firstPaidStatus !== undefined &&
+    firstPaidStatus !== null &&
     (!firstPaidStatus.available ||
       !firstPaidStatus.firstPaymentReady ||
-      firstPaidStatus.reason != null ||
+      (firstPaidStatus.reason !== undefined && firstPaidStatus.reason !== null) ||
       firstPaidStatus.nextAction !== "PAY");
   let flatRatePayment: FirstPaymentRequest | null | undefined;
   if (
@@ -1396,13 +1406,18 @@ function SubscriptionView({
           currentPath="/billing"
           isRefreshing={firstPaid.isFetching}
           onRecheck={() => {
+            void statusClient.invalidateQueries({ queryKey: billingKeys.subscription });
             void firstPaid.refetch();
             void conversion.refetch();
             void paidPromotion.refetch();
           }}
         />
-      ) : promotionEligible || (checkingGeneral && rate?.state === "CONSENTED") ? null : (
-        <FlatRatePaidConversionCard subscription={subscription} />
+      ) : null}
+      {promotionEligible || (firstPaidGuide && !blockedConsent) ? null : (
+        <FlatRatePaidConversionCard
+          subscription={subscription}
+          receiptOnly={blockedConsent || (checkingGeneral && rate?.state === "CONSENTED")}
+        />
       )}
       <LaunchPromotionStatus hideGeneralBenefit={hidesGeneralBenefit} />
       <UserSeatCapacity />
