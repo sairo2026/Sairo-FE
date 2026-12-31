@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isolateHostedApi } from "@/shared/lib/hosted-api";
 import type { NextRequest } from "next/server";
 import { allowedTossRegistrationCode } from "@/features/billing/model/card-registration-error";
 import { UNKNOWN_LEGAL_VERSION_PATH, legalVersionGate } from "@/shared/legal/version-gate";
@@ -92,7 +93,12 @@ function route(request: NextRequest, headers: Headers): NextResponse {
 export function proxy(request: NextRequest) {
   const headers = new Headers(request.headers);
   if (isApiPath(request.nextUrl.pathname)) {
-    const apiResponse = route(request, headers);
+    const apiResponse = isolateHostedApi(process.env)
+      ? NextResponse.json(
+          { message: "미리보기에서는 실제 서비스에 연결할 수 없습니다." },
+          { status: 503, headers: { "Cache-Control": "no-store" } },
+        )
+      : route(request, headers);
     apiResponse.headers.set("Content-Security-Policy", BASELINE_CONTENT_SECURITY_POLICY);
     return apiResponse;
   }
