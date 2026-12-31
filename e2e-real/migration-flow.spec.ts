@@ -1780,6 +1780,7 @@ if (process.env.E2E_EXTENDED_RETURN === "1" && process.env.E2E_RETURN_ROUNDTRIP 
     }[];
     expect(parts.some((p) => p.target === "CUSTOMER")).toBe(true);
     expect(parts.some((p) => p.target === "PROPERTY")).toBe(true);
+    expect(parts.some((p) => p.target === "CONTRACT")).toBe(true);
     const { context, page } = await loginAs(browser, destination.owner.email);
     const source = "return-" + TAG;
     try {
@@ -1806,13 +1807,19 @@ if (process.env.E2E_EXTENDED_RETURN === "1" && process.env.E2E_RETURN_ROUNDTRIP 
           const [header, field] = idColumn[part.target];
           await expect(mappingSelect(page, header)).toHaveValue(field);
           if (part.target === "PROPERTY") {
+            await expect(
+              page.getByRole("table", { name: "거래 조건으로 연결할 열" }),
+            ).toBeVisible();
+            await page.getByLabel("위 내용대로 거래 조건을 연결합니다").press("Space");
+            await page.getByLabel("위 내용대로 담당자를 연결합니다").press("Space");
+            await page.getByRole("button", { name: "고른 항목 연결" }).click();
+            await expect(mappingSelect(page, "거래유형")).toHaveValue("propertyDealType");
+            await expect(mappingSelect(page, "매매가(원)")).toHaveValue("propertySalePrice");
+            await expect(mappingSelect(page, "담당자")).toHaveValue("propertyManagerName");
             for (const [column, target] of Object.entries({
               매물건물명: "propertyBuildingName",
-              거래유형: "propertyDealType",
-              "매매가(원)": "propertySalePrice",
               "보증금(원)": "propertyDepositAmount",
               "월세(원)": "propertyMonthlyRentAmount",
-              담당자: "propertyManagerName",
             })) {
               await mappingSelect(page, column).selectOption(target);
               await expect(mappingSelect(page, column)).toHaveValue(target);
@@ -1845,6 +1852,24 @@ if (process.env.E2E_EXTENDED_RETURN === "1" && process.env.E2E_RETURN_ROUNDTRIP 
           `SAIRO-EVIDENCE ROUNDTRIP ${part.target} rows=${total} links=${saved.length} duplicate=${total}`,
         );
       }
+      expect(
+        sqlValue(`SELECT count(*) FROM property_offer o
+        JOIN property p ON p.id=o.property_id
+        JOIN office_membership m ON m.id=p.managing_membership_id AND m.office_id=p.office_id
+        WHERE p.office_id=${office} AND o.deal_type='SALE' AND o.sale_price=385000000
+          AND m.status='APPROVED' AND m.role='OWNER'`),
+      ).toBe("1");
+      expect(
+        sqlValue(`SELECT count(DISTINCT u.id) FROM contract c
+        JOIN property p ON p.id=c.property_id AND p.office_id=c.office_id
+        JOIN contract_party a ON a.contract_id=c.id AND a.removed_at IS NULL
+        JOIN customer u ON u.id=a.customer_id AND u.office_id=c.office_id AND u.name=a.name
+        WHERE c.office_id=${office} AND c.contract_status='SIGNED' AND c.deal_type='SALE'
+          AND c.sale_price=450000000 AND p.name LIKE '계약대조매물%'`),
+      ).toBe("2");
+      console.log(
+        "SAIRO-EVIDENCE ROUNDTRIP offer amount and manager, signed contract, both linked customers verified",
+      );
     } finally {
       await context.close();
     }

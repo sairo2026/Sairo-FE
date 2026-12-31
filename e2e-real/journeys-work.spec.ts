@@ -542,6 +542,10 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)},
           .selectOption({ label: "아파트" });
         await page.getByLabel("매물 주소").fill(prop.address);
         await page.getByLabel("담당자").selectOption({ label: world.b.owner.name });
+        if (process.env.E2E_EXTENDED_RETURN === "1") {
+          await page.getByRole("button", { name: "매매", exact: true }).click();
+          await page.getByLabel(/^매매가/).fill("385000000");
+        }
         const saved = responseFor(page, "POST", "/api/properties");
         await page.getByRole("button", { name: "활성 등록" }).click();
         expect((await saved).status()).toBe(201);
@@ -555,6 +559,45 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)},
         const uploaded = await photo;
         expect(uploaded.status()).toBe(201);
         const { photoId } = (await uploaded.json()) as { photoId: number };
+        if (process.env.E2E_EXTENDED_RETURN === "1") {
+          // 체결로 제안 상태가 바뀌어도 거래 조건이 있는 가용 매물이 따로 남아야 한다.
+          await page.goto("/properties/new");
+          await page.getByLabel(/^매물명/).fill("계약대조매물" + RUN);
+          await page
+            .getByRole("combobox", { name: "건물 카테고리" })
+            .selectOption({ label: "아파트" });
+          await page.getByLabel("매물 주소").fill("서울특별시 종로구 계약대조로 " + RUN);
+          await page.getByLabel("담당자").selectOption({ label: world.b.owner.name });
+          const createdProperty = responseFor(page, "POST", "/api/properties");
+          await page.getByRole("button", { name: "활성 등록" }).click();
+          expect((await createdProperty).status()).toBe(201);
+          await expect(page).toHaveURL(/\/properties\/\d+$/);
+          const linkedProperty = Number(new URL(page.url()).pathname.split("/").at(-1));
+          await page.goto(`/contracts/new?propertyId=${linkedProperty}`);
+          await page.getByLabel(/거래 유형/).selectOption("SALE");
+          await page.getByLabel(/담당자/).selectOption({ label: world.b.owner.name });
+          for (const [label, customer] of [
+            ["매도·임대인", IMPORT_NAMES[0]],
+            ["매수·임차인", IMPORT_NAMES[1]],
+          ] as const) {
+            await page.getByRole("combobox", { name: label + " 1 고객 연결" }).fill(customer);
+            await page
+              .getByRole("listbox", { name: "고객 후보" })
+              .getByRole("option")
+              .filter({ hasText: customer })
+              .click();
+            await expect(page.getByLabel(label + " 1 이름")).toHaveValue(customer);
+          }
+          await page.getByLabel("체결일", { exact: true }).fill(seoulParts(-86_400_000).date);
+          await page.getByLabel("매매가 (원)", { exact: true }).fill("450000000");
+          await page
+            .getByLabel("잔금 예정일", { exact: true })
+            .fill(seoulParts(30 * 86_400_000).date);
+          const signed = responseFor(page, "POST", `/api/properties/${linkedProperty}/contracts`);
+          await page.getByRole("button", { name: "체결 등록" }).click();
+          expect((await signed).status()).toBe(201);
+          await expect(page).toHaveURL(/\/contracts\/\d+$/);
+        }
         await page.goto("/exports");
         const auth = await pageApi(page, "POST", "/api/auth/step-up/password", {
           password: PASSWORD,

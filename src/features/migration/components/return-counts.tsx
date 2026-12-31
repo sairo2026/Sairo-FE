@@ -133,7 +133,8 @@ export function ReturnCounts({ exportId }: { exportId: number }) {
                       있습니다.
                     </FormAlert>
                     <p>
-                      거래유형과 금액, 담당자 연결을 미리보기에서 확인하세요. 금액은 원 단위입니다.
+                      미리보기 전에 열 연결 화면에서 거래유형·금액과 담당자를 확인하고 고른 항목을
+                      연결하세요. 제안이 없으면 직접 연결하세요. 금액은 원 단위입니다.
                       reference-v2는 대조용이므로 가져오지 마세요.
                     </p>
                     {report.extended.map((item) => (
