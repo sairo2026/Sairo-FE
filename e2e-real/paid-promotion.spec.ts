@@ -24,7 +24,7 @@ function testPlan() {
   };
 }
 
-async function checkPaidSeats(page: Page) {
+async function checkPaidSeats(page: Page, stage: "confirmed" | "approved" = "approved") {
   const plan = testPlan();
   const result = await pageApi<Record<string, unknown>>(
     page,
@@ -54,7 +54,7 @@ async function checkPaidSeats(page: Page) {
     ) === "1";
   const seatTerm = sqlValue("SELECT count(*) FROM billing_office_seat_term") === "1";
   console.log(
-    `SAIRO-EVIDENCE synthetic seats legacy=${legacy} term=${seatTerm} matchingContract=${contractSeats} mismatch=${mismatch.join(",") || "none"}`,
+    `SAIRO-EVIDENCE synthetic seats stage=${stage} legacy=${legacy} term=${seatTerm} matchingContract=${contractSeats} mismatch=${mismatch.join(",") || "none"}`,
   );
   expect(result.body).toMatchObject(expected);
   expect(contractSeats).toBe(true);
@@ -198,6 +198,7 @@ async function checkRegularPurchase(browser: Browser, page: Page) {
   await expect(contract).toContainText(plan.regularText);
   await confirmV2(contract, "계약 내용 확정 기록");
   await expect.poll(steps).toMatchObject({ generalFirstPaid: { reason: "CARD_REQUIRED" } });
+  await checkPaidSeats(page, "confirmed");
   console.log("SAIRO-EVIDENCE regular contract recorded before card");
   await registerStubCard(page);
   await page.goto("/billing");
@@ -304,6 +305,7 @@ if (process.env.E2E_PAID_MONTHS) {
         freeMonths: months,
       };
       expect(await readPromotion()).toMatchObject({ state: "CARD_REQUIRED", contract });
+      await checkPaidSeats(page, "confirmed");
       const before = await pageApi(page, "GET", "/api/subscriptions/current");
       expect(before.status).toBe(200);
       expect(before.body).toMatchObject({
