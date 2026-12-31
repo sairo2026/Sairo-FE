@@ -87,7 +87,7 @@ done
 wall_clock_fixture=${E2E_SPECIAL_ISSUANCE_PAUSED:-0}
 if [[ -n "${E2E_PAID_MONTHS:-}" ]]; then
   [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$LAUNCH_BE_REF" == "$INPUT_BE_REF" ]]
-  [[ "$E2E_PAID_MONTHS" == 1 || "$E2E_PAID_MONTHS" == 3 ]]
+  [[ "$E2E_PAID_MONTHS" == 1 || "$E2E_PAID_MONTHS" == 3 || "$E2E_PAID_MONTHS" == regular ]]
   [[ -z "${E2E_JOURNEY_WORLD:-}" && -z "${E2E_EVIDENCE_DIR:-}" ]]
   # Keep both PostgreSQL's ledger clock and the server clock on the disposable runner.
   wall_clock_fixture=1
@@ -291,6 +291,9 @@ mapfile -t boot_jars < <(find "$backend_path/build/libs" -maxdepth 1 -type f -na
   fi
   export SAIRO_BILLING_LAUNCH_OFFER_PUBLISHED=true SAIRO_BILLING_LAUNCH_PROMOTION_ENABLED=true
   export SAIRO_BILLING_FLAT_RATE_QUOTE_ACCEPTANCE_ENABLED=true
+  if [[ "${E2E_PAID_MONTHS:-}" == regular ]]; then
+    export SAIRO_BILLING_FLAT_RATE_QUOTE_ACCEPTANCE_ENABLED=false
+  fi
   export SAIRO_BILLING_LAUNCH_TRIAL_ENTITLEMENT_ENABLED=true
   export SAIRO_BILLING_LAUNCH_PROMOTION_SERVICE_AVAILABLE_AT='2026-12-07T01:00:00Z'
   if [[ "${E2E_ENTERPRISE_LEAD_NOTICE:-0}" == 1 ]]; then
@@ -449,6 +452,20 @@ if [[ -n "${E2E_PAID_MONTHS:-}" ]]; then
   run_browser_specs e2e-real/paid-promotion.spec.ts
   jq -e '.stats | .expected == 1 and .unexpected == 0 and .flaky == 0 and .skipped == 0' \
     "$private_dir/playwright.json" >/dev/null
+  if [[ "$E2E_PAID_MONTHS" == regular ]]; then
+    [[ "$(sql -c "SELECT
+      (SELECT count(*) FROM billing_invoice) = 1 AND
+      (SELECT count(*) FROM billing_charge_attempt) = 1 AND
+      NOT EXISTS (SELECT FROM billing_launch_trial_entitlement) AND
+      NOT EXISTS (SELECT FROM billing_launch_paid_promotion_claim) AND
+      NOT EXISTS (SELECT FROM billing_launch_paid_promotion_benefit) AND
+      EXISTS (SELECT FROM billing_invoice i JOIN billing_charge_attempt a ON a.invoice_id=i.id
+        JOIN billing_launch_promotion_enrollment e ON e.office_id=i.office_id
+        WHERE i.status='PAID' AND i.amount=59000 AND a.result='SUCCESS' AND a.pg_environment='TEST'
+          AND e.status='INELIGIBLE' AND e.offer='NONE');")" == t ]]
+    echo 'Synthetic regular purchase reconciled with one invoice and one attempt, no trial or benefit.'
+    exit 0
+  fi
   [[ "$(sql -c "SET TIME ZONE 'Asia/Seoul'; SELECT
     (SELECT count(*) FROM billing_invoice) = 1 AND
     (SELECT count(*) FROM billing_charge_attempt) = 1 AND

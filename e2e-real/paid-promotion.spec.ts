@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type Locator } from "@playwright/test";
+import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { API_ORIGIN, FRONT_ORIGIN } from "./support/env";
 import { loginViaUi, openPublicPage, pageApi } from "./support/flows";
 import { approveRegistration, registerOffice, registerStubCard } from "./support/office-setup";
@@ -73,6 +73,96 @@ async function confirmV2(card: Locator, label: string) {
   await button.click();
 }
 
+async function checkRegularPurchase(browser: Browser, page: Page) {
+  const office = await pageApi<{ officeId: number }>(page, "GET", "/api/offices/current");
+  expect(office.status).toBe(200);
+  const officeId = office.body.officeId;
+  expect(Number.isSafeInteger(officeId) && officeId > 0).toBe(true);
+  const steps = async () => {
+    const response = await pageApi(page, "GET", "/api/subscriptions/flat-rate-contract");
+    expect(response.status).toBe(200);
+    return response.body;
+  };
+  expect(await steps()).toMatchObject({
+    generalFirstPaid: { available: false, firstPaymentReady: false, reason: "OFFICE_NOT_OPENED" },
+  });
+  await expect(page.getByRole("button", { name: "지금 결제", exact: true })).toHaveCount(0);
+  console.log("SAIRO-EVIDENCE regular purchase unavailable before individual opening");
+  const billing = await storedOperatorLogin(browser, "billing");
+  try {
+    await operatorStepUp(billing);
+    const open = await billing.context.request.post(
+      "/api/ops/billing/live-billing-offices/" + officeId + "/open",
+      {
+        data: { reason: "격리 합성 사무소의 정상가 첫 결제 시험" },
+        headers: await xsrfHeaders(billing.context),
+        maxRedirects: 0,
+      },
+    );
+    expect(open.status()).toBe(200);
+    const body = await open.json();
+    expect(body.open && body.officeId === officeId && body.firstPaymentCompleted === false).toBe(
+      true,
+    );
+  } finally {
+    await billing.context.close();
+  }
+  expect(await steps()).toMatchObject({
+    generalFirstPaid: { available: true, reason: "QUOTE_REQUIRED" },
+  });
+  console.log("SAIRO-EVIDENCE regular quote available in one synthetic office");
+  const quotePath = "/api/subscriptions/flat-rate-quotes";
+  const posted = (path: string) =>
+    page.waitForResponse(
+      (r) => r.request().method() === "POST" && new URL(r.url()).pathname === path,
+    );
+  await page.goto("/billing/plans");
+  const response = posted(quotePath);
+  await page.getByRole("button", { name: "프로 견적 보기", exact: true }).click();
+  const quote = await (await response).json();
+  expect(quote).toMatchObject({
+    acceptanceEnabled: true,
+    chargeEnabled: false,
+    totalAmountWon: 59000,
+  });
+  const accept = page.getByRole("button", { name: "견적 수락 기록" });
+  await expect(accept).toBeDisabled();
+  await page.getByRole("checkbox", { name: /견적 금액과 약관을 확인했고/ }).press("Space");
+  const accepted = posted(quotePath + "/" + quote.quoteId + "/accept");
+  await accept.click();
+  expect((await accepted).ok()).toBe(true);
+  await page.goto("/billing");
+  const card = (name: string) =>
+    page.getByRole("heading", { name, exact: true }).locator("xpath=ancestor::section[1]");
+  const contract = card("유료 정액 계약 확정");
+  await expect(contract).toContainText("59,000원");
+  await confirmV2(contract, "계약 내용 확정 기록");
+  await expect.poll(steps).toMatchObject({ generalFirstPaid: { reason: "CARD_REQUIRED" } });
+  console.log("SAIRO-EVIDENCE regular contract recorded before card");
+  await registerStubCard(page);
+  await page.goto("/billing");
+  const conversion = card("유료로 이어가기");
+  await expect(conversion).toContainText("59,000원");
+  await confirmV2(conversion, "유료 이어가기 동의 기록");
+  await expect.poll(steps).toMatchObject({ generalFirstPaid: { firstPaymentReady: true } });
+  await page.getByRole("button", { name: "지금 결제", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "지금 결제" });
+  await expect(dialog).toContainText("59,000원");
+  expect(sqlValue("SELECT count(*) FROM billing_invoice")).toBe("0");
+  expect(sqlValue("SELECT count(*) FROM billing_charge_attempt")).toBe("0");
+  console.log("SAIRO-EVIDENCE quote, contract and consent alone produced no charges");
+  const paid = posted("/api/subscriptions/first-payment");
+  await dialog.getByRole("button", { name: "결제하기", exact: true }).click();
+  expect((await paid).ok()).toBe(true);
+  await expect(dialog).toBeHidden();
+  await page.reload();
+  const current = await pageApi(page, "GET", "/api/subscriptions/current");
+  expect(current.status).toBe(200);
+  expect(current.body).toMatchObject({ status: "ACTIVE" });
+  await expect(page.getByRole("button", { name: "지금 결제", exact: true })).toHaveCount(0);
+  console.log("SAIRO-EVIDENCE regular subscription active after stub approval");
+}
+
 if (process.env.E2E_PAID_MONTHS) {
   test("격리 유료 계약과 두 동의, 첫 승인 후 원장과 확정 일정 재조회", async ({
     browser,
@@ -87,12 +177,13 @@ if (process.env.E2E_PAID_MONTHS) {
     expect(DB_CONTAINER).toBe("sairo-launch-postgres");
     expect(DB_NAME).toBe("sairo_launch_e2e");
     const months = Number(process.env.E2E_PAID_MONTHS);
-    expect([1, 3]).toContain(months);
+    const regular = process.env.E2E_PAID_MONTHS === "regular";
+    if (!regular) expect([1, 3]).toContain(months);
 
     await prepareOperator(browser, request, "reviewer", ["심사담당", "운영담당"]);
     await prepareOperator(browser, request, "billing", ["결제담당"]);
-    const policyRevisionId = await schedule(browser, months);
-    console.log("SAIRO-EVIDENCE synthetic policy scheduled by two operators");
+    const policyRevisionId = regular ? null : await schedule(browser, months);
+    if (!regular) console.log("SAIRO-EVIDENCE synthetic policy scheduled by two operators");
 
     const { context, page } = await openPublicPage(browser);
     await context.route("**/*", (route) => {
@@ -105,6 +196,10 @@ if (process.env.E2E_PAID_MONTHS) {
       await context.clearCookies();
       await loginViaUi(page, office.owner.email, /\/(home|billing|access)$/);
       await page.goto("/billing");
+      if (regular) {
+        await checkRegularPurchase(browser, page);
+        return;
+      }
       const card = page
         .getByRole("heading", { name: "출시 프로모션", exact: true })
         .locator("xpath=ancestor::section[1]");
