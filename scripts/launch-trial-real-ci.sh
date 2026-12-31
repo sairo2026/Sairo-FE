@@ -6,6 +6,12 @@ umask 077
 [[ "${GITHUB_ACTIONS:-}" == "true" && "${RUNNER_ENVIRONMENT:-}" == "github-hosted" ]]
 [[ "$API_PROXY_TARGET" == 'http://127.0.0.1:8080' && "$NEXT_PUBLIC_API_MOCKING" == 'disabled' ]]
 
+# Fail before starting either disposable backend if a gateway credential was inherited.
+[[ -z "${SAIRO_TOSS_SECRET_KEY:-}" && -z "${SAIRO_TOSS_LIVE_SECRET_KEY:-}" ]]
+[[ -z "${TOSS_SECRET_KEY:-}" && -z "${TOSS_LIVE_SECRET_KEY:-}" ]]
+[[ "${TOSS_LIVE_ROUTING_ENABLED:-false}" == false && "${SAIRO_TOSS_LIVE_ROUTING_ENABLED:-false}" == false ]]
+export TOSS_LIVE_ROUTING_ENABLED=false SAIRO_TOSS_LIVE_ROUTING_ENABLED=false
+
 backend_path="$GITHUB_WORKSPACE/backend"
 [[ "$(git -C "$backend_path" rev-parse HEAD)" == "$LAUNCH_BE_REF" ]]
 printf 'FE commit: %s\nFE tree: %s\nBE commit: %s\nBE tree: %s\n' \
@@ -82,7 +88,6 @@ wall_clock_fixture=${E2E_SPECIAL_ISSUANCE_PAUSED:-0}
 if [[ -n "${E2E_PAID_MONTHS:-}" ]]; then
   [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$LAUNCH_BE_REF" == "$INPUT_BE_REF" ]]
   [[ "$E2E_PAID_MONTHS" == 1 || "$E2E_PAID_MONTHS" == 3 ]]
-  [[ -z "${SAIRO_TOSS_SECRET_KEY:-}" && -z "${SAIRO_TOSS_LIVE_SECRET_KEY:-}" ]]
   [[ -z "${E2E_JOURNEY_WORLD:-}" && -z "${E2E_EVIDENCE_DIR:-}" ]]
   # Keep both PostgreSQL's ledger clock and the server clock on the disposable runner.
   wall_clock_fixture=1
@@ -270,6 +275,8 @@ mapfile -t boot_jars < <(find "$backend_path/build/libs" -maxdepth 1 -type f -na
   export SAIRO_BOOTSTRAP_OPERATOR_INVITATION_FILE="$E2E_BOOTSTRAP_INVITATION_FILE"
   export SAIRO_BILLING_CHARGING_STARTED=false
   if [[ -n "${E2E_PAID_MONTHS:-}" ]]; then
+    # Synthetic public identifier for the stub's readiness check only. No SDK calls.
+    export TOSS_CLIENT_KEY=test_ck_synthetic_stub_only
     export SAIRO_BILLING_LAUNCH_PAID_PROMOTION_PROGRAM=SYNTHETIC_PURCHASE
     export SAIRO_BILLING_LAUNCH_PAID_PROMOTION_ENABLED=true
     export SAIRO_BILLING_LAUNCH_PAID_PROMOTION_STATEMENT_VERSION=V2
@@ -450,7 +457,9 @@ if [[ -n "${E2E_PAID_MONTHS:-}" ]]; then
     EXISTS (SELECT FROM billing_launch_paid_promotion_benefit b
       JOIN billing_invoice i ON i.id=b.first_invoice_id AND i.office_id=b.office_id
       JOIN billing_charge_attempt a ON a.invoice_id=i.id
-      WHERE i.status='PAID' AND i.amount=29500 AND b.first_payment_amount_won=i.amount
+      JOIN billing_launch_paid_promotion_claim c ON c.contract_id=b.contract_id AND c.office_id=b.office_id
+      WHERE a.result='SUCCESS' AND a.pg_environment='TEST' AND c.program_code='SYNTHETIC_PURCHASE'
+        AND i.status='PAID' AND i.amount=29500 AND b.first_payment_amount_won=i.amount
         AND b.normal_monthly_amount_won=59000 AND b.free_months=$E2E_PAID_MONTHS
         AND b.paid_period_ends_at = b.paid_period_starts_at + interval '1 month'
         AND b.free_period_ends_at = b.paid_period_starts_at + make_interval(months => 1+$E2E_PAID_MONTHS));")" == t ]]

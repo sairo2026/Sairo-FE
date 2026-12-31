@@ -56,6 +56,7 @@ async function schedule(browser: Browser, months: number) {
   } finally {
     await billing.context.close();
   }
+  return id;
 }
 
 async function confirmV2(card: Locator, label: string) {
@@ -90,10 +91,14 @@ if (process.env.E2E_PAID_MONTHS) {
 
     await prepareOperator(browser, request, "reviewer", ["심사담당", "운영담당"]);
     await prepareOperator(browser, request, "billing", ["결제담당"]);
-    await schedule(browser, months);
+    const policyRevisionId = await schedule(browser, months);
     console.log("SAIRO-EVIDENCE synthetic policy scheduled by two operators");
 
     const { context, page } = await openPublicPage(browser);
+    await context.route("**/*", (route) => {
+      const url = new URL(route.request().url());
+      return [FRONT_ORIGIN, API_ORIGIN].includes(url.origin) ? route.continue() : route.abort();
+    });
     try {
       const office = await registerOffice(page, request, "합성 시험 대표", "합성 유료 시험 사무소");
       await approveRegistration(browser, office.registrationId);
@@ -110,14 +115,25 @@ if (process.env.E2E_PAID_MONTHS) {
       };
       expect(await readPromotion()).toMatchObject({
         state: "ELIGIBLE",
-        policy: { freeMonths: months, discountPercent: 50 },
+        policy: {
+          programCode: "SYNTHETIC_PURCHASE",
+          policyRevisionId,
+          freeMonths: months,
+          discountPercent: 50,
+        },
       });
       await expect(card).toContainText(`첫 결제 50% 할인, 이어서 ${months}개월 무료`);
       await card.getByRole("radio", { name: /^프로/ }).click();
       await expect(card.getByLabel("신청 확정 문구", { exact: true })).toBeVisible();
       await expect(card).toContainText("29,500원");
+      const confirmed = page.waitForResponse(
+        (r) =>
+          new URL(r.url()).pathname === promotion + "/contract" && r.request().method() === "POST",
+      );
       await confirmV2(card, "이 요금제로 신청 확정");
-      await expect(card.getByRole("link", { name: "카드 등록", exact: true })).toBeVisible();
+      const status = (await confirmed).status();
+      console.log("SAIRO-EVIDENCE promotion contract response " + status);
+      expect([200, 201]).toContain(status);
       const contract = {
         planCode: "PRO",
         monthlyAmountWon: 59000,
@@ -125,6 +141,13 @@ if (process.env.E2E_PAID_MONTHS) {
         freeMonths: months,
       };
       expect(await readPromotion()).toMatchObject({ state: "CARD_REQUIRED", contract });
+      const before = await pageApi(page, "GET", "/api/subscriptions/current");
+      expect(before.status).toBe(200);
+      expect(before.body).toMatchObject({
+        readiness: { cardRegistrationAvailable: true, hasBillingKey: false },
+      });
+      console.log("SAIRO-EVIDENCE synthetic card registration available");
+      await expect(card.getByRole("link", { name: "카드 등록", exact: true })).toBeVisible();
       await registerStubCard(page);
       await page.goto("/billing");
       await expect(card.getByLabel("동의할 문구", { exact: true })).toBeVisible();

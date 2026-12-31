@@ -211,6 +211,16 @@ jobs:
       - name: Reconcile the isolated stub purchase against a fresh ledger
         if: github.event_name == 'workflow_dispatch' && inputs.verify_paid_months && inputs.verify_paid_months != 'off'
         env:
+          E2E_VERIFY_WORK_JOURNEYS: "0"
+          E2E_VERIFY_PHOTO_PARTS: "0"
+          E2E_VERIFY_PUBLIC_ENTRY: "0"
+          E2E_SPECIAL_ISSUANCE_PAUSED: "0"
+          E2E_PRIVACY_CONSENT: "0"
+          E2E_PRIVACY_RESTRICTION: "0"
+          E2E_ENTERPRISE_LEAD_NOTICE: "0"
+          E2E_BROWSER_SCALE: "0"
+          E2E_MANUAL_SCREENSHOTS: "0"
+          E2E_VERIFY_MIGRATION_PRESERVE: "0"
           E2E_PAID_MONTHS: ${{ inputs.verify_paid_months }}
           INPUT_BE_REF: ${{ inputs.be_ref }}
         run: |
