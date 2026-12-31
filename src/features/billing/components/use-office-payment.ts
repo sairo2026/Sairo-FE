@@ -42,7 +42,8 @@ type Submission = {
 
 // 사무소 전환 때 조회와 처리 내역은 모두 폐기한다. 같은 탭에서 결과 대사가 필요한
 // 사무소만 기억하고 이전 사용자·카드·청구서·응답이나 결제 요청 자체는 보관하지 않는다.
-const unresolved = new WeakMap<QueryClient, Set<number>>();
+type PaymentLock = { token: symbol; declined: boolean };
+const unresolved = new WeakMap<QueryClient, Map<number, PaymentLock>>();
 
 /** 같은 탭의 결제 화면들이 공유한다. 결제 정보나 잠금을 브라우저 저장소에 남기지 않는다. */
 export function useOfficePayment(source: PaymentSource) {
@@ -121,6 +122,17 @@ export function useOfficePayment(source: PaymentSource) {
     },
     onError: async (caught, submission) => {
       const { ticket } = submission;
+      const owner = ticket.key[2];
+      const lock = typeof owner === "number" ? unresolved.get(client)?.get(owner) : undefined;
+      // 사무소를 떠난 사이의 확정 거절은 응답 본문을 남기지 않고 같은 요청에만 표시한다.
+      if (
+        lock?.token === ticket.token &&
+        ticket.isFirstPayment &&
+        caught instanceof ApiError &&
+        caught.status === 402 &&
+        caught.code === "PAYMENT_FAILED"
+      )
+        lock.declined = true;
       if (!owns(ticket, "sending")) return;
       const unknown = isPaymentResultUnknown(caught);
       if (unknown) {
@@ -179,16 +191,17 @@ export function useOfficePayment(source: PaymentSource) {
     }
     const existing = client.getQueryData<PaymentState | null>(key);
     if (existing && existing.phase !== "finished") return false;
+    const token = Symbol();
     if (typeof officeId === "number") {
-      const locks = unresolved.get(client) ?? new Set<number>();
+      const locks = unresolved.get(client) ?? new Map<number, PaymentLock>();
       if (locks.has(officeId)) return false;
-      locks.add(officeId);
+      locks.set(officeId, { token, declined: false });
       unresolved.set(client, locks);
     }
     const latest = subscription.latestInvoice;
     const ticket: PaymentTicket = {
       key,
-      token: Symbol(),
+      token,
       source,
       invoiceId,
       isFirstPayment: subscription.status === "PRE_PAYMENT",
@@ -197,6 +210,32 @@ export function useOfficePayment(source: PaymentSource) {
     client.setQueryData<PaymentState>(key, { ...ticket, phase: "sending" });
     mutation.mutate({ ticket, post, refresh });
     return true;
+  }
+
+  // 거절 응답을 받은 뒤에 시작한 조회에서만 같은 사무소의 실패를 대사한다.
+  // 과거 FAILED 청구서나 전송 오류만으로는 재요청을 열지 않는다.
+  function beginDeclineCheck() {
+    if (typeof officeId !== "number" || !state || !owns(state, "checking")) return;
+    const locks = unresolved.get(client);
+    const lock = locks?.get(officeId);
+    if (!lock?.declined || !locks) return;
+    return (fresh: SubscriptionCurrent) => {
+      if (
+        locks.get(officeId) !== lock ||
+        !owns(state, "checking") ||
+        fresh.status !== "PRE_PAYMENT" ||
+        fresh.latestInvoice?.status !== "FAILED"
+      )
+        return false;
+      locks.delete(officeId);
+      client.setQueryData<PaymentState>(state.key, {
+        ...state,
+        phase: "finished",
+        notice: undefined,
+        error: "첫 결제가 거절됐습니다. 카드와 청구 내역을 확인해 주세요.",
+      });
+      return true;
+    };
   }
 
   function confirm(subscription: SubscriptionCurrent) {
@@ -218,6 +257,7 @@ export function useOfficePayment(source: PaymentSource) {
 
   return {
     submit,
+    beginDeclineCheck,
     confirm,
     sending: state?.phase === "sending",
     checking: state?.phase === "checking" ? state : null,

@@ -647,6 +647,7 @@ function SubscriptionActions({
       const invoiceId = pendingPayment.invoiceId;
       if (invoiceId === null) {
         // 조회에 실패하면(오류가 던져져) 확인하지 못한 것으로 두고 확인 중 상태를 풀지 않는다. 캐시에 남은 예전 값으로 판정하지 않는다.
+        const confirmDecline = payment.beginDeclineCheck();
         const [, fresh] = await Promise.all([
           refresh(),
           queryClient.fetchQuery({
@@ -662,6 +663,7 @@ function SubscriptionActions({
         ]);
         // 요청 전 최신 청구서와 다른 청구서가 결제 완료가 됐거나, 같은 청구서가 미결제에서 결제 완료로 바뀐 경우에만 이번 결제가 승인된 것으로 본다.
         // 요청 전에도 이미 결제 완료였던 청구서는 이번 결제의 증거가 아니므로 확인 중 상태를 풀지 않는다.
+        if (confirmDecline?.(fresh)) return;
         const latest = fresh.latestInvoice;
         const baseline = pendingPayment?.baseline ?? null;
         const changedSinceRequest =
@@ -1306,7 +1308,7 @@ function SubscriptionView({
     rate?.state === "CONSENTED";
   const firstPaidGuide =
     blockedConsent && !checkingGeneral && !refundClosed && promotionCheck === null
-      ? firstPaidStatus?.reason === "PAYMENT_VERIFYING"
+      ? isPaymentInFlight(subscription) || firstPaidStatus?.reason === "PAYMENT_VERIFYING"
         ? {
             title: "첫 결제 결과를 확인하고 있습니다",
             body: "결제 결과가 확인될 때까지 다시 결제하지 마세요. 확인이 오래 걸리면 고객지원에 문의해 주세요.",
