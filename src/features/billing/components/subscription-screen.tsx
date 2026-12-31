@@ -1289,7 +1289,10 @@ function SubscriptionView({
   const awaitsConversion = asksFirstPaid && needsPaidConversion(firstPaidStatus);
   const noContract =
     conversion.isSuccess && !refundClosed && !rate?.contractId && !awaitsConversion;
-  const blockedConsent = blockedGeneral && rate?.state === "CONSENTED";
+  const blockedConsent =
+    (blockedGeneral ||
+      (subscription.status === "PRE_PAYMENT" && isPaymentInFlight(subscription))) &&
+    rate?.state === "CONSENTED";
   const firstPaidGuide =
     blockedConsent && !checkingGeneral && !refundClosed && promotionCheck === null
       ? firstPaidStatus?.reason === "PAYMENT_VERIFYING"

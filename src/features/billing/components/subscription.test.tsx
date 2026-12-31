@@ -971,6 +971,64 @@ describe("구독 현황", () => {
     },
   );
 
+  it.each(["전송 중", "결과 불명"])(
+    "첫 결제 %s에 조회를 비우고 사무소를 왕복해도 다시 청구하지 않는다",
+    async (timing) => {
+      billingState.subscription = buildSubscription({
+        status: "PRE_PAYMENT",
+        readiness: { hasBillingKey: true, hasValidConsent: true },
+      });
+      const user = userEvent.setup();
+      const release = Promise.withResolvers<void>();
+      const posted = vi.fn();
+      server.use(
+        http.post("/api/subscriptions/first-payment", async () => {
+          posted();
+          await release.promise;
+          return HttpResponse.error();
+        }),
+      );
+      const first = show();
+      const client = first.queryClient;
+      try {
+        const pay = await screen.findByRole("button", { name: "지금 결제" });
+        await waitFor(() => expect(pay).toHaveProperty("disabled", false));
+        await user.click(pay);
+        await user.click(
+          within(await screen.findByRole("dialog")).getByRole("button", { name: "결제하기" }),
+        );
+        await waitFor(() => expect(posted).toHaveBeenCalledTimes(1));
+        if (timing === "결과 불명") {
+          release.resolve();
+          await screen.findByRole("button", { name: "결제 결과 다시 확인" });
+        }
+        first.unmount();
+        client.clear();
+        const second = renderOffice(<SubscriptionScreen />, {
+          role: "OWNER",
+          context: { officeId: 13 },
+          queryClient: client,
+        });
+        const otherPay = await screen.findByRole("button", { name: "지금 결제" });
+        await waitFor(() => expect(otherPay).toHaveProperty("disabled", false));
+        expect(screen.queryByRole("button", { name: "결제 결과 다시 확인" })).toBeNull();
+        second.unmount();
+        client.clear();
+        show(client);
+        const recheck = await screen.findByRole("button", { name: "결제 결과 다시 확인" });
+        release.resolve();
+        await user.click(recheck);
+        const returned = screen.getByRole("button", { name: "지금 결제" });
+        expect(returned).toHaveProperty("disabled", true);
+        await user.click(returned);
+        expect(screen.queryByRole("dialog")).toBeNull();
+        expect(posted).toHaveBeenCalledTimes(1);
+      } finally {
+        release.resolve();
+      }
+    },
+  );
+
   it("종료 청구서 승인 응답 뒤 미납 조회가 남아 있어도 다시 구독을 보내지 않는다", async () => {
     billingState.subscription = buildSubscription({
       status: "ENDED",
@@ -2057,6 +2115,21 @@ describe("유료 이어가기와 구독 화면", () => {
       expect(screen.queryByText(/위 구독 현황의 지금 결제/)).toBeNull();
       expect(screen.getByText("동의한 문구")).toBeTruthy();
       expect(screen.getByText(conversion.statement)).toBeTruthy();
+      billingState.subscription = buildSubscription({
+        ...billingState.subscription,
+        latestInvoice: {
+          invoiceId: 77,
+          status: reason === "PAYMENT_VERIFYING" ? "VERIFYING" : "PROCESSING",
+        },
+      });
+      await queryClient.invalidateQueries({ queryKey: billingKeys.subscription });
+      await waitFor(() =>
+        expect(queryClient.getQueryData(billingKeys.subscription)).toMatchObject({
+          latestInvoice: billingState.subscription.latestInvoice,
+        }),
+      );
+      await waitFor(() => expect(screen.getByText(conversion.statement)).toBeTruthy());
+      expect(screen.queryByText(/위 구독 현황의 지금 결제/)).toBeNull();
     },
   );
 
