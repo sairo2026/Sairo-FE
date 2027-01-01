@@ -1465,7 +1465,57 @@ describe("구독 현황", () => {
     expect(await screen.findByText("청구서에서 결제 완료를 확인했습니다.")).not.toBeNull();
   });
 
-  it("첫 결제가 결제 시스템 응답 불가 503이면 결제 여부를 단정하지 않고 다시 요청하지 않는다", async () => {
+  it.each(["첫 결제", "재결제"])(
+    "%s를 결제사에 보내지 않았다는 503이면 결제되지 않았음을 알리고 직접 다시 누를 수 있게 한다",
+    async (kind) => {
+      const first = kind === "첫 결제";
+      billingState.subscription = first
+        ? buildSubscription({
+            status: "PRE_PAYMENT",
+            readiness: { hasBillingKey: true, hasValidConsent: true },
+          })
+        : buildSubscription({
+            ...readyRetry(),
+            status: "PAST_DUE_GRACE",
+            canRetryPayment: true,
+            outstandingAmount: 59_900,
+          });
+      let attempts = 0;
+      server.use(
+        http.post(/\/api\/subscriptions\/(first-payment|retry-payment\/confirmed)$/, () => {
+          attempts += 1;
+          return errorResponse(503, "PAYMENT_SYSTEM_UNAVAILABLE", "결제 시스템 오류");
+        }),
+      );
+      const user = userEvent.setup();
+      show();
+      if (first) {
+        await user.click(await screen.findByRole("button", { name: "지금 결제" }));
+        await user.click(
+          within(await screen.findByRole("dialog")).getByRole("button", { name: "결제하기" }),
+        );
+      } else {
+        await user.click(await readyRetryButton());
+      }
+      expect(await screen.findByText(/이번 요청으로 결제된 금액은 없습니다/)).not.toBeNull();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(attempts).toBe(1);
+      expect(screen.queryByText(/결제 결과를 확인하고 있습니다/)).toBeNull();
+      await waitFor(() =>
+        expect(
+          screen
+            .getByRole("button", { name: first ? "지금 결제" : "지금 재결제" })
+            .getAttribute("aria-disabled"),
+        ).not.toBe("true"),
+      );
+    },
+  );
+
+  it.each([
+    [502, "BAD_GATEWAY"],
+    [503, "SERVICE_UNAVAILABLE"],
+    [504, "GATEWAY_TIMEOUT"],
+  ])("첫 결제가 %s %s이면 결제 여부를 단정하지 않고 다시 요청하지 않는다", async (status, code) => {
     billingState.subscription = buildSubscription({
       status: "PRE_PAYMENT",
       readiness: { hasBillingKey: true, hasValidConsent: true },
@@ -1474,7 +1524,7 @@ describe("구독 현황", () => {
     server.use(
       http.post("/api/subscriptions/first-payment", () => {
         attempts += 1;
-        return errorResponse(503, "PAYMENT_SYSTEM_UNAVAILABLE", "결제 시스템 오류");
+        return errorResponse(status, code, "서버 오류");
       }),
     );
     const user = userEvent.setup();

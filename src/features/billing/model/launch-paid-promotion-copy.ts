@@ -119,6 +119,16 @@ const REFUSED_BEFORE_CHARGE = new Set([
   "RECONSENT_REQUIRED",
 ]);
 
+/** 서버가 이번 결제 요청을 결제사에 보내지 않았다고 알린 503인지. 코드가 없는 503(프록시·배포 중)은 결과를 모르는 것으로 둔다. */
+export function isPaymentNotSent(error: unknown): boolean {
+  return (
+    error instanceof ApiError && error.status === 503 && error.code === "PAYMENT_SYSTEM_UNAVAILABLE"
+  );
+}
+
+export const PAYMENT_NOT_SENT_COPY =
+  "결제 시스템에 연결하지 못해 결제를 보내지 않았습니다. 이번 요청으로 결제된 금액은 없습니다. 잠시 뒤에 다시 시도해 주세요.";
+
 /** 이번 요청이 결제사에 가지 않은 것이 확실한 거절인지. 앞선 결제의 결과까지 알려 주지는 않는다. */
 export function isRefusedBeforeCharge(error: unknown): boolean {
   return (

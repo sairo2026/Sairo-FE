@@ -15,6 +15,8 @@ import type { PaymentAttempt, SubscriptionCurrent } from "../api/wire";
 import { billingKeys, isPaymentInFlight } from "../hooks/billing-queries";
 import {
   FIRST_PAYMENT_UNSETTLED_COPY,
+  PAYMENT_NOT_SENT_COPY,
+  isPaymentNotSent,
   isPaymentResultUnknown,
   isRefusedBeforeCharge,
   promotionErrorCopy,
@@ -191,7 +193,8 @@ export function useOfficePayment(source: PaymentSource) {
         caught.status === 409 &&
         caught.code !== "PAYMENT_VERIFYING" &&
         !isRefusedBeforeCharge(caught);
-      const unknown = retryConflict || isPaymentResultUnknown(caught);
+      const notSent = isPaymentNotSent(caught);
+      const unknown = retryConflict || (!notSent && isPaymentResultUnknown(caught));
       // 서버가 처리를 마치고 돌려준 오류도 표시만 한다. 새로 읽은 상태로 확인한 뒤에 푼다.
       const verifying = caught instanceof ApiError && caught.code === "PAYMENT_VERIFYING";
       if (lock?.token === ticket.token && lock.outcome === null && !unknown)
@@ -231,8 +234,9 @@ export function useOfficePayment(source: PaymentSource) {
         const waiting = verifying ? !unsettled : !certain && !known;
         finish(ticket, {
           phase: waiting ? "checking" : "finished",
-          error:
-            ticket.source === "promotion"
+          error: notSent
+            ? PAYMENT_NOT_SENT_COPY
+            : ticket.source === "promotion"
               ? promotionErrorCopy(caught, "payment")
               : verifying && ticket.isFirstPayment
                 ? FIRST_PAYMENT_UNSETTLED_COPY
