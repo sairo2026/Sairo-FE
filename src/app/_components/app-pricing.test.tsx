@@ -2,6 +2,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
+import type * as Navigation from "next/navigation";
 import type { ReactNode } from "react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import ComingSoonPage from "@/app/coming-soon/page";
@@ -23,7 +24,7 @@ import {
 } from "./onboarding-pricing";
 
 vi.mock("next/navigation", async (load) => ({
-  ...(await load<typeof import("next/navigation")>()),
+  ...(await load<typeof Navigation>()),
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   usePathname: () => "/office/review",
   useSearchParams: () => new URLSearchParams(),
