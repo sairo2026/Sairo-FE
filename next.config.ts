@@ -88,8 +88,8 @@ const nextConfig: NextConfig = {
       ? [
           // 진단 전용: 외부로 넘긴 응답의 크기 한도를 잰다. 병합하지 않는다.
           {
-            source: "/brand/probe-download/:bytes(\\d+)",
-            destination: "https://speed.cloudflare.com/__down?bytes=:bytes",
+            source: "/brand/probe-download/:path*",
+            destination: "https://registry.npmjs.org/:path*",
           },
         ]
       : [{ source: "/api/:path*", destination: `${API_PROXY_TARGET}/api/:path*` }];
