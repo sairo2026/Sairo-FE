@@ -11,7 +11,7 @@ export { formatWait };
 const MESSAGE_BY_CODE: Record<string, string> = {
   // 서버 코드가 아니라 나눠 올리기를 시작하지 못했을 때 화면이 붙이는 코드다.
   LARGE_UPLOAD_UNAVAILABLE:
-    "지금은 큰 파일을 올릴 수 없습니다. 화면을 새로 고친 뒤 다시 시도하거나 4MB 이하의 파일로 올려 주세요.",
+    "지금은 큰 파일을 올릴 수 없습니다. 화면을 새로 고친 뒤 다시 시도하거나 파일 크기를 모두 합해 4MB 이하로 줄여 올려 주세요.",
   INVALID_CREDENTIALS: "이메일 또는 비밀번호가 맞지 않습니다.",
   EMAIL_ALREADY_REGISTERED: "이미 가입된 이메일입니다.",
   PHONE_ALREADY_REGISTERED: "이미 가입된 휴대폰 번호입니다.",
