@@ -59,15 +59,12 @@ async function submit(size: number) {
 
 describe("큰 사무소 증빙", () => {
   it("합계가 한 요청을 넘으면 모두 나눠 보내고 종류와 번호를 같은 순서로 제출한다", async () => {
-    uploadDocumentParts
-      .mockResolvedValueOnce(11)
-      .mockResolvedValueOnce(12)
-      .mockResolvedValueOnce(13);
+    uploadDocumentParts.mockResolvedValue([11, 12, 13]);
     const { files, sent } = await submit(10 * 1024 * 1024);
     await waitFor(() => expect(sent.count()).toBe(1));
-    expect(uploadDocumentParts.mock.calls).toEqual(
-      files.map((file) => ["/api/office-registrations/31/evidence-uploads", file]),
-    );
+    expect(uploadDocumentParts.mock.calls).toEqual([
+      ["/api/office-registrations/31/evidence-uploads", files],
+    ]);
     const [fields] = await sent.fields();
     expect(fields?.uploadId).toEqual(["11", "12", "13"]);
     expect(fields?.evidenceType).toEqual([
@@ -85,7 +82,7 @@ describe("큰 사무소 증빙", () => {
   });
 
   it("서로 다른 증빙에 같은 파일을 고르면 제출하지 않고 알린다", async () => {
-    uploadDocumentParts.mockResolvedValue(11);
+    uploadDocumentParts.mockResolvedValue([11, 12, 11]);
     const { sent } = await submit(5_000_000);
     expect(await screen.findByText(/서로 다른 증빙에 같은 파일을 선택했습니다/)).not.toBeNull();
     expect(sent.count()).toBe(0);

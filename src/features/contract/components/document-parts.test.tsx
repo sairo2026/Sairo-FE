@@ -60,12 +60,12 @@ const DOCUMENTS = /^\/api\/contracts\/9101\/documents$/;
 
 describe("큰 계약 서류", () => {
   it("나눠 보낸 뒤 파일 대신 번호로 제출한다", async () => {
-    uploadDocumentParts.mockResolvedValue(77);
+    uploadDocumentParts.mockResolvedValue([77]);
     const sent = recordRequests("POST", DOCUMENTS);
     const { file } = await submit(20 * 1024 * 1024);
     await waitFor(() => expect(sent.count()).toBe(1));
     expect(uploadDocumentParts.mock.calls).toEqual([
-      ["/api/contracts/9101/document-uploads", file],
+      ["/api/contracts/9101/document-uploads", [file]],
     ]);
     const [fields] = await sent.fields();
     expect(fields?.uploadId).toEqual(["77"]);
@@ -88,10 +88,10 @@ describe("큰 계약 서류", () => {
     cleanup();
 
     uploadDocumentParts.mockRejectedValue(
-      new ApiError(413, { code: "FILE_TOO_LARGE", message: "큼" }),
+      new ApiError(404, { code: "LARGE_UPLOAD_UNAVAILABLE", message: "없음" }),
     );
     const { dialog } = await submit(5_000_000);
-    expect(await within(dialog).findByText(/4MB 이하의 파일로 올려/)).not.toBeNull();
+    expect(await within(dialog).findByText(/지금은 큰 파일을 올릴 수 없습니다/)).not.toBeNull();
     expect(sent.count()).toBe(0);
   });
 });

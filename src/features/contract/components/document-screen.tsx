@@ -72,8 +72,13 @@ function UploadDialog({
       }
       const source =
         file.size > UPLOAD_MAX_BYTES
-          ? await uploadDocumentParts(`/api/contracts/${detail.contractId}/document-uploads`, file)
+          ? (
+              await uploadDocumentParts(`/api/contracts/${detail.contractId}/document-uploads`, [
+                file,
+              ])
+            )[0]
           : file;
+      if (source === undefined) throw new Error("업로드 번호가 없습니다.");
       const form = toDocumentForm(values, source, detail.currentRevisionId, target === null);
       return target
         ? uploadDocumentRevision(detail.contractId, target.documentId, form)

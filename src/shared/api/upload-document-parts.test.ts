@@ -52,7 +52,7 @@ describe("서류 나눠 올리기", () => {
   it("원본을 그대로 나누고 파일 이름은 보내지 않는다", async () => {
     const { bytes, file, started } = setup(20 * 1024 * 1024);
     request.mockImplementation(async (_, init) => (init?.method === "POST" ? started() : empty()));
-    await expect(uploadDocumentParts(root, file)).resolves.toBe(7);
+    await expect(uploadDocumentParts(root, [file])).resolves.toEqual([7]);
     const [start, ...parts] = request.mock.calls;
     expect(JSON.parse(String(start?.[1]?.body))).toEqual({
       fileName: "file.pdf",
@@ -71,7 +71,7 @@ describe("서류 나눠 올리기", () => {
   it("서버가 이미 받은 조각은 건너뛴다", async () => {
     const { file, started } = setup(PART * 2 + 1, [0, 2]);
     request.mockImplementation(async (_, init) => (init?.method === "POST" ? started() : empty()));
-    await uploadDocumentParts(root, file);
+    await uploadDocumentParts(root, [file]);
     expect(sentParts()).toEqual(["1"]);
   });
 
@@ -83,23 +83,47 @@ describe("서류 나눠 올리기", () => {
       if (failures-- > 0) throw new TypeError("network");
       return empty();
     });
-    await uploadDocumentParts(root, file);
+    await uploadDocumentParts(root, [file]);
     expect(sentParts()).toEqual(["0", "0", "1"]);
 
     request.mockClear();
     request.mockImplementation(async (_, init) =>
       init?.method === "POST" ? started() : error(409, "INVALID_TRANSITION"),
     );
-    await expect(uploadDocumentParts(root, file)).rejects.toMatchObject({ status: 409 });
+    await expect(uploadDocumentParts(root, [file])).rejects.toMatchObject({ status: 409 });
     expect(sentParts()).toEqual(["0"]);
   });
 
-  it("서버가 아직 열지 않았으면 파일이 크다고 알린다", async () => {
+  it.each([
+    ["계약서.01012345678", "application/pdf", "file.pdf"],
+    ["홍길동.JPEG", "image/jpeg", "file.jpeg"],
+    ["사진", "image/png", "file.png"],
+  ])("허용 확장자가 아닌 이름 조각은 보내지 않는다 (%s)", async (name, type, sent) => {
+    const { started } = setup(PART + 1);
+    request.mockImplementation(async (_, init) => (init?.method === "POST" ? started() : empty()));
+    await uploadDocumentParts(root, [new File([new Uint8Array(PART + 1)], name, { type })]);
+    expect(JSON.parse(String(request.mock.calls[0]?.[1]?.body)).fileName).toBe(sent);
+  });
+
+  it("여러 파일 사이에 계정이 바뀌면 다음 파일을 시작하지 않는다", async () => {
+    const { file, started } = setup(1);
+    request.mockImplementation(async (_, init) => {
+      if (init?.method === "POST") return started();
+      session.epoch += 1;
+      return empty();
+    });
+    await expect(uploadDocumentParts(root, [file, file])).rejects.toMatchObject({
+      kind: "aborted",
+    });
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it("서버가 시작을 404로 거절하면 큰 파일을 올릴 수 없다고 알린다", async () => {
     const { file } = setup(PART + 1);
     request.mockImplementation(async () => error(404, "RESOURCE_NOT_FOUND"));
-    await expect(uploadDocumentParts(root, file)).rejects.toMatchObject({
-      status: 413,
-      code: "FILE_TOO_LARGE",
+    await expect(uploadDocumentParts(root, [file])).rejects.toMatchObject({
+      status: 404,
+      code: "LARGE_UPLOAD_UNAVAILABLE",
     });
     expect(request).toHaveBeenCalledTimes(1);
   });
@@ -111,7 +135,7 @@ describe("서류 나눠 올리기", () => {
       session.epoch += 1;
       return empty();
     });
-    await expect(uploadDocumentParts(root, file)).rejects.toMatchObject({ kind: "aborted" });
+    await expect(uploadDocumentParts(root, [file])).rejects.toMatchObject({ kind: "aborted" });
     expect(sentParts()).toEqual(["0"]);
   });
 });

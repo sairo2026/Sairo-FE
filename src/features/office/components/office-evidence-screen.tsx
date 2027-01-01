@@ -46,24 +46,22 @@ async function appendEvidence(
   entityType: EntityType,
   files: Partial<Record<EvidenceType, File>>,
 ) {
-  const parted = exceedsEvidenceRequest(files);
-  const uploadIds = new Set<number>();
-  for (const { type } of requiredEvidenceTypes(entityType)) {
+  const selected = requiredEvidenceTypes(entityType).flatMap(({ type }) => {
     const file = files[type];
-    if (!file) continue;
-    form.append("evidenceType", type);
-    if (!parted) {
-      form.append("file", file);
-      continue;
-    }
-    const uploadId = await uploadDocumentParts(
-      `/api/office-registrations/${registrationId}/evidence-uploads`,
-      file,
-    );
-    if (uploadIds.has(uploadId)) throw new SameEvidenceError();
-    uploadIds.add(uploadId);
-    form.append("uploadId", String(uploadId));
+    return file ? [{ type, file }] : [];
+  });
+  for (const { type } of selected) form.append("evidenceType", type);
+  if (!exceedsEvidenceRequest(files)) {
+    for (const { file } of selected) form.append("file", file);
+    return;
   }
+  const uploadIds = await uploadDocumentParts(
+    `/api/office-registrations/${registrationId}/evidence-uploads`,
+    selected.map(({ file }) => file),
+  );
+  // 내용이 같은 파일은 서버가 같은 번호로 돌려준다.
+  if (new Set(uploadIds).size !== uploadIds.length) throw new SameEvidenceError();
+  for (const id of uploadIds) form.append("uploadId", String(id));
 }
 
 function FolderUploadIcon() {

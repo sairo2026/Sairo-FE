@@ -287,7 +287,7 @@ test("여정 28 파일을 올리고 같은 바이트로 내려받으며 다른 �
         expect(process.env.E2E_DB_NAME).toBe("sairo_launch_e2e");
         expect(Number.isSafeInteger(world.a.officeId)).toBe(true);
         sqlExec(
-          `UPDATE office SET created_at = created_at + interval '${clockOffsetMs()} milliseconds' WHERE id = ${world.a.officeId} AND created_at > now() - interval '1 day'`,
+          `UPDATE office SET created_at = LEAST(created_at, now() + interval '${clockOffsetMs()} milliseconds') WHERE id = ${world.a.officeId}`,
         );
       }
       const reads: string[] = [];
