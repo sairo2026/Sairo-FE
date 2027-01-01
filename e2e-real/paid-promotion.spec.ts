@@ -193,6 +193,7 @@ async function checkRegularPurchase(browser: Browser, page: Page) {
   if (onProductionServer) {
     // 이 판은 정상가 첫 결제를 열지 않는다. 새 웹이 단추를 열거나 청구를 만들지 않는 것만 확인한다.
     expect(await steps()).not.toHaveProperty("generalFirstPaid");
+    await expect(page.getByText(/지금은 새 요금제를 신청하거나 결제할 수 없습니다/)).toBeVisible();
     await expect(page.getByRole("button", { name: "지금 결제", exact: true })).toBeDisabled();
     expect(sqlValue("SELECT count(*) FROM billing_invoice")).toBe("0");
     expect(sqlValue("SELECT count(*) FROM billing_charge_attempt")).toBe("0");
