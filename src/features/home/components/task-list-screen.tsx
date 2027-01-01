@@ -79,7 +79,7 @@ function resolveMember(value: string, myId: number | undefined) {
 function badgeOf(row: TaskItem) {
   const badge = importanceBadge(row.importance);
   return badge ? (
-    <Badge tone={badge.tone} className="ml-2 h-7 px-2.5 text-caption">
+    <Badge tone={badge.tone} className="h-7 px-2.5 text-caption">
       {badge.label}
     </Badge>
   ) : null;
@@ -610,7 +610,7 @@ export function TaskListScreen({
                     lastOpenedTaskId.current = row.taskId;
                     setSelected(row);
                   }}
-                  className="text-left font-semibold text-ink hover:text-primary hover:underline"
+                  className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 text-left font-semibold text-ink hover:text-primary hover:underline"
                 >
                   {row.title}
                   {importanceStatus === "on" ? badgeOf(row) : null}
