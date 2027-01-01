@@ -109,8 +109,31 @@ async function saveConditions(browser: Browser, link: Link) {
     }
     await page.getByLabel("하루 최대 방문 횟수").fill("4");
     await agreeIfRequired(page, "조건 저장");
+    // 저장은 영향 확인과 저장 두 요청으로 이어진다. 실패하면 어느 요청이 왜 거절됐는지 남긴다.
+    const answers: string[] = [];
+    page.on("response", async (response) => {
+      const { pathname } = new URL(response.url());
+      if (!pathname.startsWith(`${APPROVER_ACCESS}/conditions`)) return;
+      const body = (await response.json().catch(() => null)) as {
+        code?: string;
+        fieldErrors?: { field?: string }[];
+      } | null;
+      const fields = (body?.fieldErrors ?? []).map((item) => item.field).join(",");
+      answers.push(
+        `${response.request().method()} ${pathname.slice(APPROVER_ACCESS.length)} HTTP ${response.status()} ${body?.code ?? ""} ${fields}`.trim(),
+      );
+    });
     await page.getByRole("button", { name: "조건 저장" }).click();
-    await expect(page.getByText(/조건 \d+번 버전으로 저장했습니다/)).toBeVisible();
+    try {
+      await expect(page.getByText(/조건 \d+번 버전으로 저장했습니다/)).toBeVisible();
+    } catch (error) {
+      const alerts = await page.getByRole("alert").allInnerTexts();
+      const dialogs = await page.getByRole("dialog").count();
+      console.log(
+        `SAIRO-EVIDENCE LINK 조건 저장 응답 ${answers.join(" | ") || "없음"} 안내 ${alerts.join(" | ") || "없음"} 창 ${dialogs}`,
+      );
+      throw error;
+    }
   });
 }
 
