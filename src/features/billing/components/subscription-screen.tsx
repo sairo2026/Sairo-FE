@@ -697,6 +697,7 @@ function SubscriptionActions({
           staleTime: 0,
         }),
       ]);
+      payment.noteInvoice(invoice);
       const current = queryClient.getQueryState<SubscriptionCurrent>(billingKeys.subscription);
       if (
         current?.status === "success" &&

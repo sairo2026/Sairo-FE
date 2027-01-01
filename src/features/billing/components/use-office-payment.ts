@@ -293,6 +293,15 @@ export function useOfficePayment(source: PaymentSource) {
     return true;
   }
 
+  /** 재결제한 청구서를 읽은 결과가 진행 중이면 기억한다. 바로 다음 조회에서 실패로 바뀌어도 새 실패로 알아본다. */
+  function noteInvoice(invoice: { invoiceId: number; status: string }) {
+    const lock = typeof officeId === "number" ? unresolved.get(client)?.get(officeId) : undefined;
+    if (!lock || lock.retryId !== invoice.invoiceId) return false;
+    if (invoice.status !== "PROCESSING" && invoice.status !== "VERIFYING") return false;
+    lock.seenInFlight = true;
+    return true;
+  }
+
   // 거절 응답을 받은 뒤에 시작한 조회에서만 같은 사무소의 실패나 미접수를 대사한다.
   // 과거 FAILED 청구서나 전송 오류만으로는 재요청을 열지 않는다. 응답이 유실된 재결제는 요청 뒤에 새로 실패한 청구서만 거절로 본다.
   function beginDeclineCheck() {
@@ -323,10 +332,7 @@ export function useOfficePayment(source: PaymentSource) {
         });
         if (!current() || before.invoiceId !== id) return false;
         // 진행 중이던 앞선 청구서는 여기서만 보인다. 기억해 두어야 다음 확인 때 새로 실패한 것인지 안다.
-        if (before.status === "PROCESSING" || before.status === "VERIFYING") {
-          lock.seenInFlight = true;
-          return false;
-        }
+        if (noteInvoice(before)) return false;
         const status = client.getQueryState<SubscriptionCurrent>(billingKeys.subscription);
         if (
           status?.status !== "success" ||
@@ -382,9 +388,9 @@ export function useOfficePayment(source: PaymentSource) {
           staleTime: 0,
           retry: false,
         });
+        if (!current() || noteInvoice(detail)) return false;
         const status = client.getQueryState<SubscriptionCurrent>(billingKeys.subscription);
         if (
-          !current() ||
           status?.status !== "success" ||
           status.isInvalidated ||
           status.fetchStatus !== "idle" ||
@@ -439,6 +445,7 @@ export function useOfficePayment(source: PaymentSource) {
   return {
     submit,
     beginDeclineCheck,
+    noteInvoice,
     confirm,
     sending: state?.phase === "sending",
     checking: state?.phase === "checking" ? state : null,

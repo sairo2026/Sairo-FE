@@ -8,6 +8,7 @@ import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import {
   billingState,
   buildInvoiceItem,
+  invoiceDetail,
   buildSubscription,
   resetBillingState,
 } from "@/mocks/handlers/billing";
@@ -1193,6 +1194,57 @@ describe("구독 현황", () => {
     await readyRetryButton();
     expect(post).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    ["새 청구서가 나온 뒤", 48, /앞선 재결제는 이뤄지지 않았습니다/],
+    ["같은 청구서에서", 47, /재결제가 거절됐습니다/],
+  ] as const)(
+    "%s 한 번의 확인 중에 진행 중에서 실패로 바뀌면 다시 결제할 수 있다",
+    async (_, latestId, released) => {
+      billingState.subscription = buildSubscription({
+        ...readyRetry(),
+        status: "PAST_DUE_GRACE",
+        canRetryPayment: true,
+        outstandingAmount: 59900,
+      });
+      const post = vi.fn();
+      const seen: string[] = [];
+      server.use(
+        http.post("/api/subscriptions/retry-payment/confirmed", () => {
+          post();
+          billingState.subscription.latestInvoice = { invoiceId: latestId, status: "FAILED" };
+          billingState.invoices = [
+            buildInvoiceItem({ invoiceId: 48, status: "FAILED" }),
+            buildInvoiceItem({ invoiceId: 47, status: "VERIFYING" }),
+          ];
+          return HttpResponse.error();
+        }),
+        // 첫 상세 조회만 확인 중으로 답하고, 바로 이어지는 조회부터 실패로 답한다.
+        http.get("/api/billing/invoices/47", () => {
+          const detail = invoiceDetail(47);
+          if (!detail) return mockErrors.notFound();
+          if (post.mock.calls.length > 0) {
+            seen.push(detail.status);
+            billingState.invoices = [
+              buildInvoiceItem({ invoiceId: 48, status: "FAILED" }),
+              buildInvoiceItem({ invoiceId: 47, status: "FAILED" }),
+            ];
+          }
+          return HttpResponse.json(detail);
+        }),
+      );
+      const user = userEvent.setup();
+      const { queryClient } = show();
+      await user.click(await readyRetryButton());
+      await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+      await user.click(await screen.findByRole("button", { name: "결제 결과 다시 확인" }));
+      await screen.findByText(released);
+      await readyRetryButton();
+      expect(seen[0]).toBe("VERIFYING");
+      expect(post).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("앞선 시도를 확인하던 재결제는 미청구로 돌아와도 풀지 않는다", async () => {
     billingState.subscription = buildSubscription({

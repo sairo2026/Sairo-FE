@@ -629,7 +629,7 @@ function preview(noticeId: number | null): PurchaseConsentPreviewResponse {
   };
 }
 
-function invoiceDetail(invoiceId: number): InvoiceDetail | null {
+export function invoiceDetail(invoiceId: number): InvoiceDetail | null {
   const item = billingState.invoices.find((invoice) => invoice.invoiceId === invoiceId);
   if (!item) return null;
   return {
