@@ -56,7 +56,8 @@ export function useOperatorActions() {
     if (current.operatorId === expectedOperatorId) return;
 
     await client.cancelQueries({ queryKey: operatorQueryKey });
-    client.setQueryData(operatorQueryKey, current);
+    // 취소를 기다리는 사이 다시 바뀌었으면 이전 운영자 정보를 새 로그인에 쓰지 않는다.
+    if (readTabPrincipalEpoch("operator") === epoch) client.setQueryData(operatorQueryKey, current);
     throw new Error(OPERATOR_CHANGED);
   }
 
