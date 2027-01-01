@@ -32,9 +32,9 @@ fi
 if [[ -f "$domain/legal/controller/OfficeSubprocessingConsentController.java" ]] && grep -q 'enum StatusView' "$domain/legal/controller/OfficeSubprocessingConsentController.java"; then
   export E2E_CONSENT_VIEWS=1
 fi
-# 두 운영 기준본의 구계약만 명시한다. 새 서버가 이전 정책으로 돌아가도 기대치를 같이 바꾸지 않는다.
+# 운영 기준본과 새 스키마에 맞춘 복귀판(30082f9b)의 구계약만 명시한다. 새 서버가 이전 정책으로 돌아가도 기대치를 같이 바꾸지 않는다.
 case "$LAUNCH_BE_REF" in
-  c5d3b4d84199eb1ed2e3afc37f32a50d40fecb22|bf9c6783e2e18ba5ef289673babe8ef5fbc8fcb1)
+  c5d3b4d84199eb1ed2e3afc37f32a50d40fecb22|bf9c6783e2e18ba5ef289673babe8ef5fbc8fcb1|30082f9bab58b272c01697667643c7981133b06f)
     export E2E_UNLIMITED_MONTH=0 E2E_IMPORT_LIMIT_FIELD=0 E2E_IMPORT_GRANTS=0 E2E_AGENT_IMPORT_DEFAULT=0
     png_allowlist=0
     ;;
@@ -657,7 +657,13 @@ sql() {
 
 # V124의 링크 4개 행은 설치 시각에 생성된다. 일회용 DB에서만 같은 시차를 적용해
 # 12월 회귀 시계로 읽을 수 있게 한다. 고지 본문과 버전, 해시, 다른 정책은 바꾸지 않는다.
-if [[ "${E2E_PRIVACY_RESTRICTION:-0}" == 1 ]]; then
+# 맞추지 않으면 시행 중인 필수 동의가 없어 비회원 링크의 저장이 모두 500이 된다. 운영은 실제 시계라 해당하지 않는다.
+align_guest_terms=${E2E_PRIVACY_RESTRICTION:-0}
+if [[ "$wall_clock_fixture" == 0 ]] \
+  && [[ "$(sql -Atc "SELECT count(*) FROM flyway_schema_history WHERE version = '124' AND success")" == 1 ]]; then
+  align_guest_terms=1
+fi
+if [[ "$align_guest_terms" == 1 ]]; then
   [[ "$E2E_DB_CONTAINER" == sairo-launch-postgres && "$E2E_DB_NAME" == sairo_launch_e2e ]]
   [[ "$wall_clock_fixture" == 0 && "$E2E_CLOCK_OFFSET_MS" =~ ^-?[0-9]+$ ]]
   sql -v delta_ms="$E2E_CLOCK_OFFSET_MS" <<'SQL'
