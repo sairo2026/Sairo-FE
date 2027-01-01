@@ -134,7 +134,8 @@ JAVA
 
 # 합성 사진은 러너 전용 임시 디렉터리에만 둔다. 운영 저장소·서명 URL에는 접근하지 않는다.
 if [[ "${E2E_VERIFY_PHOTO_PARTS:-0}" == 1 ]]; then
-  [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 && "${NEXT_PUBLIC_PROPERTY_PHOTO_PARTS_ENABLED:-}" == true ]]
+  [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 && "${NEXT_PUBLIC_PROPERTY_PHOTO_PARTS_ENABLED:-}" == true \
+    && "${NEXT_PUBLIC_DOCUMENT_PARTS_ENABLED:-}" == true ]]
   export E2E_PHOTO_DIR="$private_dir/photos"
   mkdir "$E2E_PHOTO_DIR"
   python3 - "$E2E_PHOTO_DIR" "$png_allowlist" <<'PY'
@@ -394,6 +395,9 @@ fi
   fi
   if [[ "${E2E_IMPORT_PARTS:-0}" == 1 ]]; then
     export SAIRO_MIGRATION_SESSIONS_ENABLED=true SAIRO_IMPORT_LARGE_UPLOAD_ENABLED=true SAIRO_IMPORT_XLS_CHUNKS_ENABLED=true
+  fi
+  if [[ "${E2E_VERIFY_PHOTO_PARTS:-0}" == 1 ]]; then
+    export SAIRO_DOCUMENT_PART_UPLOAD_ENABLED=true
   fi
   if [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
     export SAIRO_BILLING_WITHDRAWAL_ORIGINALS_ENABLED=true

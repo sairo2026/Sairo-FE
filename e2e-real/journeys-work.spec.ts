@@ -6,6 +6,7 @@ import type { Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
 import { publishConsentDocuments } from "./support/consent-docs";
 import { clockOffsetMs } from "./support/env";
+import { sqlExec } from "./support/tenancy-db";
 import { verifyPhotoParts } from "./support/photo-parts";
 import { PNG_BYTES } from "./support/files";
 import { pageApi, pickVisitCandidate, pickVisitCustomer, PASSWORD } from "./support/flows";
@@ -125,6 +126,48 @@ test("여정 10 매물의 계약 초안을 만들고 체결 등록한 뒤 상태
     await expect(row).toContainText("체결");
     await captureEvidence(page, "j10-contract-list-signed.png");
 
+    if (process.env.E2E_VERIFY_PHOTO_PARTS === "1") {
+      await test.step("한 요청에 담을 수 없는 계약 서류를 나눠 올린다", async () => {
+        const size = 6 * 1024 * 1024 + 1;
+        const uploads = `/api/contracts/${ids.contract}/document-uploads`;
+        const parts: number[] = [];
+        const note = (response: Response) => {
+          const { pathname } = new URL(response.url());
+          if (response.request().method() === "PUT" && pathname.startsWith(`${uploads}/`))
+            parts.push(response.status());
+        };
+        await page.goto(`/contracts/${ids.contract}/documents`);
+        await page.getByRole("button", { name: "+ 서류 올리기" }).click();
+        const upload = page.getByRole("dialog");
+        await upload.getByLabel("서류 종류").selectOption("SALES_CONTRACT");
+        await upload.locator("#document-file").setInputFiles({
+          name: `contract-${RUN}.pdf`,
+          mimeType: "application/pdf",
+          buffer: Buffer.concat([PDF_BYTES, Buffer.alloc(size - PDF_BYTES.length, "%")]),
+        });
+        await upload.getByLabel("작성일").fill(yesterday);
+        await upload.getByLabel("교부일").fill(yesterday);
+        await upload
+          .getByLabel("주민등록번호 등 개인정보 포함 여부를 확인했습니다")
+          .check({ force: true });
+        page.on("response", note);
+        try {
+          const started = responseFor(page, "POST", uploads);
+          const submitted = responseFor(page, "POST", `/api/contracts/${ids.contract}/documents`);
+          await upload.getByRole("button", { name: "올리기", exact: true }).click();
+          expect((await started).status()).toBe(201);
+          // 서버는 조각을 이어 붙인 파일의 해시가 화면이 보낸 원본 해시와 같을 때만 201로 받는다.
+          expect((await submitted).status()).toBe(201);
+        } finally {
+          page.off("response", note);
+        }
+        expect(parts).toEqual([204, 204, 204]);
+        await expect(upload).toBeHidden();
+        await expect(page.getByText("문서 버전 1")).toBeVisible();
+        console.log("SAIRO-EVIDENCE DOCUMENT-PARTS parts=3 submitted=1");
+      });
+    }
+
     await page.goto(`/contracts/${ids.contract}`);
     await page.getByRole("button", { name: "상태 변경" }).first().click();
     const dialog = page.getByRole("dialog", { name: "계약 상태 변경" });
@@ -237,6 +280,16 @@ test("여정 28 파일을 올리고 같은 바이트로 내려받으며 다른 �
     }
 
     await test.step("월 결산 CSV를 화면에서 내려받는다", async () => {
+      if (clockOffsetMs() !== 0) {
+        // 서버는 사무소 생성 시각을 실제 시각으로 저장한다. 업무 시계와 달이 다르면 생성 전 달로 거절하므로
+        // 일회용 DB의 합성 사무소만 업무 시계에 맞춘다.
+        expect(process.env.E2E_DB_CONTAINER).toBe("sairo-launch-postgres");
+        expect(process.env.E2E_DB_NAME).toBe("sairo_launch_e2e");
+        expect(Number.isSafeInteger(world.a.officeId)).toBe(true);
+        sqlExec(
+          `UPDATE office SET created_at = created_at + interval '${clockOffsetMs()} milliseconds' WHERE id = ${world.a.officeId} AND created_at > now() - interval '1 day'`,
+        );
+      }
       const reads: string[] = [];
       const note = (response: Response) => {
         const path = new URL(response.url()).pathname;

@@ -4,3 +4,6 @@
  */
 export const UPLOAD_MAX_BYTES = 4_000_000;
 export const UPLOAD_MAX_LABEL = "4MB";
+
+/** 계약 서류와 사무소 증빙을 나눠 보낼 수 있는 배포에서만 켠다. 서버의 나눠 올리기가 먼저 열려 있어야 한다. */
+export const DOCUMENT_PARTS_ENABLED = process.env.NEXT_PUBLIC_DOCUMENT_PARTS_ENABLED === "true";
