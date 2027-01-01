@@ -79,7 +79,7 @@ export const TaxRecipientWireSchema = TaxRecipientResponseSchema;
 export type TaxRecipient = z.infer<typeof TaxRecipientWireSchema>;
 
 export const SubscriptionWireSchema = SubscriptionCurrentResponseSchema.extend({
-  officeId: z.number().optional(),
+  officeId: z.number().nullish(),
   readiness: SubscriptionCurrentResponseSchema.shape.readiness.extend({
     // 이전 서버는 사무소별 카드 등록 가능 여부를 알려 주지 않는다.
     cardRegistrationAvailable: z.boolean().optional(),

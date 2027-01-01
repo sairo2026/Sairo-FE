@@ -13,6 +13,7 @@ import { ApiError } from "@/shared/api/api-error";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import type { PaymentAttempt, SubscriptionCurrent } from "../api/wire";
 import { billingKeys, isPaymentInFlight } from "../hooks/billing-queries";
+import { isMissing } from "../model/labels";
 import {
   FIRST_PAYMENT_UNSETTLED_COPY,
   PAYMENT_NOT_SENT_CHECK_COPY,
@@ -38,6 +39,8 @@ type PaymentState = PaymentTicket & {
   phase: "sending" | "checking" | "finished";
   /** 결제는 끝났고 구독 반영만 남았는지. 이때는 나중에 승인될 수 있다는 안내를 보이지 않는다. */
   isPaid?: boolean;
+  /** 서버가 응답으로 알려 준 이번 결제의 청구서. 첫 결제는 보내기 전에 번호를 모른다. */
+  chargedInvoiceId?: number;
   notice?: string;
   error?: string;
 };
@@ -69,7 +72,7 @@ const PAID_NOT_REFLECTED =
  * 구독을 받을 수 있다. 번호가 없는 응답은 비교하지 않는다.
  */
 function isOfOffice(subscription: SubscriptionCurrent, officeId: unknown) {
-  return subscription.officeId === undefined || subscription.officeId === officeId;
+  return isMissing(subscription.officeId) || subscription.officeId === officeId;
 }
 const unresolved = new WeakMap<QueryClient, Map<number, PaymentLock>>();
 
@@ -99,10 +102,11 @@ function usePaymentState() {
   return { client, officeId, key, state };
 }
 
-/** 이 사무소에서 보낸 결제가 아직 끝나지 않았거나 결과를 모르는지. */
-export function usePaymentUnresolved() {
+/** 이 사무소에서 보낸 결제의 결과를 모르면 unknown, 결제는 끝났고 구독 반영만 남았으면 paid다. */
+export function useUnsettledPayment(): "unknown" | "paid" | null {
   const { state } = usePaymentState();
-  return !!state && state.phase !== "finished";
+  if (!state || state.phase === "finished") return null;
+  return state.isPaid ? "paid" : "unknown";
 }
 
 /** 같은 탭의 결제 화면들이 공유한다. 결제 정보나 잠금을 브라우저 저장소에 남기지 않는다. */
@@ -136,7 +140,7 @@ export function useOfficePayment(source: PaymentSource) {
         latest?.status !== "ACTIVE" ||
         !isOfOffice(latest, officeId) ||
         invoice?.status !== "PAID" ||
-        (state.invoiceId !== null && state.invoiceId !== invoice.invoiceId) ||
+        (state.invoiceId ?? state.chargedInvoiceId ?? invoice.invoiceId) !== invoice.invoiceId ||
         (state.baseline?.status === "PAID" && state.baseline.invoiceId === invoice.invoiceId) ||
         client.getQueryData<PaymentState | null>(state.key) !== state
       )
@@ -162,7 +166,7 @@ export function useOfficePayment(source: PaymentSource) {
 
   function finish(
     ticket: PaymentTicket,
-    result: Pick<PaymentState, "phase" | "notice" | "error" | "isPaid">,
+    result: Pick<PaymentState, "phase" | "notice" | "error" | "isPaid" | "chargedInvoiceId">,
   ) {
     if (!owns(ticket, "sending")) return;
     const owner = ticket.key[2];
@@ -211,6 +215,7 @@ export function useOfficePayment(source: PaymentSource) {
       finish(submission.ticket, {
         phase: settled ? "finished" : "checking",
         isPaid,
+        chargedInvoiceId: result.invoiceId ?? undefined,
         notice: isPaid ? PAID_NOT_REFLECTED : describePaymentResult(result, verifying),
       });
     },

@@ -530,7 +530,7 @@ async function checkCancelAndRefundRequest(page: Page) {
   await cancelDialog.getByRole("button", { name: "해지 예약", exact: true }).click();
   const asked = await passStepUpIfAsked(page);
   try {
-    await expect(page.getByText(/해지가 예약됐습니다\. 종료 예정/)).toBeVisible();
+    await expect(page.getByText(/해지가 예약됐습니다\.\s+종료 예정/)).toBeVisible();
   } catch (error) {
     const shown = {
       answers,

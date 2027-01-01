@@ -82,6 +82,7 @@ export function AuthSuspensionScreen() {
             <EmptyState
               title="인증 중단으로 멈춘 구독이 없습니다."
               description="사무소 승인 상태는 사무소 인증 화면에서 확인해 주세요."
+              action={<TextLink href="/office/verification">사무소 인증 보기</TextLink>}
             />
           )
         }

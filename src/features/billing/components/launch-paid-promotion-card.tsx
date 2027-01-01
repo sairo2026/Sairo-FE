@@ -6,7 +6,7 @@ import Link from "next/link";
 import { supportsFirstPurchaseMonths } from "../model/promotion-period";
 import { useEffect, useState } from "react";
 import { PaymentEmailNotice } from "./payment-email-notice";
-import { useOfficePayment, usePaymentUnresolved } from "./use-office-payment";
+import { useOfficePayment, useUnsettledPayment } from "./use-office-payment";
 import { trackMemberSession, useRequestScope } from "../hooks/use-request-scope";
 import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -55,6 +55,7 @@ import { PLAN_LABEL } from "../model/labels";
 import {
   PAYMENT_LOCKED_COPY,
   PAYMENT_RESULT_UNKNOWN_COPY,
+  WITHDRAW_WHILE_PAID_COPY,
   WITHDRAW_WHILE_UNRESOLVED_COPY,
   applicationJustClosedCopy,
   isStalePromotionError,
@@ -1105,7 +1106,7 @@ function WithdrawAction({ contract }: { contract: PromotionContract }) {
   const client = useQueryClient();
   const refresh = useRefreshPromotion();
   const keys = useIdempotencyKeyHolder();
-  const paymentUnresolved = usePaymentUnresolved();
+  const unsettled = useUnsettledPayment();
   const [open, setOpen] = useState(false);
   const withdraw = useMutation({
     mutationFn: () =>
@@ -1153,12 +1154,14 @@ function WithdrawAction({ contract }: { contract: PromotionContract }) {
       >
         <div className="flex flex-col gap-2">
           <p>
-            {paymentUnresolved
+            {unsettled
               ? "철회하면 신청과 결제 조건 동의가 함께 취소됩니다."
               : "철회하면 결제된 금액 없이 신청과 결제 조건 동의가 함께 취소됩니다."}
           </p>
-          {paymentUnresolved ? (
-            <FormAlert variant="notice">{WITHDRAW_WHILE_UNRESOLVED_COPY}</FormAlert>
+          {unsettled ? (
+            <FormAlert variant="notice">
+              {unsettled === "paid" ? WITHDRAW_WHILE_PAID_COPY : WITHDRAW_WHILE_UNRESOLVED_COPY}
+            </FormAlert>
           ) : null}
           <p className="text-caption text-ink-2">
             철회한 사무소는 이 출시 프로모션을 다시 신청할 수 없습니다. 이용을 시작하려면 구독

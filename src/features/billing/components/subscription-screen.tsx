@@ -1143,7 +1143,9 @@ function SubscriptionActions({
                 )}
           </p>
           {verifying || payment.locked ? (
-            <FormAlert variant="notice">{COPY.cancelWhileVerifying}</FormAlert>
+            <FormAlert variant="notice">
+              {pendingPayment?.isPaid ? COPY.cancelWhilePaid : COPY.cancelWhileVerifying}
+            </FormAlert>
           ) : null}
           {shownImmediate ? null : (
             <p className="text-caption text-ink-2">
