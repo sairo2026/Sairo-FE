@@ -59,10 +59,10 @@ type PaymentLock = {
   /** 이 요청이 끝났는지. 사무소를 오가면 전송 중에도 확인 화면이 보이므로, 끝나기 전에 시작한 확인으로는 풀지 않는다. */
   finished: boolean;
 };
+const PAYMENT_CONFIRMED = "청구서에서 결제 완료를 확인했습니다.";
 const unresolved = new WeakMap<QueryClient, Map<number, PaymentLock>>();
 
-/** 같은 탭의 결제 화면들이 공유한다. 결제 정보나 잠금을 브라우저 저장소에 남기지 않는다. */
-export function useOfficePayment(source: PaymentSource) {
+function usePaymentState() {
   const client = useQueryClient();
   const { context } = useOfficeAccess();
   const officeId = context.officeId;
@@ -85,6 +85,18 @@ export function useOfficePayment(source: PaymentSource) {
       };
     },
   });
+  return { client, officeId, key, state };
+}
+
+/** 이 사무소에서 보낸 결제가 아직 끝나지 않았거나 결과를 모르는지. */
+export function usePaymentUnresolved() {
+  const { state } = usePaymentState();
+  return !!state && state.phase !== "finished";
+}
+
+/** 같은 탭의 결제 화면들이 공유한다. 결제 정보나 잠금을 브라우저 저장소에 남기지 않는다. */
+export function useOfficePayment(source: PaymentSource) {
+  const { client, officeId, key, state } = usePaymentState();
 
   // 확정된 안내는 화면을 떠날 때 지우되, 전송 중·미확정 상태는 계속 보존한다.
   useEffect(() => {
@@ -96,6 +108,39 @@ export function useOfficePayment(source: PaymentSource) {
       }
     };
   }, [client, source, state]);
+
+  // 확인하던 결제가 이용 중과 결제 완료로 바뀌면 단추를 누르지 않아도 끝낸다. 결제는 이용 중이 아닐 때만 보내므로 그 뒤의
+  // 이용 중은 이번 결제의 결과다. 사무소를 오가며 되살린 확인은 기준이 없어 직접 확인할 때만 끝낸다.
+  useEffect(() => {
+    if (
+      state?.phase !== "checking" ||
+      typeof officeId !== "number" ||
+      (!state.isFirstPayment && state.invoiceId === null)
+    )
+      return;
+    const settle = () => {
+      const latest = client.getQueryData<SubscriptionCurrent>(billingKeys.subscription);
+      const invoice = latest?.latestInvoice;
+      if (
+        latest?.status !== "ACTIVE" ||
+        invoice?.status !== "PAID" ||
+        (state.invoiceId !== null && state.invoiceId !== invoice.invoiceId) ||
+        (state.baseline?.status === "PAID" && state.baseline.invoiceId === invoice.invoiceId) ||
+        client.getQueryData<PaymentState | null>(state.key) !== state
+      )
+        return;
+      unresolved.get(client)?.delete(officeId);
+      client.setQueryData<PaymentState>(state.key, {
+        ...state,
+        source: "subscription",
+        phase: "finished",
+        error: undefined,
+        notice: PAYMENT_CONFIRMED,
+      });
+    };
+    settle();
+    return client.getQueryCache().subscribe(settle);
+  }, [client, officeId, state]);
 
   // 재마운트나 사무소 변경 후에도 완료 콜백은 요청 당시 키와 요청 번호만 다룬다.
   function owns(ticket: PaymentTicket, phase: PaymentState["phase"]) {
@@ -137,8 +182,10 @@ export function useOfficePayment(source: PaymentSource) {
     onSuccess: async (result, submission) => {
       const latest = await refreshIfVisible(submission);
       const verifying = isPaymentInFlight(latest);
-      // 승인 응답 직후의 조회도 여전히 미납일 수 있다. 그 상태에서 다시 청구하지 않는다.
-      const settled = latest?.status === "ACTIVE" || verifying;
+      // 승인 응답 직후의 조회도 여전히 미납일 수 있다. 그 상태에서 다시 청구하지 않는다. 서버는 결제사가 답하지 않은 결제도 정상
+      // 응답으로 확인 중이라고 알리고 나중에 실패로 닫을 수 있으므로, 결제 완료와 이용 중을 모두 본 뒤에만 잠금을 푼다.
+      const settled =
+        latest?.status === "ACTIVE" && !verifying && (result.paymentStatus ?? "PAID") === "PAID";
       finish(submission.ticket, {
         phase: settled ? "finished" : "checking",
         notice: describePaymentResult(result, verifying),
@@ -394,7 +441,7 @@ export function useOfficePayment(source: PaymentSource) {
       error: undefined,
       notice:
         subscription.status === "ACTIVE"
-          ? "청구서에서 결제 완료를 확인했습니다."
+          ? PAYMENT_CONFIRMED
           : "청구서는 결제 완료이지만 구독 상태에 아직 반영되지 않았습니다. 다시 결제하지 말고 잠시 뒤 결과를 확인해 주세요.",
     });
   }

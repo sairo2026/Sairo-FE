@@ -1501,7 +1501,7 @@ describe("구독 현황", () => {
     },
   );
 
-  it("첫 결제 응답이 유실된 뒤 서버에서 결제 완료가 확인되면 확인 중 상태를 푼다", async () => {
+  it("첫 결제 응답이 유실된 뒤 서버에서 결제 완료가 확인되면 단추를 누르지 않아도 확인 중 상태를 푼다", async () => {
     billingState.subscription = buildSubscription({
       status: "PRE_PAYMENT",
       readiness: { hasBillingKey: true, hasValidConsent: true },
@@ -1521,7 +1521,6 @@ describe("구독 현황", () => {
     await user.click(
       within(await screen.findByRole("dialog")).getByRole("button", { name: "결제하기" }),
     );
-    await user.click(await screen.findByRole("button", { name: "결제 결과 다시 확인" }));
     expect(await screen.findByText("청구서에서 결제 완료를 확인했습니다.")).not.toBeNull();
     await waitFor(() => expect(screen.queryByText(/결제 결과를 확인하고 있습니다/)).toBeNull());
   });
@@ -1571,8 +1570,7 @@ describe("구독 현황", () => {
     await user.click(
       within(await screen.findByRole("dialog")).getByRole("button", { name: "결제하기" }),
     );
-    // 기준이 요청 전(청구서 4)이므로 확인 때 다른 청구서 9의 PAID가 이번 결제의 증거로 인정되어 잠금이 풀린다.
-    await user.click(await screen.findByRole("button", { name: "결제 결과 다시 확인" }));
+    // 기준이 요청 전(청구서 4)이므로 다른 청구서 9의 PAID가 이번 결제의 증거로 인정되어 잠금이 풀린다.
     expect(await screen.findByText("청구서에서 결제 완료를 확인했습니다.")).not.toBeNull();
   });
 
@@ -2125,7 +2123,7 @@ describe("구독 현황", () => {
     },
   );
 
-  it("재결제 응답 유실 뒤 기존 청구서가 결제 완료됐는지 확인한다", async () => {
+  it("재결제 응답 유실 뒤 기존 청구서가 결제 완료되면 단추를 누르지 않아도 알린다", async () => {
     const invoiceId = 47;
     billingState.subscription = buildSubscription({
       ...readyRetry(),
@@ -2147,7 +2145,6 @@ describe("구독 현황", () => {
     const user = userEvent.setup();
     show();
     await user.click(await readyRetryButton());
-    await user.click(await screen.findByRole("button", { name: "결제 결과 다시 확인" }));
     expect(await screen.findByText("청구서에서 결제 완료를 확인했습니다.")).not.toBeNull();
   });
 
@@ -2911,6 +2908,66 @@ describe("구독 흐름 보완", () => {
     );
     expect(await screen.findByText(/결제사에 결제 결과를 확인하고 있습니다/)).not.toBeNull();
     expect(screen.queryByText("결제가 완료됐습니다.")).toBeNull();
+  });
+
+  it.each(
+    (["첫 결제", "미납 재결제", "종료 뒤 재구독"] as const).flatMap((kind) =>
+      (["FAILED", "PAID"] as const).map((end) => [kind, end] as const),
+    ),
+  )("%s 응답이 확인 중이었으면 청구서가 %s로 바뀐 뒤에도 한 번만 청구한다", async (kind, end) => {
+    const first = kind === "첫 결제";
+    const invoiceId = first ? 9 : 47;
+    const name = first ? "지금 결제" : kind === "미납 재결제" ? "지금 재결제" : "다시 구독하기";
+    const before = buildSubscription(
+      first
+        ? { status: "PRE_PAYMENT", ...READY }
+        : {
+            ...readyRetry(),
+            status: kind === "미납 재결제" ? "PAST_DUE_GRACE" : "ENDED",
+            isInReturnPeriod: kind === "종료 뒤 재구독",
+            outstandingAmount: 59_900,
+            canRetryPayment: true,
+          },
+    );
+    billingState.subscription = before;
+    const invoice = (status: "VERIFYING" | "FAILED" | "PAID") => {
+      billingState.subscription =
+        status === "PAID"
+          ? buildSubscription({ status: "ACTIVE", latestInvoice: { invoiceId, status } })
+          : { ...before, latestInvoice: { invoiceId, status } };
+      billingState.invoices = [buildInvoiceItem({ invoiceId, status })];
+    };
+    const post = vi.fn();
+    const reply = () => {
+      post();
+      invoice("VERIFYING");
+      return HttpResponse.json({ status: before.status, invoiceId, paymentStatus: "VERIFYING" });
+    };
+    server.use(
+      http.post("/api/subscriptions/first-payment", reply),
+      http.post("/api/subscriptions/retry-payment/confirmed", reply),
+    );
+    const user = userEvent.setup();
+    const { queryClient } = show();
+    const button = await screen.findByRole("button", { name });
+    await waitFor(() => expect(button.getAttribute("aria-disabled")).toBeNull());
+    await user.click(button);
+    if (first)
+      await user.click(
+        within(await screen.findByRole("dialog")).getByRole("button", { name: "결제하기" }),
+      );
+    expect(await screen.findByText(/결제사에 결제 결과를 확인하고 있습니다/)).not.toBeNull();
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+    invoice(end);
+    await queryClient.invalidateQueries({ queryKey: billingKeys.subscription });
+    if (end === "PAID") {
+      expect(await screen.findByText("청구서에서 결제 완료를 확인했습니다.")).not.toBeNull();
+      expect(screen.queryByRole("button", { name: "결제 결과 다시 확인" })).toBeNull();
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    } else {
+      await expectStillLocked(queryClient, name);
+    }
+    expect(post).toHaveBeenCalledTimes(1);
   });
 
   it("결제 응답이 PAID이면 완료로 안내한다", async () => {
