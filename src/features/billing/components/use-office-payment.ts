@@ -55,12 +55,15 @@ type PaymentLock = {
   /** 요청 직전의 청구서와, 요청 뒤 결제 진행 중이 보였는지. 응답이 유실돼도 새 실패를 옛 실패와 구분한다. */
   baseline: PaymentTicket["baseline"];
   seenInFlight: boolean;
+  /** 이 요청이 끝났는지. 사무소를 오가면 전송 중에도 확인 화면이 보이므로, 끝나기 전의 실패는 이번 결과로 보지 않는다. */
+  finished: boolean;
 };
 const unresolved = new WeakMap<QueryClient, Map<number, PaymentLock>>();
 
 /** 응답이 유실된 재결제가 이번에 새로 실패했는지. 첫 결제는 실패 청구서가 보여도 응답 없이는 풀지 않는다. */
 function isNewRetryFailure(lock: PaymentLock, latest: SubscriptionCurrent["latestInvoice"]) {
   return (
+    lock.finished &&
     lock.retryId !== null &&
     latest?.status === "FAILED" &&
     latest.invoiceId === lock.retryId &&
@@ -106,9 +109,9 @@ export function useOfficePayment(source: PaymentSource) {
     };
   }, [client, source, state]);
 
-  const phase = state?.phase;
+  const watching = !!state && state.phase !== "finished";
   useEffect(() => {
-    if (phase !== "checking" || typeof officeId !== "number") return;
+    if (!watching || typeof officeId !== "number") return;
     const observe = () => {
       const lock = unresolved.get(client)?.get(officeId);
       const latest = client.getQueryData<SubscriptionCurrent>(billingKeys.subscription);
@@ -117,7 +120,7 @@ export function useOfficePayment(source: PaymentSource) {
     };
     observe();
     return client.getQueryCache().subscribe(observe);
-  }, [client, officeId, phase]);
+  }, [client, officeId, watching]);
 
   // 재마운트나 사무소 변경 후에도 완료 콜백은 요청 당시 키와 요청 번호만 다룬다.
   function owns(ticket: PaymentTicket, phase: PaymentState["phase"]) {
@@ -147,7 +150,15 @@ export function useOfficePayment(source: PaymentSource) {
   const mutation = useMutation({
     retry: false,
     networkMode: "always",
-    mutationFn: ({ post }: Submission) => post(),
+    mutationFn: async ({ ticket, post }: Submission) => {
+      try {
+        return await post();
+      } finally {
+        const owner = ticket.key[2];
+        const lock = typeof owner === "number" ? unresolved.get(client)?.get(owner) : undefined;
+        if (lock?.token === ticket.token) lock.finished = true;
+      }
+    },
     onSuccess: async (result, submission) => {
       const latest = await refreshIfVisible(submission);
       const verifying = isPaymentInFlight(latest);
@@ -263,6 +274,7 @@ export function useOfficePayment(source: PaymentSource) {
         retryId: subscription.status === "PRE_PAYMENT" ? null : invoiceId,
         baseline,
         seenInFlight: false,
+        finished: false,
       });
       unresolved.set(client, locks);
     }
