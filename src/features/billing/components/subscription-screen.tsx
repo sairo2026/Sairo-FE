@@ -913,7 +913,8 @@ function SubscriptionActions({
         {canRetry && status !== "ENDED" && !allowPastDueRetry && !payment.locked ? (
           <MutedNote>
             미납 청구서와 금액, 결제수단과 동의 상태가 모두 확인되어야 재결제할 수 있습니다.{" "}
-            <TextLink href="/billing/invoices">청구 내역 보기</TextLink>
+            <TextLink href="/billing/invoices">청구 내역 보기</TextLink>{" "}
+            <TextLink href="/support/new">결제 문의하기</TextLink>
           </MutedNote>
         ) : null}
         {canRetry && status === "ENDED" && !allowEndedRetry ? (
