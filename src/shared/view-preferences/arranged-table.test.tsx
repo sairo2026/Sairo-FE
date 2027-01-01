@@ -114,6 +114,26 @@ describe("구성원이 정하는 표의 열", () => {
     expect(getMockViewPreference(KEY)).toMatchObject({ value: null, version: 2 });
   });
 
+  it("저장된 설정을 읽지 못하면 원래 표를 보이고 다시 읽을 때까지 설정을 바꾸지 못하게 한다", async () => {
+    saveMockViewPreference(KEY, { hidden: ["type"], order: [] });
+    let failures = 0;
+    server.use(
+      http.get("/api/view-preferences/:key", () => {
+        failures += 1;
+        return mockErrors.server();
+      }),
+    );
+    const { queryClient } = open();
+    await waitFor(() => expect(failures).toBe(1));
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(headers()).toEqual(["이름", "구분", "연락처"]);
+    expect(screen.queryByRole("button", { name: "열 설정" })).toBeNull();
+    server.resetHandlers();
+    await queryClient.invalidateQueries({ queryKey: ["office", "view-preference"] });
+    expect(await screen.findByRole("button", { name: "열 설정" })).not.toBeNull();
+    expect(headers()).toEqual(["이름", "연락처"]);
+  });
+
   it("다른 기기가 먼저 저장했으면 그 값을 지키고 이번에 바꾼 것만 더한다", async () => {
     const user = userEvent.setup();
     open();

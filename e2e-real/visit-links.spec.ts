@@ -120,6 +120,7 @@ async function requestVisit(
   browser: Browser,
   customer: string,
   property: string,
+  partySize: number,
 ): Promise<{ path: string; link: Link; requestId: number }> {
   await page.goto("/coordinations/new");
   await pickVisitCustomer(page, customer);
@@ -149,6 +150,7 @@ async function requestVisit(
   await page.getByRole("button", { name: "방문 신청", exact: true }).first().click();
   const form = page.locator("form").filter({ hasText: "신청 가능 구간" });
   await form.getByRole("button", { name: / ~ / }).first().click();
+  await form.getByLabel("방문 인원 (선택)").fill(String(partySize));
   const submitted = page.waitForResponse(
     (response) =>
       response.request().method() === "POST" &&
@@ -185,8 +187,8 @@ test("소유자와 점유자는 자기 매물의 신청만 보고, 고른 방문
     await saveConditions(browser, byOwner);
     await saveConditions(browser, byOccupant);
 
-    const chosen = await requestVisit(page, browser, CHOSEN, OWNER_PROPERTY);
-    const late = await requestVisit(page, browser, LATE, OWNER_PROPERTY);
+    const chosen = await requestVisit(page, browser, CHOSEN, OWNER_PROPERTY, 2);
+    const late = await requestVisit(page, browser, LATE, OWNER_PROPERTY, 3);
 
     await test.step("다른 승인자와 고객의 링크로는 신청을 보거나 고를 수 없다", async () => {
       await onPublicPage(browser, async (guest) => {
@@ -250,7 +252,12 @@ test("소유자와 점유자는 자기 매물의 신청만 보고, 고른 방문
         await expect(choices).toHaveCount(2);
         // 승인자에게는 고객의 이름을 보이지 않는다.
         for (const name of [CHOSEN, LATE]) await expect(guest.getByText(name)).toHaveCount(0);
-        await choices.first().click();
+        // 화면에서 고른 항목(방문 인원 2명)과 서버에 보낸 번호가 같은 신청인지 본다.
+        await guest
+          .getByRole("listitem")
+          .filter({ hasText: "방문 인원: 2" })
+          .getByRole("button", { name: /신청 선택/ })
+          .click();
         const selecting = guest.waitForRequest(/\/visit-requests\/\d+\/select$/);
         const dialog = guest.getByRole("dialog", { name: "이 신청을 선택하시겠습니까" });
         const agreement = dialog
@@ -262,7 +269,7 @@ test("소유자와 점유자는 자기 매물의 신청만 보고, 고른 방문
         await expect(guest.getByText(/선택한 신청이 확정되었습니다/)).toBeVisible();
         await expect(guest.getByText(/다른 신청 1건은 시간 마감되었습니다/)).toBeVisible();
       });
-      expect([chosen.requestId, late.requestId]).toContain(selected);
+      expect(selected).toBe(chosen.requestId);
       for (const { path, requestId } of [chosen, late]) {
         await page.goto(path);
         const outcome = page.getByText(/^(확정 완료|시간 마감)$/).first();

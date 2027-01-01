@@ -125,10 +125,10 @@ export function useItemLayout(viewKey: string) {
 
   const layout =
     isSupported && query.data ? parseItemLayout(query.data.value) : DEFAULT_ITEM_LAYOUT;
-  // 저장한 설정을 읽기 전에 창을 열면 기본 배치와 비교하게 되므로 그때까지 설정 단추를 내지 않는다.
+  // 저장한 설정을 읽지 못했으면(조회 중, 실패) 기본 배치와 비교하게 되므로 설정 단추를 내지 않는다.
   return {
     isSupported,
-    isReady: isSupported && !query.isPending,
+    isReady: isSupported && query.data !== undefined,
     layout,
     version: query.data?.version ?? null,
     save,

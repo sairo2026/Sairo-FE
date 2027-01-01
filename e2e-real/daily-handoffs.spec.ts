@@ -152,12 +152,17 @@ test("운영자의 공개 답변만 문의한 사람에게 보이고 알림에�
 test("목록 열 설정은 본인에게만 적용되고 다른 기기에서도 이어진다", async ({ browser }) => {
   const first = await loginAs(browser, world.a.owner.email);
   const second = await loginAs(browser, world.a.owner.email);
+  // 같은 사무소의 다른 구성원과 다른 사무소의 대표. 둘 다 남의 설정을 받으면 안 된다.
+  const colleague = await loginAs(browser, world.deputy.email);
   const other = await loginAs(browser, world.b.owner.email);
   try {
     const features = await pageApi<Record<string, unknown>>(
       first.page,
       "GET",
       "/api/work/features",
+    );
+    expect([200, 404], "기능 조회가 실패하면 지원하지 않는 서버로 보지 않는다").toContain(
+      features.status,
     );
     const supported = features.status === 200 && features.body.viewPreferences === true;
     console.log(`SAIRO-EVIDENCE VIEW-PREFERENCES supported=${supported}`);
@@ -183,14 +188,16 @@ test("목록 열 설정은 본인에게만 적용되고 다른 기기에서도 �
     await expect(second.page.getByRole("button", { name: "열 설정" })).toBeVisible();
     await expect(column(second.page, "이름")).toBeVisible();
     await expect(column(second.page, "연락처")).toHaveCount(0);
-    await other.page.goto("/customers");
-    await expect(other.page.getByRole("button", { name: "열 설정" })).toBeVisible();
-    const theirs = await pageApi<{ value: unknown }>(
-      other.page,
-      "GET",
-      "/api/view-preferences/customers.table",
-    );
-    expect(theirs).toMatchObject({ status: 200, body: { value: null } });
+    for (const { page } of [colleague, other]) {
+      await page.goto("/customers");
+      await expect(page.getByRole("button", { name: "열 설정" })).toBeVisible();
+      const theirs = await pageApi<{ value: unknown }>(
+        page,
+        "GET",
+        "/api/view-preferences/customers.table",
+      );
+      expect(theirs).toMatchObject({ status: 200, body: { value: null } });
+    }
 
     const again = await open(second.page);
     await again.getByRole("button", { name: "처음 상태로 되돌리기" }).click();
@@ -200,6 +207,7 @@ test("목록 열 설정은 본인에게만 적용되고 다른 기기에서도 �
   } finally {
     await first.context.close();
     await second.context.close();
+    await colleague.context.close();
     await other.context.close();
   }
 });
