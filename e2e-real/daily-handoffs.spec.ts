@@ -1,7 +1,7 @@
 import type { Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
 import { clockOffsetMs } from "./support/env";
-import { pageApi } from "./support/flows";
+import { pageApi, type Member } from "./support/flows";
 import { createCustomer, createProperty } from "./support/followup";
 import { ensureWorld, loginAs, type JourneyWorld } from "./support/journey-world";
 import { prepareOperator } from "./support/operator-setup";
@@ -16,10 +16,24 @@ test.use({ actionTimeout: 45_000, navigationTimeout: 60_000 });
 
 const RUN = Date.now().toString(36).slice(-5);
 let world: JourneyWorld;
+let worker: Member;
 
 test.beforeAll(async ({ browser, request }) => {
   test.setTimeout(900_000);
   world = await ensureWorld(browser, request);
+  // 중개보조원은 업무 담당자로 지정할 수 없고 고객 화면도 열 수 없다. 소속공인중개사 한 명을 이 파일의 시험이 함께 쓴다.
+  if (world.agent && !world.agentConsumed) {
+    worker = world.agent;
+    return;
+  }
+  const owner = await loginAs(browser, world.a.owner.email);
+  try {
+    const added = await addMember(owner.page, browser, request, "AGENT", `이어달리기직원${RUN}`);
+    worker = added.member;
+    await added.close();
+  } finally {
+    await owner.context.close();
+  }
 });
 
 function answered(page: Page, method: string, path: string | RegExp) {
@@ -34,17 +48,9 @@ function answered(page: Page, method: string, path: string | RegExp) {
 
 test("대표가 만든 업무가 맡은 직원에게 이어지고 직원의 완료가 대표에게 보인다", async ({
   browser,
-  request,
 }) => {
   const title = `이어달리기 업무 ${RUN}`;
   const owner = await loginAs(browser, world.a.owner.email);
-  // 중개보조원은 업무 담당자로 지정할 수 없으므로 소속공인중개사에게 맡긴다.
-  let worker = world.agentConsumed ? undefined : world.agent;
-  if (!worker) {
-    const added = await addMember(owner.page, browser, request, "AGENT", `이어달리기직원${RUN}`);
-    worker = added.member;
-    await added.close();
-  }
   const assistant = await loginAs(browser, worker.email);
   const stranger = await loginAs(browser, world.b.owner.email);
   try {
@@ -153,7 +159,7 @@ test("목록 열 설정은 본인에게만 적용되고 다른 기기에서도 �
   const first = await loginAs(browser, world.a.owner.email);
   const second = await loginAs(browser, world.a.owner.email);
   // 같은 사무소의 다른 구성원과 다른 사무소의 대표. 둘 다 남의 설정을 받으면 안 된다.
-  const colleague = await loginAs(browser, world.deputy.email);
+  const colleague = await loginAs(browser, worker.email);
   const other = await loginAs(browser, world.b.owner.email);
   try {
     const features = await pageApi<Record<string, unknown>>(
