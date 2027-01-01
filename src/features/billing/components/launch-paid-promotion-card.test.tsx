@@ -334,6 +334,25 @@ describe("출시 유료 프로모션 카드", () => {
       );
     });
 
+    it("보내기 전에 카드가 바뀐 것을 읽으면 문구가 같아도 체크를 푼다", async () => {
+      const user = userEvent.setup();
+      prePayment(true);
+      const state = serveConsent("2026-12-30T09:00:00.123456+09:00");
+      const { queryClient } = show();
+      const card = within(await promotionCard());
+      const agree = () => card.findByRole("checkbox", { name: /동의 문구를 확인했고 동의합니다/ });
+      await user.click(await agree());
+      expect(await agree()).toHaveProperty("checked", true);
+      state.card = "2026-12-30T10:00:00.654321+09:00";
+      await act(() => queryClient.refetchQueries({ queryKey: launchPaidPromotionKeys.all }));
+      await waitFor(async () => expect(await agree()).toHaveProperty("checked", false));
+      expect(card.getByRole("button", { name: "결제 조건 동의 기록" })).toHaveProperty(
+        "disabled",
+        true,
+      );
+      expect(state.bodies).toEqual([]);
+    });
+
     it("등록 시각을 주지 않는 이전 서버에는 새 값을 보내지 않는다", async () => {
       const user = userEvent.setup();
       prePayment(true);
@@ -375,7 +394,15 @@ describe("출시 유료 프로모션 카드", () => {
         http.get("/api/subscriptions/launch-paid-promotion", ({ request }) =>
           new URL(request.url).searchParams.has("planCode")
             ? HttpResponse.json(blocked)
-            : undefined,
+            : reason === "지원 밖 기간"
+              ? // 정책과 견적의 기간이 같아도 지원하지 않는 기간이면 막는지 본다.
+                HttpResponse.json({
+                  ...response,
+                  offer: null,
+                  schedule: null,
+                  policy: { ...must(response.policy), freeMonths: 0 },
+                })
+              : undefined,
         ),
       );
       show();
