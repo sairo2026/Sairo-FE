@@ -107,6 +107,27 @@ export function isPaymentResultUnknown(error: unknown): boolean {
   );
 }
 
+// 서버가 결제사를 부르기 전에만 보내는 코드. INVALID_TRANSITION처럼 결제가 끝난 뒤에도 나오는 코드는 넣지 않는다.
+const REFUSED_BEFORE_CHARGE = new Set([
+  "PAYMENT_METHOD_REQUIRED",
+  "FEATURE_NOT_OPEN",
+  "QUOTE_SUPERSEDED",
+  "CONSENT_TERMS_MISMATCH",
+  "BILLING_AMOUNT_UNSUPPORTED",
+  "UNAUTHENTICATED",
+  "FORBIDDEN",
+  "RECONSENT_REQUIRED",
+]);
+
+/** 이번 요청이 결제사에 가지 않은 것이 확실한 거절인지. 앞선 결제의 결과까지 알려 주지는 않는다. */
+export function isRefusedBeforeCharge(error: unknown): boolean {
+  return (
+    !isPaymentResultUnknown(error) &&
+    error instanceof ApiError &&
+    REFUSED_BEFORE_CHARGE.has(error.code)
+  );
+}
+
 /** 서버 오류코드별 안내. 모르는 코드는 기존 결제 오류 문구 규칙을 따른다. */
 export function promotionErrorCopy(error: unknown, action: PromotionAction): string {
   const code = error instanceof ApiError ? error.code : undefined;
@@ -119,7 +140,7 @@ export function promotionErrorCopy(error: unknown, action: PromotionAction): str
       return "화면에 보인 조건이 최신 조건과 달라 처리하지 못했습니다. 최신 조건을 다시 불러왔으니 내용을 확인한 뒤 다시 진행해 주세요.";
     case "INVALID_TRANSITION":
       return action === "payment"
-        ? "지금은 첫 결제를 진행할 수 없는 상태입니다. 결제된 금액은 없습니다. 최신 상태를 다시 불러왔습니다."
+        ? "지금은 첫 결제를 진행할 수 없는 상태입니다. 이미 결제됐을 수 있으니 구독 현황과 청구 내역을 확인해 주세요."
         : "현재 상태에서는 이 단계를 진행할 수 없습니다. 최신 상태를 다시 불러왔습니다.";
     case "OFFICE_SEAT_LIMIT_EXCEEDED":
       return "현재 사무소 이용 인원이 선택한 요금제의 정원을 넘어 처리하지 못했습니다. 인원을 정리하거나 다른 요금제를 골라 주세요.";

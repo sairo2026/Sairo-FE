@@ -842,6 +842,7 @@ function FirstPaymentStep({
   const check = useMutation({
     mutationFn: async () => {
       if (!pending || !paymentUncertain) return;
+      const confirmRefusal = charge.beginDeclineCheck();
       const [, fresh] = await Promise.all([
         refresh(),
         client.fetchQuery({
@@ -855,6 +856,7 @@ function FirstPaymentStep({
           staleTime: 0,
         }),
       ]);
+      if (await confirmRefusal?.(fresh)) return;
       const latest = fresh.latestInvoice;
       if (
         latest?.status === "PAID" &&
