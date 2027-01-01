@@ -29,6 +29,8 @@ const SessionListItemSchema = z.object({
   status: z.string(),
   /** EXECUTE 또는 RETRY. 끝난 뒤에도 마지막 값이 남고, 한 번도 실행하지 않았으면 null이다. */
   runMode: z.string().nullish(),
+  /** 실행할 때마다 달라지는 값. 멈추기가 사용자가 본 실행에만 걸리게 한다. 이전 서버는 보내지 않는다. */
+  runGeneration: z.number().nullish(),
   /** 지금 보는 사람이 파일을 더할 수 있는지. 이 값을 보내지 않으면 더해 보고 서버의 답을 따른다. */
   canAddFiles: z.boolean().nullish(),
   stoppedReason: z.string().nullish(),
@@ -160,9 +162,17 @@ export function runImportSession(request: {
   });
 }
 
-/** 다음 파일부터 멈춘다. 여러 번 눌러도 결과가 같아 키를 받지 않는다. */
-export function stopImportSession(sessionId: number) {
-  return apiFetch(`${base}/${sessionId}/stop`, { method: "POST", schema: ImportSessionSchema });
+/**
+ * 다음 파일부터 멈춘다. 여러 번 눌러도 결과가 같아 키를 받지 않는다.
+ * runGeneration은 누른 때 화면에 보이던 값이다. 그사이 시작한 다른 실행은 서버가 409로 거절하고 계속한다.
+ */
+export function stopImportSession(request: { sessionId: number; runGeneration?: number | null }) {
+  const { sessionId, runGeneration } = request;
+  return apiFetch(`${base}/${sessionId}/stop`, {
+    method: "POST",
+    schema: ImportSessionSchema,
+    ...(runGeneration === null || runGeneration === undefined ? {} : { body: { runGeneration } }),
+  });
 }
 
 const ChangedFileSchema = z.object({ batchId: z.number(), reason: z.string() });

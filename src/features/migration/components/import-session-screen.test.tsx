@@ -159,6 +159,49 @@ describe("여러 파일 묶음", () => {
     expect(byName("미연결.csv")).toBe("UPLOADED");
   });
 
+  function recordStops() {
+    const bodies: string[] = [];
+    server.use(
+      http.post("/api/import-sessions/:sessionId/stop", async ({ request }) => {
+        bodies.push(await request.clone().text());
+      }),
+    );
+    return bodies;
+  }
+
+  it.each([
+    ["화면에 보이던 실행 값을", 4, '{"runGeneration":4}'],
+    ["실행 값이 없는 이전 서버에는 본문 없이", null, ""],
+  ])("멈출 때 %s 보낸다", async (_name, runGeneration, body) => {
+    const session = addMockSession({ status: "RUNNING", runMode: "EXECUTE", runGeneration });
+    addMockSessionFile(session, { fileName: "고객.csv" }, true);
+    const bodies = recordStops();
+    const user = userEvent.setup();
+    open();
+    await press(user, "다음 파일부터 멈추기");
+    expect(await screen.findByText(/요청에 따라 다음 파일부터 멈췄습니다/)).not.toBeNull();
+    expect(bodies).toEqual([body]);
+  });
+
+  it("보던 실행이 끝나고 다른 실행이 시작됐으면 멈추지 않고, 다시 읽은 뒤 누를 때만 새 값으로 보낸다", async () => {
+    const session = addMockSession({ status: "RUNNING", runMode: "EXECUTE", runGeneration: 4 });
+    addMockSessionFile(session, { fileName: "고객.csv" }, true);
+    const bodies = recordStops();
+    const user = userEvent.setup();
+    open();
+    const button = await screen.findByRole("button", { name: "다음 파일부터 멈추기" });
+    session.runGeneration = 5;
+    await user.click(button);
+    expect(await screen.findByText(/다른 실행이 시작되어 멈추지 않았습니다/)).not.toBeNull();
+    expect(await screen.findByText(/최신 상태로 바꿨으니/)).not.toBeNull();
+    expect(session.status).toBe("RUNNING");
+    expect(bodies).toEqual(['{"runGeneration":4}']);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await press(user, "다음 파일부터 멈추기");
+    expect(await screen.findByText(/요청에 따라 다음 파일부터 멈췄습니다/)).not.toBeNull();
+    expect(bodies).toEqual(['{"runGeneration":4}', '{"runGeneration":5}']);
+  });
+
   it("실행 응답을 못 받으면 실패로 단정하지 않고 상태를 다시 읽어 두 번 실행하지 않는다", async () => {
     const session = addMockSession();
     addMockSessionFile(session, { fileName: "고객.csv" }, true);
@@ -1883,7 +1926,7 @@ describe("큰 파일", () => {
     const user = userEvent.setup();
     open();
     await pick(user, [new File([new Uint8Array(4_000_001)], "큰고객.XLS")]);
-    expect(await screen.findByText(/XLSX·CSV 200MiB, XLS 20MiB/)).not.toBeNull();
+    expect(await screen.findByText(/XLSX·CSV 50MiB, XLS 20MiB/)).not.toBeNull();
     await press(user, "올리기");
     await waitFor(() =>
       expect(importSessionState.uploads[0]).toMatchObject({
@@ -2048,17 +2091,19 @@ describe("큰 파일", () => {
     },
   );
 
-  it("다시 이어 할 수 없는 실패는 이유만 알리고 이어서 나누기를 보이지 않는다", async () => {
-    addMockSession();
-    addMockUpload({ sessionId: 7, status: "FAILED", failureCode: "TOO_LARGE", expiresAt: null });
-    open();
-    expect(
-      await screen.findByText(
-        /자동 분할 범위를 넘었습니다. 원본을 보관하고 이전 지원을 요청해 주세요/,
-      ),
-    ).not.toBeNull();
-    expect(screen.queryByRole("button", { name: "이어서 나누기" })).toBeNull();
-  });
+  it.each([
+    ["TOO_LARGE", /자동 분할 범위를 넘었습니다. 원본을 보관하고 이전 지원을 요청해 주세요/],
+    ["XLSX_TOO_LARGE", /가져올 시트를 CSV로 저장한 뒤 그 파일을 올려 주세요/],
+  ])(
+    "다시 이어 할 수 없는 실패(%s)는 이유만 알리고 이어서 나누기를 보이지 않는다",
+    async (failureCode, text) => {
+      addMockSession();
+      addMockUpload({ sessionId: 7, status: "FAILED", failureCode, expiresAt: null });
+      open();
+      expect(await screen.findByText(text)).not.toBeNull();
+      expect(screen.queryByRole("button", { name: "이어서 나누기" })).toBeNull();
+    },
+  );
 });
 
 it("올리는 중에 계정이 바뀌면 요청을 끊고 고른 파일과 묶음을 모두 치운다", async () => {

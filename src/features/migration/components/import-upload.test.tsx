@@ -156,7 +156,7 @@ describe("데이터 가져오기 업로드 화면", () => {
     await choose(user, new File([new Uint8Array(4_000_001)], "큰자료.csv"));
     await user.click(screen.getByRole("button", { name: "올리고 매핑하러 가기" }));
     expect(await screen.findByText(/여러 파일 묶음에서 올릴 수 있습니다/)).not.toBeNull();
-    expect(screen.getByText(/XLSX·CSV 200MiB/)).not.toBeNull();
+    expect(screen.getByText(/XLSX·CSV 50MiB/)).not.toBeNull();
     expect(screen.getByRole("link", { name: "여러 파일 묶음으로 이동" }).getAttribute("href")).toBe(
       "#import-sessions-title",
     );

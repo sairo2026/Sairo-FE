@@ -49,6 +49,8 @@ const UPLOAD_FAILURE: Record<string, string> = {
   UNSUPPORTED_FILE: "읽을 수 없는 파일입니다. XLSX나 CSV로 다시 저장해 올려 주세요.",
   ENCRYPTED_FILE: "암호가 걸린 파일입니다. 암호를 풀고 다시 올려 주세요.",
   TOO_LARGE: "자동 분할 범위를 넘었습니다. 원본을 보관하고 이전 지원을 요청해 주세요.",
+  XLSX_TOO_LARGE:
+    "XLSX 안의 자료가 너무 커서 나누지 못했습니다. 엑셀에서 가져올 시트를 CSV로 저장한 뒤 그 파일을 올려 주세요.",
   SHEET_REQUIRED:
     "자료가 든 시트가 여러 개라 나누지 않았습니다. 받은 내용은 그대로 있으니 가져올 시트를 골라 이어서 나눠 주세요.",
   NO_ROWS: "가져올 자료 줄이 없습니다. 파일 내용을 확인해 주세요.",
@@ -286,11 +288,17 @@ export function describeSessionRunError(error: unknown, action: string, label: s
   return describeRefusedFiles(error, action) ?? describeSessionActionError(error, label);
 }
 
-export function describeSessionActionError(error: unknown, action: string): string {
+function describeSessionActionError(error: unknown, action: string): string {
   if (error instanceof ApiError && error.status === 409) {
     return "이미 실행 중이거나 지금 처리할 파일이 없습니다.";
   }
   return describeExecutionError(error, `${action} 요청을 처리하지 못했습니다.`);
+}
+
+export function describeSessionStopError(error: unknown, action: string): string {
+  return error instanceof ApiError && error.code === "VERSION_CONFLICT"
+    ? "누르는 사이 다른 실행이 시작되어 멈추지 않았습니다. 지금 실행은 계속됩니다."
+    : describeSessionActionError(error, action);
 }
 
 /** 확인한 대상과 서버의 지금 대상이 달라 보내지 않았을 때. */

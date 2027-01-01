@@ -67,7 +67,7 @@ import {
   SESSION_NOT_RUNNING,
   addClosedReason,
   changedFileReason,
-  describeSessionActionError,
+  describeSessionStopError,
   describeSessionRunError,
   mappingSkipReason,
   refreshedText,
@@ -193,7 +193,7 @@ class AlreadyRunningError extends Error {}
 class NotSentError extends Error {}
 
 type ActionRequest =
-  | { action: "stop" }
+  | { action: "stop"; runGeneration: number | null | undefined }
   | {
       action: RunAction;
       /** 사용자가 확인한 순간의 대상 파일. 이 파일과 버전 그대로 보낸다. */
@@ -456,7 +456,13 @@ function SessionBody({
     mutationFn: async (request: ActionRequest) => {
       const { latest, replayedIdle } =
         request.action === "stop"
-          ? { latest: await stopImportSession(session.sessionId), replayedIdle: false }
+          ? {
+              latest: await stopImportSession({
+                sessionId: session.sessionId,
+                runGeneration: request.runGeneration,
+              }),
+              replayedIdle: false,
+            }
           : await run(request);
       return {
         latest: ownImportSession(latest, session.sessionId, context.officeId),
@@ -490,7 +496,7 @@ function SessionBody({
       } else if (request.action === "stop") {
         setFeedback({
           tone: "alert",
-          text: describeSessionActionError(caught, label),
+          text: describeSessionStopError(caught, label),
           tellsRefresh: isConflict(caught),
         });
       } else {
@@ -768,7 +774,9 @@ function SessionBody({
                 disabled={pending || unconfirmed}
                 guardDoubleClick
                 isLoading={actionMutation.isPending}
-                onClick={() => actionMutation.mutate({ action: "stop" })}
+                onClick={() =>
+                  actionMutation.mutate({ action: "stop", runGeneration: session.runGeneration })
+                }
               >
                 다음 파일부터 멈추기
               </Button>

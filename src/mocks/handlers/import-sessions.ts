@@ -22,6 +22,8 @@ type MockSession = {
   name: string | null;
   status: "IDLE" | "RUNNING";
   runMode: "EXECUTE" | "RETRY" | null;
+  /** 실행을 시작할 때마다 1씩 오른다. null이면 이 값을 모르는 이전 서버다. */
+  runGeneration: number | null;
   /** 지금 보는 사람이 만든 묶음인지. */
   mine: boolean;
   updates: number;
@@ -83,7 +85,7 @@ export function enableMockImportSessions() {
   migrationState.monthlyLimitUnlimited = true;
   migrationState.largeUpload = {
     partBytes: 3 * 1024 * 1024,
-    maxBytes: 200 * 1024 * 1024,
+    maxBytes: 50 * 1024 * 1024,
     maxRows: 1_000_000,
     extensions: ["csv", "xlsx"],
   };
@@ -95,6 +97,7 @@ export function addMockSession(overrides: Partial<MockSession> = {}): MockSessio
     name: null,
     status: "IDLE",
     runMode: null,
+    runGeneration: 0,
     mine: true,
     updates: 0,
     stoppedReason: null,
@@ -273,6 +276,7 @@ function toSession(session: MockSession) {
     name: session.name,
     status: session.status,
     runMode: session.runMode,
+    ...(session.runGeneration === null ? {} : { runGeneration: session.runGeneration }),
     canAddFiles: session.mine && files.length < 200,
     stoppedReason: session.stoppedReason,
     stoppedBatchId: session.stoppedBatchId,
@@ -513,6 +517,7 @@ export const importSessionHandlers = [
     remember(request, content, session.sessionId);
     session.status = "RUNNING";
     session.runMode = "EXECUTE";
+    if (session.runGeneration !== null) session.runGeneration += 1;
     session.runFiles = body.files;
     session.updates += 1;
     session.stoppedReason = null;
@@ -539,6 +544,7 @@ export const importSessionHandlers = [
     );
     remember(request, content, session.sessionId);
     session.runMode = "RETRY";
+    if (session.runGeneration !== null) session.runGeneration += 1;
     session.updates += 1;
     session.stoppedReason = null;
     session.stoppedBatchId = null;
@@ -559,12 +565,16 @@ export const importSessionHandlers = [
     return answer(mockSessionDetail(session));
   }),
 
-  http.post("/api/import-sessions/:sessionId/stop", ({ params }) => {
+  http.post("/api/import-sessions/:sessionId/stop", async ({ params, request }) => {
     const blocked = unavailable();
     if (blocked) return blocked;
     const session = findSession(params.sessionId);
     if (!session) return mockErrors.notFound();
     if (session.status !== "RUNNING") return conflict();
+    const text = await request.text();
+    const seen = text ? (JSON.parse(text) as { runGeneration?: number }).runGeneration : undefined;
+    if (session.runGeneration !== null && seen !== undefined && seen !== session.runGeneration)
+      return errorResponse(409, "VERSION_CONFLICT", "그사이 다른 실행이 시작됐습니다.");
     session.status = "IDLE";
     session.runFiles = null;
     session.stoppedReason = "STOPPED";
