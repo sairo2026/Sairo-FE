@@ -149,7 +149,8 @@ if [[ "${E2E_VERIFY_RENEWAL:-0}" == 1 ]]; then
   export E2E_CYCLE_DIR="$private_dir/cycle"
   mkdir "$E2E_CYCLE_DIR"
   fixtures="$backend_path/src/test/java/com/sairo/be/e2e"
-  [[ ! -e "$fixtures/RenewalFixture.java" ]]
+  # The same checkout serves every plan in turn. Accept only the file this script left before.
+  [[ ! -e "$fixtures/RenewalFixture.java" ]] || cmp -s e2e-real/support/RenewalFixture.java "$fixtures/RenewalFixture.java"
   cp e2e-real/support/RenewalFixture.java "$fixtures/"
   sed -i 's/return Clock.offset(Clock.systemUTC(), Duration.ofMillis(offsetMillis));/return new RenewalFixture.MovingClock(java.time.ZoneOffset.UTC);/' "$fixtures/LaunchTrialBrowserClock.java"
   grep -Fq 'new RenewalFixture.MovingClock' "$fixtures/LaunchTrialBrowserClock.java"
