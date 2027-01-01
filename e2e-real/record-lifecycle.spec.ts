@@ -185,10 +185,15 @@ test("등록한 고객과 매물을 고치고 연결하고 보관해도 다시 �
       const removed = saved(page, "DELETE", `/api${ownerPath}`);
       await dialog.getByRole("button", { name: "보관", exact: true }).click();
       expect((await removed).ok()).toBe(true);
-      await page
-        .getByRole("dialog", { name: "고객을 보관했습니다." })
-        .getByRole("button", { name: "확인", exact: true })
-        .click();
+      // 이전 서버는 보관했는지 알려 주지 않으므로 결과 창 없이 바로 목록으로 간다.
+      if (process.env.E2E_WORK_FEATURES === "1") {
+        await page
+          .getByRole("dialog", { name: "고객을 보관했습니다." })
+          .getByRole("button", { name: "확인", exact: true })
+          .click();
+      } else {
+        await expect(page).toHaveURL(/\/customers$/);
+      }
       expect(await inList()).toBe(false);
       await page.goto(ownerPath);
       await expect(page.getByText("보관됨", { exact: true }).first()).toBeVisible();

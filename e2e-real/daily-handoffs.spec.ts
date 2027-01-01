@@ -79,9 +79,12 @@ test("대표가 만든 업무가 맡은 직원에게 이어지고 직원의 완�
     await opened.getByRole("button", { name: "완료 처리" }).click();
     expect((await finished).ok()).toBe(true);
 
-    const seen = await pageApi<{ status: string }>(owner.page, "GET", `/api/tasks/${taskId}`);
-    expect(seen.status).toBe(200);
-    expect(seen.body.status).toBe("DONE");
+    // 단건 조회가 없는 이전 서버에서는 아래 목록 확인만 한다.
+    if (process.env.E2E_WORK_FEATURES === "1") {
+      const seen = await pageApi<{ status: string }>(owner.page, "GET", `/api/tasks/${taskId}`);
+      expect(seen.status).toBe(200);
+      expect(seen.body.status).toBe("DONE");
+    }
     await owner.page.goto("/tasks");
     await owner.page
       .getByRole("group", { name: "업무 상태" })

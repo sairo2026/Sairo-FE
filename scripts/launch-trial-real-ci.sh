@@ -24,13 +24,17 @@ if [[ ( "${E2E_PRIVACY_CONSENT:-0}" == 1 || "${E2E_PRIVACY_RESTRICTION:-0}" == 1
   exit 1
 fi
 # 서버 소스가 지원하는 계약은 누락된 응답을 구버전 응답으로 간주하지 않는다.
-export E2E_OPS_CONSENT=0 E2E_CONSENT_VIEWS=0
+export E2E_OPS_CONSENT=0 E2E_CONSENT_VIEWS=0 E2E_WORK_FEATURES=0
 domain="$backend_path/src/main/java/com/sairo/be/domain"
 if [[ -f "$domain/ops/controller/OpsConsentController.java" ]]; then
   export E2E_OPS_CONSENT=1
 fi
 if [[ -f "$domain/legal/controller/OfficeSubprocessingConsentController.java" ]] && grep -q 'enum StatusView' "$domain/legal/controller/OfficeSubprocessingConsentController.java"; then
   export E2E_CONSENT_VIEWS=1
+fi
+# 업무 단건 조회와 삭제 전 안내는 기능 목록을 주는 서버부터 있다.
+if [[ -f "$domain/task/controller/WorkFeatureController.java" ]]; then
+  export E2E_WORK_FEATURES=1
 fi
 # 운영 기준본과 새 스키마에 맞춘 복귀판(30082f9b)의 구계약만 명시한다. 새 서버가 이전 정책으로 돌아가도 기대치를 같이 바꾸지 않는다.
 case "$LAUNCH_BE_REF" in

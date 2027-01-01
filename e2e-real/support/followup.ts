@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, type BrowserContext, type Page } from "@playwright/test";
-import { API_ORIGIN, FRONT_ORIGIN } from "./env";
+import { API_ORIGIN, clockOffsetMs, FRONT_ORIGIN } from "./env";
 import { pickVisitCandidate, pickVisitCustomer } from "./flows";
 import { sqlValue } from "./tenancy-db";
 
@@ -48,7 +48,7 @@ export async function guardLoopback(context: BrowserContext, extra: string[] = [
 
 export function seoulDate(offsetDays: number): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(
-    new Date(Date.now() + offsetDays * 86_400_000),
+    new Date(Date.now() + clockOffsetMs() + offsetDays * 86_400_000),
   );
 }
 

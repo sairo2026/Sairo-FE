@@ -84,16 +84,15 @@ async function onPublicPage<T>(browser: Browser, work: (page: Page) => Promise<T
   }
 }
 
-/** 서버가 비회원 필수 동의를 받으면 체크하기 전에는 보낼 수 없어야 한다. 받지 않는 서버에는 체크칸이 없다. */
-async function agreeIfRequired(page: Page, submit: string) {
+/** 비회원 필수 동의는 체크하기 전에는 보낼 수 없어야 한다. 지금 쓰는 모든 서버가 동의를 받으므로 칸이 없으면 실패다. */
+async function agree(page: Page, submit: string) {
   const agreement = page
     .getByRole("region", { name: "개인정보 수집·이용 동의", exact: true })
     .getByRole("checkbox");
   const button = page.getByRole("button", { name: submit });
   await expect(button).toBeVisible();
-  const isRequired = (await agreement.count()) > 0;
-  console.log(`SAIRO-EVIDENCE LINK ${submit} 필수 동의 ${isRequired}`);
-  if (!isRequired) return;
+  await expect(agreement).toHaveCount(1);
+  console.log(`SAIRO-EVIDENCE LINK ${submit} 필수 동의 확인`);
   await expect(agreement).not.toBeChecked();
   await expect(button).toBeDisabled();
   await forceCheck(agreement);
@@ -108,7 +107,7 @@ async function saveConditions(browser: Browser, link: Link) {
       await page.getByRole("button", { name: `${day}요일 시간대 추가` }).click();
     }
     await page.getByLabel("하루 최대 방문 횟수").fill("4");
-    await agreeIfRequired(page, "조건 저장");
+    await agree(page, "조건 저장");
     // 저장은 영향 확인과 저장 두 요청으로 이어진다. 실패하면 어느 요청이 왜 거절됐는지 남긴다.
     const answers: string[] = [];
     page.on("response", async (response) => {
@@ -161,7 +160,7 @@ async function requestVisit(
       const time = `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
       await guest.getByRole("button", { name: time, exact: true }).click();
     }
-    await agreeIfRequired(guest, "가능한 시간 제출");
+    await agree(guest, "가능한 시간 제출");
     await guest.getByRole("button", { name: "가능한 시간 제출" }).click();
     await expect(guest.getByText("가능한 시간을 제출했습니다.")).toBeVisible();
   });
