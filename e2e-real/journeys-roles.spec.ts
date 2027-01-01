@@ -665,7 +665,12 @@ test("여정 32 접속 중인 구성원의 역할을 낮추고 내보내면 다�
       expect(await tasksOf(member.page, null)).not.toContain(taskId);
       expect(await tasksOf(owner.page, agentMembershipId)).not.toContain(taskId);
       expect(await tasksOf(owner.page, ownerId)).toContain(taskId);
+      const listed = member.page.waitForResponse((r: Response) => {
+        const { pathname } = new URL(r.url());
+        return pathname === "/api/tasks" || pathname === "/api/tasks/search";
+      });
       await member.page.goto("/tasks");
+      expect((await listed).status()).toBe(200);
       await expect(
         member.page.getByRole("heading", { name: "업무", exact: true }).first(),
       ).toBeVisible();
