@@ -87,8 +87,9 @@ const nextConfig: NextConfig = {
     const api = ISOLATE_HOSTED_API
       ? [
           // 진단 전용: 외부로 넘긴 응답의 크기 한도를 잰다. 병합하지 않는다.
+          { source: "/probe-upload", destination: "https://speed.cloudflare.com/__up" },
           {
-            source: "/brand/probe-download/:path*",
+            source: "/probe-download/:path*",
             destination: "https://registry.npmjs.org/:path*",
           },
         ]
