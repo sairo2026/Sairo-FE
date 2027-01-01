@@ -196,6 +196,10 @@ export function useOfficePayment(source: PaymentSource) {
       const verifying = caught instanceof ApiError && caught.code === "PAYMENT_VERIFYING";
       if (lock?.token === ticket.token && lock.outcome === null && !unknown)
         lock.outcome = verifying ? "unsettled" : "refused";
+      // 재결제의 INVALID_TRANSITION은 서버가 결제사를 부르기 전에 내는 거절이다. 이미 결제된 구독에도 나오므로 바로 풀지 않고,
+      // 다시 확인할 때 같은 청구서가 실패로 남은 것까지 맞으면 푼다. 승인 뒤 반영에 실패한 결제는 처리 중으로 남아 풀리지 않는다.
+      if (lock?.token === ticket.token && lock.outcome === null && retryConflict)
+        lock.outcome = caught.code === "INVALID_TRANSITION" ? "refused" : null;
       if (!owns(ticket, "sending")) return;
       if (unknown) {
         finish(ticket, { phase: "checking" });
@@ -414,7 +418,7 @@ export function useOfficePayment(source: PaymentSource) {
           outcome === "unsettled" && id === null
             ? FIRST_PAYMENT_UNSETTLED_COPY
             : outcome === "refused"
-              ? "결제를 시작하지 못했습니다. 카드 등록과 구독 구매 동의를 확인한 뒤 다시 진행해 주세요."
+              ? "결제를 시작하지 못했습니다. 청구 금액과 카드 등록, 구독 구매 동의를 확인한 뒤 다시 진행해 주세요."
               : id === null
                 ? "첫 결제가 거절됐습니다. 카드와 청구 내역을 확인해 주세요."
                 : "재결제가 거절됐습니다. 카드와 청구 내역을 확인해 주세요.",
