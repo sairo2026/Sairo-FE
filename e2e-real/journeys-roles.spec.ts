@@ -1,6 +1,16 @@
 import type { APIRequestContext, Browser, Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
-import { loginViaUi, pageApi, PASSWORD, type Member } from "./support/flows";
+import { clockOffsetMs } from "./support/env";
+import {
+  confirmLegalNotice,
+  loginViaUi,
+  newMember,
+  openPublicPage,
+  pageApi,
+  PASSWORD,
+  signupViaUi,
+  type Member,
+} from "./support/flows";
 import { ensureSubprocessingConsent } from "./support/subprocessing-consent";
 import { addMember } from "./support/office-setup";
 import {
@@ -601,6 +611,67 @@ test("여정 32 접속 중인 구성원의 역할을 낮추고 내보내면 다�
       expect((await pageApi(member.page, "GET", "/api/home")).status).toBe(200);
     });
 
+    await test.step("대표가 업무를 넘기면 이전 담당자에게서 빠지고 받는 사람에게 보인다", async () => {
+      const title = `여정 인계 업무 ${Date.now().toString(36).slice(-5)}`;
+      const created = await pageApi<{ taskId: number }>(owner.page, "POST", "/api/tasks", {
+        title,
+        assigneeMembershipId: agentMembershipId,
+        dueDate: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(
+          Date.now() + clockOffsetMs(),
+        ),
+      });
+      expect([200, 201]).toContain(created.status);
+      const { taskId } = created.body;
+      const tasksOf = async (page: Page, assignee: number | null) => {
+        const query = assignee === null ? "" : `&assigneeMembershipId=${assignee}`;
+        const list = await pageApi<{ items: { taskId: number; assigneeMembershipId: number }[] }>(
+          page,
+          "GET",
+          `/api/tasks?status=TODO&page=0&size=100${query}`,
+        );
+        expect(list.status).toBe(200);
+        return list.body.items.map((item) => item.taskId);
+      };
+      expect(await tasksOf(member.page, null)).toContain(taskId);
+      const members = await pageApi<{ items: { membershipId: number; role: string }[] }>(
+        owner.page,
+        "GET",
+        "/api/offices/current/memberships",
+      );
+      const ownerId = members.body.items.find((item) => item.role === "OWNER")?.membershipId ?? 0;
+      expect(ownerId).toBeGreaterThan(0);
+
+      await owner.page.goto(`/members/${agentMembershipId}`);
+      await owner.page.getByLabel(/받을 사람/).selectOption(String(ownerId));
+      const handedOver = settled(
+        owner.page,
+        "POST",
+        `/api/offices/current/memberships/${agentMembershipId}/work-handover`,
+      );
+      await owner.page.getByRole("button", { name: "업무 넘기기" }).click();
+      await owner.page
+        .getByRole("dialog")
+        .getByRole("button", { name: "넘기기", exact: true })
+        .click();
+      await passStepUpIfAsked(owner.page);
+      const response = await handedOver;
+      expect(response.status()).toBe(200);
+      expect(((await response.json()) as { handedOver: { TASK?: number } }).handedOver.TASK).toBe(
+        1,
+      );
+      await expect(owner.page.getByText(/업무 1건을 넘겼습니다/)).toBeVisible();
+
+      // 기존 담당자가 다시 읽어도 목록과 화면에 남지 않고, 대표의 목록에만 있다.
+      expect(await tasksOf(member.page, null)).not.toContain(taskId);
+      expect(await tasksOf(owner.page, agentMembershipId)).not.toContain(taskId);
+      expect(await tasksOf(owner.page, ownerId)).toContain(taskId);
+      await member.page.goto("/tasks");
+      await expect(
+        member.page.getByRole("heading", { name: "업무", exact: true }).first(),
+      ).toBeVisible();
+      await expect(member.page.getByText(title)).toHaveCount(0);
+    });
+
     await test.step("대표가 구성원을 내보낸다", async () => {
       await owner.page.goto(`/members/${agentMembershipId}`);
       await owner.page.getByRole("button", { name: "내보내기" }).click();
@@ -684,6 +755,55 @@ test("여정 34 한 사용자는 두 사무소에 동시에 소속될 수 없고
   } finally {
     await ownerB.context.close();
     await deputy.context.close();
+  }
+});
+
+test("직원이 사무소를 찾아 직접 참여를 요청하면 승인 전과 거절 뒤에는 업무 자료를 볼 수 없다", async ({
+  browser,
+  request,
+}) => {
+  const applicant = newMember("여정직접신청");
+  const { context, page } = await openPublicPage(browser);
+  const ownerB = await loginAs(browser, world.b.owner.email);
+  const expectNoWork = async () => {
+    for (const path of ["/api/home", "/api/customers", "/api/properties", "/api/contracts"]) {
+      expect((await pageApi(page, "GET", path)).status, path).toBe(403);
+    }
+    await page.goto("/customers");
+    await expect(page).not.toHaveURL(/\/customers/);
+  };
+  try {
+    await signupViaUi(page, request, applicant);
+    await page.goto("/office/join");
+    await page.getByRole("radio", { name: "사무소명과 지역" }).click();
+    await page.getByLabel("사무소명", { exact: true }).fill(world.b.officeName);
+    await page.getByRole("button", { name: "검색", exact: true }).click();
+    await page.getByRole("button", { name: `${world.b.officeName} 참여 신청` }).click();
+    await confirmLegalNotice(page);
+    const sent = responseFor(page, "POST", `/api/offices/${world.b.officeId}/memberships`);
+    await page.getByRole("button", { name: "참여 요청", exact: true }).click();
+    expect([200, 201]).toContain((await sent).status());
+    const done = page.getByRole("dialog", { name: /사무소 참여 요청이 완료되었습니다/ });
+    await done.getByRole("button", { name: "확인", exact: true }).click();
+    await expect(page).toHaveURL(/\/office\/membership$/);
+
+    await test.step("승인 전에는 업무 화면과 API가 막힌다", expectNoWork);
+
+    await test.step("대표가 요청을 거절하면 신청자에게 거절로 보이고 계속 막힌다", async () => {
+      await ownerB.page.goto("/members/requests");
+      await ownerB.page.getByRole("button", { name: `${applicant.name} 거절` }).click();
+      const dialog = ownerB.page.getByRole("dialog", { name: "참여 요청 거절" });
+      await dialog.getByLabel("거절 사유").fill("여정 시험의 참여 거절");
+      await dialog.getByRole("button", { name: "거절", exact: true }).click();
+      await passStepUpIfAsked(ownerB.page);
+      await expect(ownerB.page.getByText("참여 요청을 거절했습니다.")).toBeVisible();
+      await page.goto("/office/membership");
+      await expect(page.getByText("참여 요청이 거절되었습니다.").first()).toBeVisible();
+      await expectNoWork();
+    });
+  } finally {
+    await ownerB.context.close();
+    await context.close();
   }
 });
 

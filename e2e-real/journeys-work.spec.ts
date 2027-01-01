@@ -967,6 +967,7 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
     return items;
   }
   let memberOfA = 0;
+  let propertyVersion = 0;
   const owner = await loginAs(browser, world.a.owner.email);
   try {
     await owner.page.goto("/customers/new");
@@ -1039,6 +1040,13 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
     expect(members.status).toBe(200);
     memberOfA = members.body.items[0]?.membershipId ?? 0;
     expect(memberOfA).toBeGreaterThan(0);
+    const ownProperty = await pageApi<{ version: number }>(
+      owner.page,
+      "GET",
+      `/api/properties/${ids.property}`,
+    );
+    propertyVersion = ownProperty.body.version;
+    expect(propertyVersion).toBeGreaterThan(0);
 
     // 계약 당사자 검색: 화면은 이름을 주소(query)에 넣지 않고 POST 본문으로 보내고, A는 자기 계약을 찾는다.
     // 대상 계약은 앞선 여정에서 취소(CANCELLED)로 바뀌므로 상태 조건이 없는 전체 탭에서 찾는다.
@@ -1103,7 +1111,10 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
       ["DELETE", photo, undefined],
       ["GET", `/api/memberships/${memberOfA}`, undefined],
     ] as const) {
-      const refused = await pageApi(page, method, path, body, { "If-Match": "0" });
+      // 지금 맞는 버전을 보내도 거절돼야 버전이 아니라 소속 때문에 막힌 것이다.
+      const refused = await pageApi(page, method, path, body, {
+        "If-Match": String(propertyVersion),
+      });
       expect([403, 404], `${method} ${path} ${refused.status}`).toContain(refused.status);
     }
     for (const path of ["/properties", "/customers", "/contracts", "/coordinations"]) {
