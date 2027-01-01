@@ -6,6 +6,7 @@ import {
   type Browser,
   type Locator,
   type Page,
+  type Response,
   type Request as PageRequest,
 } from "@playwright/test";
 import { API_ORIGIN, FRONT_ORIGIN } from "./support/env";
@@ -478,8 +479,53 @@ if (process.env.E2E_PAID_MONTHS) {
         },
       });
       await expect(card).toContainText(`첫 결제 50% 할인, 이어서 ${months}개월 무료`);
-      await card.getByRole("radio", { name: new RegExp("^" + plan.name) }).click();
-      await expect(card.getByLabel("신청 확정 문구", { exact: true })).toBeVisible();
+      const radio = card.getByRole("radio", { name: new RegExp("^" + plan.name) });
+      // 고른 뒤 조건이 보이지 않으면 클릭이 먹지 않은 것, 카드가 새로 그려진 것, 조건 조회 실패를 구별해 남긴다.
+      const reads: string[] = [];
+      const onRead = (r: Response) => {
+        const url = new URL(r.url());
+        if (url.pathname !== promotion) return;
+        reads.push((url.searchParams.has("planCode") ? "plan" : "base") + r.status());
+      };
+      page.on("response", onRead);
+      await card.evaluate((element) => element.setAttribute("data-probe", "before"));
+      await radio.click();
+      if (onProductionServer && months === 1) {
+        // 운영 서버 c5d3b4d8은 새 동의 문구로 무료 3개월만 받는다. 1개월 정책은 새 서버를 적용한 뒤에 승인하므로,
+        // 그 전에 열려도 신청과 결제로 이어지지 않고 이유를 보이는지만 확인한다.
+        await expect(card).toContainText("지금은 이 요금제로 신청할 수 없습니다.");
+        await expect(card.getByLabel("신청 확정 문구", { exact: true })).toHaveCount(0);
+        await expect(card.getByRole("button", { name: "이 요금제로 신청 확정" })).toHaveCount(0);
+        const answer = await pageApi(page, "GET", promotion + "?planCode=" + plan.code);
+        expect(answer.status).toBe(200);
+        expect(answer.body).toMatchObject({
+          state: "ELIGIBLE",
+          offer: null,
+          offerUnavailableReason: "FEATURE_NOT_OPEN",
+          contract: null,
+        });
+        console.log("SAIRO-EVIDENCE old server refuses one free month before any contract");
+        return;
+      }
+      try {
+        await expect(card.getByLabel("신청 확정 문구", { exact: true })).toBeVisible();
+      } catch (error) {
+        const state = {
+          chosen: await radio.getAttribute("aria-checked", { timeout: 2_000 }).catch(() => "gone"),
+          disabled: await radio.isDisabled({ timeout: 2_000 }).catch(() => "gone"),
+          sameCard: await card
+            .evaluate((element) => element.getAttribute("data-probe") === "before", undefined, {
+              timeout: 2_000,
+            })
+            .catch(() => "gone"),
+          path: new URL(page.url()).pathname,
+          reads,
+        };
+        console.log("SAIRO-EVIDENCE plan selection missing " + JSON.stringify(state));
+        throw error;
+      } finally {
+        page.off("response", onRead);
+      }
       await expect(card).toContainText(plan.firstText);
       const confirmed = page.waitForResponse(
         (r) =>
