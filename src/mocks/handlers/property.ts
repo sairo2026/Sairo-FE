@@ -377,6 +377,7 @@ export function matchingProperties(params: URLSearchParams) {
   const keyword = params.get("keyword");
   const categoryId = params.get("categoryId");
   const dealType = params.get("dealType");
+  const dealStatus = isMockWorkFeatureOn("listFilters") ? params.get("dealStatus") : null;
   const stage = params.get("registrationStage");
   const manager = params.get("managingMembershipId");
   const archived = params.get("archived") === "true";
@@ -396,6 +397,7 @@ export function matchingProperties(params: URLSearchParams) {
     if (stage && item.registrationStage !== stage) return false;
     if (manager && String(item.managingMembershipId) !== manager) return false;
     if (dealType && !item.offers.some((offer) => offer.dealType === dealType)) return false;
+    if (dealStatus && !item.offers.some((offer) => offer.status === dealStatus)) return false;
     return true;
   });
 }

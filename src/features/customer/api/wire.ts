@@ -71,8 +71,17 @@ const ContractItemWireSchema = CustomerDetailResponseSchema.shape.upcomingContra
   signedDate: z.iso.date().nullable(),
 });
 
+/** 끝낸 희망조건. 끝내기를 모르는 이전 서버에는 세 값이 모두 없고 진행 중인 조건으로 본다. */
+const DemandConditionWireSchema =
+  CustomerDetailResponseSchema.shape.demandConditions.element.extend({
+    endedAt: z.iso.datetime({ offset: true }).nullish(),
+    endReason: z.string().nullish(),
+    endSupported: z.boolean().optional(),
+  });
+
 export const CustomerDetailWireSchema = CustomerDetailResponseSchema.extend({
   ...ContactDateFields,
+  demandConditions: z.array(DemandConditionWireSchema),
   upcomingContracts: z.array(ContractItemWireSchema),
   pastContracts: z.array(ContractItemWireSchema),
 });

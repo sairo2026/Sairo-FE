@@ -18,7 +18,7 @@ import {
   useCandidateProperties,
   usePropertyCategoryOptions,
 } from "../hooks/customer-queries";
-import { DEAL_TYPES, DEAL_TYPE_LABEL, isDealType } from "../model/labels";
+import { DEAL_TYPES, DEAL_TYPE_LABEL, DEMAND_END_REASON_LABEL, isDealType } from "../model/labels";
 import type { DealType } from "../model/labels";
 import { describeCustomerError, isApiCode } from "../model/messages";
 import {
@@ -27,6 +27,7 @@ import {
   CandidateMore,
   CandidateReasons,
 } from "./candidate-reasons";
+import { DemandConditionActions } from "./demand-condition-actions";
 import { ExcludeCandidate, ExcludedCandidates } from "./candidate-exclusions";
 import { htmlMarkupError } from "@/shared/lib/html-markup";
 import { topicParticle } from "@/shared/lib/korean";
@@ -461,6 +462,7 @@ function ConditionCard({
   const [isEditing, setIsEditing] = useState(false);
   const [showCandidates, setShowCandidates] = useState(false);
   const isArchived = Boolean(customer.deletedAt) || customer.status === "ARCHIVED";
+  const isEnded = Boolean(condition.endedAt);
   if (isEditing) {
     return (
       <DemandForm
@@ -499,9 +501,16 @@ function ConditionCard({
   ];
   return (
     <li className="flex flex-col gap-3 rounded-card-flat border border-line p-5">
+      {condition.endedAt ? (
+        <p className="text-caption text-ink-2">
+          {formatSeoulDate(condition.endedAt)}에 끝낸 조건입니다. 까닭:{" "}
+          {DEMAND_END_REASON_LABEL[condition.endReason ?? ""] ?? "기타"}. 매물 추천에는 쓰지
+          않습니다.
+        </p>
+      ) : null}
       <DetailList items={items} />
-      <div className="flex gap-2">
-        {canEdit ? (
+      <div className="flex flex-wrap gap-2">
+        {canEdit && !isEnded ? (
           <Button variant="outlined" size="sm" onClick={() => setIsEditing(true)}>
             희망조건 수정
           </Button>
@@ -511,13 +520,16 @@ function ConditionCard({
           <p className="text-caption text-ink-2">
             보관한 고객에게는 매물을 추천하지 않습니다. 고객을 복원하면 다시 볼 수 있습니다.
           </p>
-        ) : (
+        ) : isEnded ? null : (
           <Button variant="ghost" size="sm" onClick={() => setShowCandidates((value) => !value)}>
             {showCandidates ? "후보 매물 닫기" : "후보 매물 보기"}
           </Button>
         )}
       </div>
-      {showCandidates && !isArchived ? (
+      {canEdit && !isArchived ? (
+        <DemandConditionActions condition={condition} onNotice={onNotice} />
+      ) : null}
+      {showCandidates && !isArchived && !isEnded ? (
         <CandidateList customer={customer} conditionId={condition.conditionId} />
       ) : null}
     </li>

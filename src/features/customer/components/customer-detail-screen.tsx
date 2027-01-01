@@ -1,5 +1,6 @@
 "use client";
 
+import { EditHistory } from "@/shared/components/edit-history";
 import { WorkHistory } from "@/shared/components/work-history";
 import { WorkShares } from "@/shared/components/work-shares";
 import { useCustomerIntake } from "@/shared/components/feedback/launch-availability";
@@ -519,6 +520,7 @@ function DetailBody({ customer }: { customer: CustomerDetail }) {
         />
       ) : null}
       {hasOwnHistory ? <WorkHistory targetType="CUSTOMER" targetId={customer.customerId} /> : null}
+      <EditHistory targetType="CUSTOMER" targetId={customer.customerId} />
       <Card>
         <Tabs
           label="고객 상세"

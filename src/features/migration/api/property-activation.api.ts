@@ -11,6 +11,8 @@ const row = z.object({
   managingMembershipId: id.nullish(),
   registrationStage: z.enum(["ACTIVE", "DRAFT"]),
   reason: z.string().nullish(),
+  // 이 묶음에서 활성으로 바꾼 뒤 아무도 고치거나 쓰지 않아 지금 되돌릴 수 있는지. 이전 서버에는 없다.
+  undoable: z.boolean().optional(),
 });
 const pageSchema = z.object({
   defaultManagingMembershipId: id.nullish(),
@@ -87,6 +89,37 @@ export async function readActivation(
     if (error instanceof ApiError && error.status === 404) return null;
     throw error;
   }
+}
+
+const undoResult = z.object({
+  confirmed: z.literal(true),
+  items: z.array(
+    z.object({
+      propertyId: id,
+      status: z.string(),
+      version: id.nullish(),
+      reason: z.string().nullish(),
+    }),
+  ),
+});
+
+/** 활성 등록 때 채운 주소와 담당자를 비우고 임시저장으로 돌린다. 가능한지는 서버가 한 건씩 다시 확인한다. */
+export function undoActivation(batchId: number, rows: readonly ActivationRow[]) {
+  const requested = new Set(rows.map((item) => item.propertyId));
+  return apiFetch(`${path(batchId)}/undo`, {
+    method: "POST",
+    body: {
+      confirm: true,
+      items: rows.map(({ propertyId, version }) => ({ propertyId, version })),
+    },
+    retry: false,
+    cache: "no-store",
+    schema: undoResult.refine(
+      (data) =>
+        data.items.length === requested.size &&
+        data.items.every((item) => requested.has(item.propertyId)),
+    ),
+  });
 }
 
 export function activateProperties(

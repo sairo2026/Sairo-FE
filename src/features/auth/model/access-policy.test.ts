@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AuthContextResponse } from "@/lib/api/contracts/common.schema";
-import { describeAccess, describeGrace } from "./access-notice";
+import { describeAccess, describeGrace, describeOverdueBanner } from "./access-notice";
 import type { AccessCondition, OfficeRole } from "./access-policy";
 import { decideAccess, decideOpsAccess, loginRedirect, routeAreaOf } from "./access-policy";
 
@@ -357,6 +357,17 @@ describe("접근 안내 문구", () => {
       }),
     );
     expect(notice?.details).toEqual(["거절 사유: 서류 불일치"]);
+  });
+
+  it("읽기 전용이 된 까닭을 미납과 구독 종료로 나누고 모르면 단정하지 않는다", () => {
+    const unpaid = context("PAYMENT_OVERDUE", { overdueReason: "UNPAID" });
+    const ended = context("PAYMENT_OVERDUE", { overdueReason: "SUBSCRIPTION_ENDED" });
+    const unknown = context("PAYMENT_OVERDUE");
+    expect(describeAccess(unpaid)?.title).toContain("결제하지 못한 이용료");
+    expect(describeOverdueBanner(unpaid)).toContain("미납 금액");
+    expect(describeAccess(ended)?.title).toContain("구독이 끝나");
+    expect(describeOverdueBanner(ended)).not.toMatch(/미납|결제하지 못한/);
+    expect(describeOverdueBanner(unknown)).not.toMatch(/미납|구독이 끝나/);
   });
 
   it("유예 종료 시각이 있는 활성 상태에만 유예 안내를 준다", () => {

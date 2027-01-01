@@ -285,6 +285,30 @@ export function updateDemandCondition(
   });
 }
 
+export function endDemandCondition(conditionId: number, reason: string, version: number) {
+  return apiFetch(`/api/demand-conditions/${conditionId}/end`, {
+    method: "POST",
+    body: { reason },
+    headers: ifMatch(version),
+    schema: DemandConditionUpdateResponseSchema,
+  });
+}
+
+export function reopenDemandCondition(conditionId: number, version: number) {
+  return apiFetch(`/api/demand-conditions/${conditionId}/reopen`, {
+    method: "POST",
+    headers: ifMatch(version),
+    schema: DemandConditionUpdateResponseSchema,
+  });
+}
+
+export function deleteDemandCondition(conditionId: number, version: number) {
+  return apiFetch(`/api/demand-conditions/${conditionId}`, {
+    method: "DELETE",
+    headers: ifMatch(version),
+  });
+}
+
 export function fetchCandidateProperties(conditionId: number) {
   return apiFetch(`/api/demand-conditions/${conditionId}/candidate-properties`, {
     schema: CandidatePropertyFilterResponseSchema,

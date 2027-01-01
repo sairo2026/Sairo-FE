@@ -2,7 +2,6 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
-import { useWorkFeature } from "@/shared/session/work-features";
 import {
   fetchExportEvents,
   fetchExportSchedule,
@@ -10,25 +9,35 @@ import {
 } from "../api/export-options.api";
 import { exportKeys, useExportScope } from "./support-queries";
 
+/**
+ * 첫 답이 왔는지. 실패도 답으로 본다. 다시 물을 때 failureCount는 0으로 돌아가므로,
+ * 그것만 보면 실패 안내가 나왔다 사라지기를 되풀이한다. 그래서 지금까지의 실패 횟수도 함께 본다.
+ */
+function hasAnswer(query: {
+  data: unknown;
+  failureCount: number;
+  errorUpdateCount: number;
+}): boolean {
+  return query.data !== undefined || query.failureCount > 0 || query.errorUpdateCount > 0;
+}
+
 /** summary가 null이면 서버에 기능이 없거나 아직 모르는 상태이며, 화면은 기본 내보내기만 보인다. */
 export function useExportOptions() {
   const { role } = useOfficeAccess();
   const scope = useExportScope();
-  const feature = useWorkFeature("exportSummary");
-  const canExport = role === "OWNER" || role === "AGENT";
-  const isOn = canExport && feature.status === "on";
+  // 서버는 이 기능의 이름을 따로 알려 주지 않는다. 직접 물어 없다고 답하면(null) 없는 서버로 본다.
+  const isOn = role === "OWNER" || role === "AGENT";
   const query = useQuery({
     queryKey: [...exportKeys.summary, ...scope],
     queryFn: ({ signal }) => fetchExportSummary(signal),
     enabled: isOn,
   });
-  const hasFeatureFailed = canExport && feature.status === "failed";
   return {
-    /** 요약을 이번에 읽지 못했어도 기능이 있는 서버이면 참이다. */
-    isOffered: isOn && query.data !== null,
+    /** 없다고 답하지 않았으면 참이다. 읽지 못했을 때도 참이며 아직 묻는 중에는 거짓이다. */
+    isOffered: isOn && hasAnswer(query) && query.data !== null,
     summary: isOn ? (query.data ?? null) : null,
-    hasFailed: hasFeatureFailed || (query.data === undefined && query.isError && !query.isFetching),
-    retry: () => (hasFeatureFailed ? feature.retry() : void query.refetch()),
+    hasFailed: isOn && query.data === undefined && query.isError && !query.isFetching,
+    retry: () => void query.refetch(),
   };
 }
 
@@ -36,15 +45,14 @@ export function useExportOptions() {
 export function useExportSchedule() {
   const { role } = useOfficeAccess();
   const scope = useExportScope();
-  const feature = useWorkFeature("exportSchedule");
-  const isOn = role === "OWNER" && feature.status === "on";
+  const isOn = role === "OWNER";
   const queryKey = [...exportKeys.schedule, ...scope];
   const query = useQuery({
     queryKey,
     queryFn: ({ signal }) => fetchExportSchedule(signal),
     enabled: isOn,
   });
-  return { isOn: isOn && query.data !== null, query, queryKey };
+  return { isOn: isOn && hasAnswer(query) && query.data !== null, query, queryKey };
 }
 
 export function useExportEvents(exportId: number) {

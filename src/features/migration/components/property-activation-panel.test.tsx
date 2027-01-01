@@ -369,3 +369,64 @@ it("회수본 담당자 확인이 필요하면 직원에게 기본 담당 실행
   expect(screen.getByText("실행 대상 미지정")).toHaveProperty("disabled", true);
   expect(screen.queryByLabelText("가져올 매물의 기본 담당자")).toBeNull();
 });
+
+it("서버가 되돌릴 수 있다고 답한 매물만 확인을 거쳐 임시저장으로 돌린다", async () => {
+  const user = userEvent.setup();
+  const active = { registrationStage: "ACTIVE", reason: null, address: "가상길 1" };
+  const items = [
+    { ...row, ...active, undoable: true },
+    { ...row, ...active, propertyId: 12, name: "모의 점포", undoable: true },
+    { ...row, ...active, propertyId: 13, name: "고친 매물", undoable: false },
+  ];
+  const sent: unknown[] = [];
+  server.use(
+    http.get(path, () =>
+      HttpResponse.json({ ...data, totalElements: 3, draftCount: 0, activeCount: 3, items }),
+    ),
+    http.post(`${path}/undo`, async ({ request }) => {
+      sent.push(await request.json());
+      return HttpResponse.json({
+        confirmed: true,
+        items: [
+          { propertyId: 11, status: "RESTORED", version: 5, reason: null },
+          { propertyId: 12, status: "IN_USE", version: 4, reason: null },
+        ],
+      });
+    }),
+  );
+  open();
+  await user.click(await screen.findByRole("checkbox", { name: "모의 상가 되돌리기" }));
+  await user.click(screen.getByRole("checkbox", { name: "모의 점포 되돌리기" }));
+  expect(screen.queryByRole("checkbox", { name: "고친 매물 되돌리기" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "선택한 2건 임시저장으로 되돌리기" }));
+  expect(sent).toEqual([]);
+  await user.click(screen.getByRole("button", { name: "되돌리기" }));
+  expect(await screen.findByText("1건을 임시저장으로 되돌렸습니다.")).not.toBeNull();
+  expect(screen.getByText(/모의 점포: 방문이나 계약/)).not.toBeNull();
+  expect(sent).toEqual([
+    {
+      confirm: true,
+      items: [
+        { propertyId: 11, version: 4 },
+        { propertyId: 12, version: 4 },
+      ],
+    },
+  ]);
+});
+
+it("되돌리기를 알리지 않는 서버에서는 되돌리기가 보이지 않는다", async () => {
+  server.use(
+    http.get(path, () =>
+      HttpResponse.json({
+        ...data,
+        totalElements: 1,
+        draftCount: 0,
+        activeCount: 1,
+        items: [{ ...existing, registrationStage: "ACTIVE", reason: null }],
+      }),
+    ),
+  );
+  open();
+  await screen.findByText("모의 점포");
+  expect(screen.queryByRole("region", { name: "활성 등록 되돌리기" })).toBeNull();
+});

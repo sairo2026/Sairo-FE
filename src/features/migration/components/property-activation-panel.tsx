@@ -30,6 +30,7 @@ import {
 } from "../model/labels";
 import { ActivateAllDrafts, DraftManager } from "./activate-all-drafts";
 import { useActivationPage } from "./import-execution-options";
+import { UndoActivation } from "./undo-activation";
 
 export function PropertyActivationPanel({
   batch,
@@ -341,6 +342,13 @@ function Activation({
           );
         })}
       </ul>
+      <UndoActivation
+        key={`${data.page}:${data.size}`}
+        batchId={batchId}
+        officeId={officeId}
+        rows={locked ? [] : data.items.filter((row) => row.undoable === true)}
+        disabled={disabled}
+      />
       {!locked && drafts.length > 0 ? (
         <div className="flex flex-wrap gap-2">
           <Button

@@ -212,6 +212,17 @@ export const ACTIVATION_STATUS_TEXT: Record<string, string> = {
   DUPLICATE_PROPERTY: "중복 후보를 매물 상세에서 확인해 주세요.",
 };
 
+export const ACTIVATION_UNDO_TEXT: Record<string, string> = {
+  ALREADY_DRAFT: "이미 임시저장 상태입니다.",
+  EDIT_NOT_ALLOWED: "담당자나 대표만 되돌릴 수 있습니다.",
+  NOT_ACTIVATED_HERE: "이 가져오기에서 활성 등록한 매물이 아닙니다.",
+  VERSION_CONFLICT: "그사이 내용이 바뀌었습니다. 최신 내용을 확인해 주세요.",
+  FOLLOW_UP_EDIT: "활성 등록한 뒤 고친 매물이라 되돌릴 수 없습니다.",
+  IN_USE: "방문이나 계약 등에 쓰고 있어 되돌릴 수 없습니다.",
+  RESOURCE_NOT_FOUND: "매물을 찾을 수 없습니다.",
+  PROPERTY_ARCHIVED: "보관된 매물입니다.",
+};
+
 /** 담당자를 바꿔 보내도 결과가 같은, 편집 권한이 없는 매물인지. */
 export function isActivationEditDenied(item: { status: string; reason?: string | null }): boolean {
   return item.status === "MANAGER_UNAVAILABLE" && item.reason === "EDIT_NOT_ALLOWED";

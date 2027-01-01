@@ -92,3 +92,10 @@ export function isCustomerRole(value: string): value is CustomerRole {
 export function isDealType(value: string): value is DealType {
   return (DEAL_TYPES as readonly string[]).includes(value);
 }
+
+/** 희망조건을 끝내는 까닭 */
+export const DEMAND_END_REASON_LABEL: Record<string, string> = {
+  CONTRACTED: "계약 완료",
+  FAILED: "계약하지 않음",
+  OTHER: "기타",
+};

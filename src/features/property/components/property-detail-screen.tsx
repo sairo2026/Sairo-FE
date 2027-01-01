@@ -1,5 +1,6 @@
 "use client";
 
+import { EditHistory } from "@/shared/components/edit-history";
 import { WorkHistory } from "@/shared/components/work-history";
 import { WorkShares } from "@/shared/components/work-shares";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -120,7 +121,17 @@ function unconfirmedOf(property: PropertyDetail) {
 
 const GROUP_TITLE_CLASS = "text-body font-bold text-ink";
 
+/** 면적 숫자를 어디서 가져왔는지. 서버가 알려 주지 않으면 적지 않는다. */
+function describeAreaSource(property: PropertyDetail): string | null {
+  if (property.areaSource === "MANUAL") return "직접 입력한 면적입니다.";
+  if (property.areaSource !== "OFFICIAL") return null;
+  return property.areaSourceDate
+    ? `건축물대장에서 가져온 면적입니다. 대장 기준일 ${formatSeoulDate(property.areaSourceDate)}`
+    : "건축물대장에서 가져온 면적입니다.";
+}
+
 function BasicInfo({ property }: { property: PropertyDetail }) {
+  const areaSource = describeAreaSource(property);
   const days = daysUntil(property.leaseEndDate, new Date());
   const unconfirmed = unconfirmedOf(property);
   return (
@@ -178,6 +189,7 @@ function BasicInfo({ property }: { property: PropertyDetail }) {
       </section>
       <section className="flex min-w-0 flex-col gap-4 border-t border-line pt-6">
         <h3 className={GROUP_TITLE_CLASS}>면적</h3>
+        {areaSource ? <MutedNote>{areaSource}</MutedNote> : null}
         <DetailList
           layout="four"
           items={[
@@ -641,6 +653,7 @@ function DetailBody({ property }: { property: PropertyDetail }) {
         />
       ) : null}
       {!isDraft ? <WorkHistory targetType="PROPERTY" targetId={property.propertyId} /> : null}
+      <EditHistory targetType="PROPERTY" targetId={property.propertyId} />
       {isDraft && !isArchived ? (
         <p className="text-caption text-ink-2">
           활성 등록을 마치면 방문 조율을 시작할 수 있습니다.

@@ -21,6 +21,9 @@ const DEPLOYED: Record<string, boolean> = {
   exportSchedule: true,
 };
 
+/** 모의 서버의 동작만 바꾸는 이름. 실제 서버는 이 기능을 내려 주지 않으므로 응답에도 넣지 않는다. */
+const NOT_ANNOUNCED = ["exportSummary", "exportSchedule"];
+
 let features: Record<string, boolean> | null = DEPLOYED;
 
 /** null이면 기능 묶음이 없는 이전 서버처럼 404로 답한다. 꺼진 기능과 이전 서버를 보는 시험에서만 쓴다. */
@@ -49,6 +52,12 @@ export function unknownContactDetail(body: object, field: string) {
 
 export const workFeatureHandlers = [
   http.get("/api/work/features", () =>
-    features === null ? mockErrors.notFound() : HttpResponse.json(features),
+    features === null
+      ? mockErrors.notFound()
+      : HttpResponse.json(
+          Object.fromEntries(
+            Object.entries(features).filter(([name]) => !NOT_ANNOUNCED.includes(name)),
+          ),
+        ),
   ),
 ];

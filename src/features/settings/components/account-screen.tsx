@@ -204,7 +204,11 @@ function OfficeCard() {
               { label: COPY.officeRole, value: role ? (ROLE_LABEL[role] ?? role) : "-" },
               {
                 label: COPY.officeAccess,
-                value: ACCESS_LABEL[context.accessCondition] ?? context.accessCondition,
+                value:
+                  context.accessCondition === "PAYMENT_OVERDUE" &&
+                  context.overdueReason === "SUBSCRIPTION_ENDED"
+                    ? "구독 종료"
+                    : (ACCESS_LABEL[context.accessCondition] ?? context.accessCondition),
               },
             ]}
           />

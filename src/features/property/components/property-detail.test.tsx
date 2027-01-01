@@ -87,6 +87,17 @@ describe("매물 상세", () => {
     expect(screen.getByText("대지면적").nextElementSibling?.textContent).toBe("미확인");
   });
 
+  it.each([
+    [{ areaSource: "OFFICIAL", areaSourceDate: "2026-12-01" }, /건축물대장에서 가져온.*2026/],
+    [{ areaSource: "MANUAL", areaSourceDate: null }, /직접 입력한 면적/],
+  ])("면적을 어디서 가져왔는지 알려 준다: %o", async (source, expected) => {
+    const [property] = getMockPropertyState().properties;
+    if (!property) throw new Error("모의 매물이 없습니다.");
+    Object.assign(property, source);
+    renderOffice(<PropertyDetailScreen propertyId={property.propertyId} />, { role: "OWNER" });
+    expect(await screen.findByText(expected)).not.toBeNull();
+  });
+
   it("방문 조율 시작 링크는 매물을 지정해 조율 생성으로 보낸다", async () => {
     renderOffice(<PropertyDetailScreen propertyId={501} />, { role: "OWNER" });
     const link = await screen.findByRole("link", { name: "방문 조율 시작" });

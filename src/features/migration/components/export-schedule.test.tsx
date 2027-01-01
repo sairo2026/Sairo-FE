@@ -98,20 +98,17 @@ describe("정기 내보내기 노출", () => {
     expect(screen.queryByRole("heading", { name: "정기 내보내기" })).toBeNull();
   });
 
-  it("요약 기능 이름이 없거나 꺼져 있으면 요약을 부르지 않고 지금 화면을 그대로 둔다", async () => {
-    setMockWorkFeatures({ exportSchedule: true });
-    let calls = 0;
+  it("요약도 예약도 없는 이전 서버이면 지금 화면을 그대로 둔다", async () => {
+    setMockWorkFeatures(null);
     server.use(
-      http.get("/api/exports/summary", () => {
-        calls += 1;
-        return HttpResponse.json({ lastCompletedAt: null, inProgress: 0 });
-      }),
+      http.get("/api/exports/schedule", () =>
+        mockErrors.validation([{ field: "exportId", message: "숫자를 입력해 주세요." }]),
+      ),
     );
     const user = userEvent.setup();
     renderOffice(<ExportsScreen />, { role: "OWNER" });
     await user.click(await screen.findByRole("button", { name: "파일 상태 보기" }));
     await screen.findByRole("button", { name: "파일 내려받기" });
-    expect(calls).toBe(0);
     expect(screen.queryByRole("heading", { name: "내보내기 현황" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "정기 내보내기" })).toBeNull();
   });

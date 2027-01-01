@@ -10,6 +10,7 @@ import {
   resetMockPropertyState,
   setMockPropertyState,
 } from "@/mocks/handlers/property";
+import { resetMockWorkFeatures, setMockWorkFeatures } from "@/mocks/handlers/work-features";
 import { server, startMockServer } from "@/mocks/server";
 import { forgetConfirmedSessionPrincipalInTab } from "@/shared/session/session-principal";
 import { renderOffice } from "@/shared/testing/office-render";
@@ -31,6 +32,7 @@ afterEach(() => {
   cleanup();
   server.resetHandlers();
   resetMockPropertyState();
+  resetMockWorkFeatures();
 });
 
 afterAll(() => stopServer());
@@ -184,6 +186,30 @@ describe("매물 목록", () => {
     await screen.findByText(/등록된 매물이 없습니다/);
     await user.selectOptions(screen.getByLabelText("거래유형"), "SALE");
     await waitFor(() => expect(requests.at(-1)?.dealType).toBe("SALE"));
+  });
+
+  it("거래 상태로 거르고 중개 가능한 거래만 볼 때는 끝난 거래를 고를 수 없다", async () => {
+    setMockWorkFeatures({ listFilters: true });
+    const requests = captureSliceCriteria();
+    const user = userEvent.setup();
+    renderOffice(<PropertyListScreen />, { role: "OWNER" });
+    await user.selectOptions(await screen.findByLabelText("거래 상태"), "COMPLETED");
+    await waitFor(() => expect(requests.at(-1)?.dealStatus).toBe("COMPLETED"));
+    await user.click(screen.getByRole("switch", { name: "중개 가능한 거래만" }));
+    await waitFor(() => expect(requests.at(-1)?.searchScope).toBe("AVAILABLE"));
+    expect(requests.at(-1)?.dealStatus).toBeUndefined();
+    const options = within(screen.getByLabelText("거래 상태")).getAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual(["전체", "거래 가능", "협의 중"]);
+  });
+
+  it("거래 상태를 모르는 이전 서버에는 되살린 조건도 보내지 않는다", async () => {
+    setMockWorkFeatures(null);
+    const requests = captureSliceCriteria();
+    window.history.replaceState(null, "", "/properties?dealStatus=COMPLETED");
+    renderOffice(<PropertyListScreen />, { role: "OWNER" });
+    await waitFor(() => expect(screen.queryByLabelText("거래 상태")).toBeNull());
+    await waitFor(() => expect(requests.at(-1)?.dealStatus).toBeUndefined());
+    window.history.replaceState(null, "", "/");
   });
 
   it("면적 범위만 입력하면 면적 종류를 고르라고 안내한다", async () => {

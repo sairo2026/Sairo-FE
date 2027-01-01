@@ -51,6 +51,8 @@ export type PropertyListParams = {
   moveInBy?: string;
   managingMembershipId?: number;
   registrationStage?: string;
+  /** 거래 상태. 이 조건을 모르는 이전 서버에는 보내지 않는다. */
+  dealStatus?: string;
   archived?: boolean;
   sort?: string;
   page: number;
@@ -76,6 +78,9 @@ type BuildingNameRequest = { buildingName?: string | null };
 
 const PropertyDetailSchema = PropertyDetailResponseSchema.extend({
   buildingName: BuildingNameSchema,
+  // 면적을 어디서 가져왔는지. 이전 서버는 보내지 않고, 모르는 값은 출처를 적지 않는다.
+  areaSource: z.enum(["OFFICIAL", "MANUAL"]).nullish().catch(undefined),
+  areaSourceDate: z.iso.date().nullish().catch(undefined),
 });
 export type PropertyDetail = z.infer<typeof PropertyDetailSchema>;
 

@@ -31,8 +31,6 @@ export const WORK_FEATURES = [
   "deletionEffects",
   "coverPhoto",
   "propertyBuildingName",
-  "exportSummary",
-  "exportSchedule",
 ] as const;
 
 export type WorkFeature = (typeof WORK_FEATURES)[number];

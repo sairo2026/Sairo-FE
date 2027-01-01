@@ -49,7 +49,7 @@ const ExportEventsSchema = z.object({
 });
 
 /**
- * 내보내기 요약. 제공 여부는 업무 기능 exportSummary로 먼저 가리고, 여기서는 예비로 한 번 더 본다.
+ * 내보내기 요약. 서버가 기능 이름을 알려 주지 않으므로 이 조회의 답으로 제공 여부를 안다.
  * 이전 서버는 summary를 내보내기 번호로 읽어 404가 아니라 400으로 답하므로 둘 다 '기능 없음'(null)이다.
  */
 export async function fetchExportSummary(signal?: AbortSignal): Promise<ExportSummary | null> {
@@ -113,12 +113,18 @@ export type ExportSchedule = z.infer<typeof ExportScheduleSchema>;
 export type ExportScheduleRun = NonNullable<ExportSchedule["lastRun"]>;
 export type ExportScheduleInput = { enabled: boolean; frequency: string; tables: string[] };
 
-/** 기능이 꺼진 서버는 404로 답하므로 null로 본다. */
+/** 기능이 꺼진 서버는 404, 기능이 없는 이전 서버는 400으로 답한다. 둘 다 null로 본다. */
 export async function fetchExportSchedule(signal?: AbortSignal): Promise<ExportSchedule | null> {
   try {
-    return await apiFetch("/api/exports/schedule", { schema: ExportScheduleSchema, signal });
+    return await apiFetch("/api/exports/schedule", {
+      schema: ExportScheduleSchema,
+      signal,
+      retry: false,
+      skipAuthEvents: true,
+      skipStepUp: true,
+    });
   } catch (error) {
-    if (error instanceof ApiError && error.status === 404) return null;
+    if (error instanceof ApiError && (error.status === 400 || error.status === 404)) return null;
     throw error;
   }
 }

@@ -37,6 +37,7 @@ import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { subscribeTabPrincipalEpoch } from "@/shared/session/session-principal";
 import { useRecordScope } from "@/shared/session/record-scope";
+import { useWorkFeature } from "@/shared/session/work-features";
 import { useExactCountJob } from "@/shared/hooks/use-exact-count-job";
 import { useSliceNavigation } from "@/shared/hooks/use-slice-navigation";
 import {
@@ -70,6 +71,8 @@ import {
   AREA_TYPE_LABEL,
   DEAL_TYPES,
   DEAL_TYPE_LABEL,
+  OFFER_STATUSES,
+  OFFER_STATUS_LABEL,
   STAGE_LABEL,
   STAGE_TONE,
   isDealType,
@@ -99,6 +102,7 @@ type Filters = {
   dealType: string;
   categoryId: string;
   registrationStage: string;
+  dealStatus: string;
   managingMembershipId: string;
   areaType: string;
   areaMin: string;
@@ -120,6 +124,7 @@ const EMPTY_FILTERS: Filters = {
   dealType: "",
   categoryId: "",
   registrationStage: "",
+  dealStatus: "",
   managingMembershipId: "",
   areaType: "",
   areaMin: "",
@@ -193,6 +198,11 @@ function validateRanges(filters: Filters): string | undefined {
   return undefined;
 }
 
+/** 중개 가능한 거래만 볼 때는 끝난 거래를 함께 고를 수 없다. */
+function dealStatusOptions(availableOnly: boolean): readonly string[] {
+  return availableOnly ? ["AVAILABLE", "NEGOTIATING"] : OFFER_STATUSES;
+}
+
 /** 주소에서 되살린 조건은 사용자가 고쳤을 수 있으므로, 화면에서 고를 수 없는 값은 조건이 없는 것으로 본다. */
 function restoreFilters(state: PropertyListState): Filters {
   const filters = Object.fromEntries(
@@ -208,6 +218,9 @@ function restoreFilters(state: PropertyListState): Filters {
       !filters.availableOnly && ["DRAFT", "ACTIVE"].includes(filters.registrationStage)
         ? filters.registrationStage
         : "",
+    dealStatus: dealStatusOptions(filters.availableOnly).includes(filters.dealStatus)
+      ? filters.dealStatus
+      : "",
     areaType: AREA_TYPES.some((value) => value === filters.areaType) ? filters.areaType : "",
     archived: filters.archived && !filters.availableOnly,
     sort: readListSort(filters.sort),
@@ -243,6 +256,7 @@ function toCountCriteria(filters: Filters): PropertyCountParams {
     dealType: filters.dealType || undefined,
     categoryId: optionalNumber(filters.categoryId),
     registrationStage: filters.registrationStage || undefined,
+    dealStatus: filters.dealStatus || undefined,
     managingMembershipId: optionalNumber(filters.managingMembershipId),
     areaType: hasArea ? filters.areaType || undefined : undefined,
     areaMin: optionalNumber(filters.areaMin),
@@ -290,6 +304,7 @@ function describeConditions(
     filters.keyword.trim() ? `검색어 ‘${filters.keyword.trim()}’` : "",
     filters.managingMembershipId ? `담당자 ${names.manager ?? "선택한 구성원"}` : "",
     isDealType(filters.dealType) ? `거래유형 ${DEAL_TYPE_LABEL[filters.dealType]}` : "",
+    filters.dealStatus ? `거래 상태 ${labelOf(OFFER_STATUS_LABEL, filters.dealStatus)}` : "",
     filters.categoryId ? `카테고리 ${names.category ?? "선택한 카테고리"}` : "",
     hasArea
       ? `${labelOf(AREA_TYPE_LABEL, filters.areaType)} ${rangeText(filters.areaMin, filters.areaMax, "㎡")}`
@@ -568,7 +583,11 @@ function PropertyListBody({
   const bulkJobs = useRecentBulkJobs(canManage);
   const categories = usePropertyCategories();
   const members = useAssignableMembers();
-  const countCriteria = toCountCriteria(applied);
+  // 거래 상태 조건은 기능 목록을 알려 주는 서버부터 있다. 이전 서버는 모르는 조건을 무시하고 전체를 돌려주므로 보내지 않는다.
+  const isDealStatusOffered = useWorkFeature("listFilters").status !== "off";
+  const countCriteria = toCountCriteria(
+    isDealStatusOffered ? applied : { ...applied, dealStatus: "" },
+  );
   // 정렬·필터·검색어·보관 여부·쪽 크기가 바뀌면 이전 cursor를 버리고 처음 쪽으로 돌아간다.
   const slice = useSliceNavigation(
     JSON.stringify([countCriteria, applied.sort]),
@@ -976,6 +995,21 @@ function PropertyListBody({
             changeImmediate("dealType", value, { priceMin: "", priceMax: "" })
           }
         />
+        {isDealStatusOffered ? (
+          <SelectField
+            layout="inline"
+            label="거래 상태"
+            value={draft.dealStatus}
+            options={[
+              { value: "", label: "전체" },
+              ...dealStatusOptions(draft.availableOnly).map((value) => ({
+                value,
+                label: labelOf(OFFER_STATUS_LABEL, value),
+              })),
+            ]}
+            onValueChange={(value) => changeImmediate("dealStatus", value)}
+          />
+        ) : null}
         <SelectField
           layout="inline"
           label="카테고리"
@@ -1021,7 +1055,15 @@ function PropertyListBody({
               changeImmediate(
                 "availableOnly",
                 value,
-                value ? { archived: false, registrationStage: "" } : EMPTY_AVAILABILITY_FIELDS,
+                value
+                  ? {
+                      archived: false,
+                      registrationStage: "",
+                      dealStatus: dealStatusOptions(true).includes(draft.dealStatus)
+                        ? draft.dealStatus
+                        : "",
+                    }
+                  : EMPTY_AVAILABILITY_FIELDS,
               )
             }
           />
