@@ -7,6 +7,7 @@ import {
   newMember,
   openPublicPage,
   pageApi,
+  passStepUpIfAsked,
   PASSWORD,
   signupViaUi,
   type Member,
@@ -48,19 +49,6 @@ function settled(page: Page, method: string, path: string) {
     (r: Response) =>
       r.request().method() === method && new URL(r.url()).pathname === path && r.status() !== 401,
   );
-}
-
-/** The FE asks for the password again when the API answers 401 STEP_UP_REQUIRED. */
-async function passStepUpIfAsked(page: Page) {
-  const dialog = page.getByRole("dialog", { name: "본인 확인이 필요합니다" });
-  const asked = await dialog
-    .waitFor({ state: "visible", timeout: 5_000 })
-    .then(() => true)
-    .catch(() => false);
-  if (!asked) return false;
-  await dialog.getByLabel("비밀번호", { exact: true }).fill(PASSWORD);
-  await dialog.getByRole("button", { name: "확인", exact: true }).click();
-  return true;
 }
 
 async function expectForbiddenScreen(page: Page, path: string) {

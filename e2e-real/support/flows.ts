@@ -144,6 +144,19 @@ export async function loginViaUi(
   await expect(page).toHaveURL(expectedPath);
 }
 
+/** 서버가 401 STEP_UP_REQUIRED로 본인 확인 창을 띄우면 비밀번호로 통과한다. 뜨지 않으면 그대로 지나간다. */
+export async function passStepUpIfAsked(page: Page) {
+  const dialog = page.getByRole("dialog", { name: "본인 확인이 필요합니다" });
+  const asked = await dialog
+    .waitFor({ state: "visible", timeout: 5_000 })
+    .then(() => true)
+    .catch(() => false);
+  if (!asked) return false;
+  await dialog.getByLabel("비밀번호", { exact: true }).fill(PASSWORD);
+  await dialog.getByRole("button", { name: "확인", exact: true }).click();
+  return true;
+}
+
 export type ApiResult<T> = { status: number; body: T };
 
 export async function pageApi<T = unknown>(
