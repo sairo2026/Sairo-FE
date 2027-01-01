@@ -47,6 +47,13 @@ export async function protectLocalContext(context: BrowserContext) {
       ) {
         return;
       }
+      if (error instanceof Error && /ECONNRESET/.test(error.message)) {
+        // Only classify the failed request. Paths and payloads can contain private data.
+        const method = request.method() === "GET" ? "GET" : "other";
+        const destination = url.origin === FRONT_ORIGIN ? "web" : "api";
+        const type = url.pathname.startsWith("/api/") ? "endpoint" : "page-or-asset";
+        console.info(`SAIRO-EVIDENCE connection reset ${method} ${destination} ${type}`);
+      }
       throw error;
     }
   });
