@@ -21,6 +21,7 @@ import {
   listRoster,
 } from "../api/office.api";
 import type { MembershipListParams } from "../api/office.api";
+import { fetchContractNoticeTimings } from "../api/contract-notice.api";
 
 const REVIEW_POLL_MS = 30_000;
 
@@ -31,6 +32,7 @@ export const officeKeys = {
   registration: ["office", "registration"] as const,
   current: ["office", "current"] as const,
   expiryNoticePolicy: ["office", "expiry-notice-policy"] as const,
+  contractNoticeTimings: ["office", "contract-notice-timings"] as const,
   changeRequests: (page: number, size: number) =>
     ["office", "change-requests", page, size] as const,
   myMembership: ["office", "my-membership"] as const,
@@ -80,6 +82,14 @@ export function useExpiryNoticePolicy() {
   return useQuery({
     queryKey: officeKeys.expiryNoticePolicy,
     queryFn: fetchExpiryNoticePolicy,
+  });
+}
+
+export function useContractNoticeTimings(enabled: boolean) {
+  return useQuery({
+    queryKey: officeKeys.contractNoticeTimings,
+    queryFn: ({ signal }) => fetchContractNoticeTimings(signal),
+    enabled,
   });
 }
 

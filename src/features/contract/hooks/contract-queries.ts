@@ -63,6 +63,7 @@ export const contractExtraKeys = {
   fees: (contractId: number) => ["contract", "fees", contractId] as const,
   schedules: (contractId: number) => ["contract", "schedules", contractId] as const,
   followups: (contractId: number) => ["contract", "followups", contractId] as const,
+  followupPlan: (contractId: number) => ["contract", "followup-plan", contractId] as const,
 };
 
 export function useFees(contractId: number) {

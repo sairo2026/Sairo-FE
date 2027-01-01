@@ -54,11 +54,13 @@ import { DETAIL_STAGES, type DetailStage, openDetailStages } from "../model/coor
 import { describeLinkIssueOutcomeUnknown, describeVisitError, isApiCode } from "../model/messages";
 import { SCHEDULE_BLOCKED_COPY, blockedCandidateIds } from "../model/schedule-blocked";
 import { formatVisitRange, minutesBetween } from "../model/time";
+import { ApproverOpenSlots } from "./approver-open-slots";
 import { CoordinationStatusBadge } from "./coordination-status-badge";
 import { IssuedLinkDialog } from "./issued-link-dialog";
 import type { IssuedLink } from "./issued-link-dialog";
 import { ConfirmationSection, hasConfirmationSection } from "./confirmation-section";
 import { ContactRecordSection } from "./contact-record-section";
+import { DirectRecordSection } from "./direct-record-section";
 import {
   CoordinationNextSteps,
   CoordinationStatusTasks,
@@ -79,6 +81,7 @@ import { ResultSection, hasResultSection, type VisitExclusion } from "./result-s
 import { ChangeSection, RequestsSection } from "./request-section";
 import { ScheduleBlockedCandidates } from "./schedule-blocked-candidates";
 import { useOpenStageOnHash } from "./stage-anchor";
+import { StaffCoordinationSection } from "./staff-coordination-section";
 import type { CandidateChoice } from "./pickers";
 
 import type { CoordinationDetail as Detail } from "../api/coordination-wire";
@@ -110,6 +113,11 @@ const SCHEDULE_UNAVAILABLE_COPY: Record<string, string> = {
   VISIT_COMPLETED: "방문이 끝난 조율이라 일정을 구성할 수 없습니다.",
   VISIT_INCOMPLETE: "방문이 끝난 조율이라 일정을 구성할 수 없습니다.",
 };
+/** 이번 조율에서 건너뛴 매물은 일정 구성에 넣을 수 없다. */
+function activeCandidates(detail: Detail): Candidate[] {
+  return detail.candidateProperties.filter((item) => item.skipped !== true);
+}
+
 const LINK_VALIDITY_GROUP = { ACTIVE: "success", EXPIRED: "neutral", REVOKED: "danger" } as const;
 const SCHEDULE_WAITING_COPY =
   "고객이 가능 시간을 제출해 조율 가능 상태가 되면 일정을 구성할 수 있습니다.";
@@ -155,12 +163,14 @@ function CustomerSummary({ detail, isDeputy }: { detail: Detail; isDeputy: boole
 }
 
 function CandidateRow({
+  detail,
   candidate,
   canRemove,
   isConfirmed,
   isBusy,
   onRemove,
 }: {
+  detail: Detail;
   candidate: Candidate;
   canRemove: boolean;
   isConfirmed: boolean;
@@ -178,6 +188,11 @@ function CandidateRow({
             <Badge tone={GRANT_STATE_TONE[state]}>{`허용 ${GRANT_STATE_LABEL[state]}`}</Badge>
           ) : null}
           {isListingClosed(candidate) ? <ListingClosedBadge /> : null}
+          {candidate.skipped ? (
+            <Badge tone="gray" statusGroup={null}>
+              건너뜀
+            </Badge>
+          ) : null}
         </span>
         <span className="text-caption text-ink-2">
           {candidate.propertyAddress ?? "상세주소는 확정 신청 뒤에 보입니다."}
@@ -189,6 +204,9 @@ function CandidateRow({
           {state && state !== "ACTIVE" ? " · 허용이 끝나 신청할 수 없습니다" : ""}
         </span>
         <ListingClosedNotice candidate={candidate} />
+        {isConfirmed || candidate.skipped ? null : (
+          <ApproverOpenSlots detail={detail} candidate={candidate} />
+        )}
       </div>
       {candidate.crossOffice || isHiddenRecordName(candidate.propertyName) ? null : (
         <Link
@@ -281,6 +299,7 @@ function CandidatesPanel({ detail, isReadOnly }: { detail: Detail; isReadOnly: b
           {detail.candidateProperties.map((candidate) => (
             <CandidateRow
               key={candidate.candidatePropertyId}
+              detail={detail}
               candidate={candidate}
               canRemove={canRemove}
               isConfirmed={(detail.scheduleItems ?? []).some(
@@ -547,7 +566,7 @@ function SchedulePanel({
 }) {
   const refresh = useRefresh();
   const [rows, setRows] = useState<ScheduleRow[]>(() =>
-    detail.candidateProperties.map((item, index) => ({
+    activeCandidates(detail).map((item, index) => ({
       candidatePropertyId: item.candidatePropertyId,
       order: String(index + 1),
       visit: String(item.visitDurationMinutes),
@@ -960,7 +979,7 @@ function DetailBody({ detail }: { detail: Detail }) {
     scheduledCandidates.length > 0
       ? scheduledCandidates
       : isScheduleSaved
-        ? detail.candidateProperties
+        ? activeCandidates(detail)
         : [];
   const scheduledVisitMinutes = summarizedCandidates.reduce(
     (total, candidate) => total + candidate.visitDurationMinutes,
@@ -985,7 +1004,9 @@ function DetailBody({ detail }: { detail: Detail }) {
       ),
     schedule: (
       <SchedulePanel
-        key={detail.candidateProperties.map((item) => item.candidatePropertyId).join("-")}
+        key={activeCandidates(detail)
+          .map((item) => item.candidatePropertyId)
+          .join("-")}
         detail={detail}
         isReadOnly={isReadOnly}
         onSuggested={setSuggestedStarts}
@@ -1092,6 +1113,7 @@ function DetailBody({ detail }: { detail: Detail }) {
           <ConfirmationSection detail={detail} />
         </div>
       ) : null}
+      <StaffCoordinationSection detail={detail} className={SECTION_CARD} />
       <div className={SECTION_CARD}>
         <ContactRecordSection detail={detail} isReadOnly={isReadOnly} />
       </div>
@@ -1221,11 +1243,59 @@ function DetailBody({ detail }: { detail: Detail }) {
   );
 }
 
+/**
+ * 직원이 직접 기록한 방문의 본문. 링크·신청·승인 단계를 거치지 않았으므로 그 단계를 끝낸 것처럼 보이는 영역은 두지 않는다.
+ * 결과를 잘못 적었으면 기존 결과 정정을 쓴다.
+ */
+function DirectRecordBody({
+  detail,
+  record,
+}: {
+  detail: Detail;
+  record: NonNullable<Detail["directRecord"]>;
+}) {
+  const { role, isReadOnly } = useOfficeAccess();
+  return (
+    <div className="flex min-w-0 max-w-3xl flex-col gap-6">
+      <header className="flex flex-col gap-2">
+        <Breadcrumb
+          items={[{ label: "방문 조율", href: "/coordinations" }, { label: "직접 기록한 방문" }]}
+        />
+        <h1 className="min-w-0 text-h1 font-bold text-ink">
+          {detail.customerName ? `${detail.customerName} 고객 방문 기록` : "고객 미지정 방문 기록"}
+        </h1>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <CoordinationStatusBadge status={detail.status} />
+          <p className="text-caption text-ink-2">담당 {detail.managerName}</p>
+        </div>
+      </header>
+      <div className={SECTION_CARD}>
+        <DirectRecordSection detail={detail} record={record} />
+      </div>
+      {hasResultSection(detail) ? (
+        <div id="stage-results" className={`${SECTION_CARD} scroll-mt-24`}>
+          <ResultSection detail={detail} />
+        </div>
+      ) : null}
+      <div className={SECTION_CARD}>
+        <ContactRecordSection detail={detail} isReadOnly={isReadOnly} />
+      </div>
+      {role === "DEPUTY" ? null : <ManagerPanel detail={detail} isReadOnly={isReadOnly} />}
+    </div>
+  );
+}
+
 export function CoordinationDetailScreen({ coordinationId }: { coordinationId: number }) {
   const query = useCoordinationDetail(coordinationId);
   return (
     <QueryGate query={query} loadingLabel="조율 정보를 불러오는 중입니다.">
-      {(detail) => <DetailBody detail={detail} />}
+      {(detail) =>
+        detail.directRecord ? (
+          <DirectRecordBody detail={detail} record={detail.directRecord} />
+        ) : (
+          <DetailBody detail={detail} />
+        )
+      }
     </QueryGate>
   );
 }

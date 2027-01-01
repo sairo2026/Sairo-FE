@@ -7,25 +7,13 @@ import { MutedNote } from "@/shared/components/feedback/page-parts";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
-import { Chip } from "@/shared/components/ui/chip";
-import { TextField } from "@/shared/components/ui/text-field";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { updateExpiryNoticePolicy } from "../api/office.api";
 import type { ExpiryNoticePolicy } from "../api/office.api";
 import { officeKeys, useExpiryNoticePolicy } from "../hooks/office-queries";
-import {
-  LEAD_DAY_PRESETS,
-  LEAD_DAYS_COUNT_MAX_ERROR,
-  LEAD_DAYS_MAX,
-  LEAD_DAYS_MAX_COUNT,
-  LEAD_DAYS_MIN,
-  formatLeadDay,
-  formatLeadDays,
-  normalizeLeadDays,
-  parseLeadDayInput,
-  validateLeadDays,
-} from "../model/expiry-notice";
+import { EXPIRY_RULE, formatLeadDay, formatLeadDays } from "../model/expiry-notice";
 import { describeOfficeError, fieldErrorMap } from "../model/messages";
+import { LeadDaysEditor } from "./lead-days-editor";
 
 const CARD_DESCRIPTION = "만기 알림은 설정한 날짜에 담당자와 대표에게 계약마다 한 번씩 보냅니다.";
 const SAVE_FAILURE_COPY = "만기 알림 기간을 저장하지 못했습니다. 다시 시도해 주세요.";
@@ -42,134 +30,6 @@ function LeadDayChips({ days }: { days: readonly number[] }) {
         </li>
       ))}
     </ul>
-  );
-}
-
-type EditorProps = {
-  initial: readonly number[];
-  isPending: boolean;
-  serverError?: string;
-  onSave: (days: number[]) => void;
-  onCancel: () => void;
-};
-
-function LeadDaysEditor({ initial, isPending, serverError, onSave, onCancel }: EditorProps) {
-  const [selected, setSelected] = useState<number[]>(() => normalizeLeadDays(initial));
-  const [customText, setCustomText] = useState("");
-  const [error, setError] = useState<string>();
-
-  // 미리 정한 선택지에 직접 입력해 더한 값도 같은 칩으로 보여 주어 한 번에 풀 수 있게 한다.
-  const options = normalizeLeadDays([...LEAD_DAY_PRESETS, ...selected]);
-
-  function toggle(day: number) {
-    setError(undefined);
-    if (selected.includes(day)) {
-      setSelected(selected.filter((item) => item !== day));
-      return;
-    }
-    if (selected.length >= LEAD_DAYS_MAX_COUNT) {
-      setError(LEAD_DAYS_COUNT_MAX_ERROR);
-      return;
-    }
-    setSelected(normalizeLeadDays([...selected, day]));
-  }
-
-  function addCustom() {
-    const parsed = parseLeadDayInput(customText);
-    if ("error" in parsed) {
-      setError(parsed.error);
-      return;
-    }
-    if (!selected.includes(parsed.day)) {
-      if (selected.length >= LEAD_DAYS_MAX_COUNT) {
-        setError(LEAD_DAYS_COUNT_MAX_ERROR);
-        return;
-      }
-      setSelected(normalizeLeadDays([...selected, parsed.day]));
-    }
-    setCustomText("");
-    setError(undefined);
-  }
-
-  function save() {
-    const problem = validateLeadDays(selected);
-    setError(problem);
-    if (problem) return;
-    onSave(selected);
-  }
-
-  return (
-    <form
-      noValidate
-      className="flex flex-col gap-5"
-      onSubmit={(event) => {
-        event.preventDefault();
-        save();
-      }}
-    >
-      <fieldset className="flex min-w-0 flex-col gap-3">
-        <legend className="mb-3 text-caption font-semibold text-ink">
-          알림 시점 고르기 (1~{LEAD_DAYS_MAX_COUNT}개)
-        </legend>
-        <div className="flex flex-wrap gap-2">
-          {options.map((day) => (
-            <Chip
-              key={day}
-              size="sm"
-              emphasis="subtle"
-              isSelected={selected.includes(day)}
-              onClick={() => toggle(day)}
-              aria-label={formatLeadDay(day)}
-            >
-              {day}일 전
-            </Chip>
-          ))}
-        </div>
-      </fieldset>
-      <TextField
-        label="직접 입력"
-        kind="number"
-        size="form"
-        labelSize="caption"
-        unit="일 전"
-        maxLength={3}
-        placeholder={`${LEAD_DAYS_MIN}~${LEAD_DAYS_MAX}`}
-        hint={`만기 ${LEAD_DAYS_MIN}일부터 ${LEAD_DAYS_MAX}일 전까지 입력할 수 있습니다.`}
-        value={customText}
-        onValueChange={(next) => {
-          setCustomText(next);
-          setError(undefined);
-        }}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter") return;
-          // 입력 중 Enter는 저장이 아니라 시점 추가로 쓴다.
-          event.preventDefault();
-          addCustom();
-        }}
-        actionLabel="추가"
-        onAction={addCustom}
-      />
-      <p className="text-caption text-ink-2">
-        선택한 시점:{" "}
-        <strong className="font-semibold text-ink">
-          {selected.length > 0 ? formatLeadDays(selected) : "없음"}
-        </strong>
-      </p>
-      {error ? (
-        <p role="alert" className="text-caption text-danger">
-          {error}
-        </p>
-      ) : null}
-      {serverError ? <FormAlert>{serverError}</FormAlert> : null}
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" size="sm" isLoading={isPending}>
-          저장
-        </Button>
-        <Button variant="cancel" size="sm" onClick={onCancel} disabled={isPending}>
-          취소
-        </Button>
-      </div>
-    </form>
   );
 }
 
@@ -191,7 +51,11 @@ function PolicyBody({ policy }: { policy: ExpiryNoticePolicy }) {
           ? `기본값(${formatLeadDays(policy.defaultLeadDays)})으로 되돌렸습니다.`
           : `만기 알림 기간을 저장했습니다. ${formatLeadDays(leadDays)}에 알림을 보냅니다.`,
       );
-      await queryClient.invalidateQueries({ queryKey: officeKeys.expiryNoticePolicy });
+      // 계약 일정 알림의 만기 값과 같은 저장값이라 두 조회를 함께 새로 고친다.
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: officeKeys.expiryNoticePolicy }),
+        queryClient.invalidateQueries({ queryKey: officeKeys.contractNoticeTimings }),
+      ]);
     },
     onError: (caught) => {
       setServerError(
@@ -210,6 +74,7 @@ function PolicyBody({ policy }: { policy: ExpiryNoticePolicy }) {
     <div className="flex flex-col gap-5">
       {isEditing ? (
         <LeadDaysEditor
+          rule={EXPIRY_RULE}
           initial={policy.leadDays}
           isPending={mutation.isPending}
           serverError={serverError}

@@ -18,16 +18,23 @@ import { Card } from "@/shared/components/ui/card";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
 import { Modal } from "@/shared/components/ui/modal";
 import { PageHeader } from "@/shared/components/ui/page-header";
+import { Checkbox } from "@/shared/components/ui/select-field";
 import { TextField } from "@/shared/components/ui/text-field";
+import { useResumableWrite } from "@/shared/hooks/use-resumable-write";
 import { formatSeoulDateTime } from "@/shared/lib/format";
+import { withWriteReference } from "@/shared/lib/write-outcome";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { createOffer } from "../api/cobrokerage.api";
+import type { CobrokerageOfferRequest } from "../api/cobrokerage.api";
 import { createApplyGrant, revokeApplyGrant } from "../api/request.api";
 import { useApplyGrants } from "../hooks/request-queries";
 import { useAccessApprovals, visitKeys } from "../hooks/visit-queries";
+import { OFFER_LIMIT_COPY, SHARE_ITEM_OPTIONS, describeOfferError } from "../model/cobrokerage";
 import { GRANT_STATE_LABEL, GRANT_STATE_TONE, labelOf } from "../model/labels";
 import { describeVisitError, fieldErrorMap } from "../model/messages";
 import { GRANT_SCOPE_LABEL } from "../model/request-labels";
 import { toKstIso } from "../model/time";
+import { SentOffersSection, useSentOffers } from "./sent-offers-section";
 
 type Grant = NonNullable<ReturnType<typeof useApplyGrants>["data"]>["items"][number];
 type OfficeHit = OfficeSearchItem;
@@ -35,11 +42,14 @@ type OfficeHit = OfficeSearchItem;
 function AddGrantModal({
   propertyId,
   approvalId,
+  isOffer,
   onClose,
   onAdded,
 }: {
   propertyId: number;
   approvalId: number;
+  /** 상대 사무소가 수락해야 허용이 생기는 제안 방식인지. */
+  isOffer: boolean;
   onClose: () => void;
   onAdded: () => void;
 }) {
@@ -50,16 +60,36 @@ function AddGrantModal({
   const [membershipId, setMembershipId] = useState("");
   const [expiresDate, setExpiresDate] = useState("");
   const [expiresTime, setExpiresTime] = useState("");
+  const [shareItems, setShareItems] = useState<string[]>([]);
   const [formError, setFormError] = useState<string>();
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
+  const grantRequest = () => ({
+    granteeOfficeId: picked?.officeId ?? 0,
+    granteeMembershipId: membershipId.trim() === "" ? null : Number(membershipId),
+    expiresAt: expiresDate === "" ? null : toKstIso(expiresDate, expiresTime || "23:59"),
+  });
+  const offer = useResumableWrite<CobrokerageOfferRequest, unknown>({
+    send: (body, key, signal) => createOffer(propertyId, approvalId, body, key, signal),
+    onSaved: () => {
+      void queryClient.invalidateQueries({ queryKey: visitKeys.all });
+      onAdded();
+    },
+    onSessionChange: onClose,
+    onFailed: (caught, isUnknown) => {
+      setFieldErrors(isUnknown ? {} : fieldErrorMap(caught));
+      setFormError(
+        isUnknown
+          ? withWriteReference(
+              "제안을 보냈는지 아직 확인하지 못했습니다. ‘결과 다시 확인’을 누르면 두 번 보내지 않습니다.",
+              caught,
+            )
+          : describeOfferError(caught, "제안을 보내지 못했습니다."),
+      );
+    },
+  });
   const create = useMutation({
-    mutationFn: () =>
-      createApplyGrant(propertyId, approvalId, {
-        granteeOfficeId: picked?.officeId ?? 0,
-        granteeMembershipId: membershipId.trim() === "" ? null : Number(membershipId),
-        expiresAt: expiresDate === "" ? null : toKstIso(expiresDate, expiresTime || "23:59"),
-      }),
+    mutationFn: () => createApplyGrant(propertyId, approvalId, grantRequest()),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: visitKeys.all });
       onAdded();
@@ -70,7 +100,13 @@ function AddGrantModal({
     },
   });
 
+  const isSaving = create.isPending || offer.isSending;
+
   function submit() {
+    if (offer.isUnknown) {
+      offer.recheck();
+      return;
+    }
     const nextErrors: Record<string, string> = {};
     if (!picked || picked.officeId <= 0)
       nextErrors.office = "허용할 사무소를 입력해 후보에서 선택해 주세요.";
@@ -80,30 +116,35 @@ function AddGrantModal({
     setFieldErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
     setFormError(undefined);
-    create.mutate();
+    if (isOffer) offer.submit({ ...grantRequest(), shareItems });
+    else create.mutate();
   }
 
   return (
     <Modal
       isOpen
-      title="신청 허용 추가"
+      title={isOffer ? "공동중개 제안" : "신청 허용 추가"}
       size="form"
       onClose={onClose}
       footer={
         <>
-          <Button variant="cancel" onClick={onClose} disabled={create.isPending}>
+          <Button variant="cancel" onClick={onClose} disabled={isSaving}>
             취소
           </Button>
-          <Button isLoading={create.isPending} onClick={submit}>
-            허용 추가
+          <Button guardDoubleClick={isOffer} isLoading={isSaving} onClick={submit}>
+            {offer.isUnknown ? "결과 다시 확인" : isOffer ? "제안 보내기" : "허용 추가"}
           </Button>
         </>
       }
     >
-      <div className="flex flex-col gap-4">
+      <fieldset
+        disabled={offer.isSending || offer.isUnknown}
+        className="flex min-w-0 flex-col gap-4"
+      >
         <p className="text-caption text-ink-2">
-          허용은 방문 신청 권한만 줍니다. 승인자 연락처와 조건 값, 링크 발급, 재허용, 매물 수정은
-          허용에 포함되지 않습니다.
+          {isOffer
+            ? `상대 사무소가 수락해야 방문 신청 허용이 생깁니다. ${OFFER_LIMIT_COPY}`
+            : "허용은 방문 신청 권한만 줍니다. 승인자 연락처와 조건 값, 링크 발급, 재허용, 매물 수정은 허용에 포함되지 않습니다."}
         </p>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <OfficeSuggestField
@@ -176,8 +217,36 @@ function AddGrantModal({
             onValueChange={setExpiresTime}
           />
         </div>
-        {formError ? <FormAlert>{formError}</FormAlert> : null}
-      </div>
+        {isOffer ? (
+          <fieldset className="flex flex-col gap-2">
+            <legend className="mb-2 text-caption font-semibold text-ink">
+              수락하면 함께 보여 줄 정보 (선택)
+            </legend>
+            {SHARE_ITEM_OPTIONS.map((item) => (
+              <Checkbox
+                key={item.value}
+                label={item.label}
+                checked={shareItems.includes(item.value)}
+                onCheckedChange={(checked) =>
+                  setShareItems((current) =>
+                    checked
+                      ? [...current, item.value]
+                      : current.filter((value) => value !== item.value),
+                  )
+                }
+              />
+            ))}
+            <p className="text-caption text-ink-2">
+              고객과 소유자, 승인자 정보는 공유하지 않습니다. 수락 전에는 시·군·구까지만 보입니다.
+            </p>
+          </fieldset>
+        ) : null}
+      </fieldset>
+      {formError ? (
+        <div className="pt-4">
+          <FormAlert>{formError}</FormAlert>
+        </div>
+      ) : null}
     </Modal>
   );
 }
@@ -228,6 +297,8 @@ export function ApplyGrantsScreen({
   const queryClient = useQueryClient();
   const grants = useApplyGrants(propertyId, approvalId);
   const approvals = useAccessApprovals(propertyId);
+  const offers = useSentOffers(propertyId, approvalId, 0, role !== "DEPUTY");
+  const isOffer = offers.data?.enabled === true;
   const [isAdding, setIsAdding] = useState(false);
   const [target, setTarget] = useState<Grant | null>(null);
   const [notice, setNotice] = useState<string>();
@@ -270,12 +341,17 @@ export function ApplyGrantsScreen({
             >
               출입승인
             </Link>
-            <Button disabled={isReadOnly || !isPrimary} onClick={() => setIsAdding(true)}>
-              허용 추가
+            <Button
+              disabled={isReadOnly || !isPrimary || offers.isError}
+              isLoading={isAdding && offers.isPending}
+              onClick={() => setIsAdding(true)}
+            >
+              {isOffer ? "공동중개 제안" : "허용 추가"}
             </Button>
           </div>
         }
       />
+      <SentOffersSection propertyId={propertyId} approvalId={approvalId} isReadOnly={isReadOnly} />
       <Card>
         <div className="flex flex-col gap-4">
           <FormNotice>
@@ -311,14 +387,19 @@ export function ApplyGrantsScreen({
           </QueryGate>
         </div>
       </Card>
-      {isAdding ? (
+      {isAdding && offers.data ? (
         <AddGrantModal
           propertyId={propertyId}
           approvalId={approvalId}
+          isOffer={isOffer}
           onClose={() => setIsAdding(false)}
           onAdded={() => {
             setIsAdding(false);
-            setNotice("신청 허용을 추가했습니다.");
+            setNotice(
+              isOffer
+                ? "공동중개를 제안했습니다. 상대 사무소가 수락하면 허용 목록에 나타납니다."
+                : "신청 허용을 추가했습니다.",
+            );
           }}
         />
       ) : null}

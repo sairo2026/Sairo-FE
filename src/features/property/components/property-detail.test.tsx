@@ -299,6 +299,31 @@ describe("매물 상세", () => {
       expect(screen.queryByRole("link", { name: "박법인님께 전화" })).toBeNull();
     });
   });
+
+  it("고객을 연결하지 않은 방문도 방문 이력에 고객 미지정으로 보여준다", async () => {
+    withProperty({
+      propertyId: 501,
+      name: "이력 매물",
+      visits: [],
+      unlinkedVisits: [
+        {
+          scheduleItemId: 2,
+          coordinationId: 10,
+          scheduledStartAt: "2026-09-13T14:00:00+09:00",
+          result: "COMPLETED",
+          actualVisitedAt: "2026-09-13T14:00:00+09:00",
+          directlyRecorded: true,
+        },
+      ],
+    });
+    const user = userEvent.setup();
+    renderOffice(<PropertyDetailScreen propertyId={501} />, { role: "OWNER" });
+    await user.click(await screen.findByRole("tab", { name: "소유·점유·이력" }));
+    expect(screen.getByRole("link", { name: "2026-09-13 14:00" }).getAttribute("href")).toBe(
+      "/coordinations/10",
+    );
+    expect(screen.getByText(/고객 미지정 · 방문 완료 · 직접 기록/)).not.toBeNull();
+  });
 });
 
 describe("매물 연결 계약 상태", () => {

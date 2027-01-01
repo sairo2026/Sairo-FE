@@ -6,9 +6,11 @@ import {
 
 export const coordinationListWire = VisitCoordinationListResponseSchema.extend({
   deferredCustomerEnabled: z.boolean().optional(),
+  directRecordEnabled: z.boolean().optional(),
   items: z.array(
     VisitCoordinationListResponseSchema.shape.items.element.extend({
       customerId: z.number().nullable().optional(),
+      directlyRecorded: z.boolean().optional(),
     }),
   ),
 });

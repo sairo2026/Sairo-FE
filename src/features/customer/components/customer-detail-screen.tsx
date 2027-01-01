@@ -211,6 +211,7 @@ function ActivityPanel({ customer }: { customer: CustomerDetail }) {
                   {formatSeoulDate(visit.periodStartDate)} ~ {formatSeoulDate(visit.periodEndDate)}
                 </Link>
                 <span>후보 매물 {visit.candidatePropertyCount}개</span>
+                {visit.directlyRecorded ? <span>· 직접 기록</span> : null}
               </li>
             ))}
           </ul>

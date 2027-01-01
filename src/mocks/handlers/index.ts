@@ -24,17 +24,21 @@ import { workFeatureHandlers } from "./work-features";
 import { subprocessingConsentHandlers } from "./subprocessing-consent";
 import { supportHandlers } from "./support";
 import { visitHandlers } from "./visit";
+import { visitCobrokerageHandlers } from "./visit-cobrokerage";
 import { visitContactHandlers } from "./visit-contact";
+import { visitDirectHandlers } from "./visit-direct";
 import { visitFollowHandlers } from "./visit-follow";
 import { visitGuestConsentHandlers } from "./visit-guest-consent";
 import { visitRequestHandlers } from "./visit-request";
 import { visitApproverHandlers } from "./visit-approver";
 import { visitReviewHandlers } from "./visit-review";
+import { visitStaffHandlers } from "./visit-staff";
 import { workHandlers } from "./work";
 import { workTransferHandlers } from "./work-transfer";
 import { workSharingHandlers } from "./work-sharing";
 import { contractHandlers } from "./contract";
 import { contractExtraHandlers } from "./contract-extra";
+import { contractNoticeHandlers } from "./contract-notices";
 import { opsSessionHandlers } from "./ops-session";
 import { opsHomeHandlers } from "./ops-home";
 import { opsRegistrationHandlers } from "./ops-registrations";
@@ -91,6 +95,9 @@ export const handlers = [
   ...visitFollowHandlers,
   ...visitGuestConsentHandlers,
   ...visitContactHandlers,
+  ...visitDirectHandlers,
+  ...visitStaffHandlers,
+  ...visitCobrokerageHandlers,
   ...visitReviewHandlers,
   ...homeOverviewHandlers,
   ...openTaskHandlers,
@@ -99,6 +106,7 @@ export const handlers = [
   ...workSharingHandlers,
   ...contractHandlers,
   ...contractExtraHandlers,
+  ...contractNoticeHandlers,
   ...opsSessionHandlers,
   ...opsHomeHandlers,
   ...opsRegistrationHandlers,
