@@ -6,6 +6,7 @@ import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Card } from "@/shared/components/ui/card";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { formatSeoulDateTime } from "@/shared/lib/format";
+import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { useAuthStatus } from "../hooks/billing-queries";
 import { isMissing } from "../model/labels";
 import { RETURN_COPY, SUSPENSION_COPY } from "../model/legal-copy";
@@ -22,6 +23,7 @@ export function formatRemaining(totalSeconds: number): string {
 
 export function AuthSuspensionScreen() {
   const query = useAuthStatus();
+  const { context } = useOfficeAccess();
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
@@ -78,11 +80,15 @@ export function AuthSuspensionScreen() {
                 </div>
               </Card>
             </div>
-          ) : (
+          ) : context.accessCondition === "AUTH_REVOKED" ? (
+            // 인증이 회수돼도 구독은 중단되지 않을 수 있다. 이때 서버는 재인증 기한을 주지 않는다.
             <EmptyState
-              title="인증 중단으로 멈춘 구독이 없습니다."
-              description="인증이 중단되면 이 화면에서 기한과 재개 방법을 안내합니다."
+              title="사무소 인증이 회수되었습니다."
+              description="소명 자료를 제출하면 운영자가 확인합니다."
+              action={<TextLink href="/office/verification">사무소 인증 소명</TextLink>}
             />
+          ) : (
+            <EmptyState title="인증 중단으로 멈춘 구독이 없습니다." />
           )
         }
       </QueryGate>
