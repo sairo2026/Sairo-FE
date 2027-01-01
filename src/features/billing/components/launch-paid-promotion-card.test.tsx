@@ -914,9 +914,13 @@ describe("출시 유료 프로모션 카드", () => {
     unavailable = true;
     await user.click(within(second).getByRole("button", { name: "결제하기" }));
     expect(
-      await within(card).findByText(/카드를 확인하지 못해 결제를 보내지 않았습니다/, undefined, {
-        timeout: 5000,
-      }),
+      await within(card).findByText(
+        /카드를 확인하지 못해 이번 결제 요청은 보내지 않았습니다/,
+        undefined,
+        {
+          timeout: 5000,
+        },
+      ),
     ).not.toBeNull();
     expect(posted).not.toHaveBeenCalled();
 

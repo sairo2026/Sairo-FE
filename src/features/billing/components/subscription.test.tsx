@@ -1329,6 +1329,77 @@ describe("구독 현황", () => {
     expect(attempts).toBe(1);
   });
 
+  it.each([
+    ["청구서가 새로 생겨 실패", null, false, { invoiceId: 9, status: "FAILED" }, true],
+    [
+      "앞선 실패 청구서가 진행을 거쳐 다시 실패",
+      "FAILED",
+      true,
+      { invoiceId: 4, status: "FAILED" },
+      true,
+    ],
+    ["앞선 실패 청구서가 그대로", "FAILED", false, { invoiceId: 4, status: "FAILED" }, false],
+    ["아직 진행 중", null, true, { invoiceId: 9, status: "VERIFYING" }, false],
+    ["청구서가 없음", null, false, null, false],
+  ] as const)(
+    "첫 결제 응답이 유실되면 이번 시도의 실패가 확인될 때만 같은 탭에서 다시 결제한다 (%s)",
+    async (_, before, inFlight, after, released) => {
+      const ready = { hasBillingKey: true, hasValidConsent: true };
+      const subscription = (
+        latestInvoice: { invoiceId: number; status: "FAILED" | "VERIFYING" } | null,
+      ) => {
+        billingState.subscription = buildSubscription({
+          status: "PRE_PAYMENT",
+          readiness: ready,
+          latestInvoice,
+        });
+      };
+      subscription(before === null ? null : { invoiceId: 4, status: before });
+      const post = vi.fn();
+      server.use(
+        http.post("/api/subscriptions/first-payment", () => {
+          post();
+          if (inFlight) subscription({ invoiceId: after?.invoiceId ?? 9, status: "VERIFYING" });
+          return HttpResponse.error();
+        }),
+      );
+      const user = userEvent.setup();
+      const { queryClient } = show();
+      const pay = async () => {
+        await user.click(await screen.findByRole("button", { name: "지금 결제" }));
+        await user.click(
+          within(await screen.findByRole("dialog")).getByRole("button", { name: "결제하기" }),
+        );
+      };
+      await pay();
+      await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+      subscription(after);
+      await queryClient.invalidateQueries({ queryKey: billingKeys.subscription });
+      if (released) {
+        await user.click(await screen.findByRole("button", { name: "결제 결과 다시 확인" }));
+        await screen.findByText(/첫 결제가 거절됐습니다/);
+        await waitFor(() =>
+          expect(
+            screen.getByRole("button", { name: "지금 결제" }).getAttribute("aria-disabled"),
+          ).not.toBe("true"),
+        );
+        await pay();
+        await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+        return;
+      }
+      const check = screen.queryByRole("button", { name: "결제 결과 다시 확인" });
+      if (check) await user.click(check);
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      const button = screen.queryByRole("button", { name: "지금 결제" });
+      if (button) await user.click(button);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByText(/첫 결제가 거절됐습니다/)).toBeNull();
+      expect(post).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it("첫 결제 응답이 유실된 뒤 서버에서 결제 완료가 확인되면 확인 중 상태를 푼다", async () => {
     billingState.subscription = buildSubscription({
       status: "PRE_PAYMENT",
@@ -1653,81 +1724,91 @@ describe("구독 현황", () => {
     },
   );
 
-  it.each(["전송 중", "결과 불명", "확정 거절", "응답 유실과 실패 청구서"])(
-    "첫 결제 %s에 조회를 비우고 사무소를 왕복해도 다시 청구하지 않는다",
-    async (timing) => {
-      billingState.subscription = buildSubscription({
-        status: "PRE_PAYMENT",
-        readiness: { hasBillingKey: true, hasValidConsent: true },
-      });
-      const user = userEvent.setup();
-      const release = Promise.withResolvers<void>();
-      const posted = vi.fn();
-      server.use(
-        http.post("/api/subscriptions/first-payment", async () => {
-          posted();
-          await release.promise;
-          if (timing === "확정 거절") return errorResponse(402, "PAYMENT_FAILED", "거절");
-          return HttpResponse.error();
-        }),
+  it.each([
+    "전송 중",
+    "결과 불명",
+    "확정 거절",
+    "응답 유실과 새로 실패한 청구서",
+    "응답 유실과 전부터 실패였던 청구서",
+  ])("첫 결제 %s에 조회를 비우고 사무소를 왕복해도 다시 청구하지 않는다", async (timing) => {
+    // 거절이 확정된 청구서만 서버가 실패로 둔다. 전부터 실패였으면 이번 결과인지 알 수 없어 계속 잠근다.
+    const isConfirmed = timing === "확정 거절" || timing === "응답 유실과 새로 실패한 청구서";
+    billingState.subscription = buildSubscription({
+      status: "PRE_PAYMENT",
+      readiness: { hasBillingKey: true, hasValidConsent: true },
+      latestInvoice:
+        timing === "응답 유실과 전부터 실패였던 청구서"
+          ? { invoiceId: 45, status: "FAILED" }
+          : null,
+    });
+    const user = userEvent.setup();
+    const release = Promise.withResolvers<void>();
+    const posted = vi.fn();
+    server.use(
+      http.post("/api/subscriptions/first-payment", async () => {
+        posted();
+        await release.promise;
+        if (timing === "확정 거절") return errorResponse(402, "PAYMENT_FAILED", "거절");
+        return HttpResponse.error();
+      }),
+    );
+    const first = show();
+    const client = first.queryClient;
+    try {
+      const pay = await screen.findByRole("button", { name: "지금 결제" });
+      await waitFor(() => expect(pay).toHaveProperty("disabled", false));
+      await user.click(pay);
+      await user.click(
+        within(await screen.findByRole("dialog")).getByRole("button", { name: "결제하기" }),
       );
-      const first = show();
-      const client = first.queryClient;
-      try {
-        const pay = await screen.findByRole("button", { name: "지금 결제" });
-        await waitFor(() => expect(pay).toHaveProperty("disabled", false));
-        await user.click(pay);
-        await user.click(
-          within(await screen.findByRole("dialog")).getByRole("button", { name: "결제하기" }),
-        );
-        await waitFor(() => expect(posted).toHaveBeenCalledTimes(1));
-        if (timing === "결과 불명") {
-          release.resolve();
-          await screen.findByRole("button", { name: "결제 결과 다시 확인" });
-        }
-        const firstRequest = client
-          .getMutationCache()
-          .getAll()
-          .find((item) => item.state.status === "pending");
-        first.unmount();
-        client.clear();
-        const second = renderOffice(<SubscriptionScreen />, {
-          role: "OWNER",
-          context: { officeId: 13 },
-          queryClient: client,
-        });
-        const otherPay = await screen.findByRole("button", { name: "지금 결제" });
-        await waitFor(() => expect(otherPay).toHaveProperty("disabled", false));
-        expect(screen.queryByRole("button", { name: "결제 결과 다시 확인" })).toBeNull();
-        second.unmount();
-        client.clear();
-        if (timing === "확정 거절" || timing === "응답 유실과 실패 청구서") {
-          billingState.subscription = buildSubscription({
-            ...billingState.subscription,
-            latestInvoice: { invoiceId: 45, status: "FAILED" },
-          });
-          release.resolve();
-          await waitFor(() => expect(firstRequest?.state.status).toBe("error"));
-        }
-        show(client);
-        const recheck = await screen.findByRole("button", { name: "결제 결과 다시 확인" });
+      await waitFor(() => expect(posted).toHaveBeenCalledTimes(1));
+      if (timing === "결과 불명") {
         release.resolve();
-        await user.click(recheck);
-        const returned = screen.getByRole("button", { name: "지금 결제" });
-        if (timing === "확정 거절") {
-          await waitFor(() => expect(returned).toHaveProperty("disabled", false));
-          expect(posted).toHaveBeenCalledTimes(1);
-          return;
-        }
-        expect(returned).toHaveProperty("disabled", true);
-        await user.click(returned);
-        expect(screen.queryByRole("dialog")).toBeNull();
-        expect(posted).toHaveBeenCalledTimes(1);
-      } finally {
-        release.resolve();
+        await screen.findByRole("button", { name: "결제 결과 다시 확인" });
       }
-    },
-  );
+      const firstRequest = client
+        .getMutationCache()
+        .getAll()
+        .find((item) => item.state.status === "pending");
+      first.unmount();
+      client.clear();
+      const second = renderOffice(<SubscriptionScreen />, {
+        role: "OWNER",
+        context: { officeId: 13 },
+        queryClient: client,
+      });
+      const otherPay = await screen.findByRole("button", { name: "지금 결제" });
+      await waitFor(() => expect(otherPay).toHaveProperty("disabled", false));
+      expect(screen.queryByRole("button", { name: "결제 결과 다시 확인" })).toBeNull();
+      second.unmount();
+      client.clear();
+      if (timing !== "전송 중" && timing !== "결과 불명") {
+        billingState.subscription = buildSubscription({
+          ...billingState.subscription,
+          latestInvoice: { invoiceId: 45, status: "FAILED" },
+        });
+        release.resolve();
+        await waitFor(() => expect(firstRequest?.state.status).toBe("error"));
+      }
+      show(client);
+      const recheck = await screen.findByRole("button", { name: "결제 결과 다시 확인" });
+      release.resolve();
+      await user.click(recheck);
+      const returned = screen.getByRole("button", { name: "지금 결제" });
+      if (isConfirmed) {
+        await waitFor(() => expect(returned).toHaveProperty("disabled", false));
+        expect(posted).toHaveBeenCalledTimes(1);
+        return;
+      }
+      await waitFor(() => expect(client.isMutating()).toBe(0));
+      expect(returned).toHaveProperty("disabled", true);
+      await user.click(returned);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(posted).toHaveBeenCalledTimes(1);
+    } finally {
+      release.resolve();
+    }
+  });
 
   it("종료 청구서 승인 응답 뒤 미납 조회가 남아 있어도 다시 구독을 보내지 않는다", async () => {
     billingState.subscription = buildSubscription({

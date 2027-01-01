@@ -434,7 +434,7 @@ const CARD_MISSING =
 const PAYMENT_NOT_SENT =
   "결제 상태가 바뀌어 이번 요청은 보내지 않았습니다. 구독 상태와 결제 내역을 확인한 뒤 다시 진행해 주세요.";
 const CARD_CHECK_FAILED =
-  "결제에 쓸 카드를 확인하지 못해 결제를 보내지 않았습니다. 결제된 금액은 없습니다. 잠시 뒤 다시 눌러 주세요.";
+  "결제에 쓸 카드를 확인하지 못해 이번 결제 요청은 보내지 않았습니다. 잠시 뒤 다시 눌러 주세요.";
 
 function PromotionChecks({
   checkItems,
