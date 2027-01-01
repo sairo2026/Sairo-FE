@@ -553,6 +553,12 @@ SQL
   echo 'Unable to prepare the three price versions and three launch campaigns in V53.' >&2
   exit 1
 fi
+if [[ "${E2E_VERIFY_SERVER_SWAP:-0}" == 1 ]]; then
+  # With the scheduled job on, the seeded December trial events would start and give every new office a free trial,
+  # which hides the paid promotion. They are outside this rehearsal, so end them before any office exists.
+  sql -c "UPDATE trial_event SET status = 'ENDED' WHERE status IN ('SCHEDULED', 'ACTIVE')"
+  [[ "$(sql -c "SELECT count(*) FROM subscription WHERE trial_event_id IS NOT NULL")" == 0 ]]
+fi
 echo 'Disposable DB has Flyway V53 and the synthetic launch catalog.'
 
 # Playwright holds a local connection across operator pauses. Do not replay a write on reset.
