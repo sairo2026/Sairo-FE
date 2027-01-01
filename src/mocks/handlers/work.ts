@@ -638,7 +638,7 @@ export const workHandlers = [
       return mockErrors.forbidden();
     }
     const byImportance = sort === "importance,desc";
-    if (byImportance && !hasMockWorkFeature("taskImportance")) {
+    if (byImportance && (!hasMockWorkFeature("taskImportance") || criteria.status !== "TODO")) {
       return mockErrors.validation([{ field: "sort", message: "허용되지 않은 순서입니다." }]);
     }
     const rank = (task: MockTask) =>

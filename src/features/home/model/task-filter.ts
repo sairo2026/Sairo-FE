@@ -21,7 +21,7 @@ export const TASK_SORT_OPTIONS = [
   { value: "importance,desc", label: "중요도 높은 순" },
 ] as const;
 
-/** 중요도를 주는 서버(taskImportance)에서만 쓰는 순서. 다른 서버에 보내면 400이다. */
+/** 중요도를 주는 서버(taskImportance)의 미완료 업무에만 쓰는 순서. 다른 서버나 완료·전체에 보내면 400이다. */
 export const IMPORTANCE_SORT = "importance,desc";
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;

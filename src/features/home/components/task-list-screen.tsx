@@ -138,6 +138,9 @@ export function TaskListScreen({
   }
   if (importanceStatus === "off" && detail.sort === IMPORTANCE_SORT) {
     dropConditions(["순서(지금 쓸 수 없는 기능)"], { sort: "" });
+  } else if (status !== "TODO" && detail.sort === IMPORTANCE_SORT) {
+    // 완료한 업무까지 중요도로 세우면 서버가 모든 업무를 읽어야 해 미완료에서만 받는다.
+    dropConditions(["순서(중요도 높은 순은 미완료에서만 쓸 수 있음)"], { sort: "" });
   }
   // 기능이 없는 서버에서는 상세 조건을 쓸 수 없으므로 주소에도 남기지 않는다.
   if (role !== null && filterStatus === "off" && hasDetail) {
@@ -546,7 +549,7 @@ export function TaskListScreen({
         <TaskFilterPanel
           key={role}
           applied={detail}
-          hasImportance={importanceStatus === "on"}
+          allowsImportanceSort={importanceStatus === "on" && status === "TODO"}
           hidesContracts={isDeputy}
           onApply={(values) => {
             setFilter({ values, dropped: [] });

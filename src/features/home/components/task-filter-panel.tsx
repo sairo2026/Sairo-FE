@@ -19,18 +19,20 @@ import type { TaskFilterValues } from "../model/task-filter";
 export function TaskFilterPanel({
   applied,
   hidesContracts,
-  hasImportance,
+  allowsImportanceSort,
   onApply,
 }: {
   applied: TaskFilterValues;
   /** 계약 자동 업무를 볼 수 없는 역할이면 그 구분을 보이지 않는다. */
   hidesContracts: boolean;
-  /** 중요도를 주는 서버인지. 아니면 중요도 순서를 보이지 않는다. */
-  hasImportance: boolean;
+  /** 중요도를 주는 서버에서 미완료 업무를 볼 때만 참이다. 아니면 중요도 순서를 보이지 않는다. */
+  allowsImportanceSort: boolean;
   onApply: (values: TaskFilterValues) => void;
 }) {
   const [draft, setDraft] = useState(applied);
   const [error, setError] = useState<string>();
+  // 고른 뒤 상태를 바꿔 선택지에서 사라진 순서는 적용하지도 않는다.
+  const sort = draft.sort === IMPORTANCE_SORT && !allowsImportanceSort ? "" : draft.sort;
   const set = (key: keyof TaskFilterValues) => (value: string) =>
     setDraft((current) => ({ ...current, [key]: value }));
   return (
@@ -40,7 +42,7 @@ export function TaskFilterPanel({
       onApply={() => {
         const problem = taskFilterError(draft);
         setError(problem);
-        if (!problem) onApply(draft);
+        if (!problem) onApply({ ...draft, sort });
       }}
       onClear={() => {
         setDraft(EMPTY_TASK_FILTER);
@@ -61,9 +63,9 @@ export function TaskFilterPanel({
       />
       <SelectField
         label="순서"
-        value={draft.sort}
+        value={sort}
         options={TASK_SORT_OPTIONS.filter(
-          (item) => hasImportance || item.value !== IMPORTANCE_SORT,
+          (item) => allowsImportanceSort || item.value !== IMPORTANCE_SORT,
         ).map((item) => ({ ...item }))}
         onValueChange={set("sort")}
       />

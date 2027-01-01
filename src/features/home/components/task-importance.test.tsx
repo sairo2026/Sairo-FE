@@ -135,6 +135,42 @@ describe("업무 중요도", () => {
     expect(bodies("POST /api/tasks/slice")).toEqual([]);
   });
 
+  it("중요도 순서는 미완료에서만 쓰고, 상태를 바꾸면 순서만 빼고 알린다", async () => {
+    setMockWorkFeatures(ON);
+    visitTestUrl("/tasks?sort=importance%2Cdesc&source=MANUAL");
+    const user = userEvent.setup();
+    renderOffice(<TaskListRoute />, { role: "OWNER" });
+    const slices = () => bodies("POST /api/tasks/slice") as { sort: string; criteria: object }[];
+    await waitFor(() => expect(slices().at(-1)).toMatchObject({ sort: "importance,desc" }));
+    for (const name of ["완료", "전체"]) {
+      await user.click(screen.getByRole("button", { name }));
+      await waitFor(() =>
+        expect(slices().at(-1)).toMatchObject({
+          sort: "dueDate,asc",
+          criteria: { sourceType: "MANUAL", ...(name === "완료" ? { status: "DONE" } : {}) },
+        }),
+      );
+      expect(screen.getByText(/^쓸 수 없는 조건은 빼고/).textContent).toContain(
+        "중요도 높은 순은 미완료에서만",
+      );
+    }
+    await user.click(screen.getByRole("button", { name: "상세 조건 1개 적용 중" }));
+    expect(screen.queryByRole("option", { name: "중요도 높은 순" })).toBeNull();
+    const isAllowed = slices().every(
+      ({ sort, criteria }) =>
+        sort !== "importance,desc" || ("status" in criteria && criteria.status === "TODO"),
+    );
+    expect(isAllowed).toBe(true);
+  });
+
+  it("주소에 완료와 중요도 순서가 함께 있으면 순서를 보내지 않는다", async () => {
+    setMockWorkFeatures(ON);
+    visitTestUrl("/tasks?status=DONE&sort=importance%2Cdesc");
+    renderOffice(<TaskListRoute />, { role: "OWNER" });
+    expect((await screen.findByText(/^쓸 수 없는 조건은 빼고/)).textContent).toContain("순서");
+    expect(bodies("POST /api/tasks/slice")).toEqual([]);
+  });
+
   it("새 업무에는 고른 중요도를 보낸다", async () => {
     setMockWorkFeatures(ON);
     const user = userEvent.setup();
@@ -203,6 +239,9 @@ describe("홈의 다시 연락할 고객", () => {
     await screen.findByRole("region", { name: "다시 연락할 고객" });
     const overdue = screen.getByRole("region", { name: "기한이 지난 업무" });
     expect(overdue.textContent).not.toContain("없습니다");
+    expect(
+      within(overdue).getByText("여기에 먼저 보일 항목은 없지만 나머지가 더 있습니다."),
+    ).not.toBeNull();
     expect(within(overdue).getByText("더 있음")).not.toBeNull();
     expect(within(overdue).getByRole("link", { name: "업무 목록에서 나머지 보기" })).not.toBeNull();
   });

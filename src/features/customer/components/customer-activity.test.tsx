@@ -989,6 +989,29 @@ describe("추천에서 빼기", () => {
     expect(await screen.findByText(/추천에서 뺐습니다/)).not.toBeNull();
   });
 
+  it("기록이 너무 많거나 다음 쪽을 알 수 없으면 빠지지 않았다고 단정하지 않는다", async () => {
+    let gets = 0;
+    let nextCursor: string | null = "next";
+    server.use(
+      http.put("/api/demand-conditions/81/excluded-properties/501", () => HttpResponse.error()),
+      http.get("/api/demand-conditions/81/excluded-properties", () => {
+        gets += 1;
+        return HttpResponse.json({ items: [], size: 25, hasNext: true, nextCursor });
+      }),
+    );
+    const user = await openCandidates();
+    await user.click(screen.getByRole("button", { name: "국민대 앞 아파트 추천에서 빼기" }));
+    const dialog = await screen.findByRole("dialog");
+    const exclude = within(dialog).getByRole("button", { name: "빼기" });
+    await user.click(exclude);
+    expect(await within(dialog).findByText(/빠졌는지 확인하지 못했습니다/)).not.toBeNull();
+    expect(gets).toBe(8);
+    nextCursor = null;
+    await user.click(exclude);
+    await waitFor(() => expect(gets).toBe(9));
+    expect(await within(dialog).findByText(/빠졌는지 확인하지 못했습니다/)).not.toBeNull();
+  });
+
   it("되돌리기의 응답을 잃으면 되돌린 기록을 읽었을 때만 되돌렸다고 한다", async () => {
     let deletes = 0;
     server.use(
