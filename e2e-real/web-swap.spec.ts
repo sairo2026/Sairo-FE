@@ -52,6 +52,30 @@ async function serve(web: Web) {
   note(`web swap ${swaps} ${web} ${readFileSync(order + ".done", "utf8").trim()}`);
 }
 
+/** 웹은 그대로 두고 서버만 바꾼다. 새 연결로 화면 서버를 거친 응답까지 확인한 뒤 이어 간다. */
+async function serveServer(server: Web) {
+  swaps += 1;
+  const order = join(swapDir(), String(swaps));
+  writeFileSync(order + ".want", server, { flag: "wx" });
+  await expect
+    .poll(
+      () =>
+        existsSync(order + ".failed") ? "failed" : existsSync(order + ".done") ? "ready" : "wait",
+      { timeout: 360_000 },
+    )
+    .toBe("ready");
+  await expect
+    .poll(
+      async () =>
+        fetch(FRONT_ORIGIN + "/api/public/launch-offer")
+          .then((response) => response.status)
+          .catch(() => 0),
+      { timeout: 30_000 },
+    )
+    .toBe(200);
+  note(`server swap ${swaps} ${server} ${readFileSync(order + ".done", "utf8").trim()}`);
+}
+
 /** 결제 기록 전체의 지문. 화면을 열어 보기만 했을 때 어떤 줄도 바뀌지 않았는지 비교한다. */
 function ledger(): string {
   const tables = [
@@ -260,7 +284,8 @@ async function pressFirstPayment(page: Page, office: Office) {
 }
 
 async function payPromotion(page: Page, office: Office, months: number) {
-  expect((await pressFirstPayment(page, office)).ok()).toBe(true);
+  const response = await pressFirstPayment(page, office);
+  expect(response.ok()).toBe(true);
   await expect
     .poll(() => readPromotion(page))
     .toMatchObject({
@@ -269,6 +294,7 @@ async function payPromotion(page: Page, office: Office, months: number) {
       schedule: { confirmed: true },
     });
   expect([invoices(office), attempts(office)]).toEqual([1, 1]);
+  return response.request().postDataJSON() as unknown;
 }
 
 /** 결제를 마친 사무소의 화면이 정상으로 열리고 다시 결제할 단추가 없는지 본다. */
@@ -300,6 +326,23 @@ async function expectUnresolved(browser: Browser, office: Office, web: Web) {
   });
   expect([invoices(office), attempts(office)]).toEqual([1, 1]);
   note(`${web} web keeps unresolved office ${office.label} from charging twice`);
+}
+
+/** 단추 없이 앞서 보낸 것과 같은 첫 결제 요청을 새 키로 보내도 서버가 막는지 본다. */
+async function expectSecondChargeRefused(
+  browser: Browser,
+  office: Office,
+  body: unknown,
+  server: Web,
+) {
+  await atBilling(browser, office, async (page) => {
+    const again = await pageApi<{ code?: string }>(page, "POST", firstPayment, body, {
+      "Idempotency-Key": crypto.randomUUID(),
+    });
+    expect(again.status).toBe(409);
+    expect([invoices(office), attempts(office)]).toEqual([1, 1]);
+    note(`${server} server refused another charge for ${office.label} ${again.status}`);
+  });
 }
 
 async function payRegular(browser: Browser, office: Office) {
@@ -360,7 +403,7 @@ async function payRegular(browser: Browser, office: Office) {
   note("regular first payment completed on the next web");
 }
 
-if (process.env.E2E_SWAP_DIR) {
+if (process.env.E2E_VERIFY_WEB_SWAP === "1") {
   test("운영 웹과 새 웹을 번갈아 띄워도 동의, 결제, 원장이 유지된다", async ({
     browser,
     request,
@@ -467,5 +510,102 @@ if (process.env.E2E_SWAP_DIR) {
     expect(ledger()).toBe(before);
     expect(attempts()).toBe(6);
     note("four web swaps finished with six offices, six invoices and six attempts");
+  });
+}
+
+if (process.env.E2E_VERIFY_SERVER_SWAP === "1") {
+  // 웹은 새 판이다. 등록 시각은 새 서버만 주므로, 지금 서버에서는 동의 요청에 실리지 않아야 한다(consent의 live).
+  test("서버를 올렸다가 되돌려도 3개월 계약, 결제, 원장이 유지된다", async ({
+    browser,
+    request,
+  }) => {
+    test.setTimeout(2_400_000);
+    expect(process.env.GITHUB_ACTIONS).toBe("true");
+    expect(process.env.RUNNER_ENVIRONMENT).toBe("github-hosted");
+    expect(process.env.GITHUB_EVENT_NAME).toBe("workflow_dispatch");
+    expect(API_ORIGIN).toBe("http://127.0.0.1:8080");
+    expect(FRONT_ORIGIN).toBe("http://localhost:3000");
+    expect(DB_CONTAINER).toBe("sairo-launch-postgres");
+    expect(DB_NAME).toBe("sairo_launch_e2e");
+
+    await prepareOperator(browser, request, "reviewer", ["심사담당", "운영담당"]);
+    await prepareOperator(browser, request, "billing", ["결제담당"]);
+
+    // 1. 지금 운영 중인 서버에서 결제한 사무소와 동의까지만 한 사무소를 만든다.
+    await applyPolicy(browser, "SCHEDULE", 3);
+    const early = await newOffice(browser, request, "먼저결제", "PRO");
+    const earlyBody = await atBilling(browser, early, async (page) => {
+      await confirmContract(page, early, 3);
+      await addCard(page, early);
+      expect((await consent(page, "live")).ok()).toBe(true);
+      return payPromotion(page, early, 3);
+    });
+    const agreed = await newOffice(browser, request, "먼저동의", "BUSINESS");
+    await atBilling(browser, agreed, async (page) => {
+      await confirmContract(page, agreed, 3);
+      await addCard(page, agreed);
+      expect((await consent(page, "live")).ok()).toBe(true);
+    });
+
+    // 2. 서버를 올린다.
+    let before = ledger();
+    await serveServer("next");
+    await expectPaid(browser, early, "next");
+    expect(ledger()).toBe(before);
+    await atBilling(browser, agreed, (page) => payPromotion(page, agreed, 3));
+    note("next server charged a consent recorded on the live server once");
+
+    const three = await newOffice(browser, request, "삼개월", "PRO");
+    const threeBody = await atBilling(browser, three, async (page) => {
+      await confirmContract(page, three, 3);
+      await addCard(page, three, true);
+      expect((await consent(page, "next")).ok()).toBe(true);
+      return payPromotion(page, three, 3);
+    });
+    const waiting = await newOffice(browser, request, "결제전", "BUSINESS");
+    await atBilling(browser, waiting, async (page) => {
+      await confirmContract(page, waiting, 3);
+      await addCard(page, waiting);
+      expect((await consent(page, "next")).ok()).toBe(true);
+    });
+    const unresolved = await newOffice(browser, request, "승인확인", "PERSONAL");
+    const hold = join(swapDir(), "gateway-hold");
+    const unresolvedBody = await atBilling(browser, unresolved, async (page) => {
+      await confirmContract(page, unresolved, 3);
+      await addCard(page, unresolved);
+      expect((await consent(page, "next")).ok()).toBe(true);
+      writeFileSync(hold, "", { flag: "wx" });
+      await expect.poll(() => existsSync(hold + "ing"), { timeout: 10_000 }).toBe(true);
+      const response = await pressFirstPayment(page, unresolved);
+      await expect.poll(() => attempts(unresolved)).toBe(1);
+      return response.request().postDataJSON() as unknown;
+    });
+    rmSync(hold);
+    await expect.poll(() => existsSync(hold + "ing"), { timeout: 10_000 }).toBe(false);
+    await expectUnresolved(browser, unresolved, "next");
+
+    // 3. 새 신청을 멈추고 서버를 되돌린다. 1개월 계약은 아직 없다.
+    await applyPolicy(browser, "PAUSE", 3);
+    before = ledger();
+    await serveServer("live");
+    for (const office of [early, agreed, three]) await expectPaid(browser, office, "live");
+    await expectUnresolved(browser, unresolved, "live");
+    await expectSecondChargeRefused(browser, early, earlyBody, "live");
+    await expectSecondChargeRefused(browser, three, threeBody, "live");
+    await expectSecondChargeRefused(browser, unresolved, unresolvedBody, "live");
+    expect(ledger()).toBe(before);
+    note("returning to the live server left every billing record unchanged");
+    await atBilling(browser, waiting, (page) => payPromotion(page, waiting, 3));
+    note("live server charged a consent recorded on the next server once while paused");
+
+    // 4. 다시 서버를 올린다.
+    before = ledger();
+    await serveServer("next");
+    for (const office of [early, agreed, three, waiting]) await expectPaid(browser, office, "next");
+    await expectUnresolved(browser, unresolved, "next");
+    await expectSecondChargeRefused(browser, unresolved, unresolvedBody, "next");
+    expect(ledger()).toBe(before);
+    expect(attempts()).toBe(5);
+    note("three server swaps finished with five offices, five invoices and five attempts");
   });
 }
