@@ -137,7 +137,8 @@ class LaunchTrialBrowserClock {
 JAVA
 
 if [[ "${E2E_VERIFY_RENEWAL:-0}" == 1 ]]; then
-  [[ "$E2E_PAID_MONTHS" == 1 && "$E2E_PAID_PLAN" == PERSONAL && "$E2E_CLOCK_OFFSET_MS" == 0 ]]
+  [[ "$E2E_PAID_MONTHS" == 1 || "$E2E_PAID_MONTHS" == 3 ]]
+  [[ "$E2E_PAID_PLAN" == PERSONAL && "$E2E_CLOCK_OFFSET_MS" == 0 ]]
   export E2E_CYCLE_DIR="$private_dir/cycle"
   mkdir "$E2E_CYCLE_DIR"
   fixtures="$backend_path/src/test/java/com/sairo/be/e2e"
@@ -503,7 +504,7 @@ if [[ -n "${E2E_PAID_MONTHS:-}" ]]; then
       (SELECT count(*) FROM billing_launch_paid_promotion_benefit) = 1 AND
       EXISTS (SELECT FROM billing_invoice i JOIN billing_charge_attempt a ON a.invoice_id=i.id
         JOIN billing_launch_paid_promotion_benefit b ON b.first_invoice_id=i.id AND b.office_id=i.office_id
-        WHERE i.status='PAID' AND i.amount=$first_won AND a.result='SUCCESS' AND b.free_months=1) AND
+        WHERE i.status='PAID' AND i.amount=$first_won AND a.result='SUCCESS' AND b.free_months=$E2E_PAID_MONTHS) AND
       EXISTS (SELECT FROM billing_invoice i JOIN billing_charge_attempt a ON a.invoice_id=i.id
         JOIN billing_launch_paid_promotion_benefit b ON b.office_id=i.office_id AND b.first_invoice_id<>i.id
         WHERE i.status='PAID' AND i.amount=$monthly_won

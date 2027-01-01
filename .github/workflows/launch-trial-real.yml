@@ -227,7 +227,10 @@ jobs:
           [[ "$INPUT_BE_REF" =~ ^[a-f0-9]{40}$ && "$INPUT_BE_REF" == "$LAUNCH_BE_REF" ]]
           set -euo pipefail
           if [[ "$E2E_PAID_MONTHS" == renewal ]]; then
-            E2E_VERIFY_RENEWAL=1 E2E_PAID_MONTHS=1 E2E_PAID_PLAN=PERSONAL bash scripts/launch-trial-real-ci.sh
+            # The server now in production only accepts the three-month benefit.
+            months=1
+            [[ "$INPUT_BE_REF" != c5d3b4d84199eb1ed2e3afc37f32a50d40fecb22 ]] || months=3
+            E2E_VERIFY_RENEWAL=1 E2E_PAID_MONTHS="$months" E2E_PAID_PLAN=PERSONAL bash scripts/launch-trial-real-ci.sh
             exit 0
           fi
           [[ "$E2E_PAID_MONTHS" == 1 || "$E2E_PAID_MONTHS" == 3 || "$E2E_PAID_MONTHS" == regular ]]
