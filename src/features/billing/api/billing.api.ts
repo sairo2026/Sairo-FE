@@ -146,10 +146,14 @@ export function requestFirstPayment(confirmation?: FirstPaymentRequest) {
   });
 }
 
-export function requestConfirmedRetryPayment(invoiceId: number, amount: number) {
+/**
+ * 화면에 보인 청구서와 금액으로만 재결제한다. 이용 기간을 보여 줬으면 그 시작일(한국 날짜)도 함께 보낸다. 서버가 새로 만들
+ * 청구서의 금액이나 시작일이 이와 다르면 청구하지 않고 거절한다. 시작일을 모르는 이전 서버는 그 값을 무시한다.
+ */
+export function requestConfirmedRetryPayment(invoiceId: number, amount: number, startsOn?: string) {
   return apiFetch("/api/subscriptions/retry-payment/confirmed", {
     method: "POST",
-    body: { invoiceId, amount },
+    body: startsOn === undefined ? { invoiceId, amount } : { invoiceId, amount, startsOn },
     retry: false,
     timeoutMs: PAYMENT_REQUEST_TIMEOUT_MS,
     schema: PaymentAttemptWireSchema,

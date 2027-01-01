@@ -92,6 +92,8 @@ export const SubscriptionWireSchema = SubscriptionCurrentResponseSchema.extend({
       startsAt: z.iso.datetime({ offset: true }),
       endsAt: z.iso.datetime({ offset: true }),
       nextChargeAt: z.iso.datetime({ offset: true }),
+      // 이번에 실제로 청구할 금액. 이전 서버는 주지 않으며, 그때는 미납 금액을 그대로 쓴다.
+      amount: z.number().int().positive().nullish(),
     })
     .nullish()
     .catch(null),

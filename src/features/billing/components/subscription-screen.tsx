@@ -923,7 +923,11 @@ function SubscriptionActions({
       ) : null}
       {canRetry && subscription.canRetryPayment && subscription.retryPeriod && !verifying ? (
         <MutedNote>
-          지금 결제하면 {formatSeoulDate(subscription.retryPeriod.startsAt)}부터{" "}
+          지금 결제하면{" "}
+          {subscription.retryPeriod.amount
+            ? `${formatKrw(subscription.retryPeriod.amount)}이 결제되고 `
+            : ""}
+          {formatSeoulDate(subscription.retryPeriod.startsAt)}부터{" "}
           {formatSeoulDate(subscription.retryPeriod.endsAt)}까지 이용하며, 다음 결제일은{" "}
           {formatSeoulDate(subscription.retryPeriod.nextChargeAt)}입니다.
         </MutedNote>
@@ -1021,7 +1025,14 @@ function SubscriptionActions({
               payment.submit(
                 subscription,
                 invoiceId,
-                () => requestConfirmedRetryPayment(invoiceId, subscription.outstandingAmount),
+                () =>
+                  requestConfirmedRetryPayment(
+                    invoiceId,
+                    retryAmountOf(subscription),
+                    subscription.retryPeriod
+                      ? formatSeoulDate(subscription.retryPeriod.startsAt)
+                      : undefined,
+                  ),
                 refresh,
               );
             }}
@@ -1161,6 +1172,11 @@ function SubscriptionActions({
       />
     </div>
   );
+}
+
+/** 이번 재결제로 실제 청구할 금액. 화면에 보인 금액과 서버로 보내는 금액이 같아야 한다. */
+function retryAmountOf(subscription: SubscriptionCurrent) {
+  return subscription.retryPeriod?.amount ?? subscription.outstandingAmount;
 }
 
 function matchesOutstanding(
@@ -1303,6 +1319,7 @@ function SubscriptionView({
     retryDetail.fetchStatus === "idle" &&
     matchesOutstanding(subscription, retryDetail.data) &&
     subscription.outstandingAmount === preview.data.totalAmountInclVat &&
+    retryAmountOf(subscription) === preview.data.totalAmountInclVat &&
     (typeof subscription.nextChargeAmount !== "number" ||
       subscription.nextChargeAmount === subscription.outstandingAmount);
   const amountMatchesContract =

@@ -382,6 +382,53 @@ describe("구독 현황", () => {
     expect(screen.getByRole("button", { name: "지금 재결제" })).not.toBeNull();
   });
 
+  it("보여 준 이용 시작일을 함께 보내고, 조건이 바뀌어 거절되면 새 기간을 보인 뒤 다시 눌러야 보낸다", async () => {
+    const period = (from: string, to: string, amount?: number) => ({
+      amount,
+      startsAt: `${from}T00:30:00+09:00`,
+      endsAt: `${to}T00:30:00+09:00`,
+      nextChargeAt: `${to}T00:30:00+09:00`,
+    });
+    billingState.subscription = buildSubscription({
+      ...readyRetry(),
+      status: "PAST_DUE_GRACE",
+      canRetryPayment: true,
+      outstandingAmount: 59900,
+      retryPeriod: period("2027-03-20", "2027-04-20"),
+    });
+    const post = vi.fn();
+    server.use(
+      http.post("/api/subscriptions/retry-payment/confirmed", async ({ request }) => {
+        post(await request.json());
+        billingState.subscription = {
+          ...billingState.subscription,
+          retryPeriod: period("2027-03-25", "2027-04-25", 39000),
+        };
+        return errorResponse(409, "QUOTE_SUPERSEDED", "조건 변경");
+      }),
+    );
+    const user = userEvent.setup();
+    const { queryClient } = show();
+    await user.click(await readyRetryButton());
+    expect(await screen.findByText(/결제 조건이 바뀌어 결제가 진행되지 않았습니다/)).not.toBeNull();
+    // 자정을 막 지난 한국 시각이라 UTC로는 하루 전이다. 화면에 보인 한국 날짜를 보낸다.
+    expect(post.mock.calls).toEqual([[{ invoiceId: 47, amount: 59900, startsOn: "2027-03-20" }]]);
+    expect((await screen.findByText(/지금 결제하면 .*부터/)).textContent).toContain(
+      "39,000원이 결제되고 2027-03-25부터 2027-04-25까지",
+    );
+    await waitFor(() => expect(queryClient.isFetching() + queryClient.isMutating()).toBe(0));
+    expect(post).toHaveBeenCalledTimes(1);
+    // 이중 누르기 방지 시간이 지난 뒤 다시 누른다.
+    await delay(1_200);
+    await user.click(await readyRetryButton());
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    expect(post.mock.calls[1][0]).toEqual({
+      invoiceId: 47,
+      amount: 39000,
+      startsOn: "2027-03-25",
+    });
+  });
+
   it("모르는 막힘 까닭과 읽을 수 없는 기간은 기존 안내를 그대로 보인다", async () => {
     billingState.subscription = buildSubscription({
       ...readyRetry(),
