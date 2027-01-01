@@ -97,7 +97,7 @@ async function requestVisit(
   browser: Browser,
   customer: string,
   property: string,
-): Promise<{ path: string; link: Link }> {
+): Promise<{ path: string; link: Link; requestId: number }> {
   await page.goto("/coordinations/new");
   await pickVisitCustomer(page, customer);
   await pickVisitCandidate(page, property);
@@ -125,9 +125,16 @@ async function requestVisit(
   await page.getByRole("button", { name: "방문 신청", exact: true }).first().click();
   const form = page.locator("form").filter({ hasText: "신청 가능 구간" });
   await form.getByRole("button", { name: / ~ / }).first().click();
+  const submitted = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname === `/api/visit-${path.slice(1)}/visit-requests`,
+  );
   await form.getByRole("button", { name: "방문 신청 제출" }).click();
+  const { requestId } = (await (await submitted).json()) as { requestId: number };
+  expect(Number.isSafeInteger(requestId)).toBe(true);
   await expect(page.getByText(/방문 신청을 제출했습니다/)).toBeVisible();
-  return { path, link };
+  return { path, link, requestId };
 }
 
 async function requestsSeenBy(page: Page, token: string): Promise<Compared> {
@@ -162,7 +169,9 @@ test("소유자와 점유자는 자기 매물의 신청만 보고, 고른 방문
         await guest.goto(byOccupant.path);
         await expect(guest.getByRole("tab", { name: "신청 비교·선택" })).toBeVisible();
         const own = await requestsSeenBy(guest, byOwner.token);
-        expect(own.items).toHaveLength(2);
+        expect(own.items.map((item) => item.requestId).sort((a, b) => a - b)).toEqual(
+          [chosen.requestId, late.requestId].sort((a, b) => a - b),
+        );
         expect((await requestsSeenBy(guest, byOccupant.token)).items).toEqual([]);
         const target = own.items[0];
         if (!target) throw new Error("소유자 매물의 신청이 없습니다.");
@@ -201,6 +210,7 @@ test("소유자와 점유자는 자기 매물의 신청만 보고, 고른 방문
     });
 
     await test.step("소유자가 하나를 고르면 그 방문만 확정되고 나머지는 마감된다", async () => {
+      let selected = 0;
       await onPublicPage(browser, async (guest) => {
         await guest.goto(byOwner.path);
         await guest.getByRole("tab", { name: "신청 비교·선택" }).click();
@@ -209,21 +219,21 @@ test("소유자와 점유자는 자기 매물의 신청만 보고, 고른 방문
         // 승인자에게는 고객의 이름을 보이지 않는다.
         for (const name of [CHOSEN, LATE]) await expect(guest.getByText(name)).toHaveCount(0);
         await choices.first().click();
+        const selecting = guest.waitForRequest(/\/visit-requests\/\d+\/select$/);
         await guest
           .getByRole("dialog", { name: "이 신청을 선택하시겠습니까" })
           .getByRole("button", { name: "선택하기" })
           .click();
+        selected = Number(/\/(\d+)\/select$/.exec((await selecting).url())?.[1]);
         await expect(guest.getByText(/선택한 신청이 확정되었습니다/)).toBeVisible();
         await expect(guest.getByText(/다른 신청 1건은 시간 마감되었습니다/)).toBeVisible();
       });
-      const results: string[] = [];
-      for (const { path } of [chosen, late]) {
+      expect([chosen.requestId, late.requestId]).toContain(selected);
+      for (const { path, requestId } of [chosen, late]) {
         await page.goto(path);
         const outcome = page.getByText(/^(확정 완료|시간 마감)$/).first();
-        await expect(outcome).toBeVisible();
-        results.push((await outcome.textContent()) ?? "");
+        await expect(outcome).toHaveText(requestId === selected ? "확정 완료" : "시간 마감");
       }
-      expect(results.sort()).toEqual(["시간 마감", "확정 완료"]);
     });
   } finally {
     await context.close();

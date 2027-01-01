@@ -17,8 +17,10 @@ type SettingsProps = {
   items: readonly LayoutItem[];
   fixedKeys: readonly string[];
   layout: ItemLayout;
+  /** 지금 보이는 설정의 버전. 읽지 못했으면 null이다. */
+  version: number | null;
   onSave: (change: LayoutChange) => Promise<SaveResult>;
-  onReset: () => Promise<SaveResult>;
+  onReset: (shownVersion: number | null) => Promise<SaveResult>;
 };
 
 const RESULT_COPY: Record<SaveResult, string> = {
@@ -33,6 +35,7 @@ function LayoutDialog({
   items,
   fixedKeys,
   layout,
+  version,
   onSave,
   onReset,
   onClose,
@@ -47,6 +50,7 @@ function LayoutDialog({
       .filter((item) => !fixedKeys.includes(item.key))
       .map((item) => ({ key: item.key, isVisible: isItemVisible(item.key, layout, fixedKeys) })),
   );
+  const [shownVersion] = useState(version);
   const [draft, setDraft] = useState(initial);
   const [moved, setMoved] = useState("");
   const [hasFailed, setHasFailed] = useState(false);
@@ -160,7 +164,7 @@ function LayoutDialog({
               size="sm"
               isLoading={pending === "reset"}
               disabled={pending === "save"}
-              onClick={() => void run("reset", onReset)}
+              onClick={() => void run("reset", () => onReset(shownVersion))}
             >
               처음 상태로 되돌리기
             </Button>

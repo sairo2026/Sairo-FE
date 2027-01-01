@@ -144,6 +144,19 @@ describe("구성원이 정하는 표의 열", () => {
     await waitFor(() => expect(headers()).toEqual(["이름", "구분", "연락처"]));
   });
 
+  it("창을 연 사이 다른 기기의 설정이 먼저 반영돼도 본 적 없는 설정은 지우지 않는다", async () => {
+    saveMockViewPreference(KEY, { hidden: ["type"], order: [] });
+    const user = userEvent.setup();
+    const { queryClient } = open();
+    const dialog = await openSettings(user);
+    saveMockViewPreference(KEY, { hidden: ["phone"], order: [] });
+    await queryClient.refetchQueries({ queryKey: ["office", "view-preference"] });
+    await user.click(within(dialog).getByRole("button", { name: "처음 상태로 되돌리기" }));
+    expect(await screen.findByText(/다른 기기에서 먼저 바꾼 설정을 불러왔습니다/)).not.toBeNull();
+    expect(getMockViewPreference(KEY)?.value).toEqual({ hidden: ["phone"], order: [] });
+    expect(headers()).toEqual(["이름", "구분"]);
+  });
+
   it("저장을 기다리는 사이 계정이 바뀌면 새 계정에 이어서 저장하지 않는다", async () => {
     const user = userEvent.setup();
     open();
@@ -159,8 +172,7 @@ describe("구성원이 정하는 표의 열", () => {
     );
     await user.click(within(dialog).getByRole("checkbox", { name: "구분" }));
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
-    await waitFor(() => expect(sent).toBe(1));
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(await within(dialog).findByText(/설정을 저장하지 못했습니다/)).not.toBeNull();
     expect(sent).toBe(1);
     expect(getMockViewPreference(KEY)).toBeUndefined();
     expect(window.localStorage.length).toBe(0);

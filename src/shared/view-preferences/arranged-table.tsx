@@ -17,7 +17,7 @@ export function ArrangedTable<Row>({
   /** 숨기거나 옮길 수 없는 열. 상세로 들어가는 첫 열과 선택 열이다. */
   fixedKeys: readonly string[];
 }) {
-  const { isSupported, isReady, layout, save, reset } = useItemLayout(viewKey);
+  const { isSupported, isReady, layout, version, save, reset } = useItemLayout(viewKey);
   const columns = isSupported ? visibleItems(table.columns, layout, fixedKeys) : table.columns;
   return (
     <>
@@ -29,6 +29,7 @@ export function ArrangedTable<Row>({
             items={table.columns.map((column) => ({ key: column.key, label: column.header }))}
             fixedKeys={fixedKeys}
             layout={layout}
+            version={version}
             onSave={save}
             onReset={reset}
           />

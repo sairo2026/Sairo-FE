@@ -93,15 +93,21 @@ export function useItemLayout(viewKey: string) {
       } catch (error) {
         if (hasCode(error, "OFFICE_WRITE_RESTRICTED")) return keepOnDevice(value, base.version);
         if (!hasCode(error, "VERSION_CONFLICT") || attempt >= MAX_ATTEMPTS) throw error;
+        assertSamePrincipal();
         base = await fetchViewPreference(viewKey);
       }
     }
   }
 
-  /** 보던 설정만 지운다. 다른 기기가 먼저 저장했으면 지우지 않고 그 설정을 보여 준다. */
-  async function reset(): Promise<SaveResult> {
-    const { version } = await readBase();
+  /** 창을 열 때 본 설정(shownVersion)만 지운다. 그사이 다른 기기가 저장했으면 지우지 않고 그 설정을 보여 준다. */
+  async function reset(shownVersion: number | null): Promise<SaveResult> {
+    const base = await readBase();
     assertSamePrincipal();
+    const { version } = base;
+    if (version !== shownVersion) {
+      queryClient.setQueryData(queryKey, base);
+      return "changed";
+    }
     if (version === 0) return keepSynced({ value: null, version: 0 });
     try {
       return keepSynced(await resetViewPreference(viewKey, version));
@@ -120,5 +126,12 @@ export function useItemLayout(viewKey: string) {
   const layout =
     isSupported && query.data ? parseItemLayout(query.data.value) : DEFAULT_ITEM_LAYOUT;
   // 저장한 설정을 읽기 전에 창을 열면 기본 배치와 비교하게 되므로 그때까지 설정 단추를 내지 않는다.
-  return { isSupported, isReady: isSupported && !query.isPending, layout, save, reset };
+  return {
+    isSupported,
+    isReady: isSupported && !query.isPending,
+    layout,
+    version: query.data?.version ?? null,
+    save,
+    reset,
+  };
 }
