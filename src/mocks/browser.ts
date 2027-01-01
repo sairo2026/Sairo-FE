@@ -6,6 +6,7 @@ import { handlers, launchAvailabilityFixture } from "./handlers";
 import { setMockPhoneVerificationRequired } from "./handlers/account";
 import { getMockCustomerState, setMockCustomerState } from "./handlers/customer";
 import { setMockRecordScope } from "./handlers/record-scope";
+import { setMockBulkJobsEnabled } from "./handlers/bulk-jobs";
 import { MOCK_ACTIVE_CONTEXT, setMockAuthContext } from "./handlers/auth";
 import { enableMockImportSessions } from "./handlers/import-sessions";
 import { legalReviewHandlers } from "./handlers/legal-review";
@@ -229,6 +230,7 @@ function applyStoredImportContracts(): void {
     return;
   }
 }
+setMockBulkJobsEnabled(true);
 
 /**
  * 공유 업무 점검용. 값이 `OWNER`나 `AGENT`이면 공유 업무 기능을 제공하는 서버처럼 답하고,

@@ -16,6 +16,7 @@ import { legalNoticeHandlers } from "./legal-notices";
 import { openTaskHandlers } from "./open-tasks";
 import { officeHandlers } from "./office";
 import { addressHandlers } from "./address";
+import { bulkJobHandlers } from "./bulk-jobs";
 import { propertyHandlers } from "./property";
 import { recordScopeHandlers } from "./record-scope";
 import { settingsHandlers } from "./settings";
@@ -83,6 +84,7 @@ export const handlers = [
   ...propertyHandlers,
   ...customerHandlers,
   ...customerActivityHandlers,
+  ...bulkJobHandlers,
   ...visitHandlers,
   ...visitApproverHandlers,
   ...visitRequestHandlers,
