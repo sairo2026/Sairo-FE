@@ -797,7 +797,8 @@ run_browser_specs() {
       | gsub("[A-Za-z0-9_-]{24,}"; "[redacted]")
       | gsub("[0-9]{6,}"; "[redacted]");
     def brief: (.message // "") | clean | split("\n")
-      | map(select(test("^\\s*(Locator:|- waiting for|[A-Za-z]*Error:)")) | .[0:200]) | .[0:3];
+      | map(select(test("^\\s*(Locator:|- waiting for|- element (is|was) |[A-Za-z]*Error:)")) | .[0:200])
+      | reduce .[] as $line ([]; if index([$line]) then . else . + [$line] end) | .[0:4];
     {
     passed: .stats.expected, failed: .stats.unexpected, flaky: .stats.flaky, skipped: .stats.skipped,
     stages: [.. | objects | .stdout[]?.text? | strings | select(startswith("SAIRO-EVIDENCE ")) | clean],

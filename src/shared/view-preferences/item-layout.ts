@@ -24,7 +24,7 @@ export function isDefaultLayout(layout: ItemLayout): boolean {
 
 /**
  * 저장된 순서대로 놓는다. 저장한 뒤 새로 생긴 항목은 원래 앞에 있던 항목 바로 뒤에 넣고,
- * 지금 없는 항목은 건너뛴다. 고정 항목은 늘 맨 앞에 있다.
+ * 지금 없는 항목은 건너뛴다. 고정 항목은 원래 자리를 지키고 나머지가 그 사이를 채운다.
  */
 export function orderItems<Item extends { key: string }>(
   items: readonly Item[],
@@ -38,7 +38,8 @@ export function orderItems<Item extends { key: string }>(
     const previousKey = movable[index - 1]?.key;
     ordered.splice(ordered.findIndex((other) => other.key === previousKey) + 1, 0, item);
   });
-  return [...items.filter((item) => fixedKeys.includes(item.key)), ...ordered];
+  let next = 0;
+  return items.map((item) => (fixedKeys.includes(item.key) ? item : (ordered[next++] ?? item)));
 }
 
 export function isItemVisible(

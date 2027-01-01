@@ -61,13 +61,15 @@ export function dashed(phone: string) {
   return `${phone.slice(0, 3)}-${phone.slice(3, 7)}-${phone.slice(7)}`;
 }
 
+let addressSerial = 0;
+
 export async function createProperty(page: Page, name: string, manager: string) {
+  // 같은 주소가 이미 있으면 중복 확인 창이 떠서 등록이 멈춘다. 시각과 차례로 번지를 정해 겹치지 않게 한다.
+  const lot = `${Date.now() % 1_000_000}-${(addressSerial += 1)}`;
   await page.goto("/properties/new");
   await page.getByLabel(/^매물명/).fill(name);
   await page.getByRole("combobox", { name: "건물 카테고리" }).selectOption({ label: "아파트" });
-  await page
-    .getByLabel("매물 주소")
-    .fill(`서울특별시 종로구 검증로 ${Math.floor(Math.random() * 900 + 10)}`);
+  await page.getByLabel("매물 주소").fill(`서울특별시 종로구 검증로 ${lot}`);
   await page.getByLabel("담당자").selectOption({ label: manager });
   await page.getByRole("button", { name: "활성 등록" }).click();
   await expect(page).toHaveURL(/\/properties\/\d+$/, { timeout: 20_000 });

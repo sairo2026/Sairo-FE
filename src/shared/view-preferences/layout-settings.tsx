@@ -116,7 +116,7 @@ function LayoutDialog({
         </p>
         {fixed.length > 0 ? (
           <p className="text-caption text-ink-2">
-            항상 맨 앞에 보이는 항목: {fixed.map((item) => item.label).join(", ")}
+            항상 제자리에 보이는 항목: {fixed.map((item) => item.label).join(", ")}
           </p>
         ) : null}
         <ul aria-label="항목 순서" className="flex flex-col">

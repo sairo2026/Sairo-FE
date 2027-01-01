@@ -18,11 +18,22 @@ describe("보이기와 순서", () => {
     expect(keys(DEFAULT_ITEM_LAYOUT)).toEqual(["name", "type", "phone", "roles"]);
   });
 
-  it("고정 항목은 숨기거나 옮기려 해도 맨 앞에 보인다", () => {
+  it("고정 항목은 숨기거나 옮기려 해도 제자리에 보인다", () => {
     expect(keys({ hidden: ["name", "type"], order: ["roles", "phone", "name", "type"] })).toEqual([
       "name",
       "roles",
       "phone",
+    ]);
+  });
+
+  it("고정 항목이 맨 앞이 아니면 저장한 값이 없을 때도 원래 자리를 지킨다", () => {
+    const items = ["photo", "name", "type", "phone"].map((key) => ({ key }));
+    expect(keys(DEFAULT_ITEM_LAYOUT, items)).toEqual(["photo", "name", "type", "phone"]);
+    expect(keys({ hidden: [], order: ["phone", "photo", "type"] }, items)).toEqual([
+      "phone",
+      "name",
+      "photo",
+      "type",
     ]);
   });
 

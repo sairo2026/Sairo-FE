@@ -36,7 +36,7 @@ describe("메뉴 정리", () => {
     renderOffice(<MenuSettingsCard />, { role: "DEPUTY" });
     await user.click(await screen.findByRole("button", { name: "메뉴 설정" }));
     const dialog = screen.getByRole("dialog", { name: "메뉴 설정" });
-    expect(within(dialog).getByText(/항상 맨 앞에 보이는 항목: 홈/)).not.toBeNull();
+    expect(within(dialog).getByText(/항상 제자리에 보이는 항목: 홈/)).not.toBeNull();
     expect(within(dialog).queryByRole("checkbox", { name: "계약 관리" })).toBeNull();
     await user.click(within(dialog).getByRole("checkbox", { name: "사용법" }));
     await user.click(within(dialog).getByRole("button", { name: "저장" }));

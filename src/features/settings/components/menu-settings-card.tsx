@@ -28,8 +28,9 @@ export function MenuSettingsCard() {
     <Card title="메뉴 정리">
       <div className="flex flex-col gap-4">
         <p className="text-caption text-ink-2">
-          자주 쓰지 않는 메뉴를 숨기고 순서를 바꿀 수 있습니다. 숨긴 메뉴의 화면도 주소나 다른
-          화면의 링크로 그대로 열 수 있습니다.
+          PC 화면의 왼쪽 메뉴에서 자주 쓰지 않는 메뉴를 숨기고 순서를 바꿀 수 있습니다. 휴대전화의
+          아래 탭과 더보기는 그대로입니다. 숨긴 메뉴의 화면도 주소나 다른 화면의 링크로 열 수
+          있습니다.
         </p>
         <LayoutSettings
           buttonLabel="메뉴 설정"

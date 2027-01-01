@@ -149,6 +149,61 @@ test("운영자의 공개 답변만 문의한 사람에게 보이고 알림에�
   }
 });
 
+test("목록 열 설정은 본인에게만 적용되고 다른 기기에서도 이어진다", async ({ browser }) => {
+  const first = await loginAs(browser, world.a.owner.email);
+  const second = await loginAs(browser, world.a.owner.email);
+  const other = await loginAs(browser, world.b.owner.email);
+  try {
+    const features = await pageApi<Record<string, unknown>>(
+      first.page,
+      "GET",
+      "/api/work/features",
+    );
+    const supported = features.status === 200 && features.body.viewPreferences === true;
+    console.log(`SAIRO-EVIDENCE VIEW-PREFERENCES supported=${supported}`);
+    const column = (page: Page, name: string) => page.getByRole("columnheader", { name });
+    await first.page.goto("/customers");
+    await expect(column(first.page, "연락처")).toBeVisible();
+    if (!supported) {
+      await expect(first.page.getByRole("button", { name: "열 설정" })).toHaveCount(0);
+      return;
+    }
+    const open = async (page: Page) => {
+      await page.getByRole("button", { name: "열 설정" }).click();
+      return page.getByRole("dialog", { name: "고객 목록 열 설정" });
+    };
+    const dialog = await open(first.page);
+    await dialog.getByText("연락처", { exact: true }).click();
+    const saved = answered(first.page, "PUT", "/api/view-preferences/customers.table");
+    await dialog.getByRole("button", { name: "저장", exact: true }).click();
+    expect((await saved).ok()).toBe(true);
+    await expect(column(first.page, "연락처")).toHaveCount(0);
+
+    await second.page.goto("/customers");
+    await expect(second.page.getByRole("button", { name: "열 설정" })).toBeVisible();
+    await expect(column(second.page, "이름")).toBeVisible();
+    await expect(column(second.page, "연락처")).toHaveCount(0);
+    await other.page.goto("/customers");
+    await expect(other.page.getByRole("button", { name: "열 설정" })).toBeVisible();
+    const theirs = await pageApi<{ value: unknown }>(
+      other.page,
+      "GET",
+      "/api/view-preferences/customers.table",
+    );
+    expect(theirs).toMatchObject({ status: 200, body: { value: null } });
+
+    const again = await open(second.page);
+    await again.getByRole("button", { name: "처음 상태로 되돌리기" }).click();
+    await expect(column(second.page, "연락처")).toBeVisible();
+    await first.page.reload();
+    await expect(column(first.page, "연락처")).toBeVisible();
+  } finally {
+    await first.context.close();
+    await second.context.close();
+    await other.context.close();
+  }
+});
+
 test("모바일 폭에서 등록한 고객과 매물이 PC 폭에서도 같은 값으로 보인다", async ({ browser }) => {
   const property = `모바일등록매물${RUN}`;
   const customer = `모바일등록고객${RUN}`;

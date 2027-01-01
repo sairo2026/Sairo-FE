@@ -59,6 +59,7 @@ function useRefreshWithoutCalendar() {
     Promise.all([
       queryClient.invalidateQueries({ queryKey: visitKeys.all }),
       queryClient.invalidateQueries({ queryKey: ["home", "summary"] }),
+      queryClient.invalidateQueries({ queryKey: ["home", "overview"] }),
     ]);
 }
 

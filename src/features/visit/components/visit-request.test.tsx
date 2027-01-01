@@ -834,6 +834,7 @@ describe("확정 방문 변경과 재승인", () => {
     const calendar = ["home", "calendar", "2026-11-13"];
     queryClient.setQueryData(["home", "summary"], { todayScheduledVisits: [] });
     queryClient.setQueryData(calendar, { pages: [], pageParams: [] });
+    queryClient.setQueryData(["home", "overview", false], { items: [] });
     const section = await screen.findByRole("region", { name: "확정 방문 변경과 재승인" });
     const middle = within(
       required(
@@ -845,6 +846,7 @@ describe("확정 방문 변경과 재승인", () => {
     await waitFor(() =>
       expect(queryClient.getQueryState(["home", "summary"])?.isInvalidated).toBe(true),
     );
+    expect(queryClient.getQueryState(["home", "overview", false])?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(calendar)?.isInvalidated).toBe(false);
   });
 

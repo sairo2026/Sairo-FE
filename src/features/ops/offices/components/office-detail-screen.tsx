@@ -291,8 +291,12 @@ function SubscriptionInfo({ detail }: { detail: Detail }) {
     subscription?.status === "PRE_PAYMENT"
       ? "결제 전이라 확정되지 않음"
       : plan && Object.hasOwn(MEMBER_BAND_LABEL, plan)
-        ? // 서버가 현재 이용 인원으로 계산한 구간이라 계약한 요금제 이름으로 적지 않는다.
-          `${MEMBER_BAND_LABEL[plan]} 구간(현재 이용 인원 기준)`
+        ? // 서버가 이용 인원으로 계산한 구간이라 계약한 요금제 이름으로 적지 않는다. 종료·정지 상태에서는 저장된 값을 준다.
+          `${MEMBER_BAND_LABEL[plan]} 구간(${
+            subscription?.status === "ENDED" || subscription?.status === "SUSPENDED"
+              ? "마지막 기록"
+              : "현재 이용 인원 기준"
+          })`
         : plan && (Object.hasOwn(PLAN_LABEL, plan) ? PLAN_LABEL[plan] : "확인 필요");
   return (
     <Card title="구독과 반환·보관" tone="flat">

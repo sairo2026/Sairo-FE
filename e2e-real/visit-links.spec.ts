@@ -1,6 +1,12 @@
 import type { Browser, Page } from "@playwright/test";
 import { expect, test } from "./support/test";
-import { openPublicPage, pageApi, pickVisitCandidate, pickVisitCustomer } from "./support/flows";
+import {
+  forceCheck,
+  openPublicPage,
+  pageApi,
+  pickVisitCandidate,
+  pickVisitCustomer,
+} from "./support/flows";
 import { createCustomer, createProperty, seoulDate } from "./support/followup";
 import { ensureWorld, loginAs, type JourneyWorld } from "./support/journey-world";
 
@@ -21,7 +27,7 @@ const CUSTOMER_ACCESS = "/api/public/customer-visit-links/access";
 type Link = { path: string; token: string };
 type Compared = {
   items: { requestId: number; version: number }[];
-  privacyNotice: { noticeVersion: string };
+  privacyNotice: { noticeVersion: string; consent?: { copyVersion: string } | null };
 };
 
 let world: JourneyWorld;
@@ -78,6 +84,22 @@ async function onPublicPage<T>(browser: Browser, work: (page: Page) => Promise<T
   }
 }
 
+/** 서버가 비회원 필수 동의를 받으면 체크하기 전에는 보낼 수 없어야 한다. 받지 않는 서버에는 체크칸이 없다. */
+async function agreeIfRequired(page: Page, submit: string) {
+  const agreement = page
+    .getByRole("region", { name: "개인정보 수집·이용 동의", exact: true })
+    .getByRole("checkbox");
+  const button = page.getByRole("button", { name: submit });
+  await expect(button).toBeVisible();
+  const isRequired = (await agreement.count()) > 0;
+  console.log(`SAIRO-EVIDENCE LINK ${submit} 필수 동의 ${isRequired}`);
+  if (!isRequired) return;
+  await expect(agreement).not.toBeChecked();
+  await expect(button).toBeDisabled();
+  await forceCheck(agreement);
+  await expect(button).toBeEnabled();
+}
+
 async function saveConditions(browser: Browser, link: Link) {
   await onPublicPage(browser, async (page) => {
     await page.goto(link.path);
@@ -86,6 +108,7 @@ async function saveConditions(browser: Browser, link: Link) {
       await page.getByRole("button", { name: `${day}요일 시간대 추가` }).click();
     }
     await page.getByLabel("하루 최대 방문 횟수").fill("4");
+    await agreeIfRequired(page, "조건 저장");
     await page.getByRole("button", { name: "조건 저장" }).click();
     await expect(page.getByText(/조건 \d+번 버전으로 저장했습니다/)).toBeVisible();
   });
@@ -114,6 +137,7 @@ async function requestVisit(
       const time = `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
       await guest.getByRole("button", { name: time, exact: true }).click();
     }
+    await agreeIfRequired(guest, "가능한 시간 제출");
     await guest.getByRole("button", { name: "가능한 시간 제출" }).click();
     await expect(guest.getByText("가능한 시간을 제출했습니다.")).toBeVisible();
   });
@@ -190,6 +214,14 @@ test("소유자와 점유자는 자기 매물의 신청만 보고, 고른 방문
                 comparedRequestIds: own.items.map((item) => item.requestId),
                 selectionNote: null,
                 acknowledgedNoticeVersion: own.privacyNotice.noticeVersion,
+                ...(own.privacyNotice.consent
+                  ? {
+                      privacyConsent: {
+                        copyVersion: own.privacyNotice.consent.copyVersion,
+                        accepted: true,
+                      },
+                    }
+                  : {}),
               },
             },
             { "If-Match": String(target.version), "Idempotency-Key": crypto.randomUUID() },
@@ -220,10 +252,12 @@ test("소유자와 점유자는 자기 매물의 신청만 보고, 고른 방문
         for (const name of [CHOSEN, LATE]) await expect(guest.getByText(name)).toHaveCount(0);
         await choices.first().click();
         const selecting = guest.waitForRequest(/\/visit-requests\/\d+\/select$/);
-        await guest
-          .getByRole("dialog", { name: "이 신청을 선택하시겠습니까" })
-          .getByRole("button", { name: "선택하기" })
-          .click();
+        const dialog = guest.getByRole("dialog", { name: "이 신청을 선택하시겠습니까" });
+        const agreement = dialog
+          .getByRole("region", { name: "개인정보 수집·이용 동의", exact: true })
+          .getByRole("checkbox");
+        if ((await agreement.count()) > 0) await forceCheck(agreement);
+        await dialog.getByRole("button", { name: "선택하기" }).click();
         selected = Number(/\/(\d+)\/select$/.exec((await selecting).url())?.[1]);
         await expect(guest.getByText(/선택한 신청이 확정되었습니다/)).toBeVisible();
         await expect(guest.getByText(/다른 신청 1건은 시간 마감되었습니다/)).toBeVisible();

@@ -57,9 +57,15 @@ for (const width of [390, 1440]) {
     await expect(page.getByText(/다른 기기에서도 같은 모양/)).toBeVisible();
     await expectNoOverflow(page);
     await page.getByRole("link", { name: "홈으로" }).click();
+    await settle(page);
     const menu = page.getByRole("navigation", { name: "주요 메뉴" });
-    await expect(menu.getByRole("link", { name: "홈 (오늘 할 일)" })).toHaveCount(1);
-    await expect(menu.getByRole("link", { name: "사용법" })).toHaveCount(0);
+    if (width < 1024) {
+      // 좁은 화면에는 왼쪽 메뉴가 없고 아래 탭은 이 설정을 쓰지 않는다.
+      await expect(menu).toHaveCount(0);
+    } else {
+      await expect(menu.getByRole("link", { name: "홈 (오늘 할 일)" })).toHaveCount(1);
+      await expect(menu.getByRole("link", { name: "사용법" })).toHaveCount(0);
+    }
     await expectNoOverflow(page);
   });
 }
