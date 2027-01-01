@@ -264,6 +264,7 @@ function ExportStatusPanel({
       {data.status === "FAILED" ? (
         <FormAlert>
           {hasOptions ? OPTION_COPY.failed(data.failureReason) : COPY.failed(data.failureReason)}
+          {full ? ` ${COPY.failedFullHint}` : null}
         </FormAlert>
       ) : null}
       {data.status === "CANCELLED" ? <FormNotice>{OPTION_COPY.cancelled}</FormNotice> : null}

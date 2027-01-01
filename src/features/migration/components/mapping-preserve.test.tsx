@@ -189,9 +189,9 @@ describe("미연결 열 보존(서버가 지원할 때)", () => {
   it("매물 파일이면 연결할 수 없는 거래 항목을 알리고 서버가 준 항목만 안내에서 뺀다", async () => {
     const { unmount } = openBatch(302);
     expect(
-      (await screen.findByText(/거래유형, 매매가, 보증금, 월세, 담당자는 연결할 항목이 없습니다/))
+      (await screen.findByText(/거래유형, 매매가, 보증금, 월세, 담당자는 따로 저장할 항목이 없어/))
         .textContent,
-    ).toMatch(/메모에 남습니다[\s\S]*매물 수정에서/);
+    ).toMatch(/메모에만 남고[\s\S]*검색에는 나오지 않습니다[\s\S]*매물 수정에서/);
     unmount();
     const suggestion = mockSuggestion("PROPERTY");
     const offer = (field: string, label: string) =>
@@ -205,7 +205,7 @@ describe("미연결 열 보존(서버가 지원할 때)", () => {
     // 매매가 하나만 생겨도 나머지 안내는 남아야 한다.
     const second = openBatch(302);
     expect(
-      await screen.findByText(/^거래유형, 보증금, 월세, 담당자는 연결할 항목이 없습니다/),
+      await screen.findByText(/^거래유형, 보증금, 월세, 담당자는 따로 저장할 항목이 없어/),
     ).not.toBeNull();
     second.unmount();
     offer("dealType", "거래유형");
@@ -214,7 +214,7 @@ describe("미연결 열 보존(서버가 지원할 때)", () => {
     offer("manager", "담당자");
     openBatch(302);
     await screen.findByRole("rowheader", { name: "급매" });
-    expect(screen.queryByText(/연결할 항목이 없습니다/)).toBeNull();
+    expect(screen.queryByText(/따로 저장할 항목이 없어/)).toBeNull();
   });
 
   it("제외를 고르면 사유를 고르게 하고 EXCLUDED:사유코드로 보낸다", async () => {

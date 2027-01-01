@@ -24,7 +24,8 @@ export function RecordPermissionNotice({ permission }: { permission: RecordPermi
   if (permission.level === "view") {
     return (
       <FormNotice>
-        공유받은 기록이라 보기만 할 수 있습니다. 수정이 필요하면 담당자나 대표에게 요청해 주세요.
+        {permission.isOthers ? "다른 직원이 담당하는" : "공유받은"} 기록이라 보기만 할 수 있습니다.
+        수정이 필요하면 담당자나 대표에게 요청해 주세요.
       </FormNotice>
     );
   }

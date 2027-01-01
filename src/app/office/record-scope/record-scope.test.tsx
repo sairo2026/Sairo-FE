@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -31,6 +31,7 @@ import { setMockRecordScope } from "@/mocks/handlers/record-scope";
 import { buildMockTask, resetMockWorkState, setMockWorkState } from "@/mocks/handlers/work";
 import { resetMockWorkFeatures, setMockWorkFeatures } from "@/mocks/handlers/work-features";
 import { server, startMockServer } from "@/mocks/server";
+import { workFeaturesKey } from "@/shared/session/work-features";
 import { renderOffice } from "@/shared/testing/office-render";
 
 vi.mock("next/navigation", () => ({
@@ -216,6 +217,100 @@ describe("대표", () => {
       membershipIds: [2],
       editableMembershipIds: [2],
     });
+  });
+});
+
+describe("담당자만 고칠 수 있는 서버의 중개사", () => {
+  const OTHERS = "다른 직원이 담당하는 기록이라 보기만 할 수 있습니다";
+
+  function assignedOnly(shares: { membershipId: number; name: string }[] = []) {
+    setMockWorkFeatures({ assignedEditOnly: true });
+    server.use(
+      http.get("/api/memberships/me", () =>
+        HttpResponse.json({
+          membershipId: 2,
+          officeId: 12,
+          officeName: "사이로 공인중개사사무소",
+          role: "AGENT",
+          status: "APPROVED",
+          requestSource: "REQUEST",
+          createdAt: "2026-11-10T09:00:00+09:00",
+          updatedAt: "2026-11-10T09:00:00+09:00",
+          version: 1,
+        }),
+      ),
+      http.get("/api/work/lookup", () =>
+        HttpResponse.json({
+          items: [{ targetType: "CUSTOMER", targetId: 302, sharedMembers: shares }],
+        }),
+      ),
+    );
+  }
+
+  it("담당하는 고객은 지금처럼 수정하고 보관한다", async () => {
+    assignedOnly();
+    renderOffice(<CustomerDetailScreen customerId={301} />, { role: "AGENT" });
+    await findCustomerHeading();
+    expect(await screen.findByRole("link", { name: "수정" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "보관" })).toBeTruthy();
+  });
+
+  it("다른 직원이 담당하는 고객은 볼 수 있지만 수정과 삭제 단추를 숨기고 이유를 알린다", async () => {
+    assignedOnly();
+    renderOffice(<CustomerDetailScreen customerId={302} />, { role: "AGENT" });
+    expect(await screen.findByText(new RegExp(OTHERS))).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "수정" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "오입력 삭제" })).toBeNull();
+  });
+
+  it("공유받은 고객은 내용만 고칠 수 있다", async () => {
+    assignedOnly([ME]);
+    renderOffice(<CustomerDetailScreen customerId={302} />, { role: "AGENT" });
+    expect(await screen.findByText(/내용만 수정할 수 있습니다/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "수정" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "오입력 삭제" })).toBeNull();
+  });
+
+  it("대표는 담당과 관계없이 모두 고친다", async () => {
+    assignedOnly();
+    renderOffice(<CustomerDetailScreen customerId={302} />, { role: "OWNER" });
+    await findCustomerHeading();
+    expect(await screen.findByRole("link", { name: "수정" })).toBeTruthy();
+    expect(screen.queryByText(new RegExp(OTHERS))).toBeNull();
+  });
+});
+
+describe("기능 정보를 다시 받지 못할 때", () => {
+  it("제한이 없다고 확인한 뒤에는 재조회가 실패해도 수정 단추를 숨기지 않는다", async () => {
+    setMockWorkFeatures({ recordScope: false });
+    const { queryClient } = renderOffice(<CustomerDetailScreen customerId={302} />, {
+      role: "AGENT",
+    });
+    await findCustomerHeading();
+    expect(await screen.findByRole("link", { name: "수정" })).toBeTruthy();
+    let failures = 0;
+    server.use(
+      http.get("/api/work/features", () => {
+        failures += 1;
+        return HttpResponse.json({ code: "INTERNAL_ERROR", message: "오류" }, { status: 500 });
+      }),
+    );
+    await act(() => queryClient.refetchQueries({ queryKey: workFeaturesKey }));
+    expect(failures).toBeGreaterThan(0);
+    expect(screen.getByRole("link", { name: "수정" })).toBeTruthy();
+    expect(screen.queryByText(/수정 권한을 확인하지 못해/)).toBeNull();
+  });
+
+  it("한 번도 확인하지 못해도 새 업무는 만들 수 있고 서버 판단에 맡긴다", async () => {
+    server.use(
+      http.get("/api/work/features", () =>
+        HttpResponse.json({ code: "INTERNAL_ERROR", message: "오류" }, { status: 500 }),
+      ),
+    );
+    renderOffice(<TaskDialog isOpen task={null} onClose={() => undefined} />, { role: "AGENT" });
+    const dialog = await screen.findByRole("dialog", { name: "오늘의 업무 생성" });
+    expect(await within(dialog).findByRole("button", { name: "업무 생성" })).toBeTruthy();
+    expect(within(dialog).queryByText(/수정 권한을 확인하지 못해/)).toBeNull();
   });
 });
 

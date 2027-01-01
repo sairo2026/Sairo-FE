@@ -173,6 +173,8 @@ function ShareEditor({
   }, []);
   const roster = useAllApprovedMemberships();
   const splitsEdit = useWorkFeature("recordScope").status === "on";
+  const sharesEdit =
+    useWorkFeature("assignedEditOnly").status === "on" && target.targetType !== "TASK";
   const query = useQuery({
     queryKey: ["work-shares", epoch, office, target.targetType, target.targetId],
     queryFn: ({ signal }) => readShares(target, signal),
@@ -305,7 +307,9 @@ function ShareEditor({
             대표와 승인된 중개사를 최대 20명까지 지정할 수 있습니다.{" "}
             {splitsEdit
               ? "직원 업무 범위를 담당·공유 기록으로 좁힌 사무소에서는 지정한 사람만 이 기록을 볼 수 있고, '수정 허용'을 켠 사람만 고칠 수 있습니다. 사무소 전체를 보는 사무소에서는 지금과 같습니다."
-              : "기존 접근 권한은 바뀌지 않습니다."}
+              : sharesEdit
+                ? "지정한 중개사는 이 기록의 내용을 고칠 수 있습니다. 담당자 변경과 보관은 담당자와 대표만 할 수 있습니다."
+                : "기존 접근 권한은 바뀌지 않습니다."}
           </p>
           <label>
             담당자 검색

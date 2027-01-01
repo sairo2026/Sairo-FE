@@ -8,6 +8,7 @@ import { readShares } from "@/shared/components/work-shares";
 import { useOptionalOfficeAccess } from "./office-access-context";
 import { recordScopeKey, useRecordScope } from "./record-scope";
 import { readTabPrincipalEpoch } from "./session-principal";
+import { useWorkFeature } from "./work-features";
 
 const VisibleRecordsSchema = z.object({ items: z.array(z.object({ targetId: z.number() })) });
 
@@ -51,6 +52,8 @@ export type RecordPermission = {
   /** full은 제한 없음, edit은 공유받아 수정만 가능, view는 보기만 가능. */
   level: "full" | "edit" | "view" | "checking" | "failed";
   canEdit: boolean;
+  /** 공유받지 않았지만 볼 수는 있는, 다른 사람이 담당하는 기록인지. 안내 문구를 고르는 데 쓴다. */
+  isOthers: boolean;
   /** 담당자 변경·보관·삭제·공유 변경. */
   canManage: boolean;
   /** 확인이 끝난 뒤에도 실패한 경우에는 수정·관리를 허용하지 않는다. */
@@ -67,10 +70,19 @@ export function useRecordPermission(
   targetId: number | null,
   holderMembershipId: number | null | undefined,
 ): RecordPermission {
-  const office = useOptionalOfficeAccess()?.context.officeId ?? null;
+  const access = useOptionalOfficeAccess();
+  const office = access?.context.officeId ?? null;
   const epoch = readTabPrincipalEpoch("member");
   const scope = useRecordScope();
-  const enabled = scope.isNarrowed && targetId !== null;
+  const editOnly = useWorkFeature("assignedEditOnly").status === "on";
+  // 보기는 모두 되지만 고객과 매물은 대표, 담당자, 공유받은 사람만 고치는 서버. 담당자가 없는 매물은 서버 판단에 맡긴다.
+  const assignedOnly =
+    !scope.isNarrowed &&
+    editOnly &&
+    (access?.role === "AGENT" || access?.role === "DEPUTY") &&
+    targetType !== "TASK" &&
+    typeof holderMembershipId === "number";
+  const enabled = (scope.isNarrowed || assignedOnly) && targetId !== null;
   const me = useQuery({
     queryKey: [...recordScopeKey, "me", office, epoch],
     queryFn: ({ signal }) =>
@@ -96,9 +108,10 @@ export function useRecordPermission(
     else void shares.refetch();
   }
 
-  function result(level: RecordPermission["level"]): RecordPermission {
+  function result(level: RecordPermission["level"], isOthers = false): RecordPermission {
     return {
       level,
+      isOthers,
       canEdit: level === "full" || level === "edit",
       canManage: level === "full",
       isSettled: targetId === null || (scope.isSettled && level !== "checking"),
@@ -117,5 +130,7 @@ export function useRecordPermission(
   if (shares.isFetching || shares.isPending) return result("checking");
   if (shares.isError || shares.data === undefined) return result("failed");
   const mine = shares.data.find((item) => item.membershipId === myId);
+  // 담당자만 고치는 서버에서는 공유가 곧 수정 허락이다. 따로 막았다고 알려 준 사람만 뺀다.
+  if (assignedOnly) return mine && mine.canEdit !== false ? result("edit") : result("view", !mine);
   return result(mine?.canEdit === true ? "edit" : "view");
 }
