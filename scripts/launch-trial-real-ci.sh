@@ -6,6 +6,12 @@ umask 077
 [[ "${GITHUB_ACTIONS:-}" == "true" && "${RUNNER_ENVIRONMENT:-}" == "github-hosted" ]]
 [[ "$API_PROXY_TARGET" == 'http://127.0.0.1:8080' && "$NEXT_PUBLIC_API_MOCKING" == 'disabled' ]]
 
+# Fail before starting either disposable backend if a gateway credential was inherited.
+[[ -z "${SAIRO_TOSS_SECRET_KEY:-}" && -z "${SAIRO_TOSS_LIVE_SECRET_KEY:-}" ]]
+[[ -z "${TOSS_SECRET_KEY:-}" && -z "${TOSS_LIVE_SECRET_KEY:-}" ]]
+[[ "${TOSS_LIVE_ROUTING_ENABLED:-false}" == false && "${SAIRO_TOSS_LIVE_ROUTING_ENABLED:-false}" == false ]]
+export TOSS_LIVE_ROUTING_ENABLED=false SAIRO_TOSS_LIVE_ROUTING_ENABLED=false
+
 backend_path="$GITHUB_WORKSPACE/backend"
 [[ "$(git -C "$backend_path" rev-parse HEAD)" == "$LAUNCH_BE_REF" ]]
 printf 'FE commit: %s\nFE tree: %s\nBE commit: %s\nBE tree: %s\n' \
@@ -104,6 +110,19 @@ done
 # The legacy launch scenario exercises the original calendar date. Newer migrations stamp the
 # special-issuance pause with PostgreSQL time, so use that same clock for the paused scenario.
 wall_clock_fixture=${E2E_SPECIAL_ISSUANCE_PAUSED:-0}
+if [[ -n "${E2E_PAID_MONTHS:-}" ]]; then
+  [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$LAUNCH_BE_REF" == "$INPUT_BE_REF" ]]
+  [[ "$E2E_PAID_MONTHS" == 1 || "$E2E_PAID_MONTHS" == 3 || "$E2E_PAID_MONTHS" == regular ]]
+  [[ -z "${E2E_JOURNEY_WORLD:-}" && -z "${E2E_EVIDENCE_DIR:-}" ]]
+  case "${E2E_PAID_PLAN:-}" in
+    PERSONAL) monthly_won=39000; first_won=19500 ;;
+    PRO) monthly_won=59000; first_won=29500 ;;
+    BUSINESS) monthly_won=79000; first_won=39500 ;;
+    *) echo 'Missing or unexpected synthetic plan' >&2; exit 1 ;;
+  esac
+  # Keep both PostgreSQL's ledger clock and the server clock on the disposable runner.
+  wall_clock_fixture=1
+fi
 export E2E_CLOCK_OFFSET_MS
 E2E_CLOCK_OFFSET_MS=0
 if [[ "$wall_clock_fixture" != 1 ]]; then
@@ -125,12 +144,34 @@ import org.springframework.context.annotation.Profile;
 @Profile("local & local-e2e & !prod & !migrate")
 class LaunchTrialBrowserClock {
   @Bean
+  @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name = "e2e.paid.months")
+  Object verifySyntheticGateway(com.sairo.be.global.port.PaymentGateway gateway) {
+    if (!gateway.getClass().getName().equals("com.sairo.be.global.port.stub.StubPaymentGateway")) {
+      throw new IllegalStateException("Only the synthetic gateway is permitted");
+    }
+    System.out.println("SAIRO_SYNTHETIC_GATEWAY_VERIFIED");
+    return new Object();
+  }
+
+  @Bean
   @Primary
   Clock launchTrialBusinessClock(@Value("${E2E_CLOCK_OFFSET_MS}") long offsetMillis) {
     return Clock.offset(Clock.systemUTC(), Duration.ofMillis(offsetMillis));
   }
 }
 JAVA
+
+if [[ "${E2E_VERIFY_RENEWAL:-0}" == 1 ]]; then
+  [[ "$E2E_PAID_MONTHS" == 1 || "$E2E_PAID_MONTHS" == 3 ]]
+  [[ "$E2E_PAID_PLAN" == PERSONAL && "$E2E_CLOCK_OFFSET_MS" == 0 ]]
+  export E2E_CYCLE_DIR="$private_dir/cycle"
+  mkdir "$E2E_CYCLE_DIR"
+  fixtures="$backend_path/src/test/java/com/sairo/be/e2e"
+  [[ ! -e "$fixtures/RenewalFixture.java" ]]
+  cp e2e-real/support/RenewalFixture.java "$fixtures/"
+  sed -i 's/return Clock.offset(Clock.systemUTC(), Duration.ofMillis(offsetMillis));/return new RenewalFixture.MovingClock(java.time.ZoneOffset.UTC);/' "$fixtures/LaunchTrialBrowserClock.java"
+  grep -Fq 'new RenewalFixture.MovingClock' "$fixtures/LaunchTrialBrowserClock.java"
+fi
 
 # 합성 사진은 러너 전용 임시 디렉터리에만 둔다. 운영 저장소·서명 URL에는 접근하지 않는다.
 if [[ "${E2E_VERIFY_PHOTO_PARTS:-0}" == 1 ]]; then
@@ -309,6 +350,10 @@ gradle.projectsEvaluated {
             include 'com/sairo/be/e2e/E2EMessagesController.class'
             include 'com/sairo/be/e2e/E2EIntegrationIsolation.class'
             include 'com/sairo/be/e2e/LaunchTrialBrowserClock.class'
+            if (System.getenv('E2E_VERIFY_RENEWAL') == '1') {
+                include 'com/sairo/be/e2e/RenewalFixture.class'
+                include 'com/sairo/be/e2e/RenewalFixture$MovingClock.class'
+            }
             include 'com/sairo/be/e2e/LaunchPhotoObservation.class'
             include 'com/sairo/be/e2e/LaunchReturnObservation.class'
         }
@@ -399,6 +444,14 @@ fi
   if [[ "${E2E_VERIFY_PHOTO_PARTS:-0}" == 1 ]]; then
     export SAIRO_DOCUMENT_PART_UPLOAD_ENABLED=true
   fi
+  if [[ -n "${E2E_PAID_MONTHS:-}" ]]; then
+    # Synthetic public identifier for the stub's readiness check only. No SDK calls.
+    export TOSS_CLIENT_KEY=test_ck_synthetic_stub_only
+    export SAIRO_BILLING_LAUNCH_PAID_PROMOTION_PROGRAM=SYNTHETIC_PURCHASE
+    export SAIRO_BILLING_LAUNCH_PAID_PROMOTION_ENABLED=true
+    export SAIRO_BILLING_LAUNCH_PAID_PROMOTION_STATEMENT_VERSION=V2
+    export SAIRO_BILLING_REFUND_SUBSCRIPTION_END_ENABLED=true
+  fi
   if [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
     export SAIRO_BILLING_WITHDRAWAL_ORIGINALS_ENABLED=true
     export SAIRO_BILLING_WITHDRAWAL_ORIGINALS_SYNTHETIC_SCHEDULES=true
@@ -408,6 +461,9 @@ fi
   fi
   export SAIRO_BILLING_LAUNCH_OFFER_PUBLISHED=true SAIRO_BILLING_LAUNCH_PROMOTION_ENABLED=true
   export SAIRO_BILLING_FLAT_RATE_QUOTE_ACCEPTANCE_ENABLED=true
+  if [[ "${E2E_PAID_MONTHS:-}" == regular ]]; then
+    export SAIRO_BILLING_FLAT_RATE_QUOTE_ACCEPTANCE_ENABLED=false
+  fi
   export SAIRO_BILLING_LAUNCH_TRIAL_ENTITLEMENT_ENABLED=true
   export SAIRO_BILLING_LAUNCH_PROMOTION_SERVICE_AVAILABLE_AT='2026-12-07T01:00:00Z'
   if [[ "${E2E_ENTERPRISE_LEAD_NOTICE:-0}" == 1 ]]; then
@@ -621,6 +677,88 @@ run_browser_specs() {
   fi
   return "$status"
 }
+
+# Only the additional step may select this suite. The default job already proved no charges.
+if [[ -n "${E2E_PAID_MONTHS:-}" ]]; then
+  grep -qx 'SAIRO_SYNTHETIC_GATEWAY_VERIFIED' "$private_dir/backend.log"
+  run_browser_specs e2e-real/paid-promotion.spec.ts
+  jq -e '.stats | .expected == 1 and .unexpected == 0 and .flaky == 0 and .skipped == 0' \
+    "$private_dir/playwright.json" >/dev/null
+  if [[ "${E2E_VERIFY_RENEWAL:-0}" == 1 ]]; then
+    [[ "$(sql -c "SELECT
+      (SELECT count(*) FROM billing_invoice) = 2 AND
+      (SELECT count(*) FROM billing_charge_attempt) = 3 AND
+      NOT EXISTS (SELECT FROM billing_charge_attempt WHERE pg_environment IS DISTINCT FROM 'TEST') AND
+      (SELECT count(*) FROM billing_launch_paid_promotion_claim) = 1 AND
+      (SELECT count(*) FROM billing_launch_paid_promotion_benefit) = 1 AND
+      EXISTS (SELECT FROM billing_invoice i JOIN billing_charge_attempt a ON a.invoice_id=i.id
+        JOIN billing_launch_paid_promotion_benefit b ON b.first_invoice_id=i.id AND b.office_id=i.office_id
+        WHERE i.status='PAID' AND i.amount=$first_won AND a.result='SUCCESS' AND b.free_months=$E2E_PAID_MONTHS) AND
+      EXISTS (SELECT FROM billing_invoice i JOIN billing_charge_attempt a ON a.invoice_id=i.id
+        JOIN billing_launch_paid_promotion_benefit b ON b.office_id=i.office_id AND b.first_invoice_id<>i.id
+        WHERE i.status='PAID' AND i.amount=$monthly_won
+        GROUP BY i.id HAVING count(*)=2 AND count(*) FILTER (WHERE a.result='SUCCESS')=1
+          AND count(*) FILTER (WHERE a.result='FAILED')=1);")" == t ]]
+    [[ -f "$E2E_CYCLE_DIR/verified" && ! -f "$E2E_CYCLE_DIR/failed" ]]
+    echo 'Synthetic renewal reconciled with one failed attempt and one success on one invoice.'
+    exit 0
+  fi
+  if [[ "$E2E_PAID_MONTHS" == regular && "$LAUNCH_BE_REF" == c5d3b4d84199eb1ed2e3afc37f32a50d40fecb22 ]]; then
+    # The server now in production does not sell the regular first payment. Nothing may be charged.
+    [[ "$(sql -c "SELECT NOT EXISTS (SELECT FROM billing_invoice)
+      AND NOT EXISTS (SELECT FROM billing_charge_attempt);")" == t ]]
+    echo 'Production server keeps the regular purchase closed: no invoice and no attempt.'
+    exit 0
+  fi
+  if [[ "$E2E_PAID_MONTHS" == 1 && "$LAUNCH_BE_REF" == c5d3b4d84199eb1ed2e3afc37f32a50d40fecb22 ]]; then
+    # The server now in production only sells three free months. A one-month policy must stop before any contract.
+    [[ "$(sql -c "SELECT NOT EXISTS (SELECT FROM billing_invoice)
+      AND NOT EXISTS (SELECT FROM billing_charge_attempt)
+      AND NOT EXISTS (SELECT FROM billing_launch_paid_promotion_claim)
+      AND NOT EXISTS (SELECT FROM billing_launch_paid_promotion_benefit);")" == t ]]
+    echo 'Production server refuses one free month: no claim, no benefit, no invoice and no attempt.'
+    exit 0
+  fi
+  if [[ "$E2E_PAID_MONTHS" == regular ]]; then
+    [[ "$(sql -c "SELECT
+      (SELECT count(*) FROM billing_invoice) = 1 AND
+      (SELECT count(*) FROM billing_charge_attempt) = 1 AND
+      NOT EXISTS (SELECT FROM billing_launch_trial_entitlement) AND
+      NOT EXISTS (SELECT FROM billing_launch_paid_promotion_claim) AND
+      NOT EXISTS (SELECT FROM billing_launch_paid_promotion_benefit) AND
+      EXISTS (SELECT FROM billing_invoice i JOIN billing_charge_attempt a ON a.invoice_id=i.id
+        JOIN billing_launch_promotion_enrollment e ON e.office_id=i.office_id
+        JOIN billing_flat_rate_contract c ON c.office_id=i.office_id AND c.kind='GENERAL_FIRST_PAID'
+        JOIN billing_flat_rate_paid_consent p ON p.contract_id=c.id AND p.office_id=i.office_id
+          AND p.subscription_id=i.subscription_id AND p.purchase_consent_id=i.purchase_consent_id
+        JOIN billing_general_flat_rate_evidence ce ON ce.contract_id=c.id AND ce.office_id=i.office_id
+          AND ce.subscription_id=i.subscription_id AND ce.paid_consent_id IS NULL
+        JOIN billing_general_flat_rate_evidence pe ON pe.contract_id=c.id AND pe.office_id=i.office_id
+          AND pe.subscription_id=i.subscription_id AND pe.paid_consent_id=p.id
+        WHERE ce.statement_version='FLAT_RATE_CONTRACT_V2' AND ce.amount_limit=i.amount
+          AND pe.statement_version='FLAT_RATE_PAID_CONVERSION_V2' AND pe.amount_limit=i.amount
+          AND i.status='PAID' AND i.amount=$monthly_won AND a.result='SUCCESS' AND a.pg_environment='TEST'
+          AND e.status='INELIGIBLE' AND e.offer='NONE');")" == t ]]
+    echo 'Synthetic regular purchase reconciled with one invoice and one attempt, no trial or benefit.'
+    exit 0
+  fi
+  [[ "$(sql -c "SET TIME ZONE 'Asia/Seoul'; SELECT
+    (SELECT count(*) FROM billing_invoice) = 1 AND
+    (SELECT count(*) FROM billing_charge_attempt) = 1 AND
+    (SELECT count(*) FROM billing_launch_paid_promotion_claim) = 1 AND
+    (SELECT count(*) FROM billing_launch_paid_promotion_benefit) = 1 AND
+    EXISTS (SELECT FROM billing_launch_paid_promotion_benefit b
+      JOIN billing_invoice i ON i.id=b.first_invoice_id AND i.office_id=b.office_id
+      JOIN billing_charge_attempt a ON a.invoice_id=i.id
+      JOIN billing_launch_paid_promotion_claim c ON c.contract_id=b.contract_id AND c.office_id=b.office_id
+      WHERE a.result='SUCCESS' AND a.pg_environment='TEST' AND c.program_code='SYNTHETIC_PURCHASE'
+        AND i.status='PAID' AND i.amount=$first_won AND b.first_payment_amount_won=i.amount
+        AND b.normal_monthly_amount_won=$monthly_won AND b.free_months=$E2E_PAID_MONTHS
+        AND b.paid_period_ends_at = b.paid_period_starts_at + interval '1 month'
+        AND b.free_period_ends_at = b.paid_period_starts_at + make_interval(months => 1+$E2E_PAID_MONTHS));")" == t ]]
+  echo 'Synthetic purchase reconciled with one invoice, one attempt, one claim and one benefit.'
+  exit 0
+fi
 
 status=0
 if [[ "${E2E_VERIFY_PUBLIC_ENTRY:-0}" == 1 ]]; then
