@@ -50,6 +50,11 @@ on:
         required: false
         default: false
         type: boolean
+      verify_document_parts:
+        description: "verify_photo_parts에 계약 서류와 사무소 증빙 나눠 올리기까지 켠다. 끄면 공개 배포처럼 서류는 4MB까지만 받는지 본다."
+        required: false
+        default: false
+        type: boolean
       verify_public_entry:
         description: "격리 BE에서 가입 이메일 재전송, 공개 요금·법률 문서, 모바일 링크 오류를 검증한다. be_ref 지정이 필요하다."
         required: false
@@ -124,8 +129,9 @@ jobs:
       E2E_EXTENDED_RETURN: ${{ inputs.verify_extended_return && '1' || '0' }}
       E2E_STANDARD_RETURN: ${{ inputs.verify_standard_return && '1' || '0' }}
       E2E_VERIFY_PHOTO_PARTS: ${{ inputs.verify_photo_parts && '1' || '0' }}
+      E2E_VERIFY_DOCUMENT_PARTS: ${{ inputs.verify_photo_parts && inputs.verify_document_parts && '1' || '0' }}
       NEXT_PUBLIC_PROPERTY_PHOTO_PARTS_ENABLED: ${{ inputs.verify_photo_parts && inputs.verify_work_journeys && inputs.be_ref && 'true' || 'false' }}
-      NEXT_PUBLIC_DOCUMENT_PARTS_ENABLED: ${{ inputs.verify_photo_parts && inputs.verify_work_journeys && inputs.be_ref && 'true' || 'false' }}
+      NEXT_PUBLIC_DOCUMENT_PARTS_ENABLED: ${{ inputs.verify_photo_parts && inputs.verify_document_parts && inputs.verify_work_journeys && inputs.be_ref && 'true' || 'false' }}
       E2E_VERIFY_PUBLIC_ENTRY: ${{ inputs.verify_public_entry && '1' || '0' }}
       E2E_SPECIAL_ISSUANCE_PAUSED: ${{ inputs.special_issuance_paused && '1' || '0' }}
       E2E_PRIVACY_CONSENT: ${{ inputs.privacy_consent_flags && '1' || '0' }}
@@ -193,6 +199,10 @@ jobs:
             echo "verify_photo_parts requires verify_work_journeys and an explicit be_ref." >&2
             exit 1
           fi
+          if [[ "$INPUT_DOCUMENT_PARTS" == true && "$E2E_VERIFY_PHOTO_PARTS" != 1 ]]; then
+            echo "verify_document_parts requires verify_photo_parts." >&2
+            exit 1
+          fi
           if [[ "$E2E_VERIFY_PUBLIC_ENTRY" == 1 && -z "$INPUT_BE_REF" ]]; then
             echo "verify_public_entry requires an explicit be_ref." >&2
             exit 1
@@ -205,6 +215,7 @@ jobs:
         working-directory: .
         env:
           INPUT_BE_REF: ${{ inputs.be_ref }}
+          INPUT_DOCUMENT_PARTS: ${{ inputs.verify_document_parts }}
 
       - name: Check out pinned BE
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -296,6 +307,7 @@ jobs:
         env:
           E2E_VERIFY_WORK_JOURNEYS: "0"
           E2E_VERIFY_PHOTO_PARTS: "0"
+          E2E_VERIFY_DOCUMENT_PARTS: "0"
           E2E_VERIFY_PUBLIC_ENTRY: "0"
           E2E_SPECIAL_ISSUANCE_PAUSED: "0"
           E2E_PRIVACY_CONSENT: "0"

@@ -134,7 +134,44 @@ test("여정 10 매물의 계약 초안을 만들고 체결 등록한 뒤 상태
     await expect(row).toContainText("체결");
     await captureEvidence(page, "j10-contract-list-signed.png");
 
-    if (process.env.E2E_VERIFY_PHOTO_PARTS === "1") {
+    if (
+      process.env.E2E_VERIFY_PHOTO_PARTS === "1" &&
+      process.env.E2E_VERIFY_DOCUMENT_PARTS !== "1"
+    ) {
+      await test.step("서류 나눠 올리기를 켜지 않은 배포는 4MB가 넘는 서류를 보내기 전에 막는다", async () => {
+        const sent: string[] = [];
+        const note = (request: { method(): string; url(): string }) => {
+          const { pathname } = new URL(request.url());
+          if (request.method() !== "GET" && pathname.startsWith(`/api/contracts/${ids.contract}/`))
+            sent.push(`${request.method()} ${pathname}`);
+        };
+        await page.goto(`/contracts/${ids.contract}/documents`);
+        await page.getByRole("button", { name: "+ 서류 올리기" }).click();
+        const upload = page.getByRole("dialog");
+        await upload.getByLabel("서류 종류").selectOption("SALES_CONTRACT");
+        await upload.locator("#document-file").setInputFiles({
+          name: `contract-${RUN}.pdf`,
+          mimeType: "application/pdf",
+          buffer: Buffer.concat([PDF_BYTES, Buffer.alloc(4_000_001 - PDF_BYTES.length, "%")]),
+        });
+        await upload.getByLabel("작성일").fill(yesterday);
+        await upload.getByLabel("교부일").fill(yesterday);
+        await upload
+          .getByLabel("주민등록번호 등 개인정보 포함 여부를 확인했습니다")
+          .check({ force: true });
+        page.on("request", note);
+        try {
+          await upload.getByRole("button", { name: "올리기", exact: true }).click();
+          await expect(upload.getByText("파일은 한 개에 4MB 이하여야 합니다.")).toBeVisible();
+        } finally {
+          page.off("request", note);
+        }
+        expect(sent).toEqual([]);
+        console.log("SAIRO-EVIDENCE DOCUMENT-LIMIT refused before sending");
+      });
+    }
+
+    if (process.env.E2E_VERIFY_DOCUMENT_PARTS === "1") {
       await test.step("한 요청에 담을 수 없는 계약 서류를 나눠 올린다", async () => {
         const size = 6 * 1024 * 1024 + 1;
         const uploads = `/api/contracts/${ids.contract}/document-uploads`;
