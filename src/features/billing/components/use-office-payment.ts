@@ -33,6 +33,8 @@ type PaymentTicket = {
 };
 type PaymentState = PaymentTicket & {
   phase: "sending" | "checking" | "finished";
+  /** 결제는 끝났고 구독 반영만 남았는지. 이때는 나중에 승인될 수 있다는 안내를 보이지 않는다. */
+  isPaid?: boolean;
   notice?: string;
   error?: string;
 };
@@ -57,6 +59,15 @@ type PaymentLock = {
   finished: boolean;
 };
 const PAYMENT_CONFIRMED = "청구서에서 결제 완료를 확인했습니다.";
+const PAID_NOT_REFLECTED =
+  "청구서는 결제 완료이지만 구독 상태에 아직 반영되지 않았습니다. 다시 결제하지 말고 잠시 뒤 결과를 확인해 주세요.";
+/**
+ * 읽은 구독이 이 화면의 사무소 것인지. 구독 조회의 키에는 사무소가 없어, 다른 탭에서 사무소를 바꾼 직후에는 이 탭의 조회가 새 사무소의
+ * 구독을 받을 수 있다. 번호가 없는 응답은 비교하지 않는다.
+ */
+function isOfOffice(subscription: SubscriptionCurrent, officeId: unknown) {
+  return subscription.officeId === undefined || subscription.officeId === officeId;
+}
 const unresolved = new WeakMap<QueryClient, Map<number, PaymentLock>>();
 
 function usePaymentState() {
@@ -120,6 +131,7 @@ export function useOfficePayment(source: PaymentSource) {
       const invoice = latest?.latestInvoice;
       if (
         latest?.status !== "ACTIVE" ||
+        !isOfOffice(latest, officeId) ||
         invoice?.status !== "PAID" ||
         (state.invoiceId !== null && state.invoiceId !== invoice.invoiceId) ||
         (state.baseline?.status === "PAID" && state.baseline.invoiceId === invoice.invoiceId) ||
@@ -145,7 +157,10 @@ export function useOfficePayment(source: PaymentSource) {
     return current?.token === ticket.token && current.phase === phase;
   }
 
-  function finish(ticket: PaymentTicket, result: Pick<PaymentState, "phase" | "notice" | "error">) {
+  function finish(
+    ticket: PaymentTicket,
+    result: Pick<PaymentState, "phase" | "notice" | "error" | "isPaid">,
+  ) {
     if (!owns(ticket, "sending")) return;
     const owner = ticket.key[2];
     if (result.phase === "finished" && typeof owner === "number")
@@ -159,7 +174,13 @@ export function useOfficePayment(source: PaymentSource) {
     if (!query?.getObserversCount()) return;
     await refresh();
     const current = client.getQueryState<SubscriptionCurrent>(billingKeys.subscription);
-    if (current?.status === "success" && !current.isInvalidated && query.getObserversCount()) {
+    if (
+      current?.status === "success" &&
+      !current.isInvalidated &&
+      query.getObserversCount() &&
+      current.data &&
+      isOfOffice(current.data, ticket.key[2])
+    ) {
       return current.data;
     }
   }
@@ -183,9 +204,11 @@ export function useOfficePayment(source: PaymentSource) {
       // 응답으로 확인 중이라고 알리고 나중에 실패로 닫을 수 있으므로, 결제 완료와 이용 중을 모두 본 뒤에만 잠금을 푼다.
       const settled =
         latest?.status === "ACTIVE" && !verifying && (result.paymentStatus ?? "PAID") === "PAID";
+      const isPaid = !settled && !verifying && result.paymentStatus === "PAID";
       finish(submission.ticket, {
         phase: settled ? "finished" : "checking",
-        notice: describePaymentResult(result, verifying),
+        isPaid,
+        notice: isPaid ? PAID_NOT_REFLECTED : describePaymentResult(result, verifying),
       });
     },
     onError: async (caught, submission) => {
@@ -324,7 +347,8 @@ export function useOfficePayment(source: PaymentSource) {
       const current = () => locks.get(officeId) === lock && owns(state, "checking");
       const id = lock.retryId;
       const latest = fresh.latestInvoice;
-      if (!finished || !current() || isPaymentInFlight(fresh)) return false;
+      if (!finished || !current() || !isOfOffice(fresh, officeId) || isPaymentInFlight(fresh))
+        return false;
       if (id !== null && latest && latest.invoiceId !== id) {
         // 재결제하던 청구서 대신 새 청구서가 나왔다. 앞선 청구서를 따로 읽어 결과가 확정됐을 때만 푼다.
         const before = await client.fetchQuery({
@@ -419,7 +443,7 @@ export function useOfficePayment(source: PaymentSource) {
   }
 
   function confirm(subscription: SubscriptionCurrent) {
-    if (!state || !owns(state, "checking")) return;
+    if (!state || !owns(state, "checking") || !isOfOffice(subscription, officeId)) return;
     const retryId =
       typeof officeId === "number" ? unresolved.get(client)?.get(officeId)?.retryId : null;
     if (typeof retryId === "number" && subscription.latestInvoice?.invoiceId !== retryId) return;
@@ -430,11 +454,9 @@ export function useOfficePayment(source: PaymentSource) {
       source,
       // 직전 달의 PAID일 수도 있으므로 구독이 여전히 결제 전·미납이면 다시 청구하지 않는다.
       phase: subscription.status === "ACTIVE" ? "finished" : "checking",
+      isPaid: subscription.status !== "ACTIVE",
       error: undefined,
-      notice:
-        subscription.status === "ACTIVE"
-          ? PAYMENT_CONFIRMED
-          : "청구서는 결제 완료이지만 구독 상태에 아직 반영되지 않았습니다. 다시 결제하지 말고 잠시 뒤 결과를 확인해 주세요.",
+      notice: subscription.status === "ACTIVE" ? PAYMENT_CONFIRMED : PAID_NOT_REFLECTED,
     });
   }
 

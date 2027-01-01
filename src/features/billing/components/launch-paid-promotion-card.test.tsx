@@ -1968,6 +1968,33 @@ describe("첫 결제 실패 안내", () => {
     },
   );
 
+  it("프로모션 첫 결제가 확인 중이다가 완료되면 단추를 누르지 않아도 알린다", async () => {
+    const posted = vi.fn();
+    const { queryClient } = await submitFirstPayment(() => {
+      posted();
+      billingState.subscription = buildSubscription({
+        ...billingState.subscription,
+        latestInvoice: { invoiceId: 47, status: "VERIFYING" },
+      });
+      return HttpResponse.json({
+        status: "PRE_PAYMENT",
+        invoiceId: 47,
+        paymentStatus: "VERIFYING",
+      });
+    });
+    await waitFor(() => expect(posted).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+    expect(screen.queryByText("청구서에서 결제 완료를 확인했습니다.")).toBeNull();
+    billingState.subscription = buildSubscription({
+      status: "ACTIVE",
+      latestInvoice: { invoiceId: 47, status: "PAID" },
+    });
+    await queryClient.invalidateQueries({ queryKey: billingKeys.subscription });
+    expect(await screen.findByText("청구서에서 결제 완료를 확인했습니다.")).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "결제 결과 다시 확인" })).toBeNull();
+    expect(posted).toHaveBeenCalledTimes(1);
+  });
+
   it("서버 오류(500)도 결제 여부를 단정하지 않는다", async () => {
     const card = await failFirstPayment(() => errorResponse(500, "INTERNAL_ERROR", "오류"));
     expect(await within(card).findByText(PAYMENT_RESULT_UNKNOWN_COPY)).not.toBeNull();

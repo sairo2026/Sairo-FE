@@ -2745,6 +2745,60 @@ describe("구독 흐름 보완", () => {
     expect(post).toHaveBeenCalledTimes(1);
   });
 
+  it("다른 사무소의 이용 중 구독이 들어와도 첫 결제 잠금을 풀지 않는다", async () => {
+    const before = buildSubscription({ status: "PRE_PAYMENT", officeId: 12, ...READY });
+    billingState.subscription = before;
+    const post = vi.fn(() => HttpResponse.error());
+    server.use(http.post("/api/subscriptions/first-payment", post));
+    const user = userEvent.setup();
+    const { queryClient } = show();
+    await user.click(await screen.findByRole("button", { name: "지금 결제" }));
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: "결제하기" }),
+    );
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+    const read = async (subscription: typeof before) => {
+      billingState.subscription = subscription;
+      await queryClient.invalidateQueries({ queryKey: billingKeys.subscription });
+      const check = screen.queryByRole("button", { name: "결제 결과 다시 확인" });
+      if (check) await user.click(check);
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    };
+    const paid = { invoiceId: 9, status: "PAID" as const };
+    await read(buildSubscription({ status: "ACTIVE", officeId: 13, latestInvoice: paid }));
+    expect(screen.queryByText("청구서에서 결제 완료를 확인했습니다.")).toBeNull();
+    await read({ ...before, latestInvoice: { invoiceId: 9, status: "FAILED" } });
+    await expectStillLocked(queryClient, "지금 결제");
+    await read(buildSubscription({ status: "ACTIVE", officeId: 12, latestInvoice: paid }));
+    expect(await screen.findByText("청구서에서 결제 완료를 확인했습니다.")).not.toBeNull();
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it("결제는 완료됐는데 구독에 반영되지 않았으면 실패할 수 있다고 하지 않고 기다리게 한다", async () => {
+    billingState.subscription = buildSubscription({ status: "PRE_PAYMENT", ...READY });
+    server.use(
+      http.post("/api/subscriptions/first-payment", () =>
+        HttpResponse.json({ status: "PRE_PAYMENT", invoiceId: 9, paymentStatus: "PAID" }),
+      ),
+    );
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole("button", { name: "지금 결제" }));
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: "결제하기" }),
+    );
+    expect(
+      await screen.findByText(/결제 완료이지만 구독 상태에 아직 반영되지 않았습니다/),
+    ).not.toBeNull();
+    expect(screen.queryByText(/뒤늦게 승인될 수 있습니다/)).toBeNull();
+    expect(screen.getByRole("link", { name: "결제 확인 문의하기" })).not.toBeNull();
+    expect(screen.getByRole("button", { name: "지금 결제" }).getAttribute("aria-disabled")).toBe(
+      "true",
+    );
+  });
+
   it("결제 응답이 PAID이면 완료로 안내한다", async () => {
     billingState.subscription = buildSubscription({ status: "PRE_PAYMENT", ...READY });
     const user = userEvent.setup();
