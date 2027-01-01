@@ -648,9 +648,9 @@ function SubscriptionActions({
     mutationFn: async () => {
       if (!pendingPayment) return;
       const invoiceId = pendingPayment.invoiceId;
+      const confirmDecline = payment.beginDeclineCheck();
       if (invoiceId === null) {
         // 조회에 실패하면(오류가 던져져) 확인하지 못한 것으로 두고 확인 중 상태를 풀지 않는다. 캐시에 남은 예전 값으로 판정하지 않는다.
-        const confirmDecline = payment.beginDeclineCheck();
         const [, fresh] = await Promise.all([
           refresh(),
           queryClient.fetchQuery({
@@ -696,6 +696,8 @@ function SubscriptionActions({
         invoice.status === "PAID"
       ) {
         payment.confirm(current.data);
+      } else if (current?.status === "success" && !current.isInvalidated && current.data) {
+        await confirmDecline?.(current.data);
       }
     },
   });
