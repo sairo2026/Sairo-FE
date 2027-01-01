@@ -73,6 +73,17 @@ function promotion(state: "ELIGIBLE" | "NOT_AVAILABLE", unavailableReason: strin
   };
 }
 
+const closedCopy = /지금은 새 요금제를 신청하거나 결제할 수 없습니다/;
+
+/** 전체 공개 응답의 견적 접수 여부. 이전 서버에서는 이 값이 닫혀 있으면 견적을 수락할 수 없다. */
+function serveOffer(quoteAcceptanceEnabled: boolean) {
+  server.use(
+    http.get("/api/public/launch-offer", () =>
+      HttpResponse.json({ ...MOCK_LAUNCH_OFFER, quoteAcceptanceEnabled }),
+    ),
+  );
+}
+
 function prePayment() {
   billingState.subscription = buildSubscription({
     status: "PRE_PAYMENT",
@@ -245,13 +256,59 @@ describe("정상 요금 첫 결제 안내", () => {
     }
   });
 
-  it("값을 주지 않는 이전 서버에서는 기존 결제 안내를 그대로 보인다", async () => {
+  it("값을 주지 않는 이전 서버에서는 접수가 열려 있으면 기존 결제 안내를 그대로 보인다", async () => {
     prePayment();
     serveStatus(null);
+    serveOffer(true);
     renderOffice(<SubscriptionScreen />, { role: "OWNER" });
     expect(await screen.findByText(/아직 확정한 요금제가 없어/)).not.toBeNull();
     expect(screen.queryByText("요금제를 골라 주세요")).toBeNull();
   });
+
+  it("이전 서버에서 신청이 모두 끝났으면 바로 알리고, 정책이 다시 열리면 신청 화면으로 바뀐다", async () => {
+    prePayment();
+    serveStatus(null);
+    serveOffer(false);
+    let current = promotion("NOT_AVAILABLE", "APPLICATION_CLOSED");
+    server.use(
+      http.get("/api/subscriptions/launch-paid-promotion", () => HttpResponse.json(current)),
+    );
+    const user = userEvent.setup();
+    renderOffice(<SubscriptionScreen />, { role: "OWNER" });
+    expect(await screen.findByText(closedCopy)).not.toBeNull();
+    expect(screen.queryByText(/아직 확정한 요금제가 없어/)).toBeNull();
+    expect(screen.getByRole("button", { name: "지금 결제" })).toHaveProperty("disabled", true);
+    // 대표가 새 정책을 승인하면 화면 배포 없이 서버 응답만으로 열린다.
+    current = promotion("ELIGIBLE");
+    await user.click(screen.getByRole("button", { name: "신청 가능 여부 다시 확인" }));
+    expect(await screen.findByText(/지금 출시 프로모션을 신청할 수 있습니다/)).not.toBeNull();
+    expect(screen.queryByText(closedCopy)).toBeNull();
+  });
+
+  it("신청이 끝났어도 새 서버가 사무소 상태를 주면 그 안내만 보인다", async () => {
+    prePayment();
+    serveStatus(step("QUOTE_REQUIRED", "CREATE_QUOTE"));
+    serveOffer(false);
+    renderOffice(<SubscriptionScreen />, { role: "OWNER" });
+    expect(await screen.findByText("요금제를 골라 주세요")).not.toBeNull();
+    expect(screen.queryByText(closedCopy)).toBeNull();
+  });
+
+  it.each(["ACTIVE", "PAST_DUE_GRACE", "PAST_DUE_RESTRICTED"] as const)(
+    "이미 결제한 사무소(%s)의 갱신·재결제 화면에는 신청이 끝났다는 안내를 보이지 않는다",
+    async (status) => {
+      billingState.subscription = buildSubscription({
+        status,
+        ...(status === "ACTIVE" ? {} : { outstandingAmount: 59000, canRetryPayment: true }),
+      });
+      serveStatus(null);
+      serveOffer(false);
+      const { queryClient } = renderOffice(<SubscriptionScreen />, { role: "OWNER" });
+      await screen.findByText("구독 현황");
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      expect(screen.queryByText(closedCopy)).toBeNull();
+    },
+  );
 
   it("카드 등록 화면은 이 사무소에 결제가 열렸으면 구매가 닫혔다고 말하지 않는다", async () => {
     const status = serveStatus(step("CARD_REQUIRED", "REGISTER_CARD"));
@@ -332,6 +389,8 @@ describe("사무소별로 열린 견적", () => {
     serveQuote(true);
     const user = userEvent.setup();
     renderOffice(<BillingPlansScreen />, { role: "OWNER" });
+    // 견적을 받아 보기 전에 지금 신청할 수 없다는 것을 먼저 알린다.
+    expect(await screen.findByText(/지금은 새 요금제를 신청할 수 없습니다/)).not.toBeNull();
     await user.click(await screen.findByRole("button", { name: "프로 견적 보기" }));
     expect(await screen.findByText(/지금은 수락할 수 없습니다/)).not.toBeNull();
     expect(screen.queryByRole("button", { name: "견적 수락 기록" })).toBeNull();
