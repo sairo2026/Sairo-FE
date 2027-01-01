@@ -83,7 +83,18 @@ export const SubscriptionWireSchema = SubscriptionCurrentResponseSchema.extend({
     // 이전 서버는 사무소별 카드 등록 가능 여부를 알려 주지 않는다.
     cardRegistrationAvailable: z.boolean().optional(),
     cardRegistrationBlockedReason: z.string().nullish(),
+    // 미납 뒤 다시 결제할 수 없는 까닭. 값이 늘어날 수 있어 모르는 값도 받는다.
+    retryBlockedReason: z.string().nullish(),
   }),
+  // 지금 재결제하면 이용하게 될 기간. 읽을 수 없으면 기간만 보이지 않고 구독 화면은 계속 쓴다.
+  retryPeriod: z
+    .object({
+      startsAt: z.iso.datetime({ offset: true }),
+      endsAt: z.iso.datetime({ offset: true }),
+      nextChargeAt: z.iso.datetime({ offset: true }),
+    })
+    .nullish()
+    .catch(null),
   startCustomer: z
     .object({
       agreementId: z.number(),

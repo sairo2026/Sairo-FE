@@ -19,6 +19,7 @@ import {
   isPromotionCardActionable,
   useLaunchPaidPromotion,
 } from "./launch-paid-promotion-card";
+import { RetryBlockedNote } from "./retry-blocked-note";
 import { PurchasePolicyLinks } from "./purchase-policy-links";
 import { CardRegistrationClosedNote } from "./card-registration-closed-note";
 import { GeneralFirstPaidGuide } from "./general-first-paid-guide";
@@ -72,6 +73,7 @@ import { describeGeneralFirstPaid, needsPaidConversion } from "../model/general-
 import { amountWithSplitText, serverSplitOf, type AmountSplit } from "../model/amount-breakdown";
 import { SUBSCRIPTION_STATUS, labelOf, PLAN_LABEL } from "../model/labels";
 import { cardLabel } from "../model/card-issuer";
+import { isNewConsentClosed, retryBlockedReasonOf } from "../model/retry-blocked";
 import { COPY, describeBillingError } from "../model/messages";
 import { PAYMENT_RESULT_UNKNOWN_COPY } from "../model/launch-paid-promotion-copy";
 
@@ -429,6 +431,23 @@ function StatusBody({
     );
   }
   if (status === "PAST_DUE_GRACE" || status === "PAST_DUE_RESTRICTED") {
+    if (
+      subscription.outstandingAmount === 0 &&
+      (retryBlockedReasonOf(subscription) ||
+        (subscription.canRetryPayment && subscription.retryPeriod))
+    ) {
+      // 청구서가 만들어지지 않은 미납이다. 밀린 금액이 0원이어도 결제가 끝난 것은 아니다.
+      return (
+        <p role="status" className="text-body text-ink">
+          정기 결제가 완료되지 않은 상태입니다.{" "}
+          {retryBlockedReasonOf(subscription) ? (
+            "아래 안내를 확인해 주세요."
+          ) : (
+            <TextLink href="/support">다시 결제하는 방법 문의하기</TextLink>
+          )}
+        </p>
+      );
+    }
     if (subscription.outstandingAmount === 0) {
       return (
         <p role="status" className="text-body text-ink">
@@ -608,8 +627,10 @@ function SubscriptionActions({
   promotionHasPaymentStep,
   promotionApplicable,
   paymentBlock,
+  consentPath,
 }: {
   subscription: SubscriptionCurrent;
+  consentPath: "legacy" | "conversion-card" | "none";
   chargeAmount: number | null;
   promotion: CurrentPromotion;
   /** 정액 계약의 조건을 확인하지 못하면 null이다. undefined는 기존 계약이다. */
@@ -796,8 +817,10 @@ function SubscriptionActions({
     flatRate?.termsVersion,
     subscription.paymentMethod?.registeredAt,
   ]);
+  const retryBlocked = retryBlockedReasonOf(subscription);
   const canRetry =
     purchase &&
+    retryBlocked === null &&
     (status !== "ENDED" || !renewalConsentMissed) &&
     Number.isSafeInteger(subscription.outstandingAmount) &&
     subscription.outstandingAmount > 0 &&
@@ -864,6 +887,16 @@ function SubscriptionActions({
           안내한 금액({formatKrw(chargeAmount)})과 달라 결제를 진행할 수 없습니다.{" "}
           <TextLink href="/support">결제 금액 문의하기</TextLink>
         </FormAlert>
+      ) : null}
+      {purchase && retryBlocked && !verifying && !paymentOutcomeUncertain ? (
+        <RetryBlockedNote reason={retryBlocked} consentPath={consentPath} />
+      ) : null}
+      {canRetry && subscription.canRetryPayment && subscription.retryPeriod && !verifying ? (
+        <MutedNote>
+          지금 결제하면 {formatSeoulDate(subscription.retryPeriod.startsAt)}부터{" "}
+          {formatSeoulDate(subscription.retryPeriod.endsAt)}까지 이용하며, 다음 결제일은{" "}
+          {formatSeoulDate(subscription.retryPeriod.nextChargeAt)}입니다.
+        </MutedNote>
       ) : null}
       {paymentOutcomeUncertain ? (
         <MutedNote>
@@ -1408,8 +1441,10 @@ function SubscriptionView({
   // 서버의 plan은 이용 인원으로 계산한 구간이지 사무소가 고른 요금제가 아니다.
   // 결제할 금액이 정해지지 않은 결제 전 사무소에는 고른 요금제처럼 보이지 않게 한다.
   const planUndecided = subscription.status === "PRE_PAYMENT" && chargeAmount === null;
-  const consentPath: "legacy" | "conversion-card" | "none" =
-    visibleConversion !== null && visibleConversion.state !== "NOT_AVAILABLE"
+  const consentClosed = isNewConsentClosed(retryBlockedReasonOf(subscription));
+  const consentPath: "legacy" | "conversion-card" | "none" = consentClosed
+    ? "none"
+    : visibleConversion !== null && visibleConversion.state !== "NOT_AVAILABLE"
       ? "conversion-card"
       : legacyClosed
         ? "none"
@@ -1482,6 +1517,7 @@ function SubscriptionView({
         )}
         <div className="mt-5">
           <SubscriptionActions
+            consentPath={consentPath}
             allowEndedRetry={allowEndedRetry}
             allowPastDueRetry={allowPastDueRetry}
             promotionHasPaymentStep={hasPromotionPaymentStep(
@@ -1520,7 +1556,10 @@ function SubscriptionView({
         <FlatRatePaidConversionCard
           subscription={subscription}
           receiptOnly={
-            !purchase || blockedConsent || (checkingGeneral && rate?.state === "CONSENTED")
+            !purchase ||
+            consentClosed ||
+            blockedConsent ||
+            (checkingGeneral && rate?.state === "CONSENTED")
           }
         />
       )}

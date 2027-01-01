@@ -331,6 +331,94 @@ describe("구독 현황", () => {
     },
   );
   it.each([
+    ["NEW_CONSENT_REQUIRED", /새로 동의해야 합니다/, "구독 구매 동의하기"],
+    ["BILLING_DAY_CHANGED", /동의하신 결제일이 지나/, "고객지원에 문의해 주세요."],
+    ["CONSENT_NOT_RENEWABLE", /결제 동의를 새로 받을 수 없어/, "고객지원에 문의해 주세요."],
+    ["SEAT_LIMIT_EXCEEDED", /정원보다 많아/, "구성원 보기"],
+  ])("재결제가 막힌 까닭(%s)과 할 일을 알리고 단추를 숨긴다", async (reason, copy, link) => {
+    for (const outstandingAmount of [0, 59000]) {
+      billingState.subscription = buildSubscription({
+        ...readyRetry(),
+        status: "PAST_DUE_GRACE",
+        canRetryPayment: false,
+        outstandingAmount,
+        retryPeriod: null,
+        readiness: {
+          hasBillingKey: true,
+          hasValidConsent: true,
+          cardRegistrationAvailable: true,
+          retryBlockedReason: reason,
+        },
+      });
+      const { unmount } = show();
+      expect(await screen.findByText(copy)).not.toBeNull();
+      expect(screen.getByRole("link", { name: link })).not.toBeNull();
+      expect(screen.queryByRole("button", { name: "지금 재결제" })).toBeNull();
+      expect(screen.queryByText(/다시 결제하지 마세요/)).toBeNull();
+      if (reason !== "NEW_CONSENT_REQUIRED")
+        expect(screen.queryByRole("link", { name: /구매 동의하기/ })).toBeNull();
+      unmount();
+    }
+  });
+
+  it("재결제 단추 옆에 이용할 기간과 다음 결제일을 알리고 지난 결제일은 쓰지 않는다", async () => {
+    billingState.subscription = buildSubscription({
+      ...readyRetry(),
+      status: "PAST_DUE_GRACE",
+      canRetryPayment: true,
+      outstandingAmount: 59900,
+      nextChargeAt: "2027-03-20T10:00:00+09:00",
+      retryPeriod: {
+        startsAt: "2027-03-20T10:00:00+09:00",
+        endsAt: "2027-04-20T10:00:00+09:00",
+        nextChargeAt: "2027-04-20T10:00:00+09:00",
+      },
+    });
+    show();
+    const note = await screen.findByText(/지금 결제하면 .*부터/);
+    expect(note.textContent).toContain("2027-03-20부터 2027-04-20까지");
+    expect(note.textContent).toContain("다음 결제일은 2027-04-20");
+    expect(screen.getByRole("button", { name: "지금 재결제" })).not.toBeNull();
+  });
+
+  it("모르는 막힘 까닭과 읽을 수 없는 기간은 기존 안내를 그대로 보인다", async () => {
+    billingState.subscription = buildSubscription({
+      ...readyRetry(),
+      status: "PAST_DUE_GRACE",
+      canRetryPayment: true,
+      outstandingAmount: 59900,
+      readiness: {
+        hasBillingKey: true,
+        hasValidConsent: true,
+        cardRegistrationAvailable: true,
+        retryBlockedReason: "SOMETHING_NEW",
+      },
+    });
+    Object.assign(billingState.subscription, { retryPeriod: { startsAt: "언젠가" } });
+    show();
+    expect(await screen.findByRole("button", { name: "지금 재결제" })).not.toBeNull();
+    expect(screen.queryByText(/지금 결제하면/)).toBeNull();
+  });
+
+  it("청구서 없는 미납은 다시 결제하지 말라고 하지 않고, 단추 대신 문의를 안내한다", async () => {
+    billingState.subscription = buildSubscription({
+      status: "PAST_DUE_GRACE",
+      canRetryPayment: true,
+      outstandingAmount: 0,
+      latestInvoice: null,
+      retryPeriod: {
+        startsAt: "2027-03-25T14:30:00+09:00",
+        endsAt: "2027-04-25T14:30:00+09:00",
+        nextChargeAt: "2027-04-25T14:30:00+09:00",
+      },
+    });
+    show();
+    expect(await screen.findByRole("link", { name: "다시 결제하는 방법 문의하기" })).not.toBeNull();
+    expect(screen.queryByText(/다시 결제하지 마세요/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "지금 재결제" })).toBeNull();
+  });
+
+  it.each([
     "기존 결제 완료",
     "현재 청구 없음",
     "미납 2건 합계",
