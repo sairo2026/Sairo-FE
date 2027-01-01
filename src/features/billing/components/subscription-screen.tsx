@@ -936,7 +936,8 @@ function SubscriptionActions({
       ) : null}
       {paymentOutcomeUncertain && !verifying ? (
         <MutedNote>
-          {PAYMENT_LOCKED_COPY} <TextLink href="/billing/invoices">결제 내역 보기</TextLink>{" "}
+          {pendingPayment?.isPaid ? null : PAYMENT_LOCKED_COPY}{" "}
+          <TextLink href="/billing/invoices">결제 내역 보기</TextLink>{" "}
           <TextLink href="/support">결제 확인 문의하기</TextLink>
         </MutedNote>
       ) : null}
