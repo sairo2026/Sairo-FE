@@ -1,12 +1,19 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
+import {
+  expect,
+  test,
+  type Browser,
+  type Locator,
+  type Page,
+  type Request as PageRequest,
+} from "@playwright/test";
 import { API_ORIGIN, FRONT_ORIGIN } from "./support/env";
 import { loginViaUi, openPublicPage, pageApi } from "./support/flows";
 import { approveRegistration, registerOffice, registerStubCard } from "./support/office-setup";
 import { prepareOperator } from "./support/operator-setup";
 import { operatorStepUp, storedOperatorLogin, xsrfHeaders } from "./support/ops";
-import { DB_CONTAINER, DB_NAME, sqlValue } from "./support/tenancy-db";
+import { DB_CONTAINER, DB_NAME, sqlExec, sqlValue } from "./support/tenancy-db";
 
 const plans = {
   PERSONAL: { name: "개인", monthly: 39000, first: 19500, seats: 1 },
@@ -60,6 +67,38 @@ async function checkPaidSeats(page: Page, stage: "confirmed" | "approved" = "app
   );
   expect(result.body).toMatchObject(expected);
   expect(contractSeats).toBe(true);
+}
+
+/**
+ * 카드사가 끝자리를 가려 준 카드를 재현한다. 운영에 등록된 카드 대부분이 이렇다.
+ * 비즈니스는 끝자리가 없고 개인은 일부가 가려져 있으며, 프로는 네 자리를 모두 안다.
+ */
+async function registerPlanCard(page: Page, code: keyof typeof plans) {
+  await registerStubCard(page);
+  const digits = { PERSONAL: "'12*4'", PRO: null, BUSINESS: "NULL" }[code];
+  if (digits === null) return;
+  expect(
+    sqlExec(
+      `UPDATE billing_customer SET card_last4=${digits} WHERE billing_key_registered_at IS NOT NULL`,
+    ),
+  ).toBe("UPDATE 1");
+  const current = await pageApi<{ paymentMethod?: { cardLast4?: string | null } | null }>(
+    page,
+    "GET",
+    "/api/subscriptions/current",
+  );
+  expect(current.status).toBe(200);
+  // 서버는 네 자리를 모두 알 때만 끝자리를 알려 준다.
+  expect(current.body.paymentMethod?.cardLast4 ?? null).toBeNull();
+  console.log("SAIRO-EVIDENCE synthetic card without trusted last digits " + code);
+}
+
+/** 서버가 카드 등록 시각을 주면 동의 요청이 그 값을 그대로 보내고, 주지 않으면 새 항목을 보내지 않는다. */
+function expectCardVersion(request: PageRequest, registeredAt: unknown) {
+  const body = request.postDataJSON() as Record<string, unknown>;
+  if (registeredAt) expect(body.expectedCardRegisteredAt).toBe(registeredAt);
+  else expect(body).not.toHaveProperty("expectedCardRegisteredAt");
+  console.log("SAIRO-EVIDENCE consent card version " + (registeredAt ? "echoed" : "omitted"));
 }
 
 const policyPath = "/api/ops/launch-paid-promotion-policies";
@@ -202,7 +241,7 @@ async function checkRegularPurchase(browser: Browser, page: Page) {
   await expect.poll(steps).toMatchObject({ generalFirstPaid: { reason: "CARD_REQUIRED" } });
   await checkPaidSeats(page, "confirmed");
   console.log("SAIRO-EVIDENCE regular contract recorded before card");
-  await registerStubCard(page);
+  await registerPlanCard(page, plan.code);
   await page.goto("/billing");
   const conversion = card("유료로 이어가기");
   await expect(conversion).toContainText(plan.regularText);
@@ -447,10 +486,20 @@ if (process.env.E2E_PAID_MONTHS) {
       });
       console.log("SAIRO-EVIDENCE synthetic card registration available");
       await expect(card.getByRole("link", { name: "카드 등록", exact: true })).toBeVisible();
-      await registerStubCard(page);
+      await registerPlanCard(page, plan.code);
       await page.goto("/billing");
       await expect(card.getByLabel("동의할 문구", { exact: true })).toBeVisible();
+      const cardVersion = (
+        (await readPromotion()) as { consent?: { cardRegisteredAt?: string | null } | null }
+      ).consent?.cardRegisteredAt;
+      const consented = page.waitForResponse(
+        (r) =>
+          new URL(r.url()).pathname === promotion + "/consent" && r.request().method() === "POST",
+      );
       await confirmV2(card, "결제 조건 동의 기록");
+      const consentResponse = await consented;
+      expect(consentResponse.ok()).toBe(true);
+      expectCardVersion(consentResponse.request(), cardVersion);
       await card
         .getByRole("button", { name: "첫 결제 " + plan.firstText + " 결제하기", exact: true })
         .click();
