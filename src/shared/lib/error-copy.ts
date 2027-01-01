@@ -441,6 +441,10 @@ export function describeApiError(
     return withReference(describeServerError(error), error);
   }
   if (error.code === "RATE_LIMITED") {
+    // 요청이 많아서가 아니라 동의를 저장하지 못한 것이다. 아무것도 저장되지 않아 다시 누르면 된다.
+    if (error.reason === "CONSENT_NOT_SAVED") {
+      return describeRateLimit(error.retryAfterSeconds, "저장하지 못했습니다.");
+    }
     return describeRateLimit(error.retryAfterSeconds, "요청이 너무 많습니다.");
   }
   if (error.code === "LOGIN_LOCKED") {

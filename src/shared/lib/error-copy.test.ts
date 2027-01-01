@@ -120,6 +120,12 @@ describe("describeApiError", () => {
       "요청이 너무 많습니다. 잠시 뒤에 다시 시도해 주세요.",
     );
     expect(describeApiError(apiError(429, "NOT_IN_DICTIONARY"))).toContain("요청이 너무 많습니다.");
+    // 동의를 저장하지 못한 것은 요청이 많아서가 아니다.
+    expect(
+      describeApiError(
+        apiError(429, "RATE_LIMITED", { reason: "CONSENT_NOT_SAVED", retryAfterSeconds: 3 }),
+      ),
+    ).toBe("저장하지 못했습니다. 3초 뒤에 다시 시도해 주세요.");
     expect(describeApiError(apiError(500, "NOT_IN_DICTIONARY"))).toBe(SERVER_ERROR_COPY);
     expect(describeApiError(apiError(429, "MFA_LOCKED"))).toBe(ERROR_CODE_COPY.MFA_LOCKED);
     expect(describeApiError(apiError(503, "PAYMENT_SYSTEM_UNAVAILABLE"))).toBe(

@@ -674,6 +674,35 @@ describe("출시 유료 프로모션 카드", () => {
       expect(screen.queryByText(JUST_CLOSED)).toBeNull();
     });
 
+    it.each(["PROCESSING", "VERIFYING"])(
+      "결제 결과를 확인하는 중(%s)에 사무소의 프로모션이 닫혀도 결제 단추를 열지 않고 문의할 곳을 남긴다",
+      async (status) => {
+        prePayment(true);
+        openMockPaidPromotion();
+        setMockPaidPromotion({ policyStatus: "CLOSED" });
+        billingState.subscription = {
+          ...billingState.subscription,
+          latestInvoice: { invoiceId: 501, status },
+          readiness: { hasValidConsent: true, hasBillingKey: true },
+        };
+        const { queryClient } = show();
+        await waitFor(() =>
+          expect(
+            queryClient.getQueryData<LaunchPaidPromotion>(launchPaidPromotionKeys.status(null))
+              ?.state,
+          ).toBe("NOT_AVAILABLE"),
+        );
+        expect(await screen.findByRole("heading", { name: "결제수단" })).not.toBeNull();
+        await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+        for (const button of screen.queryAllByRole("button", { name: /지금 결제|결제하기$/ })) {
+          expect(
+            button.getAttribute("aria-disabled") === "true" || button.hasAttribute("disabled"),
+          ).toBe(true);
+        }
+        expect(screen.getAllByRole("link", { name: /문의/ }).length).toBeGreaterThan(0);
+      },
+    );
+
     it("처음부터 신청 기간이 끝나 있던 사무소에는 마감 안내를 따로 보이지 않는다", async () => {
       prePayment(false);
       openMockPaidPromotion();
