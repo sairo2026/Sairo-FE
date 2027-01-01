@@ -546,6 +546,7 @@ if (process.env.E2E_VERIFY_SERVER_SWAP === "1") {
     await prepareOperator(browser, request, "billing", ["결제담당"]);
 
     // 1. 지금 운영 중인 서버에서 결제한 사무소와 동의까지만 한 사무소를 만든다.
+    const startedAt = databaseNow();
     await applyPolicy(browser, "SCHEDULE", 3);
     const early = await newOffice(browser, request, "먼저결제", "PRO");
     const earlyBody = await atBilling(browser, early, async (page) => {
@@ -618,8 +619,10 @@ if (process.env.E2E_VERIFY_SERVER_SWAP === "1") {
     writeFileSync(join(swapDir(), "order-ended"), String(lastAttempt("pg_order_id")), {
       flag: "wx",
     });
+    // 정기 작업은 5분마다 돌고, 보낸 지 3분이 지나야 닫는다.
+    await billingJobAfter(startedAt);
     await expect
-      .poll(() => lastAttempt("failure_reason"), { timeout: 480_000, intervals: [5_000] })
+      .poll(() => lastAttempt("failure_reason"), { timeout: 600_000, intervals: [5_000] })
       .toBe("CLOSED_BY_ORDER_INQUIRY");
     expect([invoices(ended), attempts(ended)]).toEqual([1, 1]);
     note("next server closed an unanswered order after the provider reported no approval");

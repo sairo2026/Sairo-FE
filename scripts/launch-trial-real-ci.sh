@@ -427,6 +427,10 @@ start_backend() {
     export SAIRO_BILLING_LAUNCH_PAID_PROMOTION_STATEMENT_VERSION=V2
     export SAIRO_BILLING_REFUND_SUBSCRIPTION_END_ENABLED=true
   fi
+  if [[ "${E2E_VERIFY_SERVER_SWAP:-0}" == 1 ]]; then
+    # Production runs the scheduled payment job by default, the local profile does not. Both servers need it here.
+    export SAIRO_BATCH_ENABLED=true
+  fi
   if [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
     export SAIRO_BILLING_WITHDRAWAL_ORIGINALS_ENABLED=true
     export SAIRO_BILLING_WITHDRAWAL_ORIGINALS_SYNTHETIC_SCHEDULES=true
