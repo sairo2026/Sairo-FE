@@ -10,7 +10,11 @@ import {
   forgetConfirmedSessionPrincipalInTab,
   resetConfirmedSessionPrincipalsForTest,
 } from "@/shared/session/session-principal";
-import { trackHistoryReplace, visitTestUrl } from "@/shared/testing/navigation-search";
+import {
+  testUrlSearchText,
+  trackHistoryReplace,
+  visitTestUrl,
+} from "@/shared/testing/navigation-search";
 import { renderOffice } from "@/shared/testing/office-render";
 import { TaskListRoute } from "./task-list-route";
 
@@ -33,6 +37,7 @@ beforeEach(() => {
   visitTestUrl("/tasks");
   confirmSessionPrincipalInTab("member", { userId: 7, officeId: 12 });
   stopTracking = trackHistoryReplace();
+  confirmSessionPrincipalInTab("member", { userId: 7, officeId: 12 });
   server.use(
     http.get("/api/tasks", ({ request }) => {
       queries.push(new URL(request.url).searchParams);
@@ -69,7 +74,7 @@ describe("업무 목록 뒤로 가기", () => {
     const address = new URLSearchParams(window.location.search);
     expect(address.get("view")).toBe("PERSONAL");
     expect(address.get("page")).toBe("2");
-    expect(decodeURIComponent(window.location.href)).not.toContain("열쇠");
+    expect(testUrlSearchText()).not.toContain("열쇠");
 
     cleanup();
     queries = [];
@@ -96,6 +101,34 @@ describe("업무 목록 뒤로 가기", () => {
     renderOffice(<TaskListRoute />, { role: "AGENT" });
     await waitFor(() => expect(queries[0]?.has("q")).toBe(false));
     expect(screen.getByLabelText("업무 검색")).toHaveProperty("value", "");
+  });
+
+  it("검색어를 한 글자로 줄이면 이전 검색 조건이 풀리고, 다시 열어도 좁히지 않는다", async () => {
+    setMockWorkState({
+      tasks: [
+        buildMockTask({ taskId: 1, title: "열쇠 확인" }),
+        buildMockTask({ taskId: 2, title: "방문 준비" }),
+      ],
+    });
+    const user = userEvent.setup();
+    renderOffice(<TaskListRoute />, { role: "AGENT" });
+    await screen.findByText("방문 준비");
+    const search = screen.getByLabelText("업무 검색");
+    await user.type(search, "열쇠");
+    await waitFor(() => expect(screen.queryByText("방문 준비")).toBeNull());
+    expect(await screen.findByText("열쇠 확인")).not.toBeNull();
+    expect(decodeURIComponent(window.location.href)).not.toContain("열쇠");
+
+    await user.type(search, "{Backspace}");
+    expect(await screen.findByText("방문 준비")).not.toBeNull();
+    expect(search).toHaveProperty("value", "열");
+    expect(decodeURIComponent(window.location.href)).not.toContain("열");
+
+    cleanup();
+    queries = [];
+    renderOffice(<TaskListRoute />, { role: "AGENT" });
+    expect(await screen.findByText("방문 준비")).not.toBeNull();
+    expect(queries[0]?.has("q")).toBe(false);
   });
 
   it("업무 현황에서 넘어온 담당자 조건으로 연다", async () => {
