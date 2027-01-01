@@ -4,6 +4,7 @@ import type { Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
 import { publishConsentDocuments } from "./support/consent-docs";
 import { clockOffsetMs } from "./support/env";
+import { sqlExec } from "./support/tenancy-db";
 import { verifyPhotoParts } from "./support/photo-parts";
 import { PNG_BYTES } from "./support/files";
 import { pageApi, pickVisitCandidate, pickVisitCustomer } from "./support/flows";
@@ -235,6 +236,19 @@ test("여정 28 파일을 올리고 같은 바이트로 내려받으며 다른 �
     }
 
     await test.step("월 결산 CSV를 화면에서 내려받는다", async () => {
+      if (clockOffsetMs() !== 0) {
+        // 서버는 사무소 생성 시각만 실제 시각으로 저장한다. 일회용 DB의 합성 사무소를 업무 시계에 맞춘다.
+        expect(process.env.E2E_DB_CONTAINER).toBe("sairo-launch-postgres");
+        expect(process.env.E2E_DB_NAME).toBe("sairo_launch_e2e");
+        expect(Number.isSafeInteger(world.a.officeId)).toBe(true);
+        sqlExec(
+          `UPDATE office SET created_at = LEAST(created_at, now() + interval '${clockOffsetMs()} milliseconds') WHERE id = ${world.a.officeId}`,
+        );
+      }
+      const early = await context.request.get(
+        `${new URL(page.url()).origin}/api/settlements/2000-01`,
+      );
+      expect(early.status(), "사무소를 만들기 전 달은 계속 거절한다").toBe(400);
       await page.goto("/settlements");
       const downloading = page.waitForEvent("download");
       await page.getByRole("button", { name: "CSV 내려받기" }).click();
