@@ -13,11 +13,13 @@ import {
 } from "@/lib/api/contracts/ops.schema";
 import { getStepUpHandler } from "@/shared/api/auth-events";
 import { ApiError, apiFetch } from "@/shared/api/client";
+import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
 import { ifMatch, opsKeys, opsPath } from "../api/ops-api";
 import type { OpsListParams } from "../api/ops-api";
 import { OperatorMeSchema } from "../model/operator-me";
 
 const SCOPE = "operators";
+const OPERATOR_CHANGED = "표시 이름을 변경하는 동안 운영자 계정이 바뀌었습니다.";
 
 /** 대표 지정·회수 응답. 대상의 모든 세션과 신뢰 기기는 끝나며, 종료한 세션 수와 남은 활성 대표 수를 준다. */
 const OperatorRepresentativeResponseSchema = z.object({
@@ -42,17 +44,20 @@ export function useOperatorActions() {
   const refresh = () => client.invalidateQueries({ queryKey: opsKeys.scope(SCOPE) });
   const base = (operatorId: number) => `/api/ops/operators/${operatorId}`;
 
+  // 확인하는 사이 로그인이 바뀌면 이전 운영자의 늦은 응답으로 새 운영자의 이름을 바꾸지 않는다.
   async function verifyOperator(expectedOperatorId: number) {
+    const epoch = readTabPrincipalEpoch("operator");
     const current = await apiFetch("/api/ops/me", {
       schema: OperatorMeSchema,
       cache: "no-store",
       skipStepUp: true,
     });
+    if (readTabPrincipalEpoch("operator") !== epoch) throw new Error(OPERATOR_CHANGED);
     if (current.operatorId === expectedOperatorId) return;
 
     await client.cancelQueries({ queryKey: operatorQueryKey });
     client.setQueryData(operatorQueryKey, current);
-    throw new Error("표시 이름을 변경하는 동안 운영자 계정이 바뀌었습니다.");
+    throw new Error(OPERATOR_CHANGED);
   }
 
   return {

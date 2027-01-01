@@ -12,6 +12,7 @@ import { mockLegalNoticeCatalogItems, mockLegalNoticeHash } from "@/mocks/handle
 import { resetMockLegalNotices, setMockLegalNoticePending } from "@/mocks/handlers/legal-notices";
 import { server, startMockServer } from "@/mocks/server";
 import { createQueryClient } from "@/shared/api/query-client";
+import { forgetConfirmedSessionPrincipalInTab } from "@/shared/session/session-principal";
 import { legalNoticeQueryKeys, resolveCatalogNotice } from "./catalog";
 import { PRODUCTION_CATALOG_SNAPSHOT } from "./catalog.snapshot";
 import type { LegalNoticeCatalog } from "./catalog";
@@ -749,6 +750,33 @@ describe("RoleChangeNoticeHost(⑥ 연결)", () => {
     await waitFor(() => expect(button.disabled).toBe(false));
     await userEvent.click(button);
     await waitFor(() => expect(dialog.isConnected).toBe(false));
+  });
+
+  it("확인을 보낸 뒤 로그인이 바뀌면 늦은 응답으로 새 계정의 안내를 닫지 않는다", async () => {
+    setMockLegalNoticePending(true);
+    const gate = Promise.withResolvers<void>();
+    const sent = vi.fn();
+    server.use(
+      http.post("/api/legal-notices/confirmations", async () => {
+        sent();
+        await gate.promise;
+        return undefined;
+      }),
+    );
+    renderHost();
+    const client = currentClient;
+    const dialog = await screen.findByRole("dialog", { name: COPY.roleChange.title });
+    const button = screen.getByRole("button", { name: "확인" });
+    await waitFor(() => expect(button).toHaveProperty("disabled", false));
+    await userEvent.click(button);
+    await waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
+    act(() => forgetConfirmedSessionPrincipalInTab("member"));
+    gate.resolve();
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+    expect(dialog.isConnected).toBe(true);
+    expect(client.getQueryData(legalNoticeQueryKeys.status)).toMatchObject({
+      legalNoticePending: true,
+    });
   });
 
   it("안내 문구를 받지 못하면 화면을 막지 않는다", async () => {

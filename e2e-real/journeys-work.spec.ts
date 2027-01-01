@@ -237,9 +237,29 @@ test("여정 28 파일을 올리고 같은 바이트로 내려받으며 다른 �
     }
 
     await test.step("월 결산 CSV를 화면에서 내려받는다", async () => {
+      const reads: string[] = [];
+      const note = (response: Response) => {
+        const path = new URL(response.url()).pathname;
+        if (/^\/api\/(settlements|auth\/context)/.test(path))
+          reads.push(`${path} ${response.status()}`);
+      };
+      page.on("response", note);
       await page.goto("/settlements");
+      const button = page.getByRole("button", { name: "CSV 내려받기" });
+      try {
+        await expect(button).toBeVisible();
+      } catch (error) {
+        // 합성 사무소의 화면이라 안내 문구와 응답 상태만 남긴다.
+        const alerts = await page.locator("main [role=alert], main [role=status]").allInnerTexts();
+        console.log(
+          `SAIRO-EVIDENCE settlement path=${new URL(page.url()).pathname} reads=${reads.join(",")} notices=${alerts.join("|").slice(0, 300)}`,
+        );
+        throw error;
+      } finally {
+        page.off("response", note);
+      }
       const downloading = page.waitForEvent("download");
-      await page.getByRole("button", { name: "CSV 내려받기" }).click();
+      await button.click();
       const download = await downloading;
       const text = readFileSync(await download.path(), "utf-8");
       expect(text.split(/\r?\n/)[0]).toMatch(/^yearMonth,/);

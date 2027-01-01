@@ -3,6 +3,7 @@ import { HttpResponse, http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { server, startMockServer } from "@/mocks/server";
 import { forgetConfirmedSessionPrincipalInTab } from "@/shared/session/session-principal";
+import * as trustedDevice from "@/features/ops/trusted-device/trusted-device-api";
 import { fetchAuthContext, fetchOperatorMeRecovering } from "./auth-context.api";
 
 let stop: () => void;
@@ -12,6 +13,7 @@ beforeAll(() => {
 afterEach(() => {
   server.resetHandlers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   history.replaceState(null, "", "/");
 });
 afterAll(() => stop());
@@ -54,6 +56,22 @@ describe("운영자 첫 확인", () => {
     },
   );
 });
+describe("운영자 세션 갱신 뒤 두 번째 확인", () => {
+  it("그사이 운영자가 바뀌면 늦은 401을 새 운영자의 만료로 쓰지 않는다", async () => {
+    let reads = 0;
+    const expired = { code: "UNAUTHENTICATED", message: "로그인 필요" };
+    vi.spyOn(trustedDevice, "recoverOperatorSession").mockResolvedValue(true);
+    server.use(
+      http.get("/api/ops/me", () => {
+        reads += 1;
+        if (reads === 2) forgetConfirmedSessionPrincipalInTab("operator");
+        return HttpResponse.json(expired, { status: 401 });
+      }),
+    );
+    await expect(fetchOperatorMeRecovering(11)).rejects.toMatchObject({ kind: "aborted" });
+    expect(reads).toBe(2);
+  });
+});
 describe("앱 회원 재진입", () => {
   it.each([undefined, 11])(
     "만료 후 같은 회원의 접근 상태를 다시 확인한 경우만 앱에서 복귀한다 (%s)",
@@ -67,12 +85,13 @@ describe("앱 회원 재진입", () => {
       expect(sessionChanged).not.toHaveBeenCalled();
     },
   );
-  it("이전 회원 요청이 늦게 성공해도 새 화면과 앱을 열지 않는다", async () => {
+  it.each([200, 401])("이전 회원의 늦은 %i 응답을 새 회원의 상태로 쓰지 않는다", async (status) => {
     const sessionConfirmed = vi.fn();
     vi.stubGlobal("__sairoShell", { sessionConfirmed });
     server.use(
       http.get("/api/auth/context", () => {
         forgetConfirmedSessionPrincipalInTab("member");
+        if (status === 401) return new HttpResponse(null, { status });
         return HttpResponse.json({
           accessCondition: "ACTIVE",
           officeId: 42,

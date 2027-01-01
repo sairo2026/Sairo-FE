@@ -279,6 +279,36 @@ describe("최초 조회 중 다른 탭의 세션 전환", () => {
       }
     },
   );
+  it("첫 조회 중 로그아웃되면 새 401로 확인을 끝내고 계속 불러오지 않는다", async () => {
+    const client = renderProvider(() => {});
+    const late = Promise.withResolvers<ReturnType<typeof memberContext>>();
+    const signedOut = new ApiError(401, { code: "UNAUTHENTICATED", message: "로그인 필요" });
+    const queryFn = vi.fn().mockReturnValueOnce(late.promise).mockRejectedValue(signedOut);
+    const observer = new QueryObserver(client, {
+      queryKey: authContextQueryKey,
+      queryFn,
+      retry: false,
+    });
+    const stop = observer.subscribe(() => {});
+    try {
+      sendFromOtherTab("signed-out", "member");
+      await vi.waitFor(() =>
+        expect(observer.getCurrentResult()).toMatchObject({
+          status: "error",
+          fetchStatus: "idle",
+          error: signedOut,
+        }),
+      );
+      late.resolve(memberContext(10));
+      await settle();
+      expect(queryFn).toHaveBeenCalledTimes(2);
+      expect(client.getQueryData(authContextQueryKey)).toBeUndefined();
+      expect(observer.getCurrentResult().status).toBe("error");
+    } finally {
+      late.resolve(memberContext(10));
+      stop();
+    }
+  });
   it("로그인 화면의 직접 확인도 캐시가 비어 있으면 무효화한다", async () => {
     navigation.pathname = "/login";
     renderProvider(() => {});
