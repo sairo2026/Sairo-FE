@@ -22,6 +22,15 @@ on:
         required: false
         default: false
         type: boolean
+      verify_paid_months:
+        description: "기본 무과금 검사 후 별도 임시 DB에서 합성 PG와 유료 혜택을 검사할 무료 개월 수"
+        type: choice
+        options: ["off", "1", "3", "regular", "renewal", "swap", "server"]
+        default: "off"
+      return_be_ref:
+        description: "server 시험에서 먼저 띄우고 되돌아갈 서버의 전체 커밋 SHA. 비우면 지금 운영 서버다."
+        type: string
+        default: "c5d3b4d84199eb1ed2e3afc37f32a50d40fecb22"
       verify_work_journeys:
         description: "격리 0원 시험 사무소로 계약·파일·자료 이전·역할 업무까지 검증한다."
         required: false
@@ -90,7 +99,7 @@ jobs:
   launch-trial-real:
     if: "github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository"
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ inputs.browser_scale && 180 || 30 }}
+    timeout-minutes: ${{ inputs.browser_scale && 180 || ((inputs.verify_paid_months == 'swap' || inputs.verify_paid_months == 'server' || inputs.verify_paid_months == 'renewal') && 60) || 30 }}
     defaults:
       run:
         working-directory: frontend
@@ -200,8 +209,92 @@ jobs:
           npm run build
           npm run check:bundle
 
-      - name: Run isolated real BE browser journey
+      - name: Check out the web now in production
+        if: inputs.verify_paid_months == 'swap'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 974364931ac7a8b9d2d3ae1b6f27448ac78df5e8
+          path: live
+          persist-credentials: false
+
+      - name: Build the web now in production
+        if: inputs.verify_paid_months == 'swap'
+        working-directory: live
+        run: |
+          npm ci
+          npm run build
+
+      - name: Swap the two webs in front of one server and ledger
+        if: github.event_name == 'workflow_dispatch' && inputs.verify_paid_months == 'swap'
+        env:
+          E2E_VERIFY_WEB_SWAP: "1"
+          E2E_PAID_MONTHS: "3"
+          E2E_PAID_PLAN: PRO
+          LIVE_WEB_PATH: ${{ github.workspace }}/live
+          LIVE_WEB_REF: 974364931ac7a8b9d2d3ae1b6f27448ac78df5e8
+          NEXT_WEB_REF: ${{ github.sha }}
+          INPUT_BE_REF: ${{ inputs.be_ref }}
         run: bash scripts/launch-trial-real-ci.sh
+
+      - name: Check out the server to return to
+        if: inputs.verify_paid_months == 'server'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: sairo2026/Sairo-BE
+          ref: ${{ inputs.return_be_ref }}
+          path: backend-live
+          persist-credentials: false
+
+      - name: Swap the two servers behind one web and ledger
+        if: github.event_name == 'workflow_dispatch' && inputs.verify_paid_months == 'server'
+        env:
+          E2E_VERIFY_SERVER_SWAP: "1"
+          E2E_PAID_MONTHS: "3"
+          E2E_PAID_PLAN: PRO
+          LIVE_BE_PATH: ${{ github.workspace }}/backend-live
+          LIVE_BE_REF: ${{ inputs.return_be_ref }}
+          NEXT_WEB_REF: ${{ github.sha }}
+          INPUT_BE_REF: ${{ inputs.be_ref }}
+        run: bash scripts/launch-trial-real-ci.sh
+
+      - name: Run isolated real BE browser journey
+        if: inputs.verify_paid_months != 'swap' && inputs.verify_paid_months != 'server'
+        run: bash scripts/launch-trial-real-ci.sh
+
+      - name: Reconcile the isolated stub purchase against a fresh ledger
+        if: github.event_name == 'workflow_dispatch' && inputs.verify_paid_months && inputs.verify_paid_months != 'off' && inputs.verify_paid_months != 'swap' && inputs.verify_paid_months != 'server'
+        env:
+          E2E_VERIFY_WORK_JOURNEYS: "0"
+          E2E_VERIFY_PHOTO_PARTS: "0"
+          E2E_VERIFY_PUBLIC_ENTRY: "0"
+          E2E_SPECIAL_ISSUANCE_PAUSED: "0"
+          E2E_PRIVACY_CONSENT: "0"
+          E2E_PRIVACY_RESTRICTION: "0"
+          E2E_ENTERPRISE_LEAD_NOTICE: "0"
+          E2E_BROWSER_SCALE: "0"
+          E2E_MANUAL_SCREENSHOTS: "0"
+          E2E_VERIFY_MIGRATION_PRESERVE: "0"
+          E2E_PAID_MONTHS: ${{ inputs.verify_paid_months }}
+          INPUT_BE_REF: ${{ inputs.be_ref }}
+        run: |
+          [[ "$INPUT_BE_REF" =~ ^[a-f0-9]{40}$ && "$INPUT_BE_REF" == "$LAUNCH_BE_REF" ]]
+          set -euo pipefail
+          if [[ "$E2E_PAID_MONTHS" == renewal ]]; then
+            # The server now in production only accepts the three-month benefit.
+            months=1
+            [[ "$INPUT_BE_REF" != c5d3b4d84199eb1ed2e3afc37f32a50d40fecb22 ]] || months=3
+            for plan in PERSONAL PRO BUSINESS; do
+              echo "Fresh synthetic renewal ledger for $plan"
+              E2E_VERIFY_RENEWAL=1 E2E_PAID_MONTHS="$months" E2E_PAID_PLAN="$plan" bash scripts/launch-trial-real-ci.sh
+            done
+            exit 0
+          fi
+          [[ "$E2E_PAID_MONTHS" == 1 || "$E2E_PAID_MONTHS" == 3 || "$E2E_PAID_MONTHS" == regular ]]
+          set -euo pipefail
+          for plan in PRO PERSONAL BUSINESS; do
+            echo "Fresh synthetic ledger for $plan"
+            E2E_PAID_PLAN="$plan" bash scripts/launch-trial-real-ci.sh
+          done
 
       - name: Upload verified synthetic download samples for Excel
         if: success() && inputs.verify_retry_csv
