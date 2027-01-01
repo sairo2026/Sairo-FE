@@ -161,9 +161,11 @@ function StatusBody({ registration }: { registration: OfficeRegistrationStatusRe
           <MutedNote>
             {accountNotifications.data === null ? `${RESULT_NOTE} ${NO_ALERT_NOTE}` : RESULT_NOTE}
           </MutedNote>
-          <MutedNote>
-            심사 승인 후 구독·결제에서 요금제와 그때 신청할 수 있는 혜택을 확인할 수 있습니다.
-          </MutedNote>
+          {purchase ? (
+            <MutedNote>
+              심사 승인 후 구독·결제에서 요금제와 그때 신청할 수 있는 혜택을 확인할 수 있습니다.
+            </MutedNote>
+          ) : null}
           {notice ? <FormNotice>{notice}</FormNotice> : null}
           {error ? <FormAlert>{error}</FormAlert> : null}
         </div>
@@ -204,7 +206,7 @@ function StatusBody({ registration }: { registration: OfficeRegistrationStatusRe
       {status === "APPROVED" ? (
         <>
           <MutedNote>{REREVIEW_NOTE}</MutedNote>
-          {role === "OWNER" ? (
+          {role === "OWNER" && purchase ? (
             <MutedNote>
               구독·결제에서 사무소 인원에 맞는 요금제와 출시 혜택을 확인해 주세요.
             </MutedNote>

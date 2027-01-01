@@ -135,7 +135,7 @@ export function PromotionPeriodsScreen() {
               <p className="mt-4 text-body text-ink-2">
                 무료 종료만으로 카드가 자동 청구되지 않습니다. 향후 유료 구독을 선택할 경우 결제
                 금액과 조건을 다시 확인합니다.
-                {promotion.potentialPaidAmount === null
+                {!purchase || promotion.potentialPaidAmount === null
                   ? null
                   : ` 현재 요금 기준 예상 월 금액은 ${formatKrw(promotion.potentialPaidAmount)}입니다.`}
               </p>

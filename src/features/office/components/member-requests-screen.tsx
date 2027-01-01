@@ -466,8 +466,9 @@ export function MemberRequestsScreen() {
       {beforePayment ? (
         <div className="flex flex-col items-start gap-3">
           <MutedNote>
-            대표를 포함한 승인 인원에 맞춰 요금제를 선택해 주세요. 최대 인원은 개인 1명, 프로 3명,
-            비즈니스 5명입니다. 결제 전에는 직원도 업무 화면을 사용할 수 없습니다.
+            {purchase
+              ? "대표를 포함한 승인 인원에 맞춰 요금제를 선택해 주세요. 최대 인원은 개인 1명, 프로 3명, 비즈니스 5명입니다. 결제 전에는 직원도 업무 화면을 사용할 수 없습니다."
+              : "구독을 시작하기 전에는 직원도 업무 화면을 사용할 수 없습니다."}
           </MutedNote>
           <ButtonLink href="/billing" variant="submit" size="form">
             {purchase ? "구독·결제 시작" : "구독 현황 확인"}

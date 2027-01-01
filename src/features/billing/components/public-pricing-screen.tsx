@@ -49,7 +49,10 @@ function AppPricingNotice({ initialCompanyInfo }: Pick<PublicPricingProps, "init
           사무소 대표는 로그인한 뒤 구독·결제 화면에서 구독 상태와 결제 내역을 확인하고 해지와
           환불을 신청할 수 있습니다.
         </p>
-        <p className="mt-3">
+        <p className="mt-3 flex flex-wrap gap-x-4 gap-y-2">
+          <Link href="/billing" className="font-semibold text-primary underline clickable-link">
+            구독·결제 화면으로 이동
+          </Link>
           <Link
             href="/legal/refund-policy"
             className="font-semibold text-primary underline clickable-link"
