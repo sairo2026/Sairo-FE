@@ -27,6 +27,7 @@ import type {
 import { PropertyCategoryListResponseSchema } from "@/lib/api/contracts/property.schema";
 import { apiFetch, withQuery } from "@/shared/api/client";
 import { buildSliceBody } from "@/shared/api/slice";
+import type { ExpectedEffect } from "@/shared/deletion-effect/deletion-effect";
 import type { toCustomerCriteria } from "../model/customer-filter";
 import {
   ConsultationListWireSchema,
@@ -166,8 +167,10 @@ export function updateCustomer(
   });
 }
 
-export function deleteCustomer(customerId: number) {
-  return apiFetch(`/api/customers/${customerId}`, { method: "DELETE" });
+export function deleteCustomer(customerId: number, expectedEffect?: ExpectedEffect) {
+  return apiFetch(withQuery(`/api/customers/${customerId}`, { expectedEffect }), {
+    method: "DELETE",
+  });
 }
 
 export function restoreCustomer(customerId: number) {

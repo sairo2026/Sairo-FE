@@ -2,7 +2,9 @@ import type { DeletionEffect } from "./deletion-effect";
 
 type Link = NonNullable<DeletionEffect["links"]>[number];
 
-function LinkList({ label, links }: { label: string; links: Link[] }) {
+function LinkList({ label, links: all }: { label: string; links: Link[] }) {
+  // 볼 수 없는 기록만 연결돼 있으면 건수가 0으로 올 수 있다. 이유는 서버 문구가 알린다.
+  const links = all.filter((link) => link.count > 0);
   if (links.length === 0) return null;
   return (
     <div className="flex flex-col gap-1">

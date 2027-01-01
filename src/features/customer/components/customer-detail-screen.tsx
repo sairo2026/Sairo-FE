@@ -22,7 +22,11 @@ import { Modal } from "@/shared/components/ui/modal";
 import { Tabs } from "@/shared/components/ui/tabs";
 import { formatSeoulDate } from "@/shared/lib/format";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
-import { confirmRemoval, useDeletionEffect } from "@/shared/deletion-effect/deletion-effect";
+import {
+  confirmRemoval,
+  isEffectStale,
+  useDeletionEffect,
+} from "@/shared/deletion-effect/deletion-effect";
 import type { RemovalResult } from "@/shared/deletion-effect/deletion-effect";
 import {
   DeletionEffectPending,
@@ -285,7 +289,7 @@ function RemoveDialog({ customer, onClose }: { customer: CustomerDetail; onClose
   const isDeletion = effect ? effect.effect === "DELETE" : customer.deletable;
   const mutation = useMutation({
     mutationFn: async () => {
-      await deleteCustomer(customer.customerId);
+      await deleteCustomer(customer.customerId, removal.expected);
       return removal.isSupported ? confirmRemoval("customers", customer.customerId) : null;
     },
     onSuccess: async (confirmed) => {
@@ -293,7 +297,12 @@ function RemoveDialog({ customer, onClose }: { customer: CustomerDetail; onClose
       if (confirmed) setResult(confirmed);
       else await leave();
     },
-    onError: (caught) => setError(describeCustomerError(caught, "고객을 처리하지 못했습니다.")),
+    onError: async (caught) =>
+      setError(
+        removal.isSupported && isEffectStale(caught)
+          ? await removal.recheck()
+          : describeCustomerError(caught, "고객을 처리하지 못했습니다."),
+      ),
   });
   if (result) {
     const finish = () => {
@@ -325,7 +334,7 @@ function RemoveDialog({ customer, onClose }: { customer: CustomerDetail; onClose
           </Button>
           <Button
             isLoading={mutation.isPending}
-            disabled={isUnknown || effect?.effect === "BLOCKED"}
+            disabled={isUnknown || removal.isBlocked}
             onClick={() => {
               setError(undefined);
               mutation.mutate();

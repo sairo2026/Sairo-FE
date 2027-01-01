@@ -21,6 +21,26 @@ const deletionEffectWire = z.object({
 });
 export type DeletionEffect = z.infer<typeof deletionEffectWire>;
 
+/** 확인창이 안내한 결과. 삭제 요청에 함께 보내면 그사이 결과가 달라졌을 때 서버가 아무것도 바꾸지 않고 거절한다. */
+export type ExpectedEffect = "DELETE" | "ARCHIVE";
+
+export function expectedEffectOf(effect: DeletionEffect | undefined): ExpectedEffect | undefined {
+  return effect?.effect === "DELETE" || effect?.effect === "ARCHIVE" ? effect.effect : undefined;
+}
+
+/**
+ * 안내를 본 뒤 결과나 내용이 바뀌어 처리하지 않은 거절인지. 내용이 바뀐 충돌에서도 결과가 함께 달라졌을 수 있으므로
+ * 둘 다 안내를 다시 읽고 확인받는다.
+ */
+export function isEffectStale(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 409 && error.code === "VERSION_CONFLICT";
+}
+
+export const EFFECT_CHANGED_COPY =
+  "확인하는 사이 내용이나 연결된 기록이 바뀌어 처리하지 않았습니다. 새 안내를 확인한 뒤 다시 눌러 주세요.";
+export const EFFECT_RECHECK_FAILED_COPY =
+  "확인하는 사이 내용이나 연결된 기록이 바뀌어 처리하지 않았습니다. 바뀐 결과를 불러오지 못했으니 창을 닫고 잠시 뒤 다시 시도해 주세요.";
+
 /** 이미 삭제됐거나 볼 수 없는 기록이면 null이다. 이 조회를 제공하는 서버에만 부른다. */
 async function fetchEffect(
   target: DeletionTarget,
@@ -54,11 +74,21 @@ export function useDeletionEffect(target: DeletionTarget, id: number) {
     gcTime: 0,
     retry: false,
   });
+  const effect = isSupported ? (query.data ?? undefined) : undefined;
   return {
     isSupported,
-    isChecking: isSupported && query.isPending,
+    // 다시 읽는 동안에는 앞선 안내로 누르지 못하게 한다.
+    isChecking: isSupported && (query.isPending || query.isFetching),
     isMissing: isSupported && query.data === null,
-    effect: isSupported ? (query.data ?? undefined) : undefined,
+    effect,
+    expected: expectedEffectOf(effect),
+    /** 안내가 있는데 지우거나 보관하는 결과가 아니면(막힘·이미 보관·모르는 값) 보내지 않는다. */
+    isBlocked: effect !== undefined && expectedEffectOf(effect) === undefined,
+    /** 결과가 달라져 거절된 뒤 안내를 다시 읽고 보여 줄 문구를 고른다. 삭제 요청은 다시 보내지 않는다. */
+    recheck: async (): Promise<string> => {
+      const latest = await query.refetch();
+      return latest.isSuccess ? EFFECT_CHANGED_COPY : EFFECT_RECHECK_FAILED_COPY;
+    },
   };
 }
 

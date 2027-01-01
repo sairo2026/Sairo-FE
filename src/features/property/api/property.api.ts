@@ -30,8 +30,9 @@ import type {
   PropertyPhotoUpdateRequest,
   PropertyUpdateRequest,
 } from "@/lib/api/contracts/property.schema";
-import { apiFetch } from "@/shared/api/client";
+import { apiFetch, withQuery } from "@/shared/api/client";
 import { buildSliceBody, SliceMoveFieldsSchema } from "@/shared/api/slice";
+import type { ExpectedEffect } from "@/shared/deletion-effect/deletion-effect";
 import { z } from "zod";
 import { CoverPhotoSchema } from "./cover-photo";
 
@@ -188,13 +189,18 @@ export async function archiveProperty({
   propertyId,
   registrationStage,
   version,
+  expectedEffect,
 }: {
   propertyId: number;
   registrationStage: string;
   version: number;
+  expectedEffect?: ExpectedEffect;
 }): Promise<PropertyArchiveResult> {
   const path = `/api/properties/${propertyId}`;
-  await apiFetch(path, { method: "DELETE", headers: ifMatch(version) });
+  await apiFetch(withQuery(path, { expectedEffect }), {
+    method: "DELETE",
+    headers: ifMatch(version),
+  });
   if (registrationStage !== "DRAFT") return "archived";
 
   // 임시저장도 참조가 있으면 보관되며 두 성공 경로의 응답은 모두 204다.

@@ -27,7 +27,11 @@ import {
   formatSeoulDate,
   formatSeoulDateTime,
 } from "@/shared/lib/format";
-import { confirmRemoval, useDeletionEffect } from "@/shared/deletion-effect/deletion-effect";
+import {
+  confirmRemoval,
+  isEffectStale,
+  useDeletionEffect,
+} from "@/shared/deletion-effect/deletion-effect";
 import {
   DeletionEffectPending,
   DeletionEffectSummary,
@@ -412,15 +416,19 @@ function ArchiveDialog({ property, onClose }: { property: PropertyDetail; onClos
   const { effect } = removal;
   const isUnknown = removal.isChecking || removal.isMissing;
   const hasBlockers = blockers.coordinations.length > 0 || blockers.contracts.length > 0;
-  const isBlocked = hasBlockers || isUnknown || effect?.effect === "BLOCKED";
+  const isBlocked = hasBlockers || isUnknown || removal.isBlocked;
   const isDeletion = effect?.effect === "DELETE";
   const mutation = useMutation({
     mutationFn: async () => {
-      const result = await archiveProperty(property);
+      const result = await archiveProperty({ ...property, expectedEffect: removal.expected });
       return removal.isSupported ? confirmRemoval("properties", property.propertyId) : result;
     },
     onError: async (caught) => {
       await queryClient.invalidateQueries({ queryKey: propertyKeys.detail(property.propertyId) });
+      if (removal.isSupported && isEffectStale(caught)) {
+        setError(await removal.recheck());
+        return;
+      }
       setError(describePropertyError(caught, "매물을 보관하지 못했습니다. 다시 시도해 주세요."));
     },
   });

@@ -62,6 +62,66 @@ describe("고객 삭제·보관 전 안내", () => {
     expect(getMockCustomerState().customers.some((item) => item.customerId === 302)).toBe(false);
   });
 
+  it("안내한 결과를 함께 보내고, 결과가 달라졌으면 새 안내를 보여 줄 뿐 다시 보내지 않는다", async () => {
+    setMockWorkFeatures({ deletionEffects: true });
+    const sent: (string | null)[] = [];
+    let effect = "ARCHIVE";
+    server.use(
+      http.get("/api/deletion-effects/customers/301", () =>
+        HttpResponse.json({ effect, message: effect === "DELETE" ? "지우면 끝" : "보관하면 남음" }),
+      ),
+      http.delete("/api/customers/301", ({ request }) => {
+        sent.push(new URL(request.url).searchParams.get("expectedEffect"));
+        if (effect === "DELETE") return new HttpResponse(null, { status: 204 });
+        effect = "DELETE";
+        return HttpResponse.json(
+          { code: "VERSION_CONFLICT", message: "x", traceId: "t", currentEffect: effect },
+          { status: 409 },
+        );
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CustomerDetailScreen customerId={301} />, { role: "AGENT" });
+    await user.click(await screen.findByRole("button", { name: "보관" }));
+    const dialog = screen.getByRole("dialog");
+    await user.click(await within(dialog).findByRole("button", { name: "보관" }));
+    expect(await within(dialog).findByText(/새 안내를 확인한 뒤 다시 눌러/)).not.toBeNull();
+    expect(within(dialog).getByText("지우면 끝")).not.toBeNull();
+    expect(within(dialog).queryByText(/다른 사용자가 먼저 수정/)).toBeNull();
+    expect(sent).toEqual(["ARCHIVE"]);
+    await user.click(within(dialog).getByRole("button", { name: "영구 삭제" }));
+    await waitFor(() => expect(sent).toEqual(["ARCHIVE", "DELETE"]));
+  });
+
+  it("바뀐 결과를 다시 불러오지 못하면 그렇게 알리고 보내지 않는다", async () => {
+    setMockWorkFeatures({ deletionEffects: true });
+    let reads = 0;
+    let sent = 0;
+    server.use(
+      http.get("/api/deletion-effects/customers/301", () => {
+        reads += 1;
+        return reads === 1
+          ? HttpResponse.json({ effect: "ARCHIVE", message: "보관하면 남음" })
+          : mockErrors.server();
+      }),
+      http.delete("/api/customers/301", () => {
+        sent += 1;
+        return HttpResponse.json(
+          { code: "VERSION_CONFLICT", message: "x", traceId: "t", currentEffect: "DELETE" },
+          { status: 409 },
+        );
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CustomerDetailScreen customerId={301} />, { role: "AGENT" });
+    await user.click(await screen.findByRole("button", { name: "보관" }));
+    const dialog = screen.getByRole("dialog");
+    await within(dialog).findByText("보관하면 남음");
+    await user.click(within(dialog).getByRole("button", { name: "보관" }));
+    expect(await within(dialog).findByText(/바뀐 결과를 불러오지 못했으니/)).not.toBeNull();
+    expect(sent).toBe(1);
+  });
+
   it("서버가 막힌다고 하면 이유를 보여주고 단추를 끈다", async () => {
     setMockWorkFeatures({ deletionEffects: true });
     server.use(
@@ -90,7 +150,12 @@ describe("고객 삭제·보관 전 안내", () => {
 
   it("제공하지 않는 서버에는 묻지 않고 기존 안내를 쓴다", async () => {
     let asked = 0;
+    let search: string | undefined;
     server.use(
+      http.delete("/api/customers/301", ({ request }) => {
+        search = new URL(request.url).search;
+        return new HttpResponse(null, { status: 204 });
+      }),
       http.get("/api/deletion-effects/customers/301", () => {
         asked += 1;
         return mockErrors.notFound();
@@ -104,6 +169,7 @@ describe("고객 삭제·보관 전 안내", () => {
     await user.click(within(dialog).getByRole("button", { name: "보관" }));
     await waitFor(() => expect(navigation.push).toHaveBeenCalledWith("/customers"));
     expect(asked).toBe(0);
+    expect(search).toBe("");
   });
 
   it("제공하는 서버의 404는 이미 삭제됐거나 볼 수 없는 기록으로 알리고 단추를 끈다", async () => {
