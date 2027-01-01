@@ -235,7 +235,28 @@ test("여정 28 파일을 올리고 같은 바이트로 내려받으며 다른 �
     }
 
     await test.step("월 결산 CSV를 화면에서 내려받는다", async () => {
+      const seen: string[] = [];
+      page.on("response", (r) => {
+        const path = new URL(r.url()).pathname;
+        if (path.startsWith("/api/settlements")) seen.push(`${path.slice(4)} ${r.status()}`);
+      });
+      page.on("requestfailed", (r) => {
+        const path = new URL(r.url()).pathname;
+        if (path.startsWith("/api/settlements")) seen.push(`${path.slice(4)} failed`);
+      });
+      page.on("pageerror", (error) => seen.push(`pageerror ${error.name}`));
       await page.goto("/settlements");
+      await page.waitForTimeout(15_000);
+      const shown = await page.evaluate(() => ({
+        headings: [...document.querySelectorAll("h1,h2,[role=alert],[role=status]")]
+          .map((node) => (node.textContent ?? "").slice(0, 60))
+          .slice(0, 8),
+        buttons: [...document.querySelectorAll("main button")]
+          .map((node) => (node.textContent ?? "").slice(0, 20))
+          .slice(0, 8),
+        path: location.pathname,
+      }));
+      console.log(`SAIRO-EVIDENCE settlements ${JSON.stringify(seen)} ${JSON.stringify(shown)}`);
       const downloading = page.waitForEvent("download");
       await page.getByRole("button", { name: "CSV 내려받기" }).click();
       const download = await downloading;
