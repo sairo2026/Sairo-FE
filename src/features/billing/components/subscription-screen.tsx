@@ -1075,6 +1075,10 @@ function SubscriptionActions({
               <TextLink href="/office/close">지금 바로 종료</TextLink>를 이용해 주세요.
             </p>
           )}
+          <p className="text-caption text-ink-2">
+            자료를 미리 받아 두려면 <TextLink href="/exports">자료 내보내기</TextLink>를 이용해
+            주세요. 지금 받지 않아도 해지할 수 있습니다.
+          </p>
         </div>
       </Modal>
       <ConfirmDialog

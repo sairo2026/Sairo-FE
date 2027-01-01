@@ -38,6 +38,9 @@ describe("사무소 종료 확인", () => {
       screen.getByText(/모든 구성원의 업무 접근이 바로 끝나고 소속이 풀립니다/),
     ).not.toBeNull();
     expect(screen.getByText(/구독이 종료되고 자동결제가 멈춥니다/)).not.toBeNull();
+    expect(screen.getByRole("link", { name: "자료 내보내기" }).getAttribute("href")).toBe(
+      "/exports",
+    );
     expect(await screen.findByText(/^\d+명$/)).not.toBeNull();
     expect(screen.getAllByText(/종료한 날부터 30일 동안 일반 업무 자료를/).length).toBeGreaterThan(
       0,

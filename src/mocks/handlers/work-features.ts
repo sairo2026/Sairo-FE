@@ -17,6 +17,8 @@ const DEPLOYED: Record<string, boolean> = {
   matchExclusion: true,
   coverPhoto: true,
   propertyBuildingName: true,
+  exportSummary: true,
+  exportSchedule: true,
 };
 
 let features: Record<string, boolean> | null = DEPLOYED;

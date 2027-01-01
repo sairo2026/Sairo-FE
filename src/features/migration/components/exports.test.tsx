@@ -2,10 +2,11 @@
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import { migrationState, resetMigrationState } from "@/mocks/handlers/migration";
 import { resetSupportState, supportState } from "@/mocks/handlers/migration-support";
+import { resetMockWorkFeatures, setMockWorkFeatures } from "@/mocks/handlers/work-features";
 import { server, startMockServer } from "@/mocks/server";
 import {
   pauseSessionPrincipalCheck,
@@ -20,6 +21,11 @@ beforeAll(() => {
   stopServer = startMockServer();
 });
 
+// 이 파일은 기간·취소·다시 만들기가 없는 서버에서 화면이 전과 같은지 본다. 새 기능은 export-options.test.tsx가 본다.
+beforeEach(() => {
+  setMockWorkFeatures(null);
+});
+
 afterEach(() => {
   vi.restoreAllMocks();
   cleanup();
@@ -27,6 +33,7 @@ afterEach(() => {
   resetMigrationState();
   resetSupportState();
   resetConfirmedSessionPrincipalsForTest();
+  resetMockWorkFeatures();
 });
 
 afterAll(() => stopServer());
@@ -228,7 +235,7 @@ describe("데이터 내보내기", () => {
     let calls = 0;
     server.use(
       http.get("/api/exports/:exportId", ({ params }) => {
-        if (params.exportId === "allowed-tables") return undefined;
+        if (!/^\d+$/.test(String(params.exportId))) return undefined;
         calls += 1;
         return HttpResponse.json({
           exportId: 901,
@@ -370,7 +377,7 @@ describe("데이터 내보내기", () => {
     let finished = false;
     server.use(
       http.get("/api/exports/:exportId", ({ params }) => {
-        if (params.exportId === "allowed-tables") return undefined;
+        if (!/^\d+$/.test(String(params.exportId))) return undefined;
         detailCalls += 1;
         finished = detailCalls >= 2;
         return HttpResponse.json({
