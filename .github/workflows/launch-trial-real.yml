@@ -228,7 +228,7 @@ jobs:
           E2E_PAID_PLAN: PRO
           LIVE_WEB_PATH: ${{ github.workspace }}/live
           LIVE_WEB_REF: 974364931ac7a8b9d2d3ae1b6f27448ac78df5e8
-          NEXT_WEB_REF: 861663d609c5796642b9af2f5835b3d4d5555ea0
+          NEXT_WEB_REF: 1193e5d49ffb80a1afd4dcde4d9930a5f71030cf
           INPUT_BE_REF: ${{ inputs.be_ref }}
         run: |
           git fetch --quiet --depth=1 https://github.com/sairo2026/Sairo-FE.git "$NEXT_WEB_REF"
@@ -251,7 +251,7 @@ jobs:
           E2E_PAID_PLAN: PRO
           LIVE_BE_PATH: ${{ github.workspace }}/backend-live
           LIVE_BE_REF: c5d3b4d84199eb1ed2e3afc37f32a50d40fecb22
-          NEXT_WEB_REF: 861663d609c5796642b9af2f5835b3d4d5555ea0
+          NEXT_WEB_REF: 1193e5d49ffb80a1afd4dcde4d9930a5f71030cf
           INPUT_BE_REF: ${{ inputs.be_ref }}
         run: |
           git fetch --quiet --depth=1 https://github.com/sairo2026/Sairo-FE.git "$NEXT_WEB_REF"
