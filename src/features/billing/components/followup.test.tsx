@@ -358,9 +358,11 @@ describe("인증 중단과 반환 안내", () => {
   it("중단되지 않았으면 정상 안내를 보여준다", async () => {
     renderOffice(<AuthSuspensionScreen />, { role: "OWNER" });
     expect(await screen.findByText("인증 중단으로 멈춘 구독이 없습니다.")).not.toBeNull();
-    expect(screen.getByRole("link", { name: "사무소 인증 보기" }).getAttribute("href")).toBe(
+    // 이용 중인 대표는 사무소 인증 화면에 들어갈 수 없으므로 그 화면으로 안내하지 않는다.
+    expect(screen.queryAllByRole("link").map((link) => link.getAttribute("href"))).not.toContain(
       "/office/verification",
     );
+    expect(screen.queryByText(/사무소 인증 화면/)).toBeNull();
   });
 
   it("중단 상태이면 기한 경고와 재개 방법, 보존된 무료 기간을 보여준다", async () => {
