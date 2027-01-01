@@ -82,7 +82,14 @@ fi
 
 cleanup() {
   if [[ -n "${frontend_pid:-}" ]]; then kill -- "-$frontend_pid" 2>/dev/null || true; fi
+  if [[ -n "${swap_pid:-}" ]]; then kill "$swap_pid" 2>/dev/null || true; fi
+  if [[ -n "${E2E_SWAP_DIR:-}" && -s "$E2E_SWAP_DIR/web.pid" ]]; then
+    kill -- "-$(<"$E2E_SWAP_DIR/web.pid")" 2>/dev/null || true
+  fi
   if [[ -n "${backend_pid:-}" ]]; then kill -- "-$backend_pid" 2>/dev/null || true; fi
+  if [[ -n "${E2E_SWAP_DIR:-}" && -s "$E2E_SWAP_DIR/server.pid" ]]; then
+    kill -- "-$(<"$E2E_SWAP_DIR/server.pid")" 2>/dev/null || true
+  fi
   if [[ -n "${postgres_id:-}" ]]; then docker stop "$postgres_id" >/dev/null 2>&1 || true; fi
   if [[ -n "${redis_id:-}" ]]; then docker stop "$redis_id" >/dev/null 2>&1 || true; fi
   rm -rf -- "$private_dir"
@@ -163,7 +170,7 @@ JAVA
 
 if [[ "${E2E_VERIFY_RENEWAL:-0}" == 1 ]]; then
   [[ "$E2E_PAID_MONTHS" == 1 || "$E2E_PAID_MONTHS" == 3 ]]
-  [[ "$E2E_PAID_PLAN" == PERSONAL && "$E2E_CLOCK_OFFSET_MS" == 0 ]]
+  [[ "$E2E_CLOCK_OFFSET_MS" == 0 ]]
   export E2E_CYCLE_DIR="$private_dir/cycle"
   mkdir "$E2E_CYCLE_DIR"
   fixtures="$backend_path/src/test/java/com/sairo/be/e2e"
@@ -171,6 +178,103 @@ if [[ "${E2E_VERIFY_RENEWAL:-0}" == 1 ]]; then
   cp e2e-real/support/RenewalFixture.java "$fixtures/"
   sed -i 's/return Clock.offset(Clock.systemUTC(), Duration.ofMillis(offsetMillis));/return new RenewalFixture.MovingClock(java.time.ZoneOffset.UTC);/' "$fixtures/LaunchTrialBrowserClock.java"
   grep -Fq 'new RenewalFixture.MovingClock' "$fixtures/LaunchTrialBrowserClock.java"
+fi
+
+if [[ "${E2E_VERIFY_WEB_SWAP:-0}" == 1 || "${E2E_VERIFY_SERVER_SWAP:-0}" == 1 ]]; then
+  [[ "${E2E_VERIFY_WEB_SWAP:-0}" != "${E2E_VERIFY_SERVER_SWAP:-0}" ]]
+  [[ "$E2E_PAID_MONTHS" == 3 && "$E2E_PAID_PLAN" == PRO && "${E2E_VERIFY_RENEWAL:-0}" == 0 ]]
+  if [[ "${E2E_VERIFY_WEB_SWAP:-0}" == 1 ]]; then
+    [[ "$(git -C "$LIVE_WEB_PATH" rev-parse HEAD)" == "$LIVE_WEB_REF" ]]
+  else
+    [[ "$LIVE_BE_REF" =~ ^[0-9a-f]{40}$ && "$(git -C "$LIVE_BE_PATH" rev-parse HEAD)" == "$LIVE_BE_REF" && "$LIVE_BE_REF" != "$LAUNCH_BE_REF" ]]
+    printf 'Returned BE commit: %s\n' "$LIVE_BE_REF"
+  fi
+  [[ -z "$(git diff --name-only "$NEXT_WEB_REF" HEAD -- src public package-lock.json next.config.ts)" ]]
+  export E2E_SWAP_DIR="$private_dir/swap"
+  mkdir "$E2E_SWAP_DIR"
+  # Hold the next approval result while a marker file exists. The fake gateway stays in place.
+  cat >"$backend_path/src/test/java/com/sairo/be/e2e/WebSwapGateway.java" <<'JAVA'
+package com.sairo.be.e2e;
+
+import com.sairo.be.global.port.PaymentGateway;
+import com.sairo.be.global.port.stub.StubPaymentGateway;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.ApplicationListener;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
+
+@Configuration(proxyBeanMethods = false)
+@Profile("local & local-e2e & !prod & !migrate")
+class WebSwapGateway {
+  @Bean
+  ApplicationListener<ApplicationReadyEvent> heldApproval(PaymentGateway gateway) throws Exception {
+    // The fake provider forgets its orders when the server restarts. Give them back before any job runs,
+    // so an unanswered approval stays unanswered instead of turning into an unknown order.
+    Path orders = Path.of(System.getenv("E2E_SWAP_DIR"), "orders.tsv");
+    if (gateway instanceof StubPaymentGateway stub && Files.exists(orders)) {
+      int known = 0;
+      for (String line : Files.readAllLines(orders)) {
+        String[] order = line.split("\t", -1);
+        switch (order[1]) {
+          case "SUCCESS" -> stub.recordApproval(order[0], order[3], Long.parseLong(order[2]));
+          case "FAILED" -> stub.resolve(order[0], PaymentGateway.PaymentStatus.FAILED);
+          default -> stub.resolve(order[0], PaymentGateway.PaymentStatus.VERIFYING);
+        }
+        known++;
+      }
+      System.out.println("SAIRO_SYNTHETIC_ORDERS_RESTORED " + known);
+    }
+    return event -> {
+      if (gateway.getClass() != StubPaymentGateway.class
+          || !"github-hosted".equals(System.getenv("RUNNER_ENVIRONMENT"))) {
+        throw new IllegalStateException("Disposable gateway required");
+      }
+      StubPaymentGateway stub = (StubPaymentGateway) gateway;
+      Path hold = Path.of(System.getenv("E2E_SWAP_DIR"), "gateway-hold");
+      Path holding = Path.of(System.getenv("E2E_SWAP_DIR"), "gateway-holding");
+      Thread worker = new Thread(() -> {
+        try {
+          while (true) {
+            boolean wanted = Files.exists(hold);
+            if (wanted != Files.exists(holding)) {
+              stub.respondWith(wanted
+                  ? PaymentGateway.PaymentStatus.VERIFYING
+                  : PaymentGateway.PaymentStatus.SUCCEEDED);
+              if (wanted) Files.createFile(holding);
+              else Files.delete(holding);
+            }
+            Path ended = Path.of(System.getenv("E2E_SWAP_DIR"), "order-ended");
+            if (Files.exists(ended)) {
+              // The provider ends this order without an approval, as it does for an abandoned one.
+              var field = StubPaymentGateway.class.getDeclaredField("orders");
+              field.setAccessible(true);
+              @SuppressWarnings("unchecked")
+              var known = (java.util.Map<String, PaymentGateway.PaymentResult>) field.get(stub);
+              known.put(
+                  Files.readString(ended).strip(),
+                  new PaymentGateway.PaymentResult(
+                      PaymentGateway.PaymentStatus.FAILED, null, "ABORTED"));
+              Files.move(ended, ended.resolveSibling("order-ended-known"));
+            }
+            Thread.sleep(100);
+          }
+        } catch (Exception ex) {
+          System.err.println("Synthetic gateway hold stopped: " + ex.getClass().getSimpleName());
+        }
+      }, "synthetic-gateway-hold");
+      worker.setDaemon(true);
+      worker.start();
+    };
+  }
+}
+JAVA
+  if [[ "${E2E_VERIFY_SERVER_SWAP:-0}" == 1 ]]; then
+    cp "$backend_path/src/test/java/com/sairo/be/e2e/"{WebSwapGateway,LaunchTrialBrowserClock}.java \
+      "$LIVE_BE_PATH/src/test/java/com/sairo/be/e2e/"
+  fi
 fi
 
 # 합성 사진은 러너 전용 임시 디렉터리에만 둔다. 운영 저장소·서명 URL에는 접근하지 않는다.
@@ -350,6 +454,7 @@ gradle.projectsEvaluated {
             include 'com/sairo/be/e2e/E2EMessagesController.class'
             include 'com/sairo/be/e2e/E2EIntegrationIsolation.class'
             include 'com/sairo/be/e2e/LaunchTrialBrowserClock.class'
+            include 'com/sairo/be/e2e/WebSwapGateway.class'
             if (System.getenv('E2E_VERIFY_RENEWAL') == '1') {
                 include 'com/sairo/be/e2e/RenewalFixture.class'
                 include 'com/sairo/be/e2e/RenewalFixture$MovingClock.class'
@@ -380,6 +485,15 @@ if ! (cd "$backend_path" && ./gradlew -I "$private_dir/fixtures.init.gradle" \
   echo 'Gradle build output (tail):' >&2
   tail -n 30 "$private_dir/backend.log" | cut -c1-300 >&2 || true
   exit 1
+fi
+if [[ "${E2E_VERIFY_SERVER_SWAP:-0}" == 1 ]]; then
+  export LIVE_RUNTIME_DIR="$private_dir/live-fixtures"
+  if ! (cd "$LIVE_BE_PATH" && E2E_RUNTIME_DIR="$LIVE_RUNTIME_DIR" ./gradlew -I "$private_dir/fixtures.init.gradle" \
+    bootJar prepareLaunchBrowserFixtures --no-daemon --max-workers=2) >"$private_dir/backend.log" 2>&1; then
+    echo 'The returned BE did not build (tail):' >&2
+    tail -n 30 "$private_dir/backend.log" | cut -c1-300 >&2 || true
+    exit 1
+  fi
 fi
 if [[ "${E2E_VERIFY_PUBLIC_ENTRY:-0}" == 1 || "${E2E_MANUAL_SCREENSHOTS:-0}" == 1 ]]; then
   # 공개 온보딩 시험과 매뉴얼 촬영은 운영의 이메일 인증 경로를 재현한다.
@@ -419,16 +533,25 @@ class WriteSample {
 JAVA
   java -cp "$private_dir/BOOT-INF/lib/*" "$private_dir/WriteSample.java" "$E2E_PARTS_XLS"
 fi
+run_path="$backend_path" run_jar="${boot_jars[0]}" run_fixtures="$E2E_RUNTIME_DIR" run_bootstrap=true
+if [[ "${E2E_VERIFY_SERVER_SWAP:-0}" == 1 ]]; then
+  mapfile -t live_jars < <(find "$LIVE_BE_PATH/build/libs" -maxdepth 1 -type f -name '*.jar' ! -name '*-plain.jar')
+  [[ "${#live_jars[@]}" == 1 ]]
+  # Begin with the server now in production.
+  run_path="$LIVE_BE_PATH" run_jar="${live_jars[0]}" run_fixtures="$LIVE_RUNTIME_DIR"
+fi
+: >"$private_dir/backend.log"
 
+start_backend() {
 (
-  cd "$backend_path"
+  cd "$run_path"
   export SPRING_PROFILES_ACTIVE=local,local-e2e SERVER_ADDRESS=127.0.0.1 SERVER_PORT=8080
   export LOCAL_DB_HOST=127.0.0.1 LOCAL_DB_NAME="$E2E_DB_NAME"
   export LOCAL_DB_USERNAME="$POSTGRES_USER" LOCAL_DB_PASSWORD="$POSTGRES_PASSWORD"
   export REDIS_HOST=127.0.0.1 FRONTEND_BASE_URL="http://localhost:$E2E_PORT"
   export KAKAO_REDIRECT_URI_LOCAL="$FRONTEND_BASE_URL/api/auth/kakao/callback"
   export SAIRO_INTEGRATIONS_KAKAO_OAUTH=stub
-  export SAIRO_BOOTSTRAP_OPERATOR_ENABLED=true
+  export SAIRO_BOOTSTRAP_OPERATOR_ENABLED="$run_bootstrap"
   export SAIRO_BOOTSTRAP_OPERATOR_EMAIL=bootstrap@launch-e2e.example.invalid
   export SAIRO_BOOTSTRAP_OPERATOR_INVITATION_FILE="$E2E_BOOTSTRAP_INVITATION_FILE"
   export SAIRO_BILLING_CHARGING_STARTED=false
@@ -451,6 +574,10 @@ fi
     export SAIRO_BILLING_LAUNCH_PAID_PROMOTION_ENABLED=true
     export SAIRO_BILLING_LAUNCH_PAID_PROMOTION_STATEMENT_VERSION=V2
     export SAIRO_BILLING_REFUND_SUBSCRIPTION_END_ENABLED=true
+  fi
+  if [[ "${E2E_VERIFY_SERVER_SWAP:-0}" == 1 || "${E2E_VERIFY_WEB_SWAP:-0}" == 1 ]]; then
+    # Production runs the scheduled payment job by default, the local profile does not. Both servers need it here.
+    export SAIRO_BATCH_ENABLED=true
   fi
   if [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
     export SAIRO_BILLING_WITHDRAWAL_ORIGINALS_ENABLED=true
@@ -488,10 +615,12 @@ fi
     export SAIRO_PRIVACY_SUBPROCESSING_CONSENT_EFFECTIVE_ON=2099-12-31
     export SAIRO_PRIVACY_SUBPROCESSING_CONSENT_POST_GRACE_POLICY=RESTRICT_NEW_CUSTOMER_DATA_WRITES
   fi
-  exec setsid java -Dloader.path="$E2E_RUNTIME_DIR" -cp "${boot_jars[0]}" \
+  exec setsid java -Dloader.path="$run_fixtures" -cp "$run_jar" \
     org.springframework.boot.loader.launch.PropertiesLauncher
-) >"$private_dir/backend.log" 2>&1 &
+) >>"$private_dir/backend.log" 2>&1 &
 backend_pid=$!
+}
+start_backend
 
 wait_for_http() {
   local url="$1" pid="$2" attempts="$3"
@@ -613,6 +742,12 @@ SQL
   echo 'Unable to prepare the three price versions and three launch campaigns in V53.' >&2
   exit 1
 fi
+if [[ "${E2E_VERIFY_SERVER_SWAP:-0}" == 1 || "${E2E_VERIFY_WEB_SWAP:-0}" == 1 ]]; then
+  # With the scheduled job on, the seeded December trial events would start and give every new office a free trial,
+  # which hides the paid promotion. They are outside this rehearsal, so end them before any office exists.
+  sql -c "UPDATE trial_event SET status = 'ENDED' WHERE status IN ('SCHEDULED', 'ACTIVE')"
+  [[ "$(sql -c "SELECT count(*) FROM subscription WHERE trial_event_id IS NOT NULL")" == 0 ]]
+fi
 echo 'Disposable DB has Flyway V53 and the synthetic launch catalog.'
 
 # Playwright holds a local connection across operator pauses. Do not replay a write on reset.
@@ -677,6 +812,141 @@ run_browser_specs() {
   fi
   return "$status"
 }
+
+# Serve either the web now in production or the next one in front of the same backend and database.
+serve_requested_webs() {
+  local pid="$frontend_pid" order=1 web dir
+  while :; do
+    if [[ ! -f "$E2E_SWAP_DIR/$order.want" ]]; then sleep 0.3; continue; fi
+    web=$(<"$E2E_SWAP_DIR/$order.want")
+    case "$web" in
+      live) dir="$LIVE_WEB_PATH" ;;
+      next) dir="$next_web_path" ;;
+      *) touch "$E2E_SWAP_DIR/$order.failed"; return ;;
+    esac
+    kill -- "-$pid" 2>/dev/null || true
+    for _ in {1..60}; do
+      curl --silent --max-time 2 "http://127.0.0.1:$E2E_PORT/coming-soon" >/dev/null || break
+      sleep 0.5
+    done
+    cd "$dir"
+    setsid npm run start -- --hostname 127.0.0.1 --port "$E2E_PORT" --keepAliveTimeout 65000 \
+      >>"$private_dir/frontend.log" 2>&1 &
+    pid=$!
+    echo "$pid" >"$E2E_SWAP_DIR/web.pid"
+    if wait_for_http "http://127.0.0.1:$E2E_PORT/coming-soon" "$pid" 30; then
+      git rev-parse HEAD >"$E2E_SWAP_DIR/$order.tmp"
+      mv "$E2E_SWAP_DIR/$order.tmp" "$E2E_SWAP_DIR/$order.done"
+    else
+      touch "$E2E_SWAP_DIR/$order.failed"
+      return
+    fi
+    order=$((order + 1))
+  done
+}
+
+# Replace only the server. The web, database and sessions stay as they are.
+serve_requested_servers() {
+  local order=1 server
+  run_bootstrap=false
+  while :; do
+    if [[ ! -f "$E2E_SWAP_DIR/$order.want" ]]; then sleep 0.3; continue; fi
+    server=$(<"$E2E_SWAP_DIR/$order.want")
+    case "$server" in
+      live) run_path="$LIVE_BE_PATH" run_jar="${live_jars[0]}" run_fixtures="$LIVE_RUNTIME_DIR" ;;
+      next) run_path="$backend_path" run_jar="${boot_jars[0]}" run_fixtures="$E2E_RUNTIME_DIR" ;;
+      *) touch "$E2E_SWAP_DIR/$order.failed"; return ;;
+    esac
+    kill -- "-$backend_pid" 2>/dev/null || true
+    for _ in {1..120}; do
+      kill -0 "$backend_pid" 2>/dev/null || break
+      sleep 0.5
+    done
+    if kill -0 "$backend_pid" 2>/dev/null; then touch "$E2E_SWAP_DIR/$order.failed"; return; fi
+    sql -F $'\t' -c "SELECT a.pg_order_id, a.result, i.amount, coalesce(a.pg_transaction_id, '')
+      FROM billing_charge_attempt a JOIN billing_invoice i ON i.id = a.invoice_id" >"$E2E_SWAP_DIR/orders.tsv"
+    start_backend
+    echo "$backend_pid" >"$E2E_SWAP_DIR/server.pid"
+    if wait_for_http "$E2E_API_ORIGIN/actuator/health" "$backend_pid" 120; then
+      git -C "$run_path" rev-parse HEAD >"$E2E_SWAP_DIR/$order.tmp"
+      mv "$E2E_SWAP_DIR/$order.tmp" "$E2E_SWAP_DIR/$order.done"
+    else
+      report_backend_start_failure
+      touch "$E2E_SWAP_DIR/$order.failed"
+      return
+    fi
+    order=$((order + 1))
+  done
+}
+
+if [[ "${E2E_VERIFY_SERVER_SWAP:-0}" == 1 ]]; then
+  serve_requested_servers &
+  swap_pid=$!
+  run_browser_specs e2e-real/web-swap.spec.ts
+  jq -e '.stats | .expected == 1 and .unexpected == 0 and .flaky == 0 and .skipped == 0' \
+    "$private_dir/playwright.json" >/dev/null
+  # Four starts: the production server, the new one, the returned one and the new one again.
+  [[ "$(grep -cx 'SAIRO_SYNTHETIC_GATEWAY_VERIFIED' "$private_dir/backend.log")" == 4 ]]
+  grep -Ex 'SAIRO_SYNTHETIC_ORDERS_RESTORED [0-9]+' "$private_dir/backend.log"
+  [[ "$(sql -c "SELECT
+    (SELECT count(*) FROM billing_invoice) = 6 AND
+    (SELECT count(*) FROM billing_charge_attempt) = 7 AND
+    (SELECT count(DISTINCT office_id) FROM billing_invoice) = 6 AND
+    NOT EXISTS (SELECT FROM billing_charge_attempt WHERE pg_environment IS DISTINCT FROM 'TEST') AND
+    (SELECT count(*) FROM billing_charge_attempt WHERE result = 'SUCCESS') = 5 AND
+    (SELECT count(*) FROM billing_charge_attempt
+      WHERE result = 'FAILED' AND failure_reason = 'CLOSED_BY_ORDER_INQUIRY') = 1 AND
+    (SELECT array_agg(i.amount || '/' || coalesce(b.free_months::text, 'none') ORDER BY i.amount)
+       FROM billing_invoice i
+       LEFT JOIN billing_launch_paid_promotion_benefit b
+         ON b.first_invoice_id = i.id AND b.office_id = i.office_id
+      WHERE i.status = 'PAID')
+      = ARRAY['19500/3', '29500/3', '29500/3', '39500/3', '39500/3'];")" == t ]]
+  echo 'Server swap reconciled: five paid first invoices, one unresolved approval, one confirmed failure, seven attempts, all synthetic.'
+  exit 0
+fi
+
+if [[ "${E2E_VERIFY_WEB_SWAP:-0}" == 1 ]]; then
+  grep -qx 'SAIRO_SYNTHETIC_GATEWAY_VERIFIED' "$private_dir/backend.log"
+  next_web_path=$PWD
+  serve_requested_webs &
+  swap_pid=$!
+  run_browser_specs e2e-real/web-swap.spec.ts
+  jq -e '.stats | .expected == 1 and .unexpected == 0 and .flaky == 0 and .skipped == 0' \
+    "$private_dir/playwright.json" >/dev/null
+  if [[ "$LAUNCH_BE_REF" == c5d3b4d84199eb1ed2e3afc37f32a50d40fecb22 ]]; then
+    # The server now in production: three free months only, and only the web is swapped and returned.
+    [[ "$(sql -c "SELECT
+      (SELECT count(*) FROM billing_invoice) = 5 AND
+      (SELECT count(*) FROM billing_charge_attempt) = 5 AND
+      (SELECT count(DISTINCT office_id) FROM billing_invoice) = 5 AND
+      NOT EXISTS (SELECT FROM billing_charge_attempt WHERE pg_environment IS DISTINCT FROM 'TEST') AND
+      (SELECT count(*) FROM billing_charge_attempt WHERE result = 'SUCCESS') = 4 AND
+      (SELECT array_agg(i.amount || '/' || coalesce(b.free_months::text, 'none') ORDER BY i.amount)
+         FROM billing_invoice i
+         LEFT JOIN billing_launch_paid_promotion_benefit b
+           ON b.first_invoice_id = i.id AND b.office_id = i.office_id
+        WHERE i.status = 'PAID')
+        = ARRAY['19500/3', '29500/3', '29500/3', '39500/3'];")" == t ]]
+    echo 'Web swap on the production server reconciled: four paid first invoices, one unresolved approval, five attempts, all synthetic.'
+    exit 0
+  fi
+  [[ "$(sql -c "SELECT
+    (SELECT count(*) FROM billing_invoice) = 6 AND
+    (SELECT count(*) FROM billing_charge_attempt) = 6 AND
+    (SELECT count(DISTINCT office_id) FROM billing_invoice) = 6 AND
+    NOT EXISTS (SELECT FROM billing_charge_attempt WHERE pg_environment IS DISTINCT FROM 'TEST') AND
+    (SELECT count(*) FROM billing_invoice WHERE status = 'PAID') = 5 AND
+    (SELECT count(*) FROM billing_charge_attempt WHERE result = 'SUCCESS') = 5 AND
+    (SELECT array_agg(i.amount || '/' || coalesce(b.free_months::text, 'none') ORDER BY i.amount, b.free_months)
+       FROM billing_invoice i
+       LEFT JOIN billing_launch_paid_promotion_benefit b
+         ON b.first_invoice_id = i.id AND b.office_id = i.office_id
+      WHERE i.status = 'PAID')
+      = ARRAY['19500/3', '29500/1', '29500/3', '39500/1', '59000/none'];")" == t ]]
+  echo 'Web swap reconciled: five paid first invoices, one unresolved approval, six attempts, all synthetic.'
+  exit 0
+fi
 
 # Only the additional step may select this suite. The default job already proved no charges.
 if [[ -n "${E2E_PAID_MONTHS:-}" ]]; then

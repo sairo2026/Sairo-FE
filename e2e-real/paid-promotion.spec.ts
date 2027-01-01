@@ -296,8 +296,7 @@ async function verifyRenewal(browser: Browser, email: string) {
   if (
     !dir ||
     !process.env.RUNNER_TEMP ||
-    !dir.startsWith(process.env.RUNNER_TEMP + "/sairo-launch.") ||
-    testPlan().code !== "PERSONAL"
+    !dir.startsWith(process.env.RUNNER_TEMP + "/sairo-launch.")
   )
     throw new Error("격리 갱신 전용 설정 누락");
   const advance = async (command: "before" | "renew", phase: "window" | "declined") => {

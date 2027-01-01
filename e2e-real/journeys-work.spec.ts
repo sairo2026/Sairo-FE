@@ -299,6 +299,10 @@ test("여정 28 파일을 올리고 같은 바이트로 내려받으며 다른 �
           `UPDATE office SET created_at = LEAST(created_at, now() + interval '${clockOffsetMs()} milliseconds') WHERE id = ${world.a.officeId}`,
         );
       }
+      const early = await context.request.get(
+        `${new URL(page.url()).origin}/api/settlements/2000-01`,
+      );
+      expect(early.status(), "사무소를 만들기 전 달은 계속 거절한다").toBe(400);
       const reads: string[] = [];
       const note = (response: Response) => {
         const path = new URL(response.url()).pathname;
