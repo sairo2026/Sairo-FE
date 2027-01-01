@@ -46,8 +46,11 @@ type Submission = {
 // 사무소와 재결제 대사에 필요한 청구서 번호만 메모리에 둔다. 카드와 응답 본문은 보관하지 않는다.
 type PaymentLock = {
   token: symbol;
-  /** declined는 결제사의 확정 거절, refused는 서버가 요청을 받아들이지 않은 경우다. 둘 다 새 조회로 확인해야 풀린다. */
-  outcome: "declined" | "refused" | null;
+  /**
+   * declined는 결제사의 확정 거절, refused는 서버가 처리를 마치고 돌려준 그 밖의 오류, unsettled는 앞선 첫 결제 시도의
+   * 결과가 확정되지 않아 거절된 경우다. 모두 새로 읽은 상태로 확인해야 풀린다.
+   */
+  outcome: "declined" | "refused" | "unsettled" | null;
   retryId: number | null;
 };
 const unresolved = new WeakMap<QueryClient, Map<number, PaymentLock>>();
@@ -148,9 +151,12 @@ export function useOfficePayment(source: PaymentSource) {
         caught.code !== "PAYMENT_VERIFYING" &&
         !isRefusedBeforeCharge(caught);
       const unknown = retryConflict || isPaymentResultUnknown(caught);
-      // 카드나 동의가 없어 받아들이지 않은 요청도 표시만 한다. 새로 읽은 상태로 확인한 뒤에 푼다.
-      if (lock?.token === ticket.token && lock.outcome === null && isRefusedBeforeCharge(caught))
-        lock.outcome = "refused";
+      // 서버가 처리를 마치고 돌려준 오류도 표시만 한다. 새로 읽은 상태로 확인한 뒤에 푼다.
+      const verifying = caught instanceof ApiError && caught.code === "PAYMENT_VERIFYING";
+      if (lock?.token === ticket.token && lock.outcome === null && !unknown) {
+        if (!verifying) lock.outcome = "refused";
+        else if (ticket.isFirstPayment) lock.outcome = "unsettled";
+      }
       if (!owns(ticket, "sending")) return;
       if (unknown) {
         finish(ticket, { phase: "checking" });
@@ -161,7 +167,6 @@ export function useOfficePayment(source: PaymentSource) {
         }
         return;
       }
-      const verifying = caught instanceof ApiError && caught.code === "PAYMENT_VERIFYING";
       let latest: SubscriptionCurrent | undefined;
       try {
         latest = await refreshIfVisible(submission);
@@ -251,7 +256,7 @@ export function useOfficePayment(source: PaymentSource) {
     const locks = unresolved.get(client);
     const lock = locks?.get(officeId);
     if (!lock?.outcome || !locks) return;
-    const refused = lock.outcome === "refused";
+    const { outcome } = lock;
     return async (fresh: SubscriptionCurrent) => {
       const current = () => locks.get(officeId) === lock && owns(state, "checking");
       const id = lock.retryId;
@@ -260,10 +265,15 @@ export function useOfficePayment(source: PaymentSource) {
       if (id === null) {
         // 접수되지 않은 첫 결제에는 청구서가 없을 수 있다. 결제 완료 청구서가 있으면 풀지 않는다.
         if (fresh.status !== "PRE_PAYMENT") return false;
-        if (refused ? latest?.status === "PAID" : latest?.status !== "FAILED") return false;
+        if (outcome === "declined" ? latest?.status !== "FAILED" : latest?.status === "PAID")
+          return false;
       } else {
+        // 청구서가 아직 미청구인 재결제도 허용하므로, 결제사 거절이 아니면 미청구도 미결제로 본다.
+        const unpaid =
+          latest?.status === "FAILED" || (outcome !== "declined" && latest?.status === "UNBILLED");
         if (
-          latest?.status !== "FAILED" ||
+          !latest ||
+          !unpaid ||
           latest.invoiceId !== id ||
           !(
             fresh.status === "PAST_DUE_GRACE" ||
@@ -287,11 +297,11 @@ export function useOfficePayment(source: PaymentSource) {
           // fetchQuery가 돌려준 새 객체와 캐시가 유지한 객체는 같지 않을 수 있다.
           status.data?.status !== fresh.status ||
           status.data.latestInvoice?.invoiceId !== id ||
-          status.data.latestInvoice.status !== "FAILED" ||
+          status.data.latestInvoice.status !== latest.status ||
           status.data.outstandingAmount !== fresh.outstandingAmount ||
           status.data.isInReturnPeriod !== fresh.isInReturnPeriod ||
           detail.invoiceId !== id ||
-          detail.status !== "FAILED" ||
+          detail.status !== latest.status ||
           detail.refundedAmount !== 0 ||
           detail.amount <= 0 ||
           detail.amount !== fresh.outstandingAmount
@@ -303,11 +313,14 @@ export function useOfficePayment(source: PaymentSource) {
         ...state,
         phase: "finished",
         notice: undefined,
-        error: refused
-          ? "결제를 시작하지 못했습니다. 카드 등록과 구독 구매 동의를 확인한 뒤 다시 진행해 주세요."
-          : id === null
-            ? "첫 결제가 거절됐습니다. 카드와 청구 내역을 확인해 주세요."
-            : "재결제가 거절됐습니다. 카드와 청구 내역을 확인해 주세요.",
+        error:
+          outcome === "unsettled"
+            ? FIRST_PAYMENT_UNSETTLED_COPY
+            : outcome === "refused"
+              ? "결제를 시작하지 못했습니다. 카드 등록과 구독 구매 동의를 확인한 뒤 다시 진행해 주세요."
+              : id === null
+                ? "첫 결제가 거절됐습니다. 카드와 청구 내역을 확인해 주세요."
+                : "재결제가 거절됐습니다. 카드와 청구 내역을 확인해 주세요.",
       });
       return true;
     };

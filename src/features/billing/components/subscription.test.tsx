@@ -1857,46 +1857,54 @@ describe("구독 현황", () => {
     },
   );
 
-  it("재결제가 청구 전에 거절됐어도 구독을 새로 읽지 못하면 잠그고, 다시 확인한 뒤에 푼다", async () => {
-    billingState.subscription = buildSubscription({
-      status: "ENDED",
-      isInReturnPeriod: true,
-      canRetryPayment: true,
-      outstandingAmount: 59900,
-      nextChargeAmount: null,
-      latestInvoice: { invoiceId: 501, status: "FAILED" },
-      readiness: { hasBillingKey: true, hasValidConsent: true, cardRegistrationAvailable: true },
-    });
-    billingState.invoices = [
-      buildInvoiceItem({ invoiceId: 501, status: "FAILED", amount: 59900, refundedAmount: 0 }),
-    ];
-    let broken = false;
-    const posted = vi.fn();
-    server.use(
-      http.get("/api/subscriptions/current", () =>
-        broken ? errorResponse(500, "INTERNAL_ERROR", "오류") : undefined,
-      ),
-      http.post("/api/subscriptions/retry-payment/confirmed", () => {
-        posted();
-        broken = true;
-        return errorResponse(402, "PAYMENT_METHOD_REQUIRED", "카드 필요");
-      }),
-    );
-    const user = userEvent.setup();
-    const { queryClient } = show();
-    await user.click(await screen.findByRole("button", { name: "다시 구독하기" }));
-    await waitFor(() => expect(posted).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
-    expect(screen.queryByRole("button", { name: "다시 구독하기" })).toBeNull();
-    broken = false;
-    await user.click(await screen.findByRole("button", { name: "결제 결과 다시 확인" }));
-    expect(await screen.findByRole("button", { name: "다시 구독하기" })).toHaveProperty(
-      "disabled",
-      false,
-    );
-    expect(screen.queryByRole("button", { name: "결제 결과 다시 확인" })).toBeNull();
-    expect(posted).toHaveBeenCalledTimes(1);
-  });
+  it.each(["FAILED", "UNBILLED"] as const)(
+    "재결제가 청구 전에 거절됐어도 구독을 새로 읽지 못하면 잠그고, 다시 확인한 뒤에 푼다 (%s)",
+    async (invoiceStatus) => {
+      billingState.subscription = buildSubscription({
+        status: "ENDED",
+        isInReturnPeriod: true,
+        canRetryPayment: true,
+        outstandingAmount: 59900,
+        nextChargeAmount: null,
+        latestInvoice: { invoiceId: 501, status: invoiceStatus },
+        readiness: { hasBillingKey: true, hasValidConsent: true, cardRegistrationAvailable: true },
+      });
+      billingState.invoices = [
+        buildInvoiceItem({
+          invoiceId: 501,
+          status: invoiceStatus,
+          amount: 59900,
+          refundedAmount: 0,
+        }),
+      ];
+      let broken = false;
+      const posted = vi.fn();
+      server.use(
+        http.get("/api/subscriptions/current", () =>
+          broken ? errorResponse(500, "INTERNAL_ERROR", "오류") : undefined,
+        ),
+        http.post("/api/subscriptions/retry-payment/confirmed", () => {
+          posted();
+          broken = true;
+          return errorResponse(402, "PAYMENT_METHOD_REQUIRED", "카드 필요");
+        }),
+      );
+      const user = userEvent.setup();
+      const { queryClient } = show();
+      await user.click(await screen.findByRole("button", { name: "다시 구독하기" }));
+      await waitFor(() => expect(posted).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+      expect(screen.queryByRole("button", { name: "다시 구독하기" })).toBeNull();
+      broken = false;
+      await user.click(await screen.findByRole("button", { name: "결제 결과 다시 확인" }));
+      expect(await screen.findByRole("button", { name: "다시 구독하기" })).toHaveProperty(
+        "disabled",
+        false,
+      );
+      expect(screen.queryByRole("button", { name: "결제 결과 다시 확인" })).toBeNull();
+      expect(posted).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("최신 구독을 다시 가져오는 중이거나 실패하면 이전 구독의 재결제를 보내지 않는다", async () => {
     const invoiceId = 47;
