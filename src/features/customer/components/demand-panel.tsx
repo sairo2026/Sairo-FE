@@ -457,6 +457,7 @@ function ConditionCard({
 }) {
   const [isEditing, setIsEditing] = useState(false);
   const [showCandidates, setShowCandidates] = useState(false);
+  const isArchived = Boolean(customer.deletedAt) || customer.status === "ARCHIVED";
   if (isEditing) {
     return (
       <DemandForm
@@ -502,11 +503,18 @@ function ConditionCard({
             희망조건 수정
           </Button>
         ) : null}
-        <Button variant="ghost" size="sm" onClick={() => setShowCandidates((value) => !value)}>
-          {showCandidates ? "후보 매물 닫기" : "후보 매물 보기"}
-        </Button>
+        {isArchived ? (
+          // 서버가 이유 없이 빈 목록을 주므로, 조건에 맞는 매물이 없는 것으로 오해하지 않게 한다.
+          <p className="text-caption text-ink-2">
+            보관한 고객에게는 매물을 추천하지 않습니다. 고객을 복원하면 다시 볼 수 있습니다.
+          </p>
+        ) : (
+          <Button variant="ghost" size="sm" onClick={() => setShowCandidates((value) => !value)}>
+            {showCandidates ? "후보 매물 닫기" : "후보 매물 보기"}
+          </Button>
+        )}
       </div>
-      {showCandidates ? (
+      {showCandidates && !isArchived ? (
         <CandidateList customer={customer} conditionId={condition.conditionId} />
       ) : null}
     </li>

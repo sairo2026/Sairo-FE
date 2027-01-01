@@ -498,6 +498,22 @@ describe("관련 매물", () => {
 });
 
 describe("희망조건", () => {
+  it("보관한 고객에게는 추천하지 않는 이유를 알리고 후보를 묻지 않는다", async () => {
+    const state = getMockCustomerState();
+    setMockCustomerState({
+      customers: state.customers.map((item) =>
+        item.customerId === 301
+          ? { ...item, status: "ARCHIVED", deletedAt: "2026-11-01T09:00:00+09:00" }
+          : item,
+      ),
+    });
+    const user = userEvent.setup();
+    renderOffice(<CustomerDetailScreen customerId={301} />, { role: "AGENT" });
+    await openTab(user, "희망조건");
+    expect(await screen.findByText(/보관한 고객에게는 매물을 추천하지 않습니다/)).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "후보 매물 보기" })).toBeNull();
+  });
+
   it("등록된 희망조건을 범위로 보여주고 후보 매물에 보증하지 않는다는 문구를 함께 보여준다", async () => {
     const user = userEvent.setup();
     renderOffice(<CustomerDetailScreen customerId={301} />, { role: "AGENT" });
