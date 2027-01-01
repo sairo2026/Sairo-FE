@@ -341,7 +341,11 @@ async function checkLateApproval(page: Page, dir: string) {
   await page.goto(`/billing/invoices/${invoiceId}`);
   await expect(page.getByText("성공", { exact: true }).first()).toBeVisible();
   await page.goto("/billing/refunds");
-  const row = page.getByRole("row").filter({ hasText: "승인 지연" });
+  // 위쪽 환불 안내표에도 "승인 지연"이 든 행이 있어 접수 목록의 표에서만 찾는다.
+  const row = page
+    .getByRole("table", { name: "환불 신청 내역", exact: true })
+    .getByRole("row")
+    .filter({ hasText: "승인 지연" });
   await expect(row).toHaveCount(1);
   await expect(row).toContainText("접수");
   await expect(row).toContainText(testPlan().regularText);
