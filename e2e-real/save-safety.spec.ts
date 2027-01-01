@@ -35,7 +35,7 @@ async function savedCustomers(page: Page, name: string): Promise<number> {
     page,
     "POST",
     "/api/customers/search",
-    { criteria: { keyword: name }, page: 0, size: 20 },
+    { criteria: { keyword: name }, page: 0, size: 25 },
   );
   expect(found.status).toBe(200);
   return found.body.items.filter((item) => item.name === name).length;

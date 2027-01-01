@@ -166,7 +166,7 @@ test("등록한 고객과 매물을 고치고 연결하고 보관해도 다시 �
           page,
           "POST",
           "/api/customers/slice",
-          { criteria: { keyword: OWNER }, page: 0, size: 20 },
+          { criteria: { keyword: OWNER }, page: 0, size: 25 },
         );
         expect(list.status).toBe(200);
         return list.body.items.some((item) => item.name === OWNER);
