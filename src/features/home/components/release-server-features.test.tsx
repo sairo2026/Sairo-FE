@@ -152,6 +152,7 @@ describe("연락 정보와 중요도를 끈 첫 출시 서버", () => {
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]?.body).toMatchObject({ title: "새 업무" });
     expect(Object.keys(sent[0]?.body ?? {})).not.toContain("importance");
+    expect(Object.keys(sent[0]?.body ?? {})).not.toContain("taskKind");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.queryByText(/중요도/)).toBeNull();
   });

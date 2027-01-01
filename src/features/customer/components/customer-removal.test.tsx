@@ -51,6 +51,75 @@ describe("고객 삭제·보관 전 안내", () => {
     await waitFor(() => expect(navigation.push).toHaveBeenCalledWith("/customers"));
   });
 
+  it("보관한 뒤 복원할 수 없으면 서버가 알린 이유만 보여 주고 복원 방법은 안내하지 않는다", async () => {
+    setMockWorkFeatures({ deletionEffects: true });
+    server.use(
+      http.get("/api/deletion-effects/customers/301", () =>
+        HttpResponse.json({
+          effect: "ARCHIVE",
+          restorable: false,
+          message: "보관한 뒤 복원할 수 없습니다.",
+          blockedBy: [],
+          links: [],
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CustomerDetailScreen customerId={301} />, { role: "AGENT" });
+    await user.click(await screen.findByRole("button", { name: "보관" }));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(await dialog.findByText("보관한 뒤 복원할 수 없습니다.")).not.toBeNull();
+    expect(dialog.queryByText(/‘복원’을 눌러/)).toBeNull();
+    expect(dialog.getByRole("button", { name: "보관" })).toHaveProperty("disabled", false);
+  });
+
+  it("막는 기록 목록이 비어 있으면 이유만 보여 주고 처리할 수 없다", async () => {
+    setMockWorkFeatures({ deletionEffects: true });
+    server.use(
+      http.get("/api/deletion-effects/customers/301", () =>
+        HttpResponse.json({
+          effect: "BLOCKED",
+          restorable: false,
+          message: "다른 연결된 기록이 있어 처리할 수 없습니다.",
+          blockedBy: [],
+          links: [],
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CustomerDetailScreen customerId={301} />, { role: "AGENT" });
+    await user.click(await screen.findByRole("button", { name: "보관" }));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(await dialog.findByText("다른 연결된 기록이 있어 처리할 수 없습니다.")).not.toBeNull();
+    expect(dialog.queryByText("먼저 정리할 기록")).toBeNull();
+    expect(dialog.getByRole("button", { name: "보관" })).toHaveProperty("disabled", true);
+  });
+
+  it.each([
+    [false, true],
+    [true, false],
+  ])("보관된 고객의 복원 가능 여부가 %s이면 복원 단추 꺼짐: %s", async (restorable, disabled) => {
+    setMockWorkFeatures({ deletionEffects: true });
+    const customer = getMockCustomerState().customers.find((item) => item.customerId === 301);
+    Object.assign(customer ?? {}, { deletedAt: "2027-01-02T09:00:00+09:00", status: "ARCHIVED" });
+    let asked = 0;
+    server.use(
+      http.get("/api/deletion-effects/customers/301", () => {
+        asked += 1;
+        return HttpResponse.json({
+          effect: "ALREADY_ARCHIVED",
+          restorable,
+          message: "이미 보관된 기록입니다.",
+        });
+      }),
+    );
+    renderOffice(<CustomerDetailScreen customerId={301} />, { role: "AGENT" });
+    const restore = await screen.findByRole("button", { name: "복원" });
+    await waitFor(() => expect(asked).toBe(1));
+    await waitFor(() => expect(restore).toHaveProperty("disabled", disabled));
+    expect(screen.queryByText("이미 보관된 기록입니다.") !== null).toBe(disabled);
+  });
+
   it("영구 삭제는 되돌릴 수 없다고 알리고 결과를 다시 확인해 보여준다", async () => {
     setMockWorkFeatures({ deletionEffects: true });
     const user = userEvent.setup();

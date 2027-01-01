@@ -342,6 +342,8 @@ describe("출시 유료 프로모션 카드", () => {
       const card = within(await promotionCard());
       const agree = () => card.findByRole("checkbox", { name: /동의 문구를 확인했고 동의합니다/ });
       await user.click(await agree());
+      // 같은 카드로 다시 읽으면 확인한 내용을 유지한다.
+      await act(() => queryClient.refetchQueries({ queryKey: launchPaidPromotionKeys.all }));
       expect(await agree()).toHaveProperty("checked", true);
       state.card = "2026-12-30T10:00:00.654321+09:00";
       await act(() => queryClient.refetchQueries({ queryKey: launchPaidPromotionKeys.all }));
@@ -366,6 +368,38 @@ describe("출시 유료 프로모션 카드", () => {
       await waitFor(() => expect(state.bodies).toHaveLength(1));
       expect(state.bodies[0]).not.toHaveProperty("expectedCardRegisteredAt");
     });
+  });
+
+  it.each([
+    [3, true],
+    [0, false],
+  ])("정책과 견적의 무료 기간이 %i개월로 같을 때 신청 가능: %s", async (freeMonths, open) => {
+    const user = userEvent.setup();
+    prePayment(true);
+    openMockPaidPromotion();
+    const response = must(await readLaunchPaidPromotion("PRO"));
+    const policy = { ...must(response.policy), freeMonths };
+    const offer = {
+      ...must(response.offer),
+      statementVersion: "LAUNCH_PAID_PROMOTION_CONTRACT_V2",
+      freeMonths,
+    };
+    server.use(
+      http.get("/api/subscriptions/launch-paid-promotion", ({ request }) =>
+        HttpResponse.json(
+          new URL(request.url).searchParams.has("planCode")
+            ? { ...response, policy, offer }
+            : { ...response, policy, offer: null, schedule: null },
+        ),
+      ),
+    );
+    show();
+    const card = within(await promotionCard());
+    await user.click(card.getByRole("radio", { name: /프로/ }));
+    if (open) expect(await card.findByLabelText("신청 확정 문구")).not.toBeNull();
+    else expect(await card.findByRole("button", { name: "신청 조건 다시 확인" })).not.toBeNull();
+    expect(card.queryByLabelText("신청 확정 문구") !== null).toBe(open);
+    expect(card.queryByRole("button", { name: "신청 조건 다시 확인" }) !== null).toBe(!open);
   });
 
   it.each(["마감 후 미개방", "정책 교체", "할인 변경", "무료 기간 변경", "지원 밖 기간"])(
@@ -394,15 +428,7 @@ describe("출시 유료 프로모션 카드", () => {
         http.get("/api/subscriptions/launch-paid-promotion", ({ request }) =>
           new URL(request.url).searchParams.has("planCode")
             ? HttpResponse.json(blocked)
-            : reason === "지원 밖 기간"
-              ? // 정책과 견적의 기간이 같아도 지원하지 않는 기간이면 막는지 본다.
-                HttpResponse.json({
-                  ...response,
-                  offer: null,
-                  schedule: null,
-                  policy: { ...must(response.policy), freeMonths: 0 },
-                })
-              : undefined,
+            : undefined,
         ),
       );
       show();

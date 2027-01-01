@@ -27,6 +27,7 @@ import {
   EFFECT_CHANGED_COPY,
   isEffectStale,
   useDeletionEffect,
+  useRestoreBlock,
 } from "@/shared/deletion-effect/deletion-effect";
 import type { RemovalResult } from "@/shared/deletion-effect/deletion-effect";
 import {
@@ -366,9 +367,11 @@ function RemoveDialog({ customer, onClose }: { customer: CustomerDetail; onClose
             </p>
           </>
         )}
-        <p className="text-caption text-ink-2">
-          보관한 고객은 고객 목록에서 ‘보관 고객 보기’를 켜고 고객 상세에서 ‘복원’을 눌러 주세요.
-        </p>
+        {effect?.restorable === false ? null : (
+          <p className="text-caption text-ink-2">
+            보관한 고객은 고객 목록에서 ‘보관 고객 보기’를 켜고 고객 상세에서 ‘복원’을 눌러 주세요.
+          </p>
+        )}
         {error ? <FormAlert>{error}</FormAlert> : null}
       </div>
     </Modal>
@@ -414,6 +417,11 @@ function DetailBody({ customer }: { customer: CustomerDetail }) {
     customer.managingMembershipId,
   );
   const canEdit = intake.allowed && !isReadOnly && !isArchived && permission.canEdit;
+  const restoreBlock = useRestoreBlock(
+    "customers",
+    customer.customerId,
+    isArchived && permission.canManage,
+  );
   function openConsultations() {
     setTab("consultations");
     // 누른 버튼이 이력과 함께 사라지므로 포커스를 열린 탭에 둔다.
@@ -464,7 +472,7 @@ function DetailBody({ customer }: { customer: CustomerDetail }) {
             permission.canManage ? (
               <Button
                 isLoading={restoreMutation.isPending}
-                disabled={isReadOnly}
+                disabled={isReadOnly || restoreBlock !== undefined}
                 onClick={() => restoreMutation.mutate()}
               >
                 복원
@@ -497,6 +505,7 @@ function DetailBody({ customer }: { customer: CustomerDetail }) {
       </header>
       {intake.notice && !isArchived ? <FormNotice>{intake.notice}</FormNotice> : null}
       <RecordPermissionNotice permission={permission} />
+      {restoreBlock ? <FormNotice>{restoreBlock}</FormNotice> : null}
       {notice ? <FormNotice>{notice}</FormNotice> : null}
       {error ? <FormAlert>{error}</FormAlert> : null}
       {isArchived ? (

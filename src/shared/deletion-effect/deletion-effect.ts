@@ -97,6 +97,25 @@ export function useDeletionEffect(target: DeletionTarget, id: number) {
   };
 }
 
+/**
+ * 보관된 기록을 지금 복원할 수 없을 때 서버가 알려 준 이유. 조회를 제공하지 않거나 읽지 못하면 없고, 이때는
+ * 복원을 눌렀을 때 서버가 판단한다.
+ */
+export function useRestoreBlock(target: DeletionTarget, id: number, isArchived: boolean) {
+  const isSupported = useWorkFeature("deletionEffects").status === "on";
+  const { data } = useQuery({
+    queryKey: ["deletion-effect", target, id, "restore"],
+    queryFn: ({ signal }) => fetchEffect(target, id, signal),
+    enabled: isSupported && isArchived,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+  return data?.effect === "ALREADY_ARCHIVED" && data.restorable === false
+    ? data.message
+    : undefined;
+}
+
 export type RemovalResult = "archived" | "deleted" | "unconfirmed";
 
 /**
