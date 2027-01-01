@@ -115,6 +115,52 @@ function expectCardVersion(request: PageRequest, registeredAt: unknown) {
   console.log("SAIRO-EVIDENCE consent card version " + (registeredAt ? "echoed" : "omitted"));
 }
 
+const NARROW = { width: 320, height: 720 };
+
+/**
+ * 320px 화면에서 본문과 대화상자가 가로로 넘치거나 잘리지 않는지 잰다. 가로로 밀어 보는 표 안은 제외한다.
+ * 실패해도 결제 흐름은 끝까지 보고, 시험은 마지막에 실패로 끝난다.
+ */
+async function checkNarrow(page: Page, stage: string) {
+  expect(page.viewportSize()).toEqual(NARROW);
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const measured = await page.evaluate(() => {
+    const width = document.documentElement.clientWidth;
+    const scrolls = (element: Element) => {
+      for (let up = element.parentElement; up; up = up.parentElement)
+        if (
+          /auto|scroll/.test(getComputedStyle(up).overflowX) &&
+          up.scrollWidth > up.clientWidth + 1
+        )
+          return true;
+      return false;
+    };
+    const outside: string[] = [];
+    let seen = 0;
+    const parts =
+      "button, a, input, label, h1, h2, h3, p, li, dt, dd, [role=radio], [role=checkbox]";
+    for (const root of document.querySelectorAll("main, [role=dialog]")) {
+      for (const element of root.querySelectorAll(parts)) {
+        const box = element.getBoundingClientRect();
+        if (box.width <= 1 || box.height <= 1) continue;
+        if (getComputedStyle(element).visibility === "hidden") continue;
+        seen += 1;
+        const cut =
+          /hidden|clip/.test(getComputedStyle(element).overflowX) &&
+          element.scrollWidth > element.clientWidth + 1;
+        if ((box.left < -1 || box.right > width + 1 || cut) && !scrolls(element))
+          outside.push(element.tagName + " " + (element.textContent ?? "").trim().slice(0, 30));
+      }
+    }
+    return { width, scrollWidth: document.documentElement.scrollWidth, seen, outside };
+  });
+  console.log("SAIRO-EVIDENCE narrow " + stage + " " + JSON.stringify(measured));
+  expect.soft(measured.width, stage).toBeLessThanOrEqual(NARROW.width);
+  expect.soft(measured.scrollWidth, stage).toBeLessThanOrEqual(measured.width);
+  expect.soft(measured.seen, stage).toBeGreaterThan(3);
+  expect.soft(measured.outside, stage).toEqual([]);
+}
+
 const policyPath = "/api/ops/launch-paid-promotion-policies";
 const promotion = "/api/subscriptions/launch-paid-promotion";
 
@@ -318,6 +364,7 @@ async function verifyRenewal(browser: Browser, email: string) {
     await context.clock.install({ time: Date.now() + offset });
     try {
       await loginViaUi(page, email, /\/(home|billing|access)$/);
+      await page.setViewportSize(NARROW);
       await page.goto("/billing");
       return { page, context };
     } catch (error) {
@@ -337,6 +384,7 @@ async function verifyRenewal(browser: Browser, email: string) {
       .locator("xpath=ancestor::section[1]");
     await expect(card.getByLabel("동의할 문구", { exact: true })).toBeVisible();
     await expect(card).toContainText(testPlan().regularText);
+    await checkNarrow(early.page, "renewal-consent");
     await confirmV2(card, "정상 요금 전환 동의 기록");
     await expect
       .poll(async () => (await pageApi(early.page, "GET", promotion)).body)
@@ -383,6 +431,7 @@ async function verifyRenewal(browser: Browser, email: string) {
       .locator("xpath=following-sibling::dd[1]");
     await expect(debt).toBeVisible();
     await expect(debt).toHaveText(testPlan().regularText);
+    await checkNarrow(page, "past-due");
     const sent = page.waitForResponse(
       (r) => new URL(r.url()).pathname === endpoint && r.request().method() === "POST",
     );
@@ -404,6 +453,7 @@ async function verifyRenewal(browser: Browser, email: string) {
     await page.reload();
     await expect(page.getByText("구독 중", { exact: true }).first()).toBeVisible();
     await expect(button).toHaveCount(0);
+    await checkNarrow(page, "recovered");
     expect(counts()).toEqual(["2", "3"]);
     writeFileSync(join(dir, "replayed"), "", { flag: "wx" });
     await expect
@@ -456,6 +506,7 @@ if (process.env.E2E_PAID_MONTHS) {
       await approveRegistration(browser, office.registrationId);
       await context.clearCookies();
       await loginViaUi(page, office.owner.email, /\/(home|billing|access)$/);
+      await page.setViewportSize(NARROW);
       await page.goto("/billing");
       if (regular) {
         await checkRegularPurchase(browser, page);
@@ -479,6 +530,7 @@ if (process.env.E2E_PAID_MONTHS) {
         },
       });
       await expect(card).toContainText(`첫 결제 50% 할인, 이어서 ${months}개월 무료`);
+      await checkNarrow(page, "offer");
       const radio = card.getByRole("radio", { name: new RegExp("^" + plan.name) });
       // 고른 뒤 조건이 보이지 않으면 클릭이 먹지 않은 것, 카드가 새로 그려진 것, 조건 조회 실패를 구별해 남긴다.
       const reads: string[] = [];
@@ -527,6 +579,7 @@ if (process.env.E2E_PAID_MONTHS) {
         page.off("response", onRead);
       }
       await expect(card).toContainText(plan.firstText);
+      await checkNarrow(page, "contract");
       const confirmed = page.waitForResponse(
         (r) =>
           new URL(r.url()).pathname === promotion + "/contract" && r.request().method() === "POST",
@@ -554,9 +607,11 @@ if (process.env.E2E_PAID_MONTHS) {
       });
       console.log("SAIRO-EVIDENCE synthetic card registration available");
       await expect(card.getByRole("link", { name: "카드 등록", exact: true })).toBeVisible();
+      await checkNarrow(page, "card-required");
       await registerPlanCard(page, plan.code);
       await page.goto("/billing");
       await expect(card.getByLabel("동의할 문구", { exact: true })).toBeVisible();
+      await checkNarrow(page, "payment-consent");
       const cardVersion = (
         (await readPromotion()) as { consent?: { cardRegisteredAt?: string | null } | null }
       ).consent?.cardRegisteredAt;
@@ -573,6 +628,7 @@ if (process.env.E2E_PAID_MONTHS) {
         .click();
       const dialog = page.getByRole("dialog", { name: "첫 결제를 진행할까요?" });
       await expect(dialog).toBeVisible();
+      await checkNarrow(page, "pay-dialog");
       expect(sqlValue("SELECT count(*) FROM billing_invoice")).toBe("0");
       expect(sqlValue("SELECT count(*) FROM billing_charge_attempt")).toBe("0");
       console.log("SAIRO-EVIDENCE contract and V2 consent alone produced no charges");
@@ -597,6 +653,18 @@ if (process.env.E2E_PAID_MONTHS) {
       expect(current.status).toBe(200);
       expect(current.body).toMatchObject({ status: "ACTIVE" });
       await checkPaidSeats(page);
+      await checkNarrow(page, "paid");
+      for (const path of [
+        "/billing/plans",
+        "/billing/card",
+        "/billing/invoices",
+        "/billing/refunds",
+      ]) {
+        await page.goto(path);
+        await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+        await page.waitForLoadState("networkidle");
+        await checkNarrow(page, path);
+      }
       if (process.env.E2E_VERIFY_RENEWAL === "1") {
         await page.close();
         await verifyRenewal(browser, office.owner.email);
