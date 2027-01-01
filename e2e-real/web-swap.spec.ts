@@ -90,7 +90,10 @@ async function serveServer(server: Web) {
   note(`server swap ${swaps} ${server} ${readFileSync(order + ".done", "utf8").trim()}`);
 }
 
-/** 결제 기록 전체의 지문. 화면을 열어 보기만 했을 때 어떤 줄도 바뀌지 않았는지 비교한다. */
+/**
+ * 결제 기록 전체의 지문. 화면을 열어 보기만 했을 때 어떤 줄도 바뀌지 않았는지 비교한다.
+ * 새 서버의 DB 확장이 더한 빈 열은 변경이 아니므로, 줄마다 값이 있는 항목을 이름과 함께 모두 비교한다.
+ */
 function ledger(): string {
   const tables = [
     "billing_invoice",
@@ -104,7 +107,7 @@ function ledger(): string {
   return tables
     .map((table) => {
       const value = sqlValue(
-        `SELECT count(*) || ':' || coalesce(md5(string_agg(t::text, '|' ORDER BY t::text)), '-') FROM ${table} t`,
+        `SELECT count(*) || ':' || coalesce(md5(string_agg(r, '|' ORDER BY r)), '-') FROM (SELECT jsonb_strip_nulls(to_jsonb(t))::text AS r FROM ${table} t) rows`,
       );
       return `${table}=${value}`;
     })
