@@ -513,6 +513,13 @@ if [[ -n "${E2E_PAID_MONTHS:-}" ]]; then
     echo 'Synthetic renewal reconciled with one failed attempt and one success on one invoice.'
     exit 0
   fi
+  if [[ "$E2E_PAID_MONTHS" == regular && "$LAUNCH_BE_REF" == c5d3b4d84199eb1ed2e3afc37f32a50d40fecb22 ]]; then
+    # The server now in production does not sell the regular first payment. Nothing may be charged.
+    [[ "$(sql -c "SELECT NOT EXISTS (SELECT FROM billing_invoice)
+      AND NOT EXISTS (SELECT FROM billing_charge_attempt);")" == t ]]
+    echo 'Production server keeps the regular purchase closed: no invoice and no attempt.'
+    exit 0
+  fi
   if [[ "$E2E_PAID_MONTHS" == regular ]]; then
     [[ "$(sql -c "SELECT
       (SELECT count(*) FROM billing_invoice) = 1 AND

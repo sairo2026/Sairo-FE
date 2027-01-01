@@ -33,6 +33,13 @@ function testPlan() {
   };
 }
 
+/**
+ * 지금 운영 중인 서버 판. 결제 웹이 서버보다 먼저 나가는 동안의 조합을 확인할 때만 쓴다.
+ * 이 판은 결제 전후의 정원 조회와 정상가 첫 결제 단계를 아직 알려 주지 않는다.
+ */
+const PRODUCTION_SERVER = "c5d3b4d84199eb1ed2e3afc37f32a50d40fecb22";
+const onProductionServer = process.env.LAUNCH_BE_REF === PRODUCTION_SERVER;
+
 async function checkPaidSeats(page: Page, stage: "confirmed" | "approved" = "approved") {
   const plan = testPlan();
   const result = await pageApi<Record<string, unknown>>(
@@ -65,7 +72,11 @@ async function checkPaidSeats(page: Page, stage: "confirmed" | "approved" = "app
   console.log(
     `SAIRO-EVIDENCE synthetic seats stage=${stage} legacy=${legacy} term=${seatTerm} matchingContract=${contractSeats} mismatch=${mismatch.join(",") || "none"}`,
   );
-  expect(result.body).toMatchObject(expected);
+  if (onProductionServer) {
+    expect(result.body).toMatchObject({ contractStatus: "LEGACY", occupiedSeats: 1 });
+  } else {
+    expect(result.body).toMatchObject(expected);
+  }
   expect(contractSeats).toBe(true);
 }
 
@@ -75,7 +86,9 @@ async function checkPaidSeats(page: Page, stage: "confirmed" | "approved" = "app
  */
 async function registerPlanCard(page: Page, code: string) {
   await registerStubCard(page);
-  const digits = code === "PRO" ? null : code === "BUSINESS" ? "NULL" : "'12*4'";
+  // 지금 운영 서버는 끝자리가 아예 없는 카드의 프로모션 동의를 받지 않으므로 가려진 카드로 확인한다.
+  const digits =
+    code === "PRO" ? null : code === "BUSINESS" && !onProductionServer ? "NULL" : "'12*4'";
   if (digits === null) return;
   expect(
     sqlExec(
@@ -88,8 +101,8 @@ async function registerPlanCard(page: Page, code: string) {
     "/api/subscriptions/current",
   );
   expect(current.status).toBe(200);
-  // 서버는 네 자리를 모두 알 때만 끝자리를 알려 준다.
-  expect(current.body.paymentMethod?.cardLast4 ?? null).toBeNull();
+  // 새 서버는 네 자리를 모두 알 때만 끝자리를 알려 주고, 지금 운영 서버는 가려진 값을 그대로 준다.
+  expect(current.body.paymentMethod?.cardLast4 ?? null).toBe(onProductionServer ? "12*4" : null);
   console.log("SAIRO-EVIDENCE synthetic card without trusted last digits " + code);
 }
 
@@ -178,6 +191,15 @@ async function checkRegularPurchase(browser: Browser, page: Page) {
     expect(response.status).toBe(200);
     return response.body;
   };
+  if (onProductionServer) {
+    // 이 판은 정상가 첫 결제를 열지 않는다. 새 웹이 단추를 열거나 청구를 만들지 않는 것만 확인한다.
+    expect(await steps()).not.toHaveProperty("generalFirstPaid");
+    await expect(page.getByRole("button", { name: "지금 결제", exact: true })).toBeDisabled();
+    expect(sqlValue("SELECT count(*) FROM billing_invoice")).toBe("0");
+    expect(sqlValue("SELECT count(*) FROM billing_charge_attempt")).toBe("0");
+    console.log("SAIRO-EVIDENCE production server keeps regular purchase closed");
+    return;
+  }
   expect(await steps()).toMatchObject({
     generalFirstPaid: { available: false, firstPaymentReady: false, reason: "OFFICE_NOT_OPENED" },
   });
