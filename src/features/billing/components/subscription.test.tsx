@@ -942,6 +942,56 @@ describe("구독 현황", () => {
     );
   });
 
+  it.each([
+    ["미청구였던 청구서가 진행을 거쳐 실패", "UNBILLED", true, "FAILED", true],
+    ["미청구였던 청구서가 바로 실패", "UNBILLED", false, "FAILED", true],
+    ["실패했던 청구서가 진행을 거쳐 다시 실패", "FAILED", true, "FAILED", true],
+    ["실패했던 청구서가 그대로", "FAILED", false, "FAILED", false],
+    ["미청구였던 청구서가 진행을 거쳐 미청구", "UNBILLED", true, "UNBILLED", false],
+  ] as const)(
+    "재결제 응답이 유실되면 이번 시도의 실패가 확인될 때만 푼다 (%s)",
+    async (_, before, inFlight, after, released) => {
+      const invoice = (status: "UNBILLED" | "VERIFYING" | "FAILED") => {
+        billingState.subscription.latestInvoice = { invoiceId: 47, status };
+        billingState.invoices = [buildInvoiceItem({ invoiceId: 47, status })];
+      };
+      billingState.subscription = buildSubscription({
+        ...readyRetry(),
+        status: "PAST_DUE_GRACE",
+        canRetryPayment: true,
+        outstandingAmount: 59900,
+      });
+      invoice(before);
+      const post = vi.fn();
+      server.use(
+        http.post("/api/subscriptions/retry-payment/confirmed", () => {
+          post();
+          if (inFlight) invoice("VERIFYING");
+          return HttpResponse.error();
+        }),
+      );
+      const user = userEvent.setup();
+      const { queryClient } = show();
+      await user.click(await readyRetryButton());
+      await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+      invoice(after);
+      await queryClient.invalidateQueries({ queryKey: billingKeys.subscription });
+      const check = await screen.findByRole("button", { name: "결제 결과 다시 확인" });
+      await user.click(check);
+      if (released) {
+        await screen.findByText(/재결제가 거절됐습니다/);
+        await readyRetryButton();
+      } else {
+        await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+        expect(screen.getByRole("button", { name: "결제 결과 다시 확인" })).toBe(check);
+        const retry = screen.getByRole("button", { name: "지금 재결제" });
+        expect(retry.getAttribute("aria-disabled")).toBe("true");
+      }
+      expect(post).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it("재결제 응답이 유실되면 청구서를 조회하고 재결제를 다시 요청하지 않는다", async () => {
     billingState.subscription = buildSubscription({
       ...readyRetry(),
