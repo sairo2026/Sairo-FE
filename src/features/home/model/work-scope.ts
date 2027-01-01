@@ -7,6 +7,8 @@ import type {
 import { ApiError } from "@/shared/api/client";
 import { isWriteOutcomeUnknown } from "@/shared/lib/write-outcome";
 import { describeWorkError } from "./messages";
+import { EMPTY_TASK_FILTER } from "./task-filter";
+import type { TaskFilterValues } from "./task-filter";
 
 export const VIEW_FILTERS: ReadonlyArray<{ key: WorkView | ""; label: string }> = [
   { key: "", label: "전체 업무" },
@@ -27,7 +29,9 @@ export type TaskListState = {
   keyword: string;
   size: number;
   page: number;
-};
+  /** 상세 조건 목록에서 지나온 쪽 */
+  trail: string;
+} & TaskFilterValues;
 
 export const TASK_LIST_DEFAULTS: TaskListState = {
   status: "TODO",
@@ -37,6 +41,8 @@ export const TASK_LIST_DEFAULTS: TaskListState = {
   keyword: "",
   size: 25,
   page: 1,
+  trail: "",
+  ...EMPTY_TASK_FILTER,
 };
 
 /** 뒤로 가기로 되살리는 공유받은 고객 목록 상태. */

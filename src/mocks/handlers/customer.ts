@@ -4,11 +4,12 @@ import type {
   Consultation,
   CustomerDetail as CustomerDetailResponse,
 } from "@/features/customer/api/wire";
+import type { CustomerFilterParams } from "@/features/customer/api/customer.api";
 import { errorResponse, mockErrors } from "../error-responses";
 import { mockCountJobHandlers, resetMockCountJobs } from "../count-jobs";
 import { resetMockIdempotency, withIdempotency } from "../idempotency";
 import { mockSearchUrl } from "../search-request";
-import { mockSliceResponse } from "../slice-cursor";
+import { mockForwardSlice, mockSliceResponse } from "../slice-cursor";
 import { getMockPropertyState, setMockPropertyState } from "./property";
 import { unknownContactDetail } from "./work-features";
 
@@ -353,6 +354,50 @@ export const customerHandlers = [
       size: Number(url.searchParams.get("size") ?? 25),
       cursor: url.searchParams.get("cursor") ?? undefined,
       edge: url.searchParams.get("edge") ?? undefined,
+    });
+  }),
+
+  http.post("/api/customers/filter", async ({ request }) => {
+    const { criteria, cursor, size } = (await request.json()) as CustomerFilterParams;
+    const url = new URL(request.url);
+    if (criteria.role) url.searchParams.set("role", criteria.role);
+    if (criteria.keyword) url.searchParams.set("keyword", criteria.keyword);
+    if (criteria.archived) url.searchParams.set("archived", "true");
+    const { managingMembershipId, dealType, categoryId, region, budgetMin, budgetMax } = criteria;
+    const hasDemand = [dealType, categoryId, region, budgetMin, budgetMax].some(
+      (value) => value !== undefined,
+    );
+    const rows = filteredCustomers(url)
+      .filter((item) => !managingMembershipId || item.managingMembershipId === managingMembershipId)
+      .filter(
+        (item) =>
+          !hasDemand ||
+          item.demandConditions.some((condition) => {
+            const isSale = condition.dealType === "SALE";
+            const low = (isSale ? condition.priceMin : condition.depositMin) ?? 0;
+            const high = (isSale ? condition.priceMax : condition.depositMax) ?? Infinity;
+            return (
+              (!dealType || condition.dealType === dealType) &&
+              (!categoryId || condition.categoryId === categoryId) &&
+              (!region || condition.regions.some((item) => item.regionName.includes(region))) &&
+              low <= (budgetMax ?? Infinity) &&
+              high >= (budgetMin ?? 0)
+            );
+          }),
+      )
+      .map((item) => {
+        const { isCorporation, ...row } = toListItem(item);
+        return {
+          ...row,
+          corporation: isCorporation,
+          managingMembershipId: item.managingMembershipId,
+          managingMemberName: "이중개",
+        };
+      });
+    const isEmpty = rows.length === 0 && !cursor;
+    return mockForwardSlice(rows, cursor, size, {
+      partial: false,
+      emptyReason: !isEmpty ? null : state.customers.length === 0 ? "NO_CUSTOMERS" : "NO_MATCH",
     });
   }),
 

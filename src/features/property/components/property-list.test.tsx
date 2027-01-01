@@ -526,6 +526,24 @@ describe("매물 목록", () => {
       expect((screen.getByLabelText("정릉 상가 선택") as HTMLInputElement).checked).toBe(false);
     });
 
+    it("전체 선택은 그때의 조건에 묶이므로 조건을 바꾸면 비운다", async () => {
+      const user = userEvent.setup();
+      renderOffice(<PropertyListScreen />, { role: "OWNER" });
+      await screen.findByRole("option", { name: "이중개" });
+      await user.click(await screen.findByLabelText("전체 선택"));
+      expect(await screen.findByLabelText("국민대 앞 아파트 선택")).toHaveProperty("checked", true);
+      await user.selectOptions(screen.getByLabelText("담당자"), "이중개");
+      await user.selectOptions(screen.getByLabelText("담당자"), "");
+      expect(await screen.findByLabelText("국민대 앞 아파트 선택")).toHaveProperty(
+        "checked",
+        false,
+      );
+      expect(screen.getByLabelText("전체 선택")).toHaveProperty("checked", false);
+      expect(screen.getByRole("button", { name: "보관" }).getAttribute("aria-disabled")).toBe(
+        "true",
+      );
+    });
+
     it("선택한 매물을 보관하고 완료 안내를 보여준다", async () => {
       const user = userEvent.setup();
       renderOffice(<PropertyListScreen />, { role: "OWNER" });

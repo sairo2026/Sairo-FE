@@ -3,6 +3,7 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { MembershipStatusResponseSchema } from "@/lib/api/contracts/office.schema";
+import type { TaskWithScope } from "@/lib/api/contracts/work-sharing.schema";
 import { listCustomerSlice } from "@/features/customer/api/customer.api";
 import { customerKeys } from "@/features/customer/hooks/customer-queries";
 import { usePropertySlice } from "@/features/property/hooks/property-queries";
@@ -16,8 +17,9 @@ import {
   getTask,
   listNotifications,
   listTasks,
+  listTaskSlice,
 } from "../api/home.api";
-import type { NotificationListParams, TaskListParams } from "../api/home.api";
+import type { NotificationListParams, TaskListParams, TaskSliceParams } from "../api/home.api";
 
 export const homeKeys = {
   all: ["home"] as const,
@@ -30,6 +32,7 @@ export const homeKeys = {
   taskLists: ["home", "tasks"] as const,
   task: (taskId: number) => ["home", "tasks", "detail", taskId] as const,
   tasks: (params: TaskListParams) => ["home", "tasks", params] as const,
+  taskSlice: (params: TaskSliceParams) => ["home", "tasks", "slice", params] as const,
   notifications: (params: NotificationListParams) => ["home", "notifications", params] as const,
   unreadNotificationCount: ["home", "notifications", "unread-count"] as const,
 };
@@ -157,6 +160,28 @@ export function useTaskDetail(taskId: number, enabled: boolean) {
         throw error;
       }
     },
+    enabled,
+  });
+}
+
+type TaskListPage = {
+  items: TaskWithScope[];
+  /** 전체 건수. 상세 조건으로 거른 목록에는 오지 않는다. */
+  totalElements?: number;
+  hasNext?: boolean;
+  nextCursor?: string | null;
+};
+
+/** 업무 목록 한 쪽. slice를 주면 상세 조건 목록을, 없으면 기존 목록을 부른다. */
+export function useTaskList(
+  params: TaskListParams,
+  slice: TaskSliceParams | null,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: slice ? homeKeys.taskSlice(slice) : homeKeys.tasks(params),
+    queryFn: ({ signal }): Promise<TaskListPage> =>
+      slice ? listTaskSlice(slice, signal) : listTasks(params, signal),
     enabled,
   });
 }

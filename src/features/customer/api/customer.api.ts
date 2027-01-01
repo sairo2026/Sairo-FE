@@ -28,11 +28,13 @@ import type {
 import { PropertyCategoryListResponseSchema } from "@/lib/api/contracts/property.schema";
 import { apiFetch, withQuery } from "@/shared/api/client";
 import { buildSliceBody } from "@/shared/api/slice";
+import type { toCustomerCriteria } from "../model/customer-filter";
 import {
   ConsultationListWireSchema,
   ConsultationRevisionListWireSchema,
   CustomerCountWireSchema,
   CustomerDetailWireSchema,
+  CustomerFilterWireSchema,
   CustomerSliceWireSchema,
   CustomerUpdateWireSchema,
 } from "./wire";
@@ -87,6 +89,25 @@ export function listCustomerSlice(
     body: buildSliceBody(criteria, size, { page, cursor, edge }),
     cache: "no-store",
     schema: CustomerSliceWireSchema,
+    signal,
+  });
+}
+
+export type CustomerFilterParams = {
+  criteria: ReturnType<typeof toCustomerCriteria> &
+    Pick<CustomerListParams, "role" | "keyword" | "archived">;
+  cursor: string | null;
+  size: number;
+};
+
+/** 담당자·희망 조건으로 거른 고객. 최근 수정 순이며 서버에 기능(listFilters)이 있을 때만 부른다. */
+export function filterCustomers(params: CustomerFilterParams, signal?: AbortSignal) {
+  return apiFetch("/api/customers/filter", {
+    method: "POST",
+    body: params,
+    cache: "no-store",
+    retry: false,
+    schema: CustomerFilterWireSchema,
     signal,
   });
 }

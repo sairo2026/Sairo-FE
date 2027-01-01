@@ -37,8 +37,8 @@ export type BulkJobDialogProps = {
   selected: readonly BulkTarget[];
   /** 목록에서 고른 전체 수. 이 작업의 대상이 아니어서 selected에서 빠진 항목이 있으면 알린다. */
   pickedCount?: number;
-  /** 지금 적용된 목록 조건. */
-  filter: { selection: Extract<BulkJobSelection, { type: "FILTER" }>; conditions: string[] };
+  /** 지금 적용된 목록 조건. 서버 작업이 받지 못하는 조건으로 좁힌 목록이면 null이고, 직접 고른 항목만 처리한다. */
+  filter: { selection: Extract<BulkJobSelection, { type: "FILTER" }>; conditions: string[] } | null;
   /** PROPERTY_CATEGORY에서 고를 카테고리 */
   categories?: ReadonlyArray<{ categoryId: number; name: string }>;
   /** 카테고리를 불러오지 못했을 때만 준다. */
@@ -80,14 +80,17 @@ export function BulkJobDialog({
 
   const isAssign = kind === "PROPERTY_ASSIGN" || kind === "CUSTOMER_ASSIGN";
   const isReady = isAssign ? manager !== "" : kind === "PROPERTY_CATEGORY" ? category !== "" : true;
+  const selection: BulkJobSelection | undefined =
+    scope === "ITEMS"
+      ? { type: "ITEMS", items: selected.map(({ id, version }) => ({ id, version })) }
+      : scope === "FILTER"
+        ? filter?.selection
+        : undefined;
   const request: BulkJobRequest | null =
-    isReady && scope !== null
+    isReady && selection
       ? {
           kind,
-          selection:
-            scope === "ITEMS"
-              ? { type: "ITEMS", items: selected.map(({ id, version }) => ({ id, version })) }
-              : filter.selection,
+          selection,
           ...(manager !== "" ? { managingMembershipId: Number(manager) } : {}),
           ...(kind === "PROPERTY_CATEGORY" ? { categoryId: Number(category) } : {}),
           ...(kind === "PROPERTY_ASSIGN" && onlyUnassigned ? { onlyUnassigned: true } : {}),
@@ -198,13 +201,13 @@ export function BulkJobDialog({
                 label: `직접 고른 ${count(selected.length)}`,
                 isDisabled: !canSendSelected,
               },
-              { value: "FILTER", label: "지금 조건에 맞는 전체" },
+              { value: "FILTER", label: "지금 조건에 맞는 전체", isDisabled: filter === null },
             ]}
             onValueChange={(value) => setScope(value as Scope)}
           />
           {scope === "ITEMS" ? (
             <BulkTargetNames names={selected.map((item) => item.name)} unit={unit} />
-          ) : (
+          ) : filter === null ? null : (
             <p className="break-words text-caption">
               {scope === null ? "전체를 고르면 " : ""}
               {filter.conditions.length > 0
@@ -213,10 +216,18 @@ export function BulkJobDialog({
               {kind === "PROPERTY_ACTIVATE" ? " 이 가운데 임시저장 매물만 등록합니다." : ""}
             </p>
           )}
+          {filter === null ? (
+            <p className="text-caption">
+              상세 조건으로 찾은 결과는 전체를 한 번에 바꿀 수 없습니다. 바꿀 항목을 직접 골라
+              주세요.
+            </p>
+          ) : null}
           {selected.length > BULK_JOB_MAX_ITEMS ? (
             <FormAlert>
               직접 고른 항목은 한 번에 {count(BULK_JOB_MAX_ITEMS)}까지 처리할 수 있습니다. 창을 닫고
-              선택을 줄이거나, 조건을 확인하고 전체를 직접 골라 주세요.
+              {filter === null
+                ? "선택을 줄여 주세요."
+                : "선택을 줄이거나, 조건을 확인하고 전체를 직접 골라 주세요."}
             </FormAlert>
           ) : null}
           {pickedCount > selected.length ? (

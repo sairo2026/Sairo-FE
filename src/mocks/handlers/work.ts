@@ -1,4 +1,5 @@
 import { http, HttpResponse } from "msw";
+import type { TaskSliceParams } from "@/features/home/api/home.api";
 import type { HomeSummary } from "@/features/home/api/wire";
 import type {
   HomeSummaryResponse,
@@ -9,6 +10,7 @@ import type {
 import { isPageSize } from "@/lib/api/contracts/pagination";
 import { errorResponse, mockErrors } from "../error-responses";
 import { getMockCustomerState, setMockCustomerState } from "./customer";
+import { mockForwardSlice } from "../slice-cursor";
 import { getMockOfficeState } from "./office";
 import { getMockPropertyState } from "./property";
 import { hasMockWorkFeature } from "./work-features";
@@ -389,6 +391,33 @@ function visibleTasks(): MockTask[] {
   );
 }
 
+/** 업무 목록과 상세 조건 목록이 같은 뜻으로 쓰는 조건. */
+function matchingTasks(criteria: {
+  status?: string;
+  assigneeMembershipId?: number;
+  q?: string;
+  view?: string;
+  participantMembershipId?: number;
+}) {
+  const { status, assigneeMembershipId: assignee, q, view } = criteria;
+  const participant = criteria.participantMembershipId;
+  return (
+    visibleTasks()
+      .filter((task) => !status || status.split(",").includes(task.status))
+      .filter((task) => assignee === undefined || task.assigneeMembershipId === assignee)
+      .filter((task) => !q || `${task.title}\n${task.memo ?? ""}`.includes(q))
+      .map((task) => ({ ...task, ...scopeFields(task), openTask: openTaskField(task) }))
+      .filter((task) => view === undefined || task.scope === view)
+      // 백엔드처럼 참여자 조건은 공유 업무에서만 쓴다.
+      .filter(
+        (task) =>
+          view !== "SHARED" ||
+          participant === undefined ||
+          (state.taskShares[task.taskId] ?? []).includes(participant),
+      )
+  );
+}
+
 export function paged<T>(items: T[], url: URL) {
   const size = Number(url.searchParams.get("size") ?? 25);
   const page = Number(url.searchParams.get("page") ?? 0);
@@ -586,20 +615,32 @@ export const workHandlers = [
     ) {
       return mockErrors.forbidden();
     }
-    const rows = visibleTasks()
-      .filter((task) => (status ? status.split(",").includes(task.status) : true))
-      .filter((task) => (assignee ? String(task.assigneeMembershipId) === assignee : true))
-      .filter((task) => keyword === "" || `${task.title}\n${task.memo ?? ""}`.includes(keyword))
-      .map((task) => ({ ...task, ...scopeFields(task), openTask: openTaskField(task) }))
-      .filter((task) => view === null || task.scope === view)
-      // 백엔드처럼 참여자 조건은 공유 업무에서만 쓴다.
-      .filter(
-        (task) =>
-          view !== "SHARED" ||
-          participant === null ||
-          (state.taskShares[task.taskId] ?? []).includes(Number(participant)),
-      );
+    const rows = matchingTasks({
+      status: status ?? undefined,
+      assigneeMembershipId: assignee ? Number(assignee) : undefined,
+      q: keyword,
+      view: view ?? undefined,
+      participantMembershipId: participant === null ? undefined : Number(participant),
+    });
     return HttpResponse.json(paged(rows, url));
+  }),
+
+  http.post("/api/tasks/slice", async ({ request }) => {
+    const { criteria, sort, cursor, size } = (await request.json()) as TaskSliceParams;
+    const isOther = (id: number | undefined) => id !== undefined && id !== state.callerMembershipId;
+    if (
+      state.callerRole === "DEPUTY" &&
+      (isOther(criteria.assigneeMembershipId) || isOther(criteria.participantMembershipId))
+    ) {
+      return mockErrors.forbidden();
+    }
+    const direction = sort === "dueDate,desc" ? -1 : 1;
+    const rows = matchingTasks(criteria)
+      .filter((task) => !criteria.sourceType || task.sourceType === criteria.sourceType)
+      .filter((task) => !criteria.dueFrom || task.dueDate >= criteria.dueFrom)
+      .filter((task) => !criteria.dueTo || task.dueDate <= criteria.dueTo)
+      .sort((a, b) => direction * (a.dueDate.localeCompare(b.dueDate) || a.taskId - b.taskId));
+    return mockForwardSlice(rows, cursor, size);
   }),
 
   http.post("/api/tasks", async ({ request }) => {

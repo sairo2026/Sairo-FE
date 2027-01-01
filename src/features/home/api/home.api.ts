@@ -13,6 +13,7 @@ import {
   HomeOverviewWireSchema,
   HomeSummaryWireSchema,
   TaskDetailWireSchema,
+  TaskSliceWireSchema,
 } from "./wire";
 
 export type TaskListParams = {
@@ -85,6 +86,34 @@ export function getHomeCalendar(
 export function listTasks(params: TaskListParams, signal?: AbortSignal) {
   return apiFetch(withQuery("/api/tasks", { ...params }), {
     schema: TaskListWithScopeResponseSchema,
+    signal,
+  });
+}
+
+export type TaskSliceParams = {
+  criteria: {
+    status?: string;
+    assigneeMembershipId?: number;
+    view?: WorkView;
+    participantMembershipId?: number;
+    sourceType?: string;
+    q?: string;
+    dueFrom?: string;
+    dueTo?: string;
+  };
+  sort: string;
+  cursor: string | null;
+  size: number;
+};
+
+/** 상세 조건으로 거른 업무. 서버에 기능(listFilters)이 있을 때만 부른다. */
+export function listTaskSlice(params: TaskSliceParams, signal?: AbortSignal) {
+  return apiFetch("/api/tasks/slice", {
+    method: "POST",
+    body: params,
+    cache: "no-store",
+    retry: false,
+    schema: TaskSliceWireSchema,
     signal,
   });
 }

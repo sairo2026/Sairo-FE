@@ -45,3 +45,23 @@ export function mockSliceResponse<T>(items: T[], request: SliceRequest) {
     prevCursor: hasPrevious && slice.length > 0 ? `${MOCK_CURSOR_PREFIX}.B.${start}` : null,
   });
 }
+
+/** 다음 쪽 cursor만 주는 목록의 응답. 이전 쪽 cursor와 전체 건수는 없다. */
+export function mockForwardSlice<T>(
+  items: T[],
+  cursor: string | null,
+  size: number,
+  extra: object = {},
+) {
+  const match = cursor === null ? null : /^mockcursor\.A\.(\d+)$/.exec(cursor);
+  if (cursor !== null && !match) return invalid("cursor");
+  const start = match ? Number(match[1]) + 1 : 0;
+  const end = start + size;
+  const hasNext = end < items.length;
+  return HttpResponse.json({
+    items: items.slice(start, end),
+    nextCursor: hasNext ? `mockcursor.A.${end - 1}` : null,
+    hasNext,
+    ...extra,
+  });
+}
