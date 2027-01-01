@@ -112,7 +112,7 @@ const HELD_PAYMENT_REASON_COPY: Record<string, string> = {
   AUTOMATIC_CHARGE_MAY_FOLLOW:
     "해결로 기록하면 자동 결제로 이어질 수 있는 구독이라 해결로 기록하지 않았습니다. 결제 전이거나 종료된 구독만 처리할 수 있으니 개발 담당에게 알려 주세요.",
   INQUIRY_UNFINISHED:
-    "앞선 결제 조회가 끝나지 않아 해결로 기록하지 않았습니다. 몇 분 뒤 다시 시도하고, 계속되면 개발 담당에게 알려 주세요.",
+    "앞선 결제 조회가 끝나지 않아 해결로 기록하지 않았습니다. 다시 청구하지 말고 몇 분 뒤 이 항목을 다시 확인해 주세요. 계속되면 개발 담당에게 알려 주세요.",
 };
 
 export function describeResolveError(error: unknown): string {
