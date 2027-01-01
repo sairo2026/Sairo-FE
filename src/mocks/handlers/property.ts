@@ -5,9 +5,11 @@ import type {
   PropertyFieldDefinitionListResponse,
   PropertyListResponse,
 } from "@/lib/api/contracts/property.schema";
+import type { PropertyListItem } from "@/features/property/api/property.api";
 import { errorResponse, mockErrors } from "../error-responses";
 import { mockCountJobHandlers, resetMockCountJobs } from "../count-jobs";
 import { mockSliceResponse } from "../slice-cursor";
+import { isMockWorkFeatureOn } from "./work-features";
 import { resetMockIdempotency, withIdempotency } from "../idempotency";
 import { resetMockAddressSearch } from "./address";
 
@@ -22,9 +24,11 @@ type PhotoItem = PropertyDetailResponse["photos"][number];
 export type PropertyMockState = {
   categories: CategoryItem[];
   fields: Record<number, FieldItem[]>;
-  properties: PropertyDetailResponse[];
+  properties: MockProperty[];
   nextId: number;
 };
+
+type MockProperty = PropertyDetailResponse & { buildingName?: string | null };
 
 const SYSTEM_CATEGORY_NAMES = [
   "상업용건물",
@@ -59,8 +63,8 @@ function field(
 }
 
 export function buildMockProperty(
-  partial: Partial<PropertyDetailResponse> & Pick<PropertyDetailResponse, "propertyId" | "name">,
-): PropertyDetailResponse {
+  partial: Partial<MockProperty> & Pick<MockProperty, "propertyId" | "name">,
+): MockProperty {
   return {
     customFields: [],
     offers: [],
@@ -180,9 +184,38 @@ function initialState(): PropertyMockState {
 }
 
 let state = initialState();
+let groupsEnabled = false;
+
+/** 목록의 면적·대표 사진과 건물 묶음이 있는 서버를 흉내 낼지 정한다. 꺼져 있으면 그 항목과 경로가 없다. */
+export function setMockPropertyGroupsEnabled(value: boolean): void {
+  groupsEnabled = value;
+}
+
+export function isMockPropertyGroupsEnabled(): boolean {
+  return groupsEnabled;
+}
+
+/** 업무 기능에서 건물명이 꺼진 서버는 응답에 항목이 없고, 보내면 모르는 항목이라 거절한다. */
+function buildingNameField(property: MockProperty): { buildingName?: string | null } {
+  return isMockWorkFeatureOn("propertyBuildingName")
+    ? { buildingName: property.buildingName ?? null }
+    : {};
+}
+
+function buildingNameFailure(body: { buildingName?: string | null }) {
+  if (body.buildingName === undefined) return null;
+  const message = !isMockWorkFeatureOn("propertyBuildingName")
+    ? "알 수 없는 항목입니다."
+    : body.buildingName !== null &&
+        (body.buildingName.trim() === "" || body.buildingName.length > 100)
+      ? "건물명은 1~100자로 입력해 주세요."
+      : null;
+  return message ? mockErrors.validation([{ field: "buildingName", message }]) : null;
+}
 
 export function resetMockPropertyState(): void {
   state = initialState();
+  groupsEnabled = false;
   resetMockIdempotency();
   resetMockCountJobs();
   resetMockAddressSearch();
@@ -210,8 +243,34 @@ export function mockPropertyListItems(): PropertyListResponse["items"] {
   return state.properties.map(toListItem);
 }
 
-function toListItem(detail: PropertyDetailResponse): PropertyListResponse["items"][number] {
+export function mockCoverPhoto(detail: PropertyDetailResponse) {
+  const [first] = [...detail.photos].sort(
+    (a, b) => a.sortOrder - b.sortOrder || a.photoId - b.photoId,
+  );
+  return first
+    ? {
+        photoId: first.photoId,
+        thumbnailUrl: `/api/properties/${detail.propertyId}/photos/${first.photoId}/thumbnail`,
+      }
+    : null;
+}
+
+function groupFields(detail: PropertyDetailResponse): Partial<PropertyListItem> {
+  if (!groupsEnabled) return {};
   return {
+    exclusiveAreaSqm: detail.exclusiveAreaSqm ?? null,
+    commonAreaSqm: detail.commonAreaSqm ?? null,
+    supplyAreaSqm: detail.supplyAreaSqm ?? null,
+    landAreaSqm: detail.landAreaSqm ?? null,
+    grossFloorAreaSqm: detail.grossFloorAreaSqm ?? null,
+    coverPhoto: mockCoverPhoto(detail),
+  };
+}
+
+function toListItem(detail: MockProperty): PropertyListResponse["items"][number] {
+  return {
+    ...groupFields(detail),
+    ...buildingNameField(detail),
     activeOfferSummary: detail.offers
       .filter((offer) => offer.status === "AVAILABLE" || offer.status === "NEGOTIATING")
       .map((offer) => ({
@@ -249,7 +308,7 @@ function toListItem(detail: PropertyDetailResponse): PropertyListResponse["items
 }
 
 /** 목록에는 나오지 않고 번호로만 열리는 화면 대조용 매물이다. 보관할 수 없는 상태를 보여 준다. */
-function showcaseProperties(): PropertyDetailResponse[] {
+function showcaseProperties(): MockProperty[] {
   return [
     buildMockProperty({
       propertyId: 9001,
@@ -280,17 +339,14 @@ function findProperty(id: string | readonly string[] | undefined) {
   );
 }
 
-function replaceProperty(next: PropertyDetailResponse) {
+function replaceProperty(next: MockProperty) {
   state.properties = state.properties.map((item) =>
     item.propertyId === next.propertyId ? next : item,
   );
   return next;
 }
 
-export function bumpMockProperty(
-  property: PropertyDetailResponse,
-  changes: Partial<PropertyDetailResponse>,
-) {
+export function bumpMockProperty(property: MockProperty, changes: Partial<MockProperty>) {
   return replaceProperty({
     ...property,
     ...changes,
@@ -334,7 +390,8 @@ export function matchingProperties(params: URLSearchParams) {
   }
   return state.properties.filter((item) => {
     if ((item.deletedAt !== null && item.deletedAt !== undefined) !== archived) return false;
-    if (keyword && !`${item.name}${item.address ?? ""}`.includes(keyword)) return false;
+    const searched = `${item.name}${item.address ?? ""}${buildingNameField(item).buildingName ?? ""}`;
+    if (keyword && !searched.includes(keyword)) return false;
     if (categoryId && String(item.categoryId) !== categoryId) return false;
     if (stage && item.registrationStage !== stage) return false;
     if (manager && String(item.managingMembershipId) !== manager) return false;
@@ -420,7 +477,10 @@ export const propertyHandlers = [
         categoryId: number;
         address?: string | null;
         managingMembershipId?: number | null;
+        buildingName?: string | null;
       };
+      const nameFailure = buildingNameFailure(body);
+      if (nameFailure) return nameFailure;
       const category = categoryOf(body.categoryId);
       if (!category || !category.active) {
         return mockErrors.validation([
@@ -428,7 +488,7 @@ export const propertyHandlers = [
         ]);
       }
       const created = buildMockProperty({
-        ...(body as Partial<PropertyDetailResponse>),
+        ...(body as Partial<MockProperty>),
         propertyId: state.nextId++,
         name: body.name,
         categoryId: category.categoryId,
@@ -459,7 +519,9 @@ export const propertyHandlers = [
 
   http.get("/api/properties/:propertyId", ({ params }) => {
     const property = findProperty(params.propertyId);
-    return property ? HttpResponse.json(property) : mockErrors.notFound();
+    if (!property) return mockErrors.notFound();
+    const { buildingName, ...rest } = property;
+    return HttpResponse.json({ ...rest, ...buildingNameField({ ...rest, buildingName }) });
   }),
 
   http.patch("/api/properties/:propertyId/category", async ({ params, request }) => {
@@ -494,7 +556,9 @@ export const propertyHandlers = [
     if (property.deletedAt) return errorResponse(409, "PROPERTY_ARCHIVED", "보관된 매물입니다.");
     const check = checkVersion(request, property.version);
     if (check !== "ok") return versionFailure(check, property.version);
-    const body = (await request.json()) as Partial<PropertyDetailResponse>;
+    const body = (await request.json()) as Partial<MockProperty>;
+    const nameFailure = buildingNameFailure(body);
+    if (nameFailure) return nameFailure;
     if (body.registrationStage === "ACTIVE") {
       const address = body.address ?? property.address;
       const manager = body.managingMembershipId ?? property.managingMembershipId;
@@ -613,6 +677,31 @@ export const propertyHandlers = [
       photos: property.photos.map((item) => (item === photo ? updated : item)),
     });
     return HttpResponse.json({ ...updated, officeId: 12, updatedAt: NOW, version: next.version });
+  }),
+
+  http.put("/api/properties/:propertyId/cover-photo", async ({ params, request }) => {
+    const property = findProperty(params.propertyId);
+    const { photoId } = (await request.json()) as { photoId?: number };
+    const ordered = [...(property?.photos ?? [])].sort(
+      (a, b) => a.sortOrder - b.sortOrder || a.photoId - b.photoId,
+    );
+    const chosen = ordered.find((photo) => photo.photoId === photoId);
+    if (!isMockWorkFeatureOn("coverPhoto") || !property || !chosen) return mockErrors.notFound();
+    const respond = (photos: typeof ordered, version: number) =>
+      HttpResponse.json({
+        propertyId: property.propertyId,
+        photos: photos.map((photo) => ({ photoId: photo.photoId, sortOrder: photo.sortOrder })),
+        version,
+      });
+    // 이미 맨 앞이면 예전 버전으로 다시 보내도 아무것도 바꾸지 않는다.
+    if (ordered[0] === chosen) return respond(ordered, property.version);
+    const check = checkVersion(request, property.version);
+    if (check !== "ok") return versionFailure(check, property.version);
+    const photos = [chosen, ...ordered.filter((photo) => photo !== chosen)].map((photo, index) => ({
+      ...photo,
+      sortOrder: index + 1,
+    }));
+    return respond(photos, bumpMockProperty(property, { photos }).version);
   }),
 
   http.delete("/api/properties/:propertyId/photos/:photoId", ({ params }) => {

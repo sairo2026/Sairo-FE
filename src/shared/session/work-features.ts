@@ -25,6 +25,8 @@ export const WORK_FEATURES = [
   "matchExclusion",
   "taskDetail",
   "deletionEffects",
+  "coverPhoto",
+  "propertyBuildingName",
 ] as const;
 
 export type WorkFeature = (typeof WORK_FEATURES)[number];

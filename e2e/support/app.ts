@@ -81,6 +81,16 @@ export async function useMockVisitExtra(
   ] as const);
 }
 
+export const MOCK_BUILDING_PROPERTIES_STORAGE_KEY = "sairo-mock-building-properties";
+
+/** 모의 서버에 같은 건물의 호실 세 건을 더한다. 첫 화면이 열리기 전에 적용한다. */
+export async function useMockBuildingProperties(page: Page): Promise<void> {
+  await page.addInitScript(
+    (key) => window.localStorage.setItem(key, "enabled"),
+    MOCK_BUILDING_PROPERTIES_STORAGE_KEY,
+  );
+}
+
 export const MOCK_WORK_SHARING_STORAGE_KEY = "sairo-mock-work-sharing";
 
 /** 모의 서버가 공유 업무 기능을 제공하게 하고, 대표가 만든 공유 업무 하나를 둔다. 첫 화면이 열리기 전에 적용한다. */

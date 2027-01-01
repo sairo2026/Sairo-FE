@@ -15,6 +15,8 @@ const DEPLOYED: Record<string, boolean> = {
   propertyFieldSearch: true,
   contactDetails: true,
   matchExclusion: true,
+  coverPhoto: true,
+  propertyBuildingName: true,
 };
 
 let features: Record<string, boolean> | null = DEPLOYED;

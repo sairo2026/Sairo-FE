@@ -15,6 +15,7 @@ export type FieldDefinition = PropertyFieldDefinitionListResponse["items"][numbe
 
 export type PropertyFormValues = {
   name: string;
+  buildingName: string;
   categoryId: string;
   address: string;
   addressDetail: string;
@@ -45,6 +46,7 @@ export type PropertyFormErrors = Partial<Record<PropertyFormField, string>>;
 
 export const EMPTY_PROPERTY_FORM: PropertyFormValues = {
   name: "",
+  buildingName: "",
   categoryId: "",
   address: "",
   addressDetail: "",
@@ -72,6 +74,7 @@ export const EMPTY_PROPERTY_FORM: PropertyFormValues = {
 
 const ADDRESS_MAX = 200;
 const DETAIL_MAX = 100;
+const BUILDING_NAME_MAX = 100;
 const SOURCE_MAX = 100;
 const ITEMS_MAX = 200;
 
@@ -83,6 +86,8 @@ function numberText(value: number | null | undefined): string {
   return value === null || value === undefined ? "" : String(value);
 }
 
+type BuildingNameValue = { buildingName?: string | null };
+
 const ACTIVE_OFFER_STATUSES: readonly string[] = ["AVAILABLE", "NEGOTIATING"];
 
 /** 거래 제안 중 진행 중인 첫 번째 제안. 수정 화면에서 거래유형과 가격을 보여줄 때 쓴다. */
@@ -90,10 +95,13 @@ export function activeOfferOf(detail: PropertyDetailResponse) {
   return detail.offers.find((offer) => ACTIVE_OFFER_STATUSES.includes(offer.status)) ?? null;
 }
 
-export function formFromDetail(detail: PropertyDetailResponse): PropertyFormValues {
+export function formFromDetail(
+  detail: PropertyDetailResponse & BuildingNameValue,
+): PropertyFormValues {
   const offer = activeOfferOf(detail);
   return {
     name: detail.name,
+    buildingName: text(detail.buildingName),
     categoryId: String(detail.categoryId),
     address: text(detail.address),
     addressDetail: text(detail.addressDetail),
@@ -210,6 +218,9 @@ export function validatePropertyForm(
   const name = values.name.trim();
   if (name === "") errors.name = `${objectParticle("매물명")} 입력해 주세요.`;
   else errors.name = lengthError("매물명", name, TEXT_LIMITS.title) ?? htmlMarkupError(name);
+  const buildingName = values.buildingName.trim();
+  errors.buildingName =
+    lengthError("건물명", buildingName, BUILDING_NAME_MAX) ?? htmlMarkupError(buildingName);
   if (options.requireCategory && values.categoryId === "") {
     errors.categoryId = "카테고리를 선택해 주세요.";
   }
@@ -303,6 +314,14 @@ export function toCreateRequest(values: PropertyFormValues): PropertyCreateReque
     referenceLeaseEndSource: nullable(values.referenceLeaseEndSource),
     duplicateOverrideReason: nullable(values.duplicateOverrideReason),
   };
+}
+
+/** 건물명은 이 항목을 아는 서버에만 더한다. 모르는 서버는 요청 전체를 거절한다. 비우면 null로 지운다. */
+export function buildingNameRequest(
+  values: PropertyFormValues,
+  isSupported: boolean,
+): BuildingNameValue {
+  return isSupported ? { buildingName: nullable(values.buildingName) } : {};
 }
 
 export function toUpdateRequest(

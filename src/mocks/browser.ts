@@ -20,13 +20,19 @@ import {
 import { setMockOperatorRepresentative } from "./handlers/ops-operators";
 import { setMockOperatorRoles, setMockTrustedDevices } from "./handlers/ops-session";
 import { setMockWorkFeatures } from "./handlers/work-features";
-import { buildMockProperty, getMockPropertyState, setMockPropertyState } from "./handlers/property";
 import { buildMockTask, getMockWorkState, setMockWorkState } from "./handlers/work";
 import { getMockContractExtraState } from "./handlers/contract-extra";
 import { enableMockContractNotices } from "./handlers/contract-notices";
 import { setMockVisitState } from "./handlers/visit";
 import { buildMockReceivedOffer, setMockCobrokerage } from "./handlers/visit-cobrokerage";
 import { setMockVisitStaff } from "./handlers/visit-staff";
+import {
+  buildMockProperty,
+  getMockPropertyState,
+  setMockPropertyGroupsEnabled,
+  setMockPropertyState,
+} from "./handlers/property";
+import { mockBuildingProperties } from "./handlers/property-buildings";
 
 const OFFICE_EXTRA_STORAGE_KEY = "sairo-mock-office-extra";
 const ROLE_STORAGE_KEY = "sairo-mock-office-role";
@@ -37,6 +43,7 @@ const BULK_PROPERTIES_STORAGE_KEY = "sairo-mock-bulk-properties";
 const IMPORT_CONTRACTS_STORAGE_KEY = "sairo-mock-import-contracts";
 const IMPORT_SESSIONS_STORAGE_KEY = "sairo-mock-import-sessions";
 const VISIT_EXTRA_STORAGE_KEY = "sairo-mock-visit-extra";
+const BUILDING_PROPERTIES_STORAGE_KEY = "sairo-mock-building-properties";
 
 /** 접근 상태를 점검할 때 쓰는 모의 역할. 저장소 값 하나로 접근 상태와 역할을 함께 정한다. */
 const ACCESS_STATE_ROLES: Record<string, Partial<AuthContextResponse>> = {
@@ -183,6 +190,18 @@ function applyStoredImportSessions(): void {
   }
 }
 
+/** 건물 묶음과 대표 사진을 점검할 때 쓴다. 값이 `enabled`이면 같은 건물의 호실 세 건을 더한다. */
+function applyStoredBuildingProperties(): void {
+  try {
+    if (window.localStorage.getItem(BUILDING_PROPERTIES_STORAGE_KEY) !== "enabled") return;
+    setMockPropertyState({
+      properties: [...getMockPropertyState().properties, ...mockBuildingProperties()],
+    });
+  } catch {
+    return;
+  }
+}
+
 /** 값이 없으면 기능 묶음이 배포된 서버처럼 답한다. none은 이전 서버(404), 그 밖은 켤 기능 이름을 쉼표로 이은 목록이다. */
 function applyStoredWorkFeatures(): void {
   try {
@@ -266,7 +285,6 @@ function applyStoredImportContracts(): void {
     return;
   }
 }
-setMockBulkJobsEnabled(true);
 
 /**
  * 아직 켜지 않은 방문 기능을 점검할 때 쓴다. 쉼표로 나눈 이름(staff, cobrokerage, followup, direct, notices)의 기능이 있는 서버처럼
@@ -342,6 +360,8 @@ function workSharingHandlersForCheck() {
   }
 }
 
+setMockBulkJobsEnabled(true);
+setMockPropertyGroupsEnabled(true);
 applyStoredRole();
 applyStoredImportContracts();
 applyStoredOfficeExtra();
@@ -349,6 +369,7 @@ applyStoredOpsRoles();
 applyStoredTrustedDevice();
 applyStoredBulkProperties();
 applyStoredImportSessions();
+applyStoredBuildingProperties();
 applyStoredWorkFeatures();
 applyStoredRecordScope();
 applyStoredPhoneVerification();

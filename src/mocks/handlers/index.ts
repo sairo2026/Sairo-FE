@@ -21,6 +21,7 @@ import { addressHandlers } from "./address";
 import { bulkJobHandlers } from "./bulk-jobs";
 import { propertyHandlers } from "./property";
 import { recordScopeHandlers } from "./record-scope";
+import { propertyBuildingHandlers } from "./property-buildings";
 import { settingsHandlers } from "./settings";
 import { workFeatureHandlers } from "./work-features";
 import { subprocessingConsentHandlers } from "./subprocessing-consent";
@@ -90,6 +91,7 @@ export const handlers = [
   ...supportHandlers,
   ...addressHandlers,
   ...propertyHandlers,
+  ...propertyBuildingHandlers,
   ...customerHandlers,
   ...customerActivityHandlers,
   ...bulkJobHandlers,

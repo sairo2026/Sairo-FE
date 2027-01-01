@@ -8,7 +8,6 @@ import { PropertyVisibilityNote } from "./property-visibility-note";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
-import type { PropertyDetailResponse } from "@/lib/api/contracts/property.schema";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import {
   RecordNameLink,
@@ -36,6 +35,7 @@ import {
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { useRecordPermission } from "@/shared/session/record-permission";
 import { archiveProperty, restoreProperty } from "../api/property.api";
+import type { PropertyDetail } from "../api/property.api";
 import {
   ArchiveCompletedModal,
   PropertyArchiveGuide,
@@ -62,6 +62,7 @@ import { describePropertyError } from "../model/messages";
 import { MatchingCustomersPanel } from "./matching-customers-panel";
 import { OffersPanel } from "./offers-panel";
 import { RelatedCustomerContact } from "./related-customer-contact";
+import { SameBuildingNav } from "./same-building-nav";
 
 const RELATED_ROW_CLASS =
   "flex min-h-8 items-center justify-between gap-3 rounded-control py-4 clickable-row";
@@ -92,7 +93,7 @@ function customValueText(type: string, value: unknown): string {
 }
 
 /** 계약 전에 확인해 둘 항목. 점유 상태가 미확인이거나 면적이 비어 있으면 센다. */
-function unconfirmedOf(property: PropertyDetailResponse) {
+function unconfirmedOf(property: PropertyDetail) {
   const missingAreas = [
     property.exclusiveAreaSqm,
     property.commonAreaSqm,
@@ -114,7 +115,7 @@ function unconfirmedOf(property: PropertyDetailResponse) {
 
 const GROUP_TITLE_CLASS = "text-body font-bold text-ink";
 
-function BasicInfo({ property }: { property: PropertyDetailResponse }) {
+function BasicInfo({ property }: { property: PropertyDetail }) {
   const days = daysUntil(property.leaseEndDate, new Date());
   const unconfirmed = unconfirmedOf(property);
   return (
@@ -138,6 +139,9 @@ function BasicInfo({ property }: { property: PropertyDetailResponse }) {
                 ? [property.address, property.addressDetail].filter(Boolean).join(" ")
                 : null,
             },
+            ...(property.buildingName === undefined
+              ? []
+              : [{ label: "건물명", value: property.buildingName }]),
             { label: "카테고리", value: property.categoryName },
             { label: "담당자", value: property.managingMemberName },
             {
@@ -244,7 +248,7 @@ function BasicInfo({ property }: { property: PropertyDetailResponse }) {
   );
 }
 
-function RelationPanel({ property }: { property: PropertyDetailResponse }) {
+function RelationPanel({ property }: { property: PropertyDetail }) {
   const unlinkedVisits = property.unlinkedVisits ?? [];
   return (
     <div className="flex flex-col gap-6">
@@ -360,13 +364,7 @@ function RelationPanel({ property }: { property: PropertyDetailResponse }) {
   );
 }
 
-function PhotosPanel({
-  property,
-  canEdit,
-}: {
-  property: PropertyDetailResponse;
-  canEdit: boolean;
-}) {
+function PhotosPanel({ property, canEdit }: { property: PropertyDetail; canEdit: boolean }) {
   if (property.photos.length === 0) {
     return (
       <div className="flex flex-col gap-2">
@@ -402,13 +400,7 @@ function PhotosPanel({
   );
 }
 
-function ArchiveDialog({
-  property,
-  onClose,
-}: {
-  property: PropertyDetailResponse;
-  onClose: () => void;
-}) {
+function ArchiveDialog({ property, onClose }: { property: PropertyDetail; onClose: () => void }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [error, setError] = useState<string>();
@@ -510,7 +502,7 @@ function ArchiveDialog({
   );
 }
 
-function DetailBody({ property }: { property: PropertyDetailResponse }) {
+function DetailBody({ property }: { property: PropertyDetail }) {
   const queryClient = useQueryClient();
   const { isReadOnly } = useOfficeAccess();
   const [selectedTab, setTab] = useState("info");
@@ -626,6 +618,9 @@ function DetailBody({ property }: { property: PropertyDetailResponse }) {
       {error ? <FormAlert>{error}</FormAlert> : null}
       {isArchived ? (
         <FormNotice>보관된 매물입니다. 수정하려면 먼저 복원해 주세요.</FormNotice>
+      ) : null}
+      {!isArchived && property.address?.trim() ? (
+        <SameBuildingNav propertyId={property.propertyId} address={property.address} />
       ) : null}
       {!isArchived && !isDraft ? (
         <WorkShares

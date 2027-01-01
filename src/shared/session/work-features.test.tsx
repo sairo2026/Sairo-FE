@@ -9,7 +9,7 @@ import { server, startMockServer } from "@/mocks/server";
 import { subscribeApiAuthEvents } from "@/shared/api/auth-events";
 import { WorkFeatureGate } from "@/shared/components/feedback/work-feature-gate";
 import { renderOffice } from "@/shared/testing/office-render";
-import { useWorkFeature } from "./work-features";
+import { fetchWorkFeatures, useWorkFeature } from "./work-features";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
@@ -56,6 +56,16 @@ describe("업무 기능 제공 여부", () => {
     );
     expect(await screen.findByText("달력 본문")).toBeTruthy();
     expect(screen.getByText("상태 off")).toBeTruthy();
+  });
+
+  it("응답에 없는 기능은 꺼진 것으로, 화면이 모르는 이름은 없는 것으로 읽는다", async () => {
+    server.use(
+      http.get("/api/work/features", () => HttpResponse.json({ coverPhoto: true, brandNew: true })),
+    );
+    const features = await fetchWorkFeatures();
+    expect(features.coverPhoto).toBe(true);
+    expect(features.propertyBuildingName).toBe(false);
+    expect(features).not.toHaveProperty("brandNew");
   });
 
   it("세션 만료로 실패해도 전역 처리를 일으키지 않고 확인 실패로만 둔다", async () => {

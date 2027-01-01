@@ -13,7 +13,6 @@ import { useEffect, useRef, useState } from "react";
 import { PhotoUploadStopped, uncertainPhotoWrite, usePhotoUpload } from "./use-photo-upload";
 import type { ReactNode } from "react";
 import { createOwnerOccupant } from "@/features/customer/api/customer.api";
-import type { PropertyDetailResponse } from "@/lib/api/contracts/property.schema";
 import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
 import { useUnsavedChangesGuard } from "@/shared/hooks/use-unsaved-changes-guard";
 import { isWriteOutcomeUnknown } from "@/shared/lib/write-outcome";
@@ -45,6 +44,7 @@ import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { useRecordPermission } from "@/shared/session/record-permission";
 import { useRecordScope } from "@/shared/session/record-scope";
 import { OVERLAP_NOTICE, describeScopeDenied } from "@/shared/lib/record-scope-copy";
+import { useWorkFeature } from "@/shared/session/work-features";
 import {
   changePropertyCategory,
   checkDuplicateProperty,
@@ -53,18 +53,22 @@ import {
   deletePhoto,
   fetchProperty,
   putFieldValue,
+  setCoverPhoto,
   updatePhoto,
   updateProperty,
 } from "../api/property.api";
+import type { PropertyDetail } from "../api/property.api";
 import {
   propertyKeys,
   useFieldDefinitions,
   usePropertyCategories,
   usePropertyDetail,
 } from "../hooks/property-queries";
+import { coverPhotoIdOf } from "../model/cover-photo";
 import {
   EMPTY_PROPERTY_FORM,
   activeOfferOf,
+  buildingNameRequest,
   fieldRawFromValue,
   formFromDetail,
   toCreateRequest,
@@ -134,6 +138,7 @@ const INPUT_SCOPES: ReadonlyArray<{ key: InputScope; label: string }> = [
 /** 필수만 보기에서도 보이는 기본 정보·거래 조건 카드의 항목. 중복 확인 사유는 별도 확인 창에서 받는다. */
 const REQUIRED_SCOPE_FIELDS: ReadonlySet<string> = new Set<PropertyFormField>([
   "name",
+  "buildingName",
   "categoryId",
   "address",
   "addressDetail",
@@ -393,7 +398,7 @@ type FormProps =
   | { mode: "create" }
   | {
       mode: "edit";
-      detail: PropertyDetailResponse;
+      detail: PropertyDetail;
       initialNotice?: string;
       onReload: (notice?: string) => void;
     };
@@ -476,6 +481,10 @@ export function PropertyForm(props: FormProps) {
   const definitions = useFieldDefinitions(categoryId);
   const live = usePropertyDetail(detail?.propertyId ?? 0);
   const current = live.data ?? detail;
+  const canChooseCover = useWorkFeature("coverPhoto").status === "on";
+  const acceptsBuildingName = useWorkFeature("propertyBuildingName").status === "on";
+  // 수정할 때는 지금 값을 받은 경우에만 보낸다. 받지 못한 채 보내면 적혀 있던 건물명을 지울 수 있다.
+  const hasBuildingName = acceptsBuildingName && (!detail || detail.buildingName !== undefined);
   const activeOffer = current ? activeOfferOf(current) : null;
   const isOfferLocked = activeOffer !== null;
 
@@ -559,7 +568,10 @@ export function PropertyForm(props: FormProps) {
       if (detail) {
         const updated = await updateProperty(
           detail.propertyId,
-          toUpdateRequest(submitValues, input.activate, detail.commonAreaSqm),
+          {
+            ...toUpdateRequest(submitValues, input.activate, detail.commonAreaSqm),
+            ...buildingNameRequest(submitValues, hasBuildingName),
+          },
           editVersion ?? detail.version,
         );
         let version = updated.version;
@@ -594,7 +606,10 @@ export function PropertyForm(props: FormProps) {
         }
         return { propertyId: detail.propertyId, partial: false };
       }
-      const request = toCreateRequest(submitValues);
+      const request = {
+        ...toCreateRequest(submitValues),
+        ...buildingNameRequest(submitValues, hasBuildingName),
+      };
       const created = await createProperty(request, createKeys.keyFor(request));
       photoUpload.ensureCurrent();
       createKeys.discard();
@@ -648,7 +663,7 @@ export function PropertyForm(props: FormProps) {
         await queryClient.invalidateQueries({ queryKey: propertyKeys.all });
         if (!photoUpload.isCurrent()) return;
         if (partial.completed !== undefined && partial.version !== undefined) {
-          const cached = queryClient.getQueryState<PropertyDetailResponse>(
+          const cached = queryClient.getQueryState<PropertyDetail>(
             propertyKeys.detail(partial.propertyId),
           );
           const verified =
@@ -732,6 +747,7 @@ export function PropertyForm(props: FormProps) {
         );
       }
       void queryClient.invalidateQueries({ queryKey: ["property", "slice"] });
+      void queryClient.invalidateQueries({ queryKey: propertyKeys.buildings });
     },
     onError: (caught) => {
       if (!photoUpload.isCurrent()) {
@@ -751,6 +767,11 @@ export function PropertyForm(props: FormProps) {
             ? "사진 변경 결과가 확인되지 않았습니다. 목록을 확인한 뒤 진행해 주세요."
             : describePropertyError(caught, "사진을 처리하지 못했습니다."),
       );
+      if (isApiCode(caught, "VERSION_CONFLICT")) {
+        // 다른 사람이 바꾼 사진을 바로 보여 주되, 입력 중인 내용은 사용자가 최신 내용을 불러올 때까지 둔다.
+        setIsConflict(true);
+        void live.refetch();
+      }
     },
   });
 
@@ -892,6 +913,22 @@ export function PropertyForm(props: FormProps) {
     }
   }
 
+  function chooseCover(propertyId: number, version: number, photoId: number) {
+    photoMutation.mutate(async () => {
+      try {
+        const result = await setCoverPhoto(propertyId, photoId, version);
+        return result.version === version ? 0 : 1;
+      } catch (caught) {
+        if (!uncertainPhotoWrite(caught)) throw caught;
+        // 같은 요청을 다시 보내도 안전하므로 목록 확인을 거치지 않고 바로 다시 누를 수 있게 둔다.
+        throw new PhotoUploadStopped(
+          "대표 사진이 바뀌었는지 확인하지 못했습니다. 그대로이면 대표 사진으로 지정을 다시 눌러 주세요.",
+          false,
+        );
+      }
+    });
+  }
+
   function renderPhotos(part: PhotoPart) {
     if (detail) {
       return (
@@ -934,6 +971,15 @@ export function PropertyForm(props: FormProps) {
                 return 1;
               }),
             )
+          }
+          cover={
+            canChooseCover
+              ? {
+                  photoId: coverPhotoIdOf(current?.photos ?? []),
+                  onChange: (photoId) =>
+                    chooseCover(detail.propertyId, editVersion ?? detail.version, photoId),
+                }
+              : undefined
           }
         />
       );
@@ -1083,6 +1129,17 @@ export function PropertyForm(props: FormProps) {
                   error={errors.addressDetail}
                 />
               </div>
+              {hasBuildingName ? (
+                <TextField
+                  label="건물명 (선택)"
+                  placeholder="예: 행복타워"
+                  hint="주소와 따로 적어 두는 이름입니다. 매물 목록에 보이고 건물명으로도 검색할 수 있습니다."
+                  value={values.buildingName}
+                  maxLength={100}
+                  onValueChange={(value) => setField("buildingName", value)}
+                  error={errors.buildingName}
+                />
+              ) : null}
               {lookupAvailable ? <div>{building.button}</div> : null}
               <div className={FORM_GRID_CLASS}>
                 {isEdit ? (
