@@ -340,7 +340,7 @@ async function billingJobAfter(since: string) {
     )
     .toBe("t");
 }
-const databaseNow = () => sqlValue("SELECT now()");
+const databaseNow = () => String(sqlValue("SELECT now()"));
 
 /** 단추 없이 앞서 보낸 것과 같은 첫 결제 요청을 새 키로 보내도 서버가 막는지 본다. */
 async function expectSecondChargeRefused(
@@ -615,7 +615,9 @@ if (process.env.E2E_VERIFY_SERVER_SWAP === "1") {
       sqlValue(
         `SELECT coalesce(a.${column}::text, '') FROM billing_charge_attempt a JOIN billing_invoice i ON i.id=a.invoice_id WHERE i.office_id=${ended.id} ORDER BY a.id DESC LIMIT 1`,
       );
-    writeFileSync(join(swapDir(), "order-ended"), lastAttempt("pg_order_id"), { flag: "wx" });
+    writeFileSync(join(swapDir(), "order-ended"), String(lastAttempt("pg_order_id")), {
+      flag: "wx",
+    });
     await expect
       .poll(() => lastAttempt("failure_reason"), { timeout: 480_000, intervals: [5_000] })
       .toBe("CLOSED_BY_ORDER_INQUIRY");
