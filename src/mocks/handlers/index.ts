@@ -46,6 +46,7 @@ import { opsSupportHandlers } from "./ops-support";
 import { opsBillingHandlers } from "./ops-billing";
 import { opsMigrationHandlers } from "./ops-migration";
 import { opsPrivacyHandlers } from "./ops-privacy";
+import { opsFileRetentionHandlers } from "./ops-file-retention";
 import { opsContentHandlers } from "./ops-content";
 import { opsSystemHandlers } from "./ops-system";
 
@@ -108,6 +109,7 @@ export const handlers = [
   ...opsBillingHandlers,
   ...opsMigrationHandlers,
   ...opsPrivacyHandlers,
+  ...opsFileRetentionHandlers,
   ...opsContentHandlers,
   ...opsSystemHandlers,
 

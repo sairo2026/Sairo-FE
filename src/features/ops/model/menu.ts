@@ -100,6 +100,12 @@ export const OPS_MENU: readonly OpsMenuItem[] = [
     roles: ["PRIVACY"],
   },
   { key: "deletion-queue", label: "파기 큐", href: "/ops/deletion-queue", roles: ["PRIVACY"] },
+  {
+    key: "file-retention",
+    label: "원본 파일 보관",
+    href: "/ops/file-retention",
+    roles: ["PRIVACY"],
+  },
   { key: "announcements", label: "공지", href: "/ops/announcements", roles: ["OPS"] },
   {
     key: "policy-documents",
