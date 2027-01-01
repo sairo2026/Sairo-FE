@@ -576,11 +576,14 @@ function PropertyListBody({
   const [chosen, setApplied] = useState<Filters>(() => restoreFilters(restored));
   // 거래 상태 조건은 기능 목록을 알려 주는 서버부터 있다. 이전 서버는 모르는 조건을 무시하고 전체를 돌려주므로,
   // 있다고 확인되기 전에는 목록·건수·일괄 작업·조건 안내 어디에도 쓰지 않는다.
-  const isDealStatusOffered = useWorkFeature("listFilters").status === "on";
+  const dealStatusFeature = useWorkFeature("listFilters").status;
+  const isDealStatusOffered = dealStatusFeature === "on";
   const applied = useMemo(
     () => (isDealStatusOffered ? chosen : { ...chosen, dealStatus: "" }),
     [chosen, isDealStatusOffered],
   );
+  // 고른 거래 상태를 빼고 보여 주는 동안에는 보이는 목록이 고른 범위보다 넓다. 조건 전체에 하는 작업을 막는다.
+  const isDealStatusDropped = chosen.dealStatus !== "" && !isDealStatusOffered;
   const [draft, setDraft] = useState<Filters>(chosen);
   const [size, setSize] = useState<PageSize>(() => readPageSize(restored.size));
   const [filterError, setFilterError] = useState<string>();
@@ -696,7 +699,8 @@ function PropertyListBody({
     rows.length > 0 && rows.every((row) => selectedIds.has(String(row.propertyId)));
   const selectedRows = rows.filter((row) => selectedIds.has(String(row.propertyId)));
   const selectedDrafts = selectedRows.filter((row) => row.registrationStage === "DRAFT");
-  const cannotUseFilter = isReadOnly || query.isPlaceholderData || rows.length === 0;
+  const cannotUseFilter =
+    isReadOnly || isDealStatusDropped || query.isPlaceholderData || rows.length === 0;
 
   function conditionTexts(withStage: boolean) {
     return describeConditions(
@@ -1169,6 +1173,17 @@ function PropertyListBody({
         </div>
       </div>
       {filterError ? <FormAlert>{filterError}</FormAlert> : null}
+      {isDealStatusDropped && dealStatusFeature !== "checking" ? (
+        <div role="status" className="flex flex-wrap items-center gap-2 text-caption text-ink-2">
+          <p>
+            지금은 거래 상태로 거를 수 없어 그 조건을 빼고 보여 드립니다. 조건에 맞는 매물 전체에
+            하는 작업은 거래 상태 조건을 지운 뒤 할 수 있습니다.
+          </p>
+          <Button variant="ghost" size="sm" onClick={() => changeImmediate("dealStatus", "")}>
+            거래 상태 조건 지우기
+          </Button>
+        </div>
+      ) : null}
       <SliceNotice
         message={slice.nav.notice}
         onDismiss={slice.dismissNotice}

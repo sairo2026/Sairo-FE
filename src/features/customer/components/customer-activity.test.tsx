@@ -500,6 +500,33 @@ describe("다음 연락일", () => {
 });
 
 describe("문의별 상태", () => {
+  it("끝낸 희망조건은 새 문의에 고를 수 없고 이미 연결한 문의에는 그대로 남는다", async () => {
+    const [customer] = getMockCustomerState().customers;
+    for (const item of customer?.demandConditions ?? [])
+      Object.assign(item, { endedAt: "2026-11-20T09:00:00+09:00" });
+    setMockCustomerActivity({
+      inquiries: [
+        buildMockInquiry({
+          inquiryId: 900,
+          customerId: customer?.customerId ?? 0,
+          title: "정릉 월세",
+          demandConditionId: 81,
+        }),
+      ],
+    });
+    const user = userEvent.setup();
+    renderDetail();
+    await openTab(user, "문의");
+    await user.click(await screen.findByRole("button", { name: "문의 추가" }));
+    let dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByLabelText(/^희망조건/)).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: "닫기" }));
+    await user.click(screen.getByRole("button", { name: "정릉 월세 상태 바꾸기" }));
+    dialog = await screen.findByRole("dialog");
+    const field = within(dialog).getByLabelText(/^희망조건/) as HTMLSelectElement;
+    expect(field.value).toBe("81");
+  });
+
   it("문의를 추가하고 상태를 바꾸면 기록에 남는다", async () => {
     const user = userEvent.setup();
     renderDetail();

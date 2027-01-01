@@ -253,17 +253,31 @@ describe("매물 목록", () => {
         return answer();
       }),
     );
-    const requests = captureSliceCriteria();
+    const requests: PropertyCountParams[] = [];
+    server.use(
+      http.post("/api/properties/slice", async ({ request }) => {
+        const body = (await request.clone().json()) as { criteria: PropertyCountParams };
+        requests.push(body.criteria);
+      }),
+    );
     renderOffice(
       <PropertyListScreen
-        restored={{ ...PROPERTY_LIST_DEFAULTS, dealStatus: "COMPLETED", keyword: "상가" }}
+        restored={{ ...PROPERTY_LIST_DEFAULTS, dealStatus: "COMPLETED", keyword: "국민대" }}
       />,
       { role: "OWNER" },
     );
     await waitFor(() => expect(asked).toBeGreaterThan(0));
-    await waitFor(() => expect(requests.at(-1)?.keyword).toBe("상가"));
-    expect(requests.every((criteria) => criteria.dealStatus === undefined)).toBe(true);
+    await waitFor(() => expect(requests.at(-1)?.keyword).toBe("국민대"));
+    const clear = await screen.findByRole("button", { name: "거래 상태 조건 지우기" });
     expect(screen.queryByLabelText("거래 상태")).toBeNull();
+    // 고른 범위보다 넓게 보이는 동안에는 조건 전체에 하는 작업을 시작할 수 없다.
+    const activateAll = await screen.findByRole("button", { name: "임시저장 전체 활성 등록" });
+    await screen.findByRole("link", { name: "국민대 앞 아파트" });
+    expect(activateAll).toHaveProperty("disabled", true);
+    await userEvent.click(clear);
+    await waitFor(() => expect(activateAll).toHaveProperty("disabled", false));
+    expect(screen.queryByRole("button", { name: "거래 상태 조건 지우기" })).toBeNull();
+    expect(requests.every((criteria) => criteria.dealStatus === undefined)).toBe(true);
   });
 
   it("면적 범위만 입력하면 면적 종류를 고르라고 안내한다", async () => {
