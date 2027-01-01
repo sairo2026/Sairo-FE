@@ -356,6 +356,23 @@ if (process.env.E2E_PAID_MONTHS) {
       page.on("response", onRead);
       await card.evaluate((element) => element.setAttribute("data-probe", "before"));
       await radio.click();
+      if (onProductionServer && months === 1) {
+        // 운영 서버 c5d3b4d8은 새 동의 문구로 무료 3개월만 받는다. 1개월 정책은 새 서버를 적용한 뒤에 승인하므로,
+        // 그 전에 열려도 신청과 결제로 이어지지 않고 이유를 보이는지만 확인한다.
+        await expect(card).toContainText("지금은 이 요금제로 신청할 수 없습니다.");
+        await expect(card.getByLabel("신청 확정 문구", { exact: true })).toHaveCount(0);
+        await expect(card.getByRole("button", { name: "이 요금제로 신청 확정" })).toHaveCount(0);
+        const answer = await pageApi(page, "GET", promotion + "?planCode=" + plan.code);
+        expect(answer.status).toBe(200);
+        expect(answer.body).toMatchObject({
+          state: "ELIGIBLE",
+          offer: null,
+          offerUnavailableReason: "FEATURE_NOT_OPEN",
+          contract: null,
+        });
+        console.log("SAIRO-EVIDENCE old server refuses one free month before any contract");
+        return;
+      }
       try {
         await expect(card.getByLabel("신청 확정 문구", { exact: true })).toBeVisible();
       } catch (error) {
