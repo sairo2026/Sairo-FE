@@ -4,6 +4,7 @@ import {
   type Browser,
   type Locator,
   type Page,
+  type Response,
   type Request as PageRequest,
 } from "@playwright/test";
 import { API_ORIGIN, FRONT_ORIGIN } from "./support/env";
@@ -344,8 +345,36 @@ if (process.env.E2E_PAID_MONTHS) {
         },
       });
       await expect(card).toContainText(`첫 결제 50% 할인, 이어서 ${months}개월 무료`);
-      await card.getByRole("radio", { name: new RegExp("^" + plan.name) }).click();
-      await expect(card.getByLabel("신청 확정 문구", { exact: true })).toBeVisible();
+      const radio = card.getByRole("radio", { name: new RegExp("^" + plan.name) });
+      // 고른 뒤 조건이 보이지 않으면 클릭이 먹지 않은 것, 카드가 새로 그려진 것, 조건 조회 실패를 구별해 남긴다.
+      const reads: string[] = [];
+      const onRead = (r: Response) => {
+        const url = new URL(r.url());
+        if (url.pathname !== promotion) return;
+        reads.push((url.searchParams.has("planCode") ? "plan" : "base") + r.status());
+      };
+      page.on("response", onRead);
+      await card.evaluate((element) => element.setAttribute("data-probe", "before"));
+      await radio.click();
+      try {
+        await expect(card.getByLabel("신청 확정 문구", { exact: true })).toBeVisible();
+      } catch (error) {
+        const state = {
+          chosen: await radio.getAttribute("aria-checked", { timeout: 2_000 }).catch(() => "gone"),
+          disabled: await radio.isDisabled({ timeout: 2_000 }).catch(() => "gone"),
+          sameCard: await card
+            .evaluate((element) => element.getAttribute("data-probe") === "before", undefined, {
+              timeout: 2_000,
+            })
+            .catch(() => "gone"),
+          path: new URL(page.url()).pathname,
+          reads,
+        };
+        console.log("SAIRO-EVIDENCE plan selection missing " + JSON.stringify(state));
+        throw error;
+      } finally {
+        page.off("response", onRead);
+      }
       await expect(card).toContainText(plan.firstText);
       const confirmed = page.waitForResponse(
         (r) =>
