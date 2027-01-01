@@ -328,19 +328,22 @@ async function expectUnresolved(browser: Browser, office: Office, web: Web) {
   note(`${web} web keeps unresolved office ${office.label} from charging twice`);
 }
 
-/** 이 시각 뒤에 결제 결과를 다시 묻는 정기 작업이 한 번 이상 끝났는지 기다린다. 작업은 5분마다 돈다. */
-async function billingJobAfter(since: string) {
+/** 결제 결과를 다시 묻는 정기 작업이 마지막으로 시작한 때. 끝나지 않은 작업은 잠금이 30분으로 남아 있다. */
+const lastBillingJob = () =>
+  String(sqlValue("SELECT locked_at::text FROM shedlock WHERE name='billing-cycle'") ?? "");
+
+/** seen 뒤에 시작한 정기 작업이 한 번 이상 끝날 때까지 기다린다. 작업은 5분마다 돈다. */
+async function billingJobAfter(seen: string) {
   await expect
     .poll(
       () =>
         sqlValue(
-          `SELECT EXISTS (SELECT FROM shedlock WHERE name='billing-cycle' AND locked_at > '${since}'::timestamptz AND locked_at < now() - interval '20 seconds')`,
+          `SELECT count(*) FROM shedlock WHERE name='billing-cycle' AND locked_at::text > '${seen}' AND lock_until < locked_at + interval '29 minutes'`,
         ),
       { timeout: 420_000, intervals: [5_000] },
     )
-    .toBe("t");
+    .toBe("1");
 }
-const databaseNow = () => String(sqlValue("SELECT now()"));
 
 /** 단추 없이 앞서 보낸 것과 같은 첫 결제 요청을 새 키로 보내도 서버가 막는지 본다. */
 async function expectSecondChargeRefused(
@@ -546,7 +549,6 @@ if (process.env.E2E_VERIFY_SERVER_SWAP === "1") {
     await prepareOperator(browser, request, "billing", ["결제담당"]);
 
     // 1. 지금 운영 중인 서버에서 결제한 사무소와 동의까지만 한 사무소를 만든다.
-    const startedAt = databaseNow();
     await applyPolicy(browser, "SCHEDULE", 3);
     const early = await newOffice(browser, request, "먼저결제", "PRO");
     const earlyBody = await atBilling(browser, early, async (page) => {
@@ -619,8 +621,9 @@ if (process.env.E2E_VERIFY_SERVER_SWAP === "1") {
     writeFileSync(join(swapDir(), "order-ended"), String(lastAttempt("pg_order_id")), {
       flag: "wx",
     });
+    const endedJob = lastBillingJob();
     // 정기 작업은 5분마다 돌고, 보낸 지 3분이 지나야 닫는다.
-    await billingJobAfter(startedAt);
+    await billingJobAfter(endedJob);
     await expect
       .poll(() => lastAttempt("failure_reason"), { timeout: 600_000, intervals: [5_000] })
       .toBe("CLOSED_BY_ORDER_INQUIRY");
@@ -630,15 +633,16 @@ if (process.env.E2E_VERIFY_SERVER_SWAP === "1") {
     // 3. 새 신청을 멈추고 서버를 되돌린다. 1개월 계약은 아직 없다.
     await applyPolicy(browser, "PAUSE", 3);
     before = ledger();
-    const returnedAt = databaseNow();
     await serveServer("live");
+    // 되돌린 서버가 스스로 돌린 작업만 센다. 올라오며 이미 돌렸으면 그다음 작업을 기다린다.
+    const returnedJob = lastBillingJob();
     for (const office of [early, agreed, three]) await expectPaid(browser, office, "live");
     await expectUnresolved(browser, unresolved, "live");
     await expectSecondChargeRefused(browser, early, earlyBody, "live");
     await expectSecondChargeRefused(browser, three, threeBody, "live");
     await expectSecondChargeRefused(browser, unresolved, unresolvedBody, "live");
     expect([invoices(ended), attempts(ended)]).toEqual([1, 1]);
-    await billingJobAfter(returnedAt);
+    await billingJobAfter(returnedJob);
     await expectUnresolved(browser, unresolved, "live");
     expect(ledger()).toBe(before);
     note("returning to the live server and its payment job left every billing record unchanged");
