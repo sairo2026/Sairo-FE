@@ -13,7 +13,7 @@ const PUBLIC =
     " ",
   );
 const OPS =
-  "/ops /ops/announcements /ops/audit-log /ops/authority-requests /ops/billing /ops/billing/internal-test-offices /ops/billing/promotions /ops/billing/reconciliation /ops/billing/refunds /ops/billing/tax-documents /ops/company-info /ops/deletion-queue /ops/enterprise-leads /ops/file-retention /ops/guest-privacy-intakes /ops/import-support /ops/incidents /ops/inquiries /ops/integrations /ops/launch /ops/launch-paid-promotion-policies /ops/launch-promotion-policies /ops/launch-promotion-targets /ops/members /ops/offices /ops/operators /ops/operators/invitations /ops/owner-transfers /ops/policy-documents /ops/price-changes /ops/price-schedules /ops/privacy-requests /ops/privacy-requests/grants /ops/raw-access /ops/registrations /ops/retention-rules /ops/security /ops/special-promotion-issuance /ops/start-customer-agreements /ops/system-jobs /ops/terms-hash-checks /ops/trial-events /ops/visit-review-disputes".split(
+  "/ops/login /ops/announcements /ops/audit-log /ops/authority-requests /ops/billing /ops/billing/internal-test-offices /ops/billing/promotions /ops/billing/reconciliation /ops/billing/refunds /ops/billing/tax-documents /ops/company-info /ops/deletion-queue /ops/enterprise-leads /ops/file-retention /ops/guest-privacy-intakes /ops/import-support /ops/incidents /ops/inquiries /ops/integrations /ops/launch /ops/launch-paid-promotion-policies /ops/launch-promotion-policies /ops/launch-promotion-targets /ops/members /ops/offices /ops/operators /ops/operators/invitations /ops/owner-transfers /ops/policy-documents /ops/price-changes /ops/price-schedules /ops/privacy-requests /ops/privacy-requests/grants /ops/raw-access /ops/registrations /ops/retention-rules /ops/security /ops/special-promotion-issuance /ops/start-customer-agreements /ops/system-jobs /ops/terms-hash-checks /ops/trial-events /ops/visit-review-disputes".split(
     " ",
   );
 
@@ -23,12 +23,18 @@ const TARGETS = [
   ...OPS.map((path) => ({ kind: "ops", path })),
 ];
 
-test.use({ viewport: { width: 360, height: 780 } });
+const ROLE = "AGENT" as const;
+
+test.use({ viewport: { width: 320, height: 640 } });
 
 for (const { kind, path } of TARGETS) {
   test(`${kind} ${path}`, async ({ page }) => {
     await fixMockClock(page);
-    if (kind !== "ops") await useMockOfficeRole(page, kind === "office" ? "OWNER" : null);
+    if (kind !== "ops") await useMockOfficeRole(page, kind === "office" ? ROLE : null);
+    await page.addInitScript(
+      (key) => window.localStorage.setItem(key, "xlarge"),
+      "sairo-text-size",
+    );
     await page.goto(path);
     await settle(page);
     await page.waitForTimeout(300);
