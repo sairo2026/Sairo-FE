@@ -71,7 +71,7 @@ describe("건물명", () => {
     expect(await screen.findByRole("columnheader", { name: "건물명" })).toBeTruthy();
     expect(screen.getByText("행복타워")).toBeTruthy();
     expect(listCell("합성 매물", "건물명")).toBe("행복타워");
-    expect(screen.getByPlaceholderText(/건물명/)).toBeTruthy();
+    expect(screen.getByPlaceholderText("매물·건물·주소·고객")).toBeTruthy();
     cleanup();
 
     renderOffice(<PropertyDetailScreen propertyId={501} />, { role: "OWNER" });
