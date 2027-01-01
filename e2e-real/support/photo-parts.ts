@@ -107,8 +107,10 @@ export async function verifyPhotoParts(page: Page, propertyId: number) {
 async function verifyBrokenPart(page: Page, propertyId: number, file: string, expected: Photo[]) {
   const root = `/api/properties/${propertyId}/photos/uploads`;
   const sent: string[] = [];
-  const broken = (url: URL) => url.pathname.startsWith(root);
-  await page.route(broken, async (route) => {
+  let isBreaking = true;
+  // 가로채기를 풀면(unroute) 그때 오가던 요청이 두 번 처리될 수 있어, 확인이 끝나면 풀지 않고 지나가게만 한다.
+  await page.route(`**${root}/**`, async (route) => {
+    if (!isBreaking) return route.fallback();
     const step = new URL(route.request().url()).pathname.slice(root.length + 1);
     sent.push(step);
     if (step === "parts/1") await route.abort("connectionreset");
@@ -122,7 +124,7 @@ async function verifyBrokenPart(page: Page, propertyId: number, file: string, ex
   await expect(
     page.getByText(/사진의 저장 여부가 확인되지 않았습니다|올리지 못했습니다/).first(),
   ).toBeVisible();
-  await page.unroute(broken);
+  isBreaking = false;
   expect(sent).toEqual(["parts/0", "parts/1", "cancel"]);
   expect(
     sqlRows<Photo>(`SELECT id AS "photoId", object_key AS "objectKey", sort_order AS "sortOrder"
