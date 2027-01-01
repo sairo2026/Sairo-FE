@@ -24,6 +24,7 @@ import { formatSeoulDate } from "@/shared/lib/format";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import {
   confirmRemoval,
+  EFFECT_CHANGED_COPY,
   isEffectStale,
   useDeletionEffect,
 } from "@/shared/deletion-effect/deletion-effect";
@@ -284,7 +285,6 @@ function RemoveDialog({ customer, onClose }: { customer: CustomerDetail; onClose
   }
   const removal = useDeletionEffect("customers", customer.customerId);
   const { effect } = removal;
-  const isUnknown = removal.isChecking || removal.isMissing;
   // 서버가 결과를 알려 주지 않으면 고객 상세에 있는 값으로 안내한다.
   const isDeletion = effect ? effect.effect === "DELETE" : customer.deletable;
   const mutation = useMutation({
@@ -297,12 +297,14 @@ function RemoveDialog({ customer, onClose }: { customer: CustomerDetail; onClose
       if (confirmed) setResult(confirmed);
       else await leave();
     },
-    onError: async (caught) =>
-      setError(
-        removal.isSupported && isEffectStale(caught)
-          ? await removal.recheck()
-          : describeCustomerError(caught, "고객을 처리하지 못했습니다."),
-      ),
+    onError: async (caught) => {
+      if (removal.isSupported && isEffectStale(caught)) {
+        setError(EFFECT_CHANGED_COPY);
+        await removal.recheck();
+        return;
+      }
+      setError(describeCustomerError(caught, "고객을 처리하지 못했습니다."));
+    },
   });
   if (result) {
     const finish = () => {
@@ -334,7 +336,7 @@ function RemoveDialog({ customer, onClose }: { customer: CustomerDetail; onClose
           </Button>
           <Button
             isLoading={mutation.isPending}
-            disabled={isUnknown || removal.isBlocked}
+            disabled={!removal.canSend}
             onClick={() => {
               setError(undefined);
               mutation.mutate();
@@ -348,8 +350,8 @@ function RemoveDialog({ customer, onClose }: { customer: CustomerDetail; onClose
       <div className="flex flex-col gap-3">
         {effect ? (
           <DeletionEffectSummary effect={effect} />
-        ) : isUnknown ? (
-          <DeletionEffectPending isMissing={removal.isMissing} />
+        ) : removal.status !== "off" && removal.status !== "ready" ? (
+          <DeletionEffectPending status={removal.status} onRecheck={() => void removal.recheck()} />
         ) : (
           <>
             <p>

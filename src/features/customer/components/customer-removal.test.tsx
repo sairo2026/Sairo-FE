@@ -85,27 +85,27 @@ describe("고객 삭제·보관 전 안내", () => {
     await user.click(await screen.findByRole("button", { name: "보관" }));
     const dialog = screen.getByRole("dialog");
     await user.click(await within(dialog).findByRole("button", { name: "보관" }));
-    expect(await within(dialog).findByText(/새 안내를 확인한 뒤 다시 눌러/)).not.toBeNull();
-    expect(within(dialog).getByText("지우면 끝")).not.toBeNull();
+    expect(await within(dialog).findByText(/안내를 다시 확인해 주세요/)).not.toBeNull();
+    expect(await within(dialog).findByText("지우면 끝")).not.toBeNull();
     expect(within(dialog).queryByText(/다른 사용자가 먼저 수정/)).toBeNull();
     expect(sent).toEqual(["ARCHIVE"]);
     await user.click(within(dialog).getByRole("button", { name: "영구 삭제" }));
     await waitFor(() => expect(sent).toEqual(["ARCHIVE", "DELETE"]));
   });
 
-  it("바뀐 결과를 다시 불러오지 못하면 그렇게 알리고 보내지 않는다", async () => {
+  it("안내를 읽지 못하면 처음이든 충돌 뒤든 누를 수 없고, 다시 확인한 뒤에만 보낸다", async () => {
     setMockWorkFeatures({ deletionEffects: true });
-    let reads = 0;
-    let sent = 0;
+    const reads = ["fail", "ARCHIVE", "fail", "DELETE"];
+    const sent: (string | null)[] = [];
     server.use(
       http.get("/api/deletion-effects/customers/301", () => {
-        reads += 1;
-        return reads === 1
-          ? HttpResponse.json({ effect: "ARCHIVE", message: "보관하면 남음" })
-          : mockErrors.server();
+        const next = reads.shift();
+        return next === "fail"
+          ? mockErrors.server()
+          : HttpResponse.json({ effect: next, message: `결과 ${next}` });
       }),
-      http.delete("/api/customers/301", () => {
-        sent += 1;
+      http.delete("/api/customers/301", ({ request }) => {
+        sent.push(new URL(request.url).searchParams.get("expectedEffect"));
         return HttpResponse.json(
           { code: "VERSION_CONFLICT", message: "x", traceId: "t", currentEffect: "DELETE" },
           { status: 409 },
@@ -116,10 +116,23 @@ describe("고객 삭제·보관 전 안내", () => {
     renderOffice(<CustomerDetailScreen customerId={301} />, { role: "AGENT" });
     await user.click(await screen.findByRole("button", { name: "보관" }));
     const dialog = screen.getByRole("dialog");
-    await within(dialog).findByText("보관하면 남음");
+    const expectBlocked = async () => {
+      const recheck = await within(dialog).findByRole("button", { name: "다시 확인" });
+      const send = within(dialog).getByRole("button", { name: "보관" });
+      expect(send.getAttribute("aria-disabled")).toBe("true");
+      const before = sent.length;
+      await user.click(send);
+      expect(sent).toHaveLength(before);
+      await user.click(recheck);
+    };
+    await expectBlocked();
+    await within(dialog).findByText("결과 ARCHIVE");
     await user.click(within(dialog).getByRole("button", { name: "보관" }));
-    expect(await within(dialog).findByText(/바뀐 결과를 불러오지 못했으니/)).not.toBeNull();
-    expect(sent).toBe(1);
+    await expectBlocked();
+    expect(sent).toEqual(["ARCHIVE"]);
+    await within(dialog).findByText("결과 DELETE");
+    await user.click(within(dialog).getByRole("button", { name: "영구 삭제" }));
+    await waitFor(() => expect(sent).toEqual(["ARCHIVE", "DELETE"]));
   });
 
   it("서버가 막힌다고 하면 이유를 보여주고 단추를 끈다", async () => {

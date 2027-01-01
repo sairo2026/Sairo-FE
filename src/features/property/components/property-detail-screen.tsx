@@ -29,6 +29,7 @@ import {
 } from "@/shared/lib/format";
 import {
   confirmRemoval,
+  EFFECT_CHANGED_COPY,
   isEffectStale,
   useDeletionEffect,
 } from "@/shared/deletion-effect/deletion-effect";
@@ -414,9 +415,8 @@ function ArchiveDialog({ property, onClose }: { property: PropertyDetail; onClos
   };
   const removal = useDeletionEffect("properties", property.propertyId);
   const { effect } = removal;
-  const isUnknown = removal.isChecking || removal.isMissing;
   const hasBlockers = blockers.coordinations.length > 0 || blockers.contracts.length > 0;
-  const isBlocked = hasBlockers || isUnknown || removal.isBlocked;
+  const isBlocked = hasBlockers || !removal.canSend;
   const isDeletion = effect?.effect === "DELETE";
   const mutation = useMutation({
     mutationFn: async () => {
@@ -426,7 +426,8 @@ function ArchiveDialog({ property, onClose }: { property: PropertyDetail; onClos
     onError: async (caught) => {
       await queryClient.invalidateQueries({ queryKey: propertyKeys.detail(property.propertyId) });
       if (removal.isSupported && isEffectStale(caught)) {
-        setError(await removal.recheck());
+        setError(EFFECT_CHANGED_COPY);
+        await removal.recheck();
         return;
       }
       setError(describePropertyError(caught, "매물을 보관하지 못했습니다. 다시 시도해 주세요."));
@@ -477,7 +478,9 @@ function ArchiveDialog({ property, onClose }: { property: PropertyDetail; onClos
     >
       <div className="flex flex-col gap-3">
         {effect ? <DeletionEffectSummary effect={effect} /> : null}
-        {isUnknown ? <DeletionEffectPending isMissing={removal.isMissing} /> : null}
+        {removal.status !== "off" && removal.status !== "ready" ? (
+          <DeletionEffectPending status={removal.status} onRecheck={() => void removal.recheck()} />
+        ) : null}
         {hasBlockers ? (
           <>
             <p>진행 중인 방문 조율이나 계약을 정리하기 전에는 보관할 수 없습니다.</p>

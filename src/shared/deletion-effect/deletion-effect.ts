@@ -37,9 +37,7 @@ export function isEffectStale(error: unknown): boolean {
 }
 
 export const EFFECT_CHANGED_COPY =
-  "확인하는 사이 내용이나 연결된 기록이 바뀌어 처리하지 않았습니다. 새 안내를 확인한 뒤 다시 눌러 주세요.";
-export const EFFECT_RECHECK_FAILED_COPY =
-  "확인하는 사이 내용이나 연결된 기록이 바뀌어 처리하지 않았습니다. 바뀐 결과를 불러오지 못했으니 창을 닫고 잠시 뒤 다시 시도해 주세요.";
+  "확인하는 사이 내용이나 연결된 기록이 바뀌어 처리하지 않았습니다. 안내를 다시 확인해 주세요.";
 
 /** 이미 삭제됐거나 볼 수 없는 기록이면 null이다. 이 조회를 제공하는 서버에만 부른다. */
 async function fetchEffect(
@@ -61,8 +59,9 @@ async function fetchEffect(
 }
 
 /**
- * 삭제나 보관을 누르기 전에 실제로 일어날 일을 묻는다. 서버가 제공한다고 알린 때만 묻고,
- * 제공하지 않거나 확인하지 못하면 effect가 없으므로 화면은 두 경우를 함께 설명하는 기존 안내를 쓴다.
+ * 삭제나 보관을 누르기 전에 실제로 일어날 일을 묻는다. 서버가 제공한다고 알린 때만 묻는다.
+ * 제공하지 않으면 effect가 없으므로 화면은 두 경우를 함께 설명하는 기존 안내를 쓰고, 제공하는데 최신 안내를
+ * 읽지 못했으면 안내와 다르게 지워질 수 있으므로 보내지 않는다.
  */
 export function useDeletionEffect(target: DeletionTarget, id: number) {
   const isSupported = useWorkFeature("deletionEffects").status === "on";
@@ -74,20 +73,26 @@ export function useDeletionEffect(target: DeletionTarget, id: number) {
     gcTime: 0,
     retry: false,
   });
-  const effect = isSupported ? (query.data ?? undefined) : undefined;
+  const isCurrent = isSupported && query.isSuccess && !query.isFetching;
+  const effect = isCurrent ? (query.data ?? undefined) : undefined;
+  const expected = expectedEffectOf(effect);
   return {
     isSupported,
-    // 다시 읽는 동안에는 앞선 안내로 누르지 못하게 한다.
-    isChecking: isSupported && (query.isPending || query.isFetching),
-    isMissing: isSupported && query.data === null,
+    status: !isSupported
+      ? ("off" as const)
+      : query.isFetching || query.isPending
+        ? ("checking" as const)
+        : query.isError
+          ? ("failed" as const)
+          : query.data === null
+            ? ("missing" as const)
+            : ("ready" as const),
     effect,
-    expected: expectedEffectOf(effect),
-    /** 안내가 있는데 지우거나 보관하는 결과가 아니면(막힘·이미 보관·모르는 값) 보내지 않는다. */
-    isBlocked: effect !== undefined && expectedEffectOf(effect) === undefined,
-    /** 결과가 달라져 거절된 뒤 안내를 다시 읽고 보여 줄 문구를 고른다. 삭제 요청은 다시 보내지 않는다. */
-    recheck: async (): Promise<string> => {
-      const latest = await query.refetch();
-      return latest.isSuccess ? EFFECT_CHANGED_COPY : EFFECT_RECHECK_FAILED_COPY;
+    expected,
+    canSend: !isSupported || expected !== undefined,
+    /** 안내만 다시 읽는다. 삭제 요청은 다시 보내지 않는다. */
+    recheck: async () => {
+      await query.refetch();
     },
   };
 }

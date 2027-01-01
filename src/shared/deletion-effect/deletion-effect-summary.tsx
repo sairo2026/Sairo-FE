@@ -1,3 +1,4 @@
+import { Button } from "@/shared/components/ui/button";
 import type { DeletionEffect } from "./deletion-effect";
 
 type Link = NonNullable<DeletionEffect["links"]>[number];
@@ -32,10 +33,26 @@ export function DeletionEffectSummary({ effect }: { effect: DeletionEffect }) {
 }
 
 /** 결과를 아직 모르거나 기록이 없을 때의 안내. 이 동안에는 삭제 단추를 끈다. */
-export function DeletionEffectPending({ isMissing }: { isMissing: boolean }) {
+export function DeletionEffectPending({
+  status,
+  onRecheck,
+}: {
+  status: "checking" | "failed" | "missing";
+  onRecheck: () => void;
+}) {
+  if (status === "failed") {
+    return (
+      <div className="flex flex-col items-start gap-2">
+        <p role="status">삭제되는지 보관되는지 확인하지 못해 아직 처리할 수 없습니다.</p>
+        <Button variant="neutral" size="sm" onClick={onRecheck}>
+          다시 확인
+        </Button>
+      </div>
+    );
+  }
   return (
     <p role="status">
-      {isMissing
+      {status === "missing"
         ? "이미 삭제됐거나 볼 수 없는 기록입니다. 목록을 새로 고쳐 확인해 주세요."
         : "삭제되는지 보관되는지 확인하는 중입니다."}
     </p>

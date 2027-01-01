@@ -72,8 +72,8 @@ describe("매물 삭제·보관 전 안내", () => {
     );
     const { user, dialog } = await openRemoval(502);
     await user.click(await within(dialog).findByRole("button", { name: "영구 삭제" }));
-    expect(await within(dialog).findByText(/새 안내를 확인한 뒤 다시 눌러/)).not.toBeNull();
-    expect(within(dialog).getByText("보관하면 남음")).not.toBeNull();
+    expect(await within(dialog).findByText(/안내를 다시 확인해 주세요/)).not.toBeNull();
+    expect(await within(dialog).findByText("보관하면 남음")).not.toBeNull();
     expect(within(dialog).queryByText(/다른 사용자가 먼저 수정/)).toBeNull();
     expect(sent).toEqual(["DELETE"]);
     await user.click(within(dialog).getByRole("button", { name: "보관" }));
@@ -104,8 +104,8 @@ describe("매물 삭제·보관 전 안내", () => {
     );
     const { user, dialog } = await openRemoval(502);
     await user.click(await within(dialog).findByRole("button", { name: "영구 삭제" }));
-    expect(await within(dialog).findByText(/새 안내를 확인한 뒤 다시 눌러/)).not.toBeNull();
-    expect(within(dialog).getByText("보관하면 남음")).not.toBeNull();
+    expect(await within(dialog).findByText(/안내를 다시 확인해 주세요/)).not.toBeNull();
+    expect(await within(dialog).findByText("보관하면 남음")).not.toBeNull();
     expect(within(dialog).queryByText(/업무 0건/)).toBeNull();
     expect(within(dialog).getByRole("button", { name: "보관" })).not.toBeNull();
     expect(sent).toBe(1);
