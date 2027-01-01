@@ -51,6 +51,8 @@ export const NOTIFICATION_TYPE_LABEL: Record<string, string> = {
   TERMS_CHANGED: "약관·방침 변경",
   CONTRACT_EXPIRY: "임대 만기",
   OWNER_TRANSFER: "대표 이전",
+  EXPORT_SCHEDULE: "정기 내보내기",
+  PRIVACY_REQUEST: "개인정보 요청",
   CONTRACT_SCHEDULE_DUE: "계약 일정",
   COBROKERAGE: "공동중개",
 };
@@ -80,6 +82,7 @@ export function notificationLink(
   targetId: number | null | undefined,
 ): string | null {
   if (type === "OWNER_TRANSFER") return OWNER_TRANSFER_HREF;
+  if (type === "EXPORT_SCHEDULE") return "/exports";
   if (type === "COBROKERAGE" && targetType === "NONE") return COBROKERAGE_HREF;
   return notificationHref(targetType, targetId);
 }

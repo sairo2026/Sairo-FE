@@ -45,7 +45,7 @@ type User = ReturnType<typeof userEvent.setup>;
 async function fillRequired(user: User, name = "신규고객") {
   await screen.findByRole("option", { name: "이중개" });
   await user.type(screen.getByLabelText(/^이름/), name);
-  await user.selectOptions(screen.getByLabelText(/담당자/), "2");
+  await user.selectOptions(await screen.findByLabelText(/담당자/), "2");
   await user.type(screen.getByLabelText(/수집 경로/), "전화 문의");
   await user.selectOptions(screen.getByLabelText(/처리 근거/), "CONSENT");
   await user.type(screen.getByLabelText(/수집 목적/), "매물 상담");

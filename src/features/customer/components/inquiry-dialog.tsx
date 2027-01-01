@@ -200,7 +200,9 @@ export function InquiryDialog({
   }
 
   const isLocked = write.isPending || unresolved !== null || isConflict;
-  const conditions = customer.demandConditions.map((item) => ({
+  // 끝낸 조건은 새로 연결하지 않는다. 이미 연결된 조건은 아래에서 그대로 남긴다.
+  const open = customer.demandConditions.filter((item) => !item.endedAt);
+  const conditions = open.map((item) => ({
     value: String(item.conditionId),
     label: [
       DEAL_TYPE_LABEL[item.dealType],

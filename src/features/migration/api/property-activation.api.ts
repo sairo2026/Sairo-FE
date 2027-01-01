@@ -117,6 +117,7 @@ export function undoActivation(batchId: number, rows: readonly ActivationRow[]) 
     schema: undoResult.refine(
       (data) =>
         data.items.length === requested.size &&
+        new Set(data.items.map((item) => item.propertyId)).size === requested.size &&
         data.items.every((item) => requested.has(item.propertyId)),
     ),
   });

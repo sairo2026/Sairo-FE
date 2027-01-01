@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { ApiError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
@@ -573,8 +573,15 @@ function PropertyListBody({
   onEnlarge: (target: CoverTarget) => void;
   onBlockedChange: (blocked: BlockedList | null) => void;
 }) {
-  const [applied, setApplied] = useState<Filters>(() => restoreFilters(restored));
-  const [draft, setDraft] = useState<Filters>(applied);
+  const [chosen, setApplied] = useState<Filters>(() => restoreFilters(restored));
+  // 거래 상태 조건은 기능 목록을 알려 주는 서버부터 있다. 이전 서버는 모르는 조건을 무시하고 전체를 돌려주므로,
+  // 있다고 확인되기 전에는 목록·건수·일괄 작업·조건 안내 어디에도 쓰지 않는다.
+  const isDealStatusOffered = useWorkFeature("listFilters").status === "on";
+  const applied = useMemo(
+    () => (isDealStatusOffered ? chosen : { ...chosen, dealStatus: "" }),
+    [chosen, isDealStatusOffered],
+  );
+  const [draft, setDraft] = useState<Filters>(chosen);
   const [size, setSize] = useState<PageSize>(() => readPageSize(restored.size));
   const [filterError, setFilterError] = useState<string>();
   const { role, isReadOnly } = useOfficeAccess();
@@ -583,11 +590,7 @@ function PropertyListBody({
   const bulkJobs = useRecentBulkJobs(canManage);
   const categories = usePropertyCategories();
   const members = useAssignableMembers();
-  // 거래 상태 조건은 기능 목록을 알려 주는 서버부터 있다. 이전 서버는 모르는 조건을 무시하고 전체를 돌려주므로 보내지 않는다.
-  const isDealStatusOffered = useWorkFeature("listFilters").status !== "off";
-  const countCriteria = toCountCriteria(
-    isDealStatusOffered ? applied : { ...applied, dealStatus: "" },
-  );
+  const countCriteria = toCountCriteria(applied);
   // 정렬·필터·검색어·보관 여부·쪽 크기가 바뀌면 이전 cursor를 버리고 처음 쪽으로 돌아간다.
   const slice = useSliceNavigation(
     JSON.stringify([countCriteria, applied.sort]),
@@ -597,8 +600,8 @@ function PropertyListBody({
   const { nav } = slice;
   const { position } = nav;
   useEffect(() => {
-    onStateChange?.({ ...applied, size, ...sliceReturnValues(nav) });
-  }, [applied, size, nav, onStateChange]);
+    onStateChange?.({ ...chosen, size, ...sliceReturnValues(nav) });
+  }, [chosen, size, nav, onStateChange]);
   const query = usePropertySlice({
     ...countCriteria,
     sort: applied.sort || undefined,
@@ -672,7 +675,7 @@ function PropertyListBody({
   ) {
     const change = { ...extra, [key]: value };
     setDraft((current) => ({ ...current, ...change }));
-    applyNow({ ...applied, ...change });
+    applyNow({ ...chosen, ...change });
   }
 
   function reset() {
@@ -860,7 +863,7 @@ function PropertyListBody({
             onSearch={search}
             onAutoSearch={(value) => {
               // 아직 적용하지 않은 면적·가격 범위는 그대로 두고 검색어만 반영한다.
-              if (value.trim() !== applied.keyword.trim()) applyNow({ ...applied, keyword: value });
+              if (value.trim() !== applied.keyword.trim()) applyNow({ ...chosen, keyword: value });
             }}
           />
         </div>

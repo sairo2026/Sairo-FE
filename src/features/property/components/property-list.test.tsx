@@ -15,7 +15,7 @@ import { server, startMockServer } from "@/mocks/server";
 import { forgetConfirmedSessionPrincipalInTab } from "@/shared/session/session-principal";
 import { renderOffice } from "@/shared/testing/office-render";
 import type { PropertyCountParams } from "../api/property.api";
-import { PropertyListScreen } from "./property-list-screen";
+import { PROPERTY_LIST_DEFAULTS, PropertyListScreen } from "./property-list-screen";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
@@ -202,14 +202,68 @@ describe("매물 목록", () => {
     expect(options.map((option) => option.textContent)).toEqual(["전체", "거래 가능", "협의 중"]);
   });
 
-  it("거래 상태를 모르는 이전 서버에는 되살린 조건도 보내지 않는다", async () => {
-    setMockWorkFeatures(null);
+  it("되살린 거래 상태 조건은 기능이 확인된 서버에만 보낸다", async () => {
+    setMockWorkFeatures({ listFilters: true });
     const requests = captureSliceCriteria();
-    window.history.replaceState(null, "", "/properties?dealStatus=COMPLETED");
-    renderOffice(<PropertyListScreen />, { role: "OWNER" });
-    await waitFor(() => expect(screen.queryByLabelText("거래 상태")).toBeNull());
-    await waitFor(() => expect(requests.at(-1)?.dealStatus).toBeUndefined());
-    window.history.replaceState(null, "", "/");
+    renderOffice(
+      <PropertyListScreen restored={{ ...PROPERTY_LIST_DEFAULTS, dealStatus: "COMPLETED" }} />,
+      { role: "OWNER" },
+    );
+    await waitFor(() => expect(requests.at(-1)?.dealStatus).toBe("COMPLETED"));
+  });
+
+  it("기능을 확인하는 동안 다른 조건을 바꿔도 되살린 거래 상태가 목록과 선택 칸에 함께 남는다", async () => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.get("/api/work/features", async () => {
+        await held;
+        return HttpResponse.json({ listFilters: true });
+      }),
+    );
+    const requests = captureSliceCriteria();
+    const user = userEvent.setup();
+    renderOffice(
+      <PropertyListScreen restored={{ ...PROPERTY_LIST_DEFAULTS, dealStatus: "COMPLETED" }} />,
+      { role: "OWNER" },
+    );
+    await screen.findByText(/매물이 없습니다/);
+    await user.selectOptions(screen.getByLabelText("거래유형"), "SALE");
+    await waitFor(() => expect(requests.at(-1)?.dealType).toBe("SALE"));
+    expect(requests.every((criteria) => criteria.dealStatus === undefined)).toBe(true);
+    release();
+    expect(((await screen.findByLabelText("거래 상태")) as HTMLSelectElement).value).toBe(
+      "COMPLETED",
+    );
+    await waitFor(() =>
+      expect(requests.at(-1)).toMatchObject({ dealType: "SALE", dealStatus: "COMPLETED" }),
+    );
+  });
+
+  it.each([
+    ["기능이 없는 이전 서버", () => mockErrors.notFound()],
+    ["기능을 확인하지 못한 서버", () => mockErrors.server()],
+  ])("%s에는 되살린 거래 상태 조건을 어디에도 쓰지 않는다", async (_name, answer) => {
+    let asked = 0;
+    server.use(
+      http.get("/api/work/features", () => {
+        asked += 1;
+        return answer();
+      }),
+    );
+    const requests = captureSliceCriteria();
+    renderOffice(
+      <PropertyListScreen
+        restored={{ ...PROPERTY_LIST_DEFAULTS, dealStatus: "COMPLETED", keyword: "상가" }}
+      />,
+      { role: "OWNER" },
+    );
+    await waitFor(() => expect(asked).toBeGreaterThan(0));
+    await waitFor(() => expect(requests.at(-1)?.keyword).toBe("상가"));
+    expect(requests.every((criteria) => criteria.dealStatus === undefined)).toBe(true);
+    expect(screen.queryByLabelText("거래 상태")).toBeNull();
   });
 
   it("면적 범위만 입력하면 면적 종류를 고르라고 안내한다", async () => {
