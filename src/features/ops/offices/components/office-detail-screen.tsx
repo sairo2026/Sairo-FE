@@ -286,7 +286,11 @@ function BasicInfo({ detail }: { detail: Detail }) {
 function SubscriptionInfo({ detail }: { detail: Detail }) {
   const { subscription, returnGrant, archiveGrant } = detail;
   const plan = subscription?.plan;
-  const planLabel = plan && (Object.hasOwn(PLAN_LABEL, plan) ? PLAN_LABEL[plan] : "확인 필요");
+  // 결제 전 구독에는 서버가 기본값(SOLO)을 넣어 두므로 고른 요금제로 읽히지 않게 한다.
+  const planLabel =
+    subscription?.status === "PRE_PAYMENT"
+      ? "결제 전이라 확정되지 않음"
+      : plan && (Object.hasOwn(PLAN_LABEL, plan) ? PLAN_LABEL[plan] : "확인 필요");
   return (
     <Card title="구독과 반환·보관" tone="flat">
       <OpsDetailList

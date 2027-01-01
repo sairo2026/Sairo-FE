@@ -198,7 +198,7 @@ describe("고객사 상세", () => {
     };
     renderDetail(["SUPPORT"]);
     expect(await screen.findByText("유료 정상")).not.toBeNull();
-    expect(screen.getByText("요금제").nextElementSibling?.textContent).toBe("다인");
+    expect(screen.getByText("요금제").nextElementSibling?.textContent).toBe("프로 또는 비즈니스");
     expect(screen.getByText(/2026-10-01 09:00 발급, 2026-10-31 09:00 만료/)).not.toBeNull();
     expect(screen.getByText("보관 권한").nextElementSibling?.textContent).toBe("발급 이력 없음");
   });
@@ -211,7 +211,7 @@ describe("고객사 상세", () => {
   });
 
   it.each([
-    ["SOLO", "1인"],
+    ["SOLO", "개인"],
     ["ENTERPRISE", "기업"],
     ["UNRECOGNIZED_PLAN", "확인 필요"],
   ])("요금제 %s는 고객사 상세에서 %s로 보인다", async (plan, label) => {
@@ -229,10 +229,14 @@ describe("고객사 상세", () => {
     office.detail.subscription = {
       ...office.detail.subscription,
       status: "PRE_PAYMENT",
+      plan: "SOLO",
       currentPeriodEnd: null,
     };
     renderDetail(["SUPPORT"]);
     await screen.findByText("현재 기간 종료");
+    expect(screen.getByText("요금제").nextElementSibling?.textContent).toBe(
+      "결제 전이라 확정되지 않음",
+    );
     expect(screen.getByText("현재 기간 종료").nextElementSibling?.textContent).toBe("미정");
   });
 

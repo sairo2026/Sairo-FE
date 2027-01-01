@@ -92,9 +92,16 @@ export const NOTICE_DECISION: Record<string, string> = {
   ENDED_NO_CONSENT: "미동의로 종료",
 };
 
-export const PLAN_LABEL: Record<string, string> = {
+/** 구독 동의 화면에서 약관의 "1인 구간", "다인 구간"과 같은 말로 적는다. */
+export const MEMBER_BAND_LABEL: Record<string, string> = {
   SOLO: "1인",
   TEAM: "다인",
+};
+
+/** SOLO와 TEAM은 서버의 인원 구간이다. 프로와 비즈니스가 모두 TEAM이라 하나로 정해 적지 않는다. */
+export const PLAN_LABEL: Record<string, string> = {
+  SOLO: "개인",
+  TEAM: "프로 또는 비즈니스",
   ENTERPRISE: "기업",
   PERSONAL: "개인",
   PRO: "프로",
