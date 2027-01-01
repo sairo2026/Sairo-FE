@@ -221,6 +221,19 @@ class WebSwapGateway {
               if (wanted) Files.createFile(holding);
               else Files.delete(holding);
             }
+            Path ended = Path.of(System.getenv("E2E_SWAP_DIR"), "order-ended");
+            if (Files.exists(ended)) {
+              // The provider ends this order without an approval, as it does for an abandoned one.
+              var field = StubPaymentGateway.class.getDeclaredField("orders");
+              field.setAccessible(true);
+              @SuppressWarnings("unchecked")
+              var known = (java.util.Map<String, PaymentGateway.PaymentResult>) field.get(stub);
+              known.put(
+                  Files.readString(ended).strip(),
+                  new PaymentGateway.PaymentResult(
+                      PaymentGateway.PaymentStatus.FAILED, null, "ABORTED"));
+              Files.move(ended, ended.resolveSibling("order-ended-known"));
+            }
             Thread.sleep(100);
           }
         } catch (Exception ex) {
@@ -677,18 +690,20 @@ if [[ "${E2E_VERIFY_SERVER_SWAP:-0}" == 1 ]]; then
   [[ "$(grep -cx 'SAIRO_SYNTHETIC_GATEWAY_VERIFIED' "$private_dir/backend.log")" == 4 ]]
   grep -Ex 'SAIRO_SYNTHETIC_ORDERS_RESTORED [0-9]+' "$private_dir/backend.log"
   [[ "$(sql -c "SELECT
-    (SELECT count(*) FROM billing_invoice) = 5 AND
-    (SELECT count(*) FROM billing_charge_attempt) = 5 AND
-    (SELECT count(DISTINCT office_id) FROM billing_invoice) = 5 AND
+    (SELECT count(*) FROM billing_invoice) = 6 AND
+    (SELECT count(*) FROM billing_charge_attempt) = 7 AND
+    (SELECT count(DISTINCT office_id) FROM billing_invoice) = 6 AND
     NOT EXISTS (SELECT FROM billing_charge_attempt WHERE pg_environment IS DISTINCT FROM 'TEST') AND
-    (SELECT count(*) FROM billing_charge_attempt WHERE result = 'SUCCESS') = 4 AND
+    (SELECT count(*) FROM billing_charge_attempt WHERE result = 'SUCCESS') = 5 AND
+    (SELECT count(*) FROM billing_charge_attempt
+      WHERE result = 'FAILED' AND failure_reason = 'CLOSED_BY_ORDER_INQUIRY') = 1 AND
     (SELECT array_agg(i.amount || '/' || coalesce(b.free_months::text, 'none') ORDER BY i.amount)
        FROM billing_invoice i
        LEFT JOIN billing_launch_paid_promotion_benefit b
          ON b.first_invoice_id = i.id AND b.office_id = i.office_id
       WHERE i.status = 'PAID')
-      = ARRAY['29500/3', '29500/3', '39500/3', '39500/3'];")" == t ]]
-  echo 'Server swap reconciled: four paid first invoices, one unresolved approval, five attempts, all synthetic.'
+      = ARRAY['19500/3', '29500/3', '29500/3', '39500/3', '39500/3'];")" == t ]]
+  echo 'Server swap reconciled: five paid first invoices, one unresolved approval, one confirmed failure, seven attempts, all synthetic.'
   exit 0
 fi
 

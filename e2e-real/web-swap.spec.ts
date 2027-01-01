@@ -270,14 +270,14 @@ async function consent(page: Page, web: Web) {
   return response;
 }
 
-async function pressFirstPayment(page: Page, office: Office) {
+async function pressFirstPayment(page: Page, office: Office, earlier = 0) {
   const card = promotionCard(page);
   await card
     .getByRole("button", { name: `첫 결제 ${plans[office.plan].first} 결제하기`, exact: true })
     .click();
   const dialog = page.getByRole("dialog", { name: "첫 결제를 진행할까요?" });
   await expect(dialog).toBeVisible();
-  expect(attempts(office)).toBe(0);
+  expect(attempts(office)).toBe(earlier);
   const sent = posted(page, firstPayment);
   await dialog.getByRole("button", { name: "결제하기", exact: true }).click();
   return sent;
@@ -327,6 +327,20 @@ async function expectUnresolved(browser: Browser, office: Office, web: Web) {
   expect([invoices(office), attempts(office)]).toEqual([1, 1]);
   note(`${web} web keeps unresolved office ${office.label} from charging twice`);
 }
+
+/** 이 시각 뒤에 결제 결과를 다시 묻는 정기 작업이 한 번 이상 끝났는지 기다린다. 작업은 5분마다 돈다. */
+async function billingJobAfter(since: string) {
+  await expect
+    .poll(
+      () =>
+        sqlValue(
+          `SELECT EXISTS (SELECT FROM shedlock WHERE name='billing-cycle' AND locked_at > '${since}'::timestamptz AND locked_at < now() - interval '20 seconds')`,
+        ),
+      { timeout: 420_000, intervals: [5_000] },
+    )
+    .toBe("t");
+}
+const databaseNow = () => sqlValue("SELECT now()");
 
 /** 단추 없이 앞서 보낸 것과 같은 첫 결제 요청을 새 키로 보내도 서버가 막는지 본다. */
 async function expectSecondChargeRefused(
@@ -584,28 +598,63 @@ if (process.env.E2E_VERIFY_SERVER_SWAP === "1") {
     await expect.poll(() => existsSync(hold + "ing"), { timeout: 10_000 }).toBe(false);
     await expectUnresolved(browser, unresolved, "next");
 
+    // 승인 결과를 모르던 결제가 주문 조회로 실패 확정된 사무소. 대표가 다시 누르기 전에는 청구되지 않아야 한다.
+    const ended = await newOffice(browser, request, "실패확정", "PERSONAL");
+    await atBilling(browser, ended, async (page) => {
+      await confirmContract(page, ended, 3);
+      await addCard(page, ended);
+      expect((await consent(page, "next")).ok()).toBe(true);
+      writeFileSync(hold, "", { flag: "wx" });
+      await expect.poll(() => existsSync(hold + "ing"), { timeout: 10_000 }).toBe(true);
+      await pressFirstPayment(page, ended);
+      await expect.poll(() => attempts(ended)).toBe(1);
+    });
+    rmSync(hold);
+    await expect.poll(() => existsSync(hold + "ing"), { timeout: 10_000 }).toBe(false);
+    const lastAttempt = (column: string) =>
+      sqlValue(
+        `SELECT coalesce(a.${column}::text, '') FROM billing_charge_attempt a JOIN billing_invoice i ON i.id=a.invoice_id WHERE i.office_id=${ended.id} ORDER BY a.id DESC LIMIT 1`,
+      );
+    writeFileSync(join(swapDir(), "order-ended"), lastAttempt("pg_order_id"), { flag: "wx" });
+    await expect
+      .poll(() => lastAttempt("failure_reason"), { timeout: 480_000, intervals: [5_000] })
+      .toBe("CLOSED_BY_ORDER_INQUIRY");
+    expect([invoices(ended), attempts(ended)]).toEqual([1, 1]);
+    note("next server closed an unanswered order after the provider reported no approval");
+
     // 3. 새 신청을 멈추고 서버를 되돌린다. 1개월 계약은 아직 없다.
     await applyPolicy(browser, "PAUSE", 3);
     before = ledger();
+    const returnedAt = databaseNow();
     await serveServer("live");
     for (const office of [early, agreed, three]) await expectPaid(browser, office, "live");
     await expectUnresolved(browser, unresolved, "live");
     await expectSecondChargeRefused(browser, early, earlyBody, "live");
     await expectSecondChargeRefused(browser, three, threeBody, "live");
     await expectSecondChargeRefused(browser, unresolved, unresolvedBody, "live");
+    expect([invoices(ended), attempts(ended)]).toEqual([1, 1]);
+    await billingJobAfter(returnedAt);
+    await expectUnresolved(browser, unresolved, "live");
     expect(ledger()).toBe(before);
-    note("returning to the live server left every billing record unchanged");
+    note("returning to the live server and its payment job left every billing record unchanged");
+    await atBilling(browser, ended, async (page) => {
+      await pressFirstPayment(page, ended, 1);
+      await expect.poll(() => readPromotion(page)).toMatchObject({ state: "PAID_PERIOD" });
+    });
+    expect([invoices(ended), attempts(ended)]).toEqual([1, 2]);
+    note("live server sent one new order only after the owner pressed the button again");
     await atBilling(browser, waiting, (page) => payPromotion(page, waiting, 3));
     note("live server charged a consent recorded on the next server once while paused");
 
     // 4. 다시 서버를 올린다.
     before = ledger();
     await serveServer("next");
-    for (const office of [early, agreed, three, waiting]) await expectPaid(browser, office, "next");
+    for (const office of [early, agreed, three, waiting, ended])
+      await expectPaid(browser, office, "next");
     await expectUnresolved(browser, unresolved, "next");
     await expectSecondChargeRefused(browser, unresolved, unresolvedBody, "next");
     expect(ledger()).toBe(before);
-    expect(attempts()).toBe(5);
-    note("three server swaps finished with five offices, five invoices and five attempts");
+    expect(attempts()).toBe(7);
+    note("three server swaps finished with six offices, six invoices and seven attempts");
   });
 }
