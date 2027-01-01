@@ -319,6 +319,26 @@ test("여정 7 중개보조원과 소속공인중개사는 대표 전용 화면�
       }
       await page.goto("/exports");
       await captureEvidence(page, "j07-agent-exports.png");
+
+      // 공동 대표 기능이 없거나 꺼진 서버에서는 직원 화면에 권한 확인 실패 안내도 공동 대표 영역도 보이지 않는다.
+      const coOwners = page.waitForResponse(
+        (r) => new URL(r.url()).pathname === "/api/offices/current/co-owners",
+      );
+      await page.goto("/members");
+      const answer = await coOwners;
+      console.log(`SAIRO-EVIDENCE STAFF co-owners HTTP ${answer.status()}`);
+      expect([200, 404]).toContain(answer.status());
+      if (answer.status() === 200) expect((await answer.json()).enabled).toBe(false);
+      await expect(
+        page.getByText("사무소에 속한 구성원의 이름과 역할을 확인합니다."),
+      ).toBeVisible();
+      await expect(page.getByText(agent.name).first()).toBeVisible();
+      // 응답을 화면이 반영한 뒤에 본다. 반영 전에는 안내가 없는 것이 당연하다.
+      await page.waitForLoadState("networkidle");
+      await page.waitForTimeout(500);
+      await expect(page.getByText(/대표가 맡긴 권한이 있는지 확인하지 못했습니다/)).toHaveCount(0);
+      await expect(page.getByText("공동 대표")).toHaveCount(0);
+      await expect(page.getByRole("link", { name: "참여 요청·초대" })).toHaveCount(0);
     } finally {
       await context.close();
     }

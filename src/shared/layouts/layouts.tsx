@@ -35,11 +35,14 @@ export function PublicSiteLayout({ children, footer }: LayoutProps & { footer?: 
   return (
     <ToastProvider>
       <div className="flex min-h-dvh flex-col bg-white text-ink">
-        <header className="flex items-center justify-between border-b border-line px-4 py-4 sm:px-8">
+        <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-4 py-4 sm:px-8">
           <Link href="/" aria-label="사이로 홈">
             <BrandLogo className="w-28" />
           </Link>
-          <nav aria-label="공개 메뉴" className="flex gap-5 text-body font-medium text-ink-2">
+          <nav
+            aria-label="공개 메뉴"
+            className="flex flex-wrap gap-x-5 gap-y-1 text-body font-medium whitespace-nowrap text-ink-2"
+          >
             <Link href="/pricing" className="clickable-link px-1">
               요금 안내
             </Link>

@@ -303,8 +303,8 @@ export function DataTable<Row>({
           )}
           {countAction}
         </div>
-        <div className="flex items-center gap-3">
-          <label className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex items-center gap-2 whitespace-nowrap">
             페이지당
             <select
               value={pageSize}

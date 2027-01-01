@@ -105,6 +105,7 @@ function SettlementDownloads({ yearMonth }: { yearMonth: string }) {
           <Button
             key={format}
             variant="ghost"
+            className="whitespace-nowrap max-sm:px-4"
             isLoading={pendingFormat === format}
             disabled={pendingFormat !== undefined && pendingFormat !== format}
             onClick={() => void download(format)}
