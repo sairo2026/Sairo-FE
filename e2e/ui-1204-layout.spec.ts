@@ -144,7 +144,7 @@ test("작은 화면에서도 고객과 매물 검색 안내와 검색 버튼이 
   await page.setViewportSize({ width: 320, height: 720 });
   for (const [url, name, hint] of [
     ["/customers", "고객 검색", "이름·연락처"],
-    ["/properties", "매물 검색", "매물명·주소·고객명"],
+    ["/properties", "매물 검색", "매물·건물·주소·고객"],
   ] as const) {
     await page.goto(url);
     await settle(page);

@@ -834,7 +834,7 @@ function PropertyListBody({
         <div className="min-w-0 max-w-[856px] flex-[1_1_260px]">
           <SearchField
             label="매물 검색"
-            placeholder={hasBuildingNames ? "매물명·주소·건물명·고객명" : "매물명·주소·고객명"}
+            placeholder={hasBuildingNames ? "매물·건물·주소·고객" : "매물명·주소·고객명"}
             value={draft.keyword}
             onValueChange={(value) => update("keyword", value)}
             onSearch={search}
