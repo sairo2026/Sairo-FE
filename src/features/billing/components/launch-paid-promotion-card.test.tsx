@@ -1845,9 +1845,14 @@ describe("첫 결제 실패 안내", () => {
     expect(posted).toHaveBeenCalledOnce();
   });
 
-  it.each(["결제 완료 청구서", "미결제"])(
-    "이미 처리된 결제에도 나오는 409는 새로 읽은 상태로만 확인을 끝낸다 (%s)",
-    async (found) => {
+  it.each([
+    ["INVALID_TRANSITION", "결제 완료 청구서"],
+    ["INVALID_TRANSITION", "미결제"],
+    ["PAYMENT_VERIFYING", "결제 완료 청구서"],
+    ["PAYMENT_VERIFYING", "미결제"],
+  ])(
+    "이미 처리된 결제에도 나오는 409는 새로 읽은 상태로만 확인을 끝낸다 (%s, %s)",
+    async (code, found) => {
       const paid = found === "결제 완료 청구서";
       const card = await failFirstPayment(() => {
         if (paid)
@@ -1855,9 +1860,11 @@ describe("첫 결제 실패 안내", () => {
             ...billingState.subscription,
             latestInvoice: { invoiceId: 901, status: "PAID" },
           });
-        return errorResponse(409, "INVALID_TRANSITION", "상태 변경");
+        return errorResponse(409, code, "상태 변경");
       });
-      await within(card).findByText(/이미 결제됐을 수 있으니/);
+      await within(card).findByText(
+        code === "PAYMENT_VERIFYING" ? /아직 확정되지 않아/ : /이미 결제됐을 수 있으니/,
+      );
       expect(within(card).queryByText(/결제된 금액은 없습니다/)).toBeNull();
       const pay = within(card).getByRole("button", { name: /첫 결제.*결제하기/ });
       await waitFor(() => expect(pay).toHaveProperty("disabled", paid));
