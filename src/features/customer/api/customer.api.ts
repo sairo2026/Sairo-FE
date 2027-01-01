@@ -3,7 +3,6 @@ import {
   CustomerConsultationCreateResponseSchema,
   CustomerConsultationUpdateResponseSchema,
   CustomerCreateResponseSchema,
-  CustomerListResponseSchema,
   CustomerMergeResponseSchema,
   CustomerRestoreResponseSchema,
   DemandConditionCreateResponseSchema,
@@ -35,6 +34,7 @@ import {
   CustomerCountWireSchema,
   CustomerDetailWireSchema,
   CustomerFilterWireSchema,
+  CustomerListWireSchema,
   CustomerSliceWireSchema,
   CustomerUpdateWireSchema,
 } from "./wire";
@@ -70,12 +70,12 @@ export function listCustomers(
       body: { criteria, page, size },
       cache: "no-store",
       retry: false,
-      schema: CustomerListResponseSchema,
+      schema: CustomerListWireSchema,
       signal,
     });
   }
   return apiFetch(withQuery("/api/customers", { ...params }), {
-    schema: CustomerListResponseSchema,
+    schema: CustomerListWireSchema,
     signal,
   });
 }

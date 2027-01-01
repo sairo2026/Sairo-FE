@@ -53,6 +53,8 @@ import {
   isRetentionExpired,
 } from "../model/legal-copy";
 import { ConsultationPanel } from "./consultation-panel";
+import { NextContactValue } from "./contact-dates";
+import { lastContactText } from "../model/contact-dates";
 import { ContactHoursSection } from "./contact-hours-section";
 import { CustomerTimelinePanel } from "./customer-timeline-panel";
 import { DemandPanel } from "./demand-panel";
@@ -106,6 +108,8 @@ function BasicInfo({
   canEdit: boolean;
   hasContactHours: boolean;
 }) {
+  const hasContactDates = useWorkFeature("contactDates").status === "on";
+  const { role } = useOfficeAccess();
   const [nowMs] = useState(() => new Date().getTime());
   const members = useAssignableMembers();
   const managerName =
@@ -134,9 +138,20 @@ function BasicInfo({
           },
           { label: "이메일", value: customer.email ?? "-" },
           { label: "담당자", value: managerName },
+          ...(hasContactDates
+            ? [
+                { label: "최근 상담일", value: lastContactText(customer) },
+                { label: "다음 연락일", value: <NextContactValue dates={customer} /> },
+              ]
+            : []),
           { label: "업무 메모", value: customer.memo ?? "-" },
         ]}
       />
+      {hasContactDates && role !== "OWNER" ? (
+        <MutedNote>
+          내가 참여하지 않은 공유 업무의 연락일은 보이지 않아, 대표가 보는 날짜와 다를 수 있습니다.
+        </MutedNote>
+      ) : null}
       {hasContactHours ? (
         <ContactHoursSection customerId={customer.customerId} canEdit={canEdit} />
       ) : null}

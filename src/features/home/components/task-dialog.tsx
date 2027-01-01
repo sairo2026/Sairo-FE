@@ -15,6 +15,7 @@ import { DateTimeField } from "@/shared/components/ui/date-time-field";
 import type { EntityChoice } from "@/shared/components/ui/entity-combobox";
 import { Modal } from "@/shared/components/ui/modal";
 import { MemberSelectField } from "@/shared/components/ui/member-select-field";
+import { SelectField } from "@/shared/components/ui/select-field";
 import { TextField } from "@/shared/components/ui/text-field";
 import { useInlineAlertDialog } from "@/shared/hooks/use-inline-alert-dialog";
 import { fieldErrorMap, isApiCode } from "@/shared/lib/api-messages";
@@ -30,6 +31,8 @@ import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { useRecordPermission } from "@/shared/session/record-permission";
 import { useRecordScope } from "@/shared/session/record-scope";
+import { useWorkFeature } from "@/shared/session/work-features";
+import { customerKeys } from "@/features/customer/hooks/customer-queries";
 import { listTasks, createTask, deleteTask, updateTask } from "../api/home.api";
 import { homeKeys, useMyMembership } from "../hooks/home-queries";
 import { TASK_SOURCE_LABEL, TASK_STATUS_LABEL, isAutoTask, isContractTask } from "../model/labels";
@@ -44,9 +47,11 @@ import {
   validateTaskForm,
 } from "../model/task-form";
 import type { TaskFormValues } from "../model/task-form";
+import { TASK_IMPORTANCE_OPTIONS, readImportance } from "../model/importance";
+import type { TaskImportance } from "../model/importance";
 import { OpenTaskSection } from "./open-task-section";
 
-export type TaskItem = TaskListResponse["items"][number];
+export type TaskItem = TaskListResponse["items"][number] & { importance?: string | null };
 
 /** 자동으로 만들어진 업무의 담당자를 바꾸려면 어디를 고쳐야 하는지. 계약 업무는 체결 뒤 바꾸는 화면이 없다. */
 function autoAssigneeGuide(sourceType: string, isDeputy: boolean): string | null {
@@ -81,6 +86,7 @@ function fromTask(task: TaskItem): TaskFormValues {
     relatedCustomerId: task.relatedCustomerId ? String(task.relatedCustomerId) : "",
     relatedPropertyId: task.relatedPropertyId ? String(task.relatedPropertyId) : "",
     memo: task.memo ?? "",
+    importance: readImportance(task.importance) ?? "",
   };
 }
 
@@ -145,6 +151,7 @@ function TaskDialogBody({
   const me = useMyMembership();
   const isEdit = task !== null;
   const { isNarrowed } = useRecordScope();
+  const hasImportance = useWorkFeature("taskImportance").status === "on";
   const permission = useRecordPermission(
     "TASK",
     task?.taskId ?? null,
@@ -232,6 +239,8 @@ function TaskDialogBody({
   }
 
   async function done() {
+    // 다시 연락할 업무를 바꾸면 고객의 다음 연락일이 달라진다.
+    void queryClient.invalidateQueries({ queryKey: customerKeys.all });
     await queryClient.invalidateQueries({ queryKey: homeKeys.all });
     onClose();
   }
@@ -280,7 +289,7 @@ function TaskDialogBody({
   // 저장을 누른 때의 요청값과 안내에 쓸 내용을 함께 고정한다. 응답을 기다리는 사이 입력이 바뀌어도
   // 성공 안내는 실제로 보낸 값(담당자·제목)을 말한다.
   type SaveInput = {
-    request: ReturnType<typeof toCreateRequest>;
+    request: ReturnType<typeof toCreateRequest> & { importance?: TaskImportance };
     notify: TaskReassignment | null;
   };
   const save = useMutation({
@@ -288,7 +297,13 @@ function TaskDialogBody({
     retry: false,
     mutationFn: async ({ request }: SaveInput) => {
       if (!task) return createTask(request);
-      if (auto) return updateTask(task.taskId, task.version, { memo: request.memo });
+      if (auto) {
+        const { memo, importance } = request;
+        return updateTask(task.taskId, task.version, {
+          memo,
+          ...(importance ? { importance } : {}),
+        });
+      }
       return updateTask(task.taskId, task.version, withoutHiddenLinks(request, task));
     },
     onSuccess: async (_result, { notify }) => {
@@ -351,7 +366,15 @@ function TaskDialogBody({
     setFormError(undefined);
     setIsCreateUnconfirmed(false);
     saving.current = true;
-    const request = toCreateRequest({ ...values, assigneeMembershipId: assignee });
+    const request = {
+      ...toCreateRequest({ ...values, assigneeMembershipId: assignee }),
+      // 받지 않는 서버가 있고, 바꾸지 않은 값은 다른 사람이 바꾼 값을 덮을 수 있어 넣지 않는다.
+      ...(hasImportance &&
+      values.importance !== "" &&
+      values.importance !== (task ? task.importance : "NORMAL")
+        ? { importance: values.importance }
+        : {}),
+    };
     const name = memberOptions.find((item) => item.value === assignee)?.label ?? "";
     const changed = task
       ? !auto && assignee !== String(task.assigneeMembershipId)
@@ -507,8 +530,10 @@ function TaskDialogBody({
         {task && auto ? (
           <FormNotice>
             {TASK_SOURCE_LABEL[task.sourceType] ?? "자동 생성"} 업무입니다. 제목·예정일·담당자는
-            원천이 바뀌면 함께 갱신되어 고칠 수 없고 삭제할 수 없습니다. 완료 처리와 완료 취소, 메모
-            입력만 가능합니다.
+            원천이 바뀌면 함께 갱신되어 고칠 수 없고 삭제할 수 없습니다.{" "}
+            {hasImportance
+              ? "완료 처리와 완료 취소, 메모와 중요도 수정만 가능합니다."
+              : "완료 처리와 완료 취소, 메모 입력만 가능합니다."}
             {autoAssigneeGuide(task.sourceType, isDeputy)
               ? ` ${autoAssigneeGuide(task.sourceType, isDeputy)}`
               : ""}
@@ -573,6 +598,16 @@ function TaskDialogBody({
             error={errors.dueTime}
             disabled={auto}
           />
+          {hasImportance && values.importance !== "" ? (
+            <SelectField
+              label="중요도"
+              layout="block"
+              value={values.importance}
+              options={TASK_IMPORTANCE_OPTIONS}
+              onValueChange={(v) => set("importance", readImportance(v) ?? "NORMAL")}
+              error={errors.importance}
+            />
+          ) : null}
           {isDeputy ? null : (
             <div className="flex min-w-0 flex-col gap-2">
               <CustomerCombobox

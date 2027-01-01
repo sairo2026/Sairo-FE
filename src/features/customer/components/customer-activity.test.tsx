@@ -868,9 +868,36 @@ describe("추천에서 빼기", () => {
         restoredByName: restoredAt ? "김대표" : null,
       },
     ],
-    page: 0,
     size: 25,
     hasNext: false,
+    nextCursor: null,
+  });
+
+  it("뺀 기록의 다음 쪽은 서버가 준 cursor를 그대로 보내 이어서 받는다", async () => {
+    const asked: string[] = [];
+    server.use(
+      http.get("/api/demand-conditions/81/excluded-properties", ({ request }) => {
+        const { search, searchParams } = new URL(request.url);
+        asked.push(search);
+        const [first] = excludedPage(null).items;
+        return HttpResponse.json(
+          searchParams.has("cursor")
+            ? {
+                ...excludedPage(null),
+                items: [{ ...first, propertyId: 502, propertyName: "둘째" }],
+              }
+            : { ...excludedPage(null), hasNext: true, nextCursor: "1.A.id.D.0.57" },
+        );
+      }),
+    );
+    const user = await openCandidates();
+    await user.click(screen.getByRole("button", { name: "뺀 후보 보기" }));
+    await user.click(await screen.findByRole("button", { name: "뺀 후보 더 보기" }));
+    const list = await screen.findByRole("list", { name: "뺀 후보" });
+    expect(await within(list).findByRole("link", { name: "둘째" })).not.toBeNull();
+    expect(within(list).getByRole("link", { name: "국민대 앞 아파트" })).not.toBeNull();
+    expect(asked).toEqual(["?size=25", "?size=25&cursor=1.A.id.D.0.57"]);
+    expect(screen.queryByRole("button", { name: "뺀 후보 더 보기" })).toBeNull();
   });
 
   it("사유를 골라 빼고, 누가 언제 뺐는지 보고 되돌린다", async () => {
@@ -922,7 +949,9 @@ describe("추천에서 빼기", () => {
       }),
       http.get("/api/demand-conditions/81/excluded-properties", () =>
         HttpResponse.json(
-          isRecorded ? excludedPage(null) : { items: [], page: 0, size: 25, hasNext: false },
+          isRecorded
+            ? excludedPage(null)
+            : { items: [], size: 25, hasNext: false, nextCursor: null },
         ),
       ),
     );

@@ -7,6 +7,7 @@ import { SelectField } from "@/shared/components/ui/select-field";
 import { TASK_SOURCE_LABEL } from "../model/labels";
 import {
   EMPTY_TASK_FILTER,
+  IMPORTANCE_SORT,
   TASK_SORT_OPTIONS,
   countTaskFilter,
   isContractSource,
@@ -18,11 +19,14 @@ import type { TaskFilterValues } from "../model/task-filter";
 export function TaskFilterPanel({
   applied,
   hidesContracts,
+  hasImportance,
   onApply,
 }: {
   applied: TaskFilterValues;
   /** 계약 자동 업무를 볼 수 없는 역할이면 그 구분을 보이지 않는다. */
   hidesContracts: boolean;
+  /** 중요도를 주는 서버인지. 아니면 중요도 순서를 보이지 않는다. */
+  hasImportance: boolean;
   onApply: (values: TaskFilterValues) => void;
 }) {
   const [draft, setDraft] = useState(applied);
@@ -58,7 +62,9 @@ export function TaskFilterPanel({
       <SelectField
         label="순서"
         value={draft.sort}
-        options={TASK_SORT_OPTIONS.map((item) => ({ ...item }))}
+        options={TASK_SORT_OPTIONS.filter(
+          (item) => hasImportance || item.value !== IMPORTANCE_SORT,
+        ).map((item) => ({ ...item }))}
         onValueChange={set("sort")}
       />
       <DateTimeField

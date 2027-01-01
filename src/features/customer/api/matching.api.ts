@@ -66,8 +66,8 @@ const ExcludedPageSchema = z.object({
       restoredByName: z.string().nullish(),
     }),
   ),
-  page: z.number(),
   hasNext: z.boolean(),
+  nextCursor: z.string().nullable(),
 });
 export type ExcludedPage = z.infer<typeof ExcludedPageSchema>;
 export type ExcludedCandidate = ExcludedPage["items"][number];
@@ -76,14 +76,14 @@ function exclusionPath(conditionId: number, propertyId: number): string {
   return `/api/demand-conditions/${conditionId}/excluded-properties/${propertyId}`;
 }
 
-/** 추천에서 뺀 기록을 최근에 뺀 것부터 받는다. */
+/** 추천에서 뺀 기록을 최근에 뺀 것부터 받는다. cursor는 앞 응답의 nextCursor를 그대로 넣고 첫 쪽에는 넣지 않는다. */
 export function fetchExcludedPage(
   conditionId: number,
-  page: number,
+  cursor: string | undefined,
   signal?: AbortSignal,
 ): Promise<ExcludedPage> {
   return apiFetch(
-    withQuery(`/api/demand-conditions/${conditionId}/excluded-properties`, { page, size: 25 }),
+    withQuery(`/api/demand-conditions/${conditionId}/excluded-properties`, { size: 25, cursor }),
     { schema: ExcludedPageSchema, signal },
   );
 }

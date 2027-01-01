@@ -18,7 +18,11 @@ export const EMPTY_TASK_FILTER: TaskFilterValues = {
 export const TASK_SORT_OPTIONS = [
   { value: "", label: "예정일 빠른 순" },
   { value: "dueDate,desc", label: "예정일 늦은 순" },
+  { value: "importance,desc", label: "중요도 높은 순" },
 ] as const;
+
+/** 중요도를 주는 서버(taskImportance)에서만 쓰는 순서. 다른 서버에 보내면 400이다. */
+export const IMPORTANCE_SORT = "importance,desc";
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 

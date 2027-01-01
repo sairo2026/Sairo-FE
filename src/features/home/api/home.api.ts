@@ -1,3 +1,4 @@
+import type { TaskImportance } from "../model/importance";
 import {
   NotificationListResponseSchema,
   TaskCreateResponseSchema,
@@ -124,7 +125,11 @@ export function getTask(taskId: number, signal?: AbortSignal) {
 }
 
 /** taskKind(재연락)는 연락 정보를 받는 서버(contactDetails)에만 넣는다. 이전 서버는 null이어도 거절한다. */
-export type TaskCreateBody = TaskCreateRequest & { taskKind?: "RECONTACT" };
+export type TaskCreateBody = TaskCreateRequest & {
+  taskKind?: "RECONTACT";
+  /** 중요도를 받는 서버(taskImportance)에만 넣는다. */
+  importance?: TaskImportance;
+};
 
 /** 멱등 키를 아직 읽지 않는 서버도 있어, 키를 보냈더라도 결과를 모르는 등록을 자동으로 다시 보내지 않는다. */
 export function createTask(request: TaskCreateBody, idempotencyKey?: string) {
@@ -136,7 +141,11 @@ export function createTask(request: TaskCreateBody, idempotencyKey?: string) {
   });
 }
 
-export function updateTask(taskId: number, version: number, request: TaskUpdateRequest) {
+export function updateTask(
+  taskId: number,
+  version: number,
+  request: TaskUpdateRequest & { importance?: TaskImportance },
+) {
   return apiFetch(`/api/tasks/${taskId}`, {
     method: "PATCH",
     body: request,

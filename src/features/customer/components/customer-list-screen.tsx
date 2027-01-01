@@ -65,13 +65,15 @@ import {
 } from "../model/labels";
 import { LIST_SORT_OPTIONS, readListSort } from "@/shared/lib/list-sort";
 import { describeCustomerError } from "../model/messages";
+import type { ContactDates } from "../api/wire";
+import { ContactDateCell } from "./contact-dates";
 import { PropertyCustomerMatches } from "./property-customer-matches";
 import { CustomerFilterPanel } from "./customer-filter-panel";
 
 /** 담당자 이름은 상세 조건으로 찾은 결과에만 온다. */
 type Row = Omit<CustomerListResponse["items"][number], "officeId"> & {
   managingMemberName?: string | null;
-};
+} & ContactDates;
 
 /** 병합은 두 명을 골랐을 때만 할 수 있다. */
 const MERGE_SELECTION = 2;
@@ -151,6 +153,7 @@ export function CustomerListScreen({
   const mergeRef = useRef<HTMLDivElement>(null);
   // 상세 조건은 서버에 기능이 있을 때만 쓴다. 없거나 확인하지 못하면 기존 목록 그대로 둔다.
   const { status: filterStatus, retry: recheckFilter } = useWorkFeature("listFilters");
+  const hasContactDates = useWorkFeature("contactDates").status === "on";
   const canFilter = filterStatus === "on";
   const [filter, setFilter] = useState(() => readCustomerFilter(restored));
   const { values: detail, dropped } = filter;
@@ -348,6 +351,15 @@ export function CustomerListScreen({
     },
     ...(isFiltering
       ? [{ key: "manager", header: "담당자", render: (row: Row) => row.managingMemberName ?? "-" }]
+      : []),
+    ...(hasContactDates
+      ? [
+          {
+            key: "contact",
+            header: "연락일",
+            render: (row: Row) => <ContactDateCell dates={row} />,
+          },
+        ]
       : []),
     { key: "updated", header: "수정일", render: (row: Row) => formatSeoulDate(row.updatedAt) },
   ];

@@ -23,7 +23,7 @@ import { describeCustomerError } from "../model/messages";
 /** 최근에 뺀 기록에서 이 매물이 지금 빠져 있는지 읽는다. 읽지 못했으면 확인하지 못한 것으로 본다. */
 async function isNowExcluded(conditionId: number, propertyId: number, signal: AbortSignal) {
   try {
-    const page = await fetchExcludedPage(conditionId, 0, signal);
+    const page = await fetchExcludedPage(conditionId, undefined, signal);
     return page.items.some((item) => item.propertyId === propertyId && !item.restoredAt);
   } catch {
     return false;

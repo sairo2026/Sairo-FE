@@ -45,6 +45,7 @@ import {
   EMPTY_TASK_FILTER,
   countTaskFilter,
   isContractSource,
+  IMPORTANCE_SORT,
   readTaskFilter,
 } from "../model/task-filter";
 import {
@@ -57,6 +58,7 @@ import {
 import type { TaskListState, WorkAction, WorkOutcome } from "../model/work-scope";
 import { SharedTaskDialog } from "./shared-task-dialog";
 import { TaskDialog } from "./task-dialog";
+import { importanceBadge } from "../model/importance";
 import type { TaskItem, TaskReassignment } from "./task-dialog";
 import { TaskFilterPanel } from "./task-filter-panel";
 import { TaskWorkCell } from "./task-work-cell";
@@ -72,6 +74,15 @@ function resolveMember(value: string, myId: number | undefined) {
   if (value === "") return { id: undefined, waiting: false };
   if (value === MINE) return { id: myId, waiting: myId === undefined };
   return { id: Number(value), waiting: false };
+}
+
+function badgeOf(row: TaskItem) {
+  const badge = importanceBadge(row.importance);
+  return badge ? (
+    <Badge tone={badge.tone} className="ml-2 h-7 px-2.5 text-caption">
+      {badge.label}
+    </Badge>
+  ) : null;
 }
 
 export function TaskListScreen({
@@ -91,6 +102,7 @@ export function TaskListScreen({
   // 상세 조건은 서버에 기능이 있을 때만 쓴다. 없거나 확인하지 못하면 기존 목록 그대로 둔다.
   const { status: filterStatus, retry: recheckFilter } = useWorkFeature("listFilters");
   const canFilter = filterStatus === "on";
+  const importanceStatus = useWorkFeature("taskImportance").status;
   const isDeputy = role === "DEPUTY";
   const [filter, setFilter] = useState(() => readTaskFilter(restored, isDeputy));
   const { values: detail, dropped } = filter;
@@ -123,6 +135,9 @@ export function TaskListScreen({
       ...(assignee !== "" ? ["담당자"] : []),
       ...(participant !== "" ? ["참여자"] : []),
     ]);
+  }
+  if (importanceStatus === "off" && detail.sort === IMPORTANCE_SORT) {
+    dropConditions(["순서(지금 쓸 수 없는 기능)"], { sort: "" });
   }
   // 기능이 없는 서버에서는 상세 조건을 쓸 수 없으므로 주소에도 남기지 않는다.
   if (role !== null && filterStatus === "off" && hasDetail) {
@@ -531,6 +546,7 @@ export function TaskListScreen({
         <TaskFilterPanel
           key={role}
           applied={detail}
+          hasImportance={importanceStatus === "on"}
           hidesContracts={isDeputy}
           onApply={(values) => {
             setFilter({ values, dropped: [] });
@@ -594,6 +610,7 @@ export function TaskListScreen({
                   className="text-left font-semibold text-ink hover:text-primary hover:underline"
                 >
                   {row.title}
+                  {badgeOf(row)}
                 </button>
               ),
             },

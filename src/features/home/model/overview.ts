@@ -84,6 +84,12 @@ export function overviewResult(item: OverviewItem): string | null {
   return (ITEM_RESULT_LABEL as Record<string, string>)[item.status] ?? null;
 }
 
+/** 다시 연락할 업무는 따로 묶어 보이므로 오늘 업무와 지난 업무에서는 뺀다. */
+export function withoutRecontact(items: OverviewItem[], overview: HomeOverview): OverviewItem[] {
+  const shown = new Set(overview.recontact?.items.map((item) => item.id));
+  return items.filter((item) => item.kind !== "TASK" || !shown.has(item.id));
+}
+
 /** 서버가 이미 본인 담당만 주지만, 열 수 없는 화면으로 가는 항목은 화면에서도 뺀다. */
 export function overviewForRole(overview: HomeOverview, isDeputy: boolean): HomeOverview {
   if (!isDeputy) return overview;
@@ -97,6 +103,7 @@ export function overviewForRole(overview: HomeOverview, isDeputy: boolean): Home
     priority: keep(overview.priority),
     today: section(overview.today),
     overdue: section(overview.overdue),
+    recontact: overview.recontact ? section(overview.recontact) : overview.recontact,
     waiting: section(overview.waiting),
     recent: section(overview.recent),
   };

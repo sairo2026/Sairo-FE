@@ -479,14 +479,14 @@ export const customerActivityHandlers = [
   http.get("/api/demand-conditions/:conditionId/excluded-properties", ({ params, request }) => {
     if (!hasMockWorkFeature("matchExclusion")) return mockErrors.notFound();
     const query = new URL(request.url).searchParams;
-    const page = Number(query.get("page") ?? 0);
+    const start = Number(query.get("cursor") ?? 0);
     const size = Number(query.get("size") ?? 25);
     const rows = state.exclusions.filter((item) => String(item.conditionId) === params.conditionId);
     return HttpResponse.json({
-      items: rows.slice(page * size, (page + 1) * size),
-      page,
+      items: rows.slice(start, start + size),
       size,
-      hasNext: rows.length > (page + 1) * size,
+      hasNext: rows.length > start + size,
+      nextCursor: rows.length > start + size ? String(start + size) : null,
     });
   }),
 

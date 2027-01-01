@@ -20,6 +20,8 @@ export const TaskScopeFieldsSchema = z.object({
   assignedByName: z.string().nullable().optional(),
   originMembershipId: z.number().nullable().optional(),
   originName: z.string().nullable().optional(),
+  /** HIGH, NORMAL, LOW. 중요도가 없는 이전 서버는 보내지 않는다. */
+  importance: z.string().nullable().optional(),
   /**
    * 맡을 사람을 구하려고 올린 업무이면 그 상태, 아니면 null이다. WAITING은 기다리는 중, CLAIMED는 누가 맡은 뒤다.
    * 서버가 상태를 더해도 업무 목록 전체를 막지 않도록 문자열로 받는다.

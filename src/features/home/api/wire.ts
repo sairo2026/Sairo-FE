@@ -33,6 +33,8 @@ const OverviewItemSchema = z.object({
   sourceId: z.number().nullish(),
   assigneeMembershipId: z.number().nullish(),
   assigneeName: z.string().nullish(),
+  /** 업무에만 있다. 중요도가 없는 이전 서버는 보내지 않는다. */
+  importance: z.string().nullish(),
 });
 export type OverviewItem = z.infer<typeof OverviewItemSchema>;
 
@@ -49,13 +51,17 @@ export const HomeOverviewWireSchema = z.object({
   priorityHasMore: z.boolean().optional(),
   today: OverviewSectionSchema,
   overdue: OverviewSectionSchema,
+  /** 오늘까지 다시 연락할 업무. 같은 업무가 today나 overdue에도 온다. 이전 서버에는 없다. */
+  recontact: OverviewSectionSchema.nullish(),
   waiting: OverviewSectionSchema,
   recent: OverviewSectionSchema,
 });
 export type HomeOverview = z.infer<typeof HomeOverviewWireSchema>;
 
 /** 업무 한 건. 목록의 한 줄과 같은 필드다. */
-export const TaskDetailWireSchema = TaskListResponseSchema.shape.items.element;
+export const TaskDetailWireSchema = TaskListResponseSchema.shape.items.element.extend({
+  importance: z.string().nullish(),
+});
 
 /** 전체 건수를 세지 않는 업무 목록. 다음 쪽 cursor만 온다. */
 export const TaskSliceWireSchema = TaskListWithScopeResponseSchema.pick({ items: true }).extend({

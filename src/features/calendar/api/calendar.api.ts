@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { TaskListResponseSchema } from "@/lib/api/contracts/work.schema";
-import type { TaskListResponse } from "@/lib/api/contracts/work.schema";
+import { TaskListWithScopeResponseSchema } from "@/lib/api/contracts/work-sharing.schema";
+import type { TaskWithScope } from "@/lib/api/contracts/work-sharing.schema";
 import { apiFetch, withQuery } from "@/shared/api/client";
 
 const CalendarDaysSchema = z.object({
@@ -82,7 +82,7 @@ export function fetchCalendarItems(
   );
 }
 
-export type TaskItem = TaskListResponse["items"][number];
+export type TaskItem = TaskWithScope;
 
 /** 업무 한 건만 주는 주소가 없어 목록에서 찾는다. 이만큼 읽고도 없으면 있는지 없는지 모르는 것으로 둔다. */
 const MAX_TASK_PAGES = 5;
@@ -93,7 +93,7 @@ async function searchTask(taskId: number, q: string | undefined, signal?: AbortS
   for (let page = 0; page < MAX_TASK_PAGES; page += 1) {
     const response = await apiFetch(
       withQuery("/api/tasks", { status: "TODO,DONE", q, page, size: TASK_PAGE_SIZE }),
-      { schema: TaskListResponseSchema, signal },
+      { schema: TaskListWithScopeResponseSchema, signal },
     );
     const task = response.items.find((item) => item.taskId === taskId);
     if (task) return { task, isComplete: true };

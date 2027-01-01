@@ -12,7 +12,18 @@ import type {
   CustomerConsultationUpdateRequest,
 } from "@/lib/api/contracts/customer.schema";
 
-export const CustomerSliceWireSchema = CustomerListResponseSchema.omit({
+/** 최근 상담 시각과 다음 연락일. 연락일을 주지 않는 이전 서버에는 없다. */
+const ContactDateFields = {
+  lastContactAt: z.iso.datetime({ offset: true }).nullish(),
+  nextContactOn: z.iso.date().nullish(),
+};
+export type ContactDates = { lastContactAt?: string | null; nextContactOn?: string | null };
+
+export const CustomerListWireSchema = CustomerListResponseSchema.extend({
+  items: z.array(CustomerListResponseSchema.shape.items.element.extend(ContactDateFields)),
+});
+
+export const CustomerSliceWireSchema = CustomerListWireSchema.omit({
   totalElements: true,
 }).extend({ hasNext: z.boolean(), ...SliceMoveFieldsSchema.shape });
 
@@ -31,6 +42,7 @@ export const CustomerFilterWireSchema = z.object({
         createdAt: z.iso.datetime({ offset: true }),
         updatedAt: z.iso.datetime({ offset: true }),
         version: z.number(),
+        ...ContactDateFields,
       })
       .transform(({ corporation, ...item }) => ({ ...item, isCorporation: corporation })),
   ),
@@ -60,6 +72,7 @@ const ContractItemWireSchema = CustomerDetailResponseSchema.shape.upcomingContra
 });
 
 export const CustomerDetailWireSchema = CustomerDetailResponseSchema.extend({
+  ...ContactDateFields,
   upcomingContracts: z.array(ContractItemWireSchema),
   pastContracts: z.array(ContractItemWireSchema),
 });

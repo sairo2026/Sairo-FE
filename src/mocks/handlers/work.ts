@@ -17,7 +17,10 @@ import { hasMockWorkFeature } from "./work-features";
 
 const NOW = "2026-11-10T09:00:00+09:00";
 
-export type MockTask = TaskListResponse["items"][number] & { taskKind?: string | null };
+export type MockTask = TaskListResponse["items"][number] & {
+  taskKind?: string | null;
+  importance?: string | null;
+};
 export type MockNotification = NotificationListResponse["items"][number];
 export type MockWorkRole = "OWNER" | "AGENT" | "DEPUTY";
 type StatusCount = HomeSummaryResponse["coordinationStatusCounts"][number];
@@ -634,12 +637,22 @@ export const workHandlers = [
     ) {
       return mockErrors.forbidden();
     }
+    const byImportance = sort === "importance,desc";
+    if (byImportance && !hasMockWorkFeature("taskImportance")) {
+      return mockErrors.validation([{ field: "sort", message: "허용되지 않은 순서입니다." }]);
+    }
+    const rank = (task: MockTask) =>
+      byImportance ? ["HIGH", "NORMAL", "LOW"].indexOf(task.importance ?? "NORMAL") : 0;
     const direction = sort === "dueDate,desc" ? -1 : 1;
     const rows = matchingTasks(criteria)
       .filter((task) => !criteria.sourceType || task.sourceType === criteria.sourceType)
       .filter((task) => !criteria.dueFrom || task.dueDate >= criteria.dueFrom)
       .filter((task) => !criteria.dueTo || task.dueDate <= criteria.dueTo)
-      .sort((a, b) => direction * (a.dueDate.localeCompare(b.dueDate) || a.taskId - b.taskId));
+      .sort(
+        (a, b) =>
+          rank(a) - rank(b) ||
+          direction * (a.dueDate.localeCompare(b.dueDate) || a.taskId - b.taskId),
+      );
     return mockForwardSlice(rows, cursor, size);
   }),
 
@@ -654,6 +667,7 @@ export const workHandlers = [
       "relatedPropertyId",
       "memo",
       ...(hasMockWorkFeature("contactDetails") ? ["taskKind"] : []),
+      ...(hasMockWorkFeature("taskImportance") ? ["importance"] : []),
     ];
     const extra = Object.keys(body).find((key) => !allowedKeys.includes(key));
     if (extra)
@@ -676,6 +690,7 @@ export const workHandlers = [
       dueTime: body.dueTime ?? null,
       memo: body.memo ?? null,
       ...(body.taskKind ? { taskKind: body.taskKind } : {}),
+      ...(hasMockWorkFeature("taskImportance") ? { importance: body.importance ?? "NORMAL" } : {}),
     });
     state.tasks = [...state.tasks, created];
     // 백엔드는 다른 사람에게 맡긴 업무만 배정 이력을 남긴다.
@@ -706,9 +721,14 @@ export const workHandlers = [
     if ("error" in lookup) return lookup.error;
     const found = lookup.found;
     const body = (await request.json()) as Partial<MockTask>;
+    if ("importance" in body && !hasMockWorkFeature("taskImportance")) {
+      return mockErrors.validation([{ field: "importance", message: "허용되지 않은 필드입니다." }]);
+    }
     // 백엔드 TaskService는 자동 업무 제한을 버전 비교보다 먼저 본다.
     if (found.sourceType !== "MANUAL") {
-      const allowed = Object.keys(body).every((key) => key === "memo" || key === "status");
+      const allowed = Object.keys(body).every((key) =>
+        ["memo", "status", "importance"].includes(key),
+      );
       if (!allowed || body.status === "CANCELLED") {
         return errorResponse(403, "AUTO_TASK_IMMUTABLE", "자동 생성 업무는 고칠 수 없습니다.");
       }

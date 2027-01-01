@@ -70,8 +70,8 @@ export function useExcludedCandidates(conditionId: number, enabled: boolean) {
   return useInfiniteQuery({
     queryKey: activityKeys.excluded(conditionId),
     queryFn: ({ pageParam, signal }) => fetchExcludedPage(conditionId, pageParam, signal),
-    initialPageParam: 0,
-    getNextPageParam: (last) => (last.hasNext ? last.page + 1 : undefined),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => (last.hasNext ? (last.nextCursor ?? undefined) : undefined),
     enabled,
   });
 }

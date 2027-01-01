@@ -16,6 +16,7 @@ import { Toggle } from "@/shared/components/ui/select-field";
 import { isApiStatus } from "@/shared/lib/api-messages";
 import { settleFocus } from "@/shared/lib/settle-focus";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { useWorkFeature } from "@/shared/session/work-features";
 import type { OverviewItem } from "../api/wire";
 import { useHomeOverview, useHomeSummary, useIsEmptyOffice } from "../hooks/home-queries";
 import {
@@ -25,7 +26,9 @@ import {
   overviewHref,
   overviewResult,
   overviewWhen,
+  withoutRecontact,
 } from "../model/overview";
+import { importanceBadge } from "../model/importance";
 import {
   FirstUseGuide,
   FollowupTasks,
@@ -53,6 +56,7 @@ export function HomeOverview({ onUnavailable }: { onUnavailable: () => void }) {
   const query = useHomeOverview(mine);
   const isEmptyOffice = useIsEmptyOffice(role !== null && !isDeputy && !isReadOnly);
   const needsCard = useNeedsCardNotice(isOwner);
+  const hasImportance = useWorkFeature("taskImportance").status === "on";
   const [creating, setCreating] = useState(false);
   const [openTaskId, setOpenTaskId] = useState<number | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -103,6 +107,10 @@ export function HomeOverview({ onUnavailable }: { onUnavailable: () => void }) {
         {(data) => {
           const overview = overviewForRole(data, isDeputy);
           const scope = mine ? "내 담당 중 " : "";
+          const recontact = overview.recontact;
+          const todayItems = withoutRecontact(overview.today.items, overview);
+          const overdueItems = withoutRecontact(overview.overdue.items, overview);
+          const except = recontact && recontact.items.length > 0 ? "다시 연락할 업무 말고는 " : "";
           const list = (items: OverviewItem[], label: string, isRecent = false) => (
             <OverviewList
               items={items}
@@ -117,7 +125,11 @@ export function HomeOverview({ onUnavailable }: { onUnavailable: () => void }) {
               <div className="flex min-w-0 flex-col gap-6">
                 <OverviewCard
                   title="먼저 할 일"
-                  hint="다시 잡을 방문, 오늘 방문, 기한이 지난 업무, 오늘 업무 순서입니다."
+                  hint={
+                    hasImportance
+                      ? "다시 잡을 방문, 오늘 방문, 중요도가 높은 업무, 기한이 지난 업무, 오늘 업무 순서입니다."
+                      : "다시 잡을 방문, 오늘 방문, 기한이 지난 업무, 오늘 업무 순서입니다."
+                  }
                   empty={`${scope}지금 먼저 할 일이 없습니다.`}
                   isEmpty={overview.priority.length === 0}
                   hasMore={overview.priorityHasMore}
@@ -137,10 +149,28 @@ export function HomeOverview({ onUnavailable }: { onUnavailable: () => void }) {
                 >
                   {list(overview.priority, "먼저 할 일")}
                 </OverviewCard>
+                {recontact ? (
+                  <OverviewCard
+                    title="다시 연락할 고객"
+                    hint="다음 연락일이 오늘이거나 지난 업무를 오래된 것부터 보입니다."
+                    empty={`${scope}오늘까지 다시 연락할 고객이 없습니다.`}
+                    isEmpty={recontact.items.length === 0}
+                    hasMore={recontact.hasMore}
+                    more={
+                      recontact.hasMore ? (
+                        <Link href="/tasks" className={MORE_LINK_CLASS}>
+                          업무 목록에서 나머지 보기
+                        </Link>
+                      ) : null
+                    }
+                  >
+                    {list(recontact.items, "다시 연락할 고객")}
+                  </OverviewCard>
+                ) : null}
                 <OverviewCard
                   title="오늘 일정과 업무"
-                  empty={`${scope}오늘 방문과 업무가 없습니다.`}
-                  isEmpty={overview.today.items.length === 0}
+                  empty={`${scope}${except}오늘 방문과 업무가 없습니다.`}
+                  isEmpty={todayItems.length === 0}
                   hasMore={overview.today.hasMore}
                   more={
                     overview.today.hasMore ? (
@@ -159,12 +189,12 @@ export function HomeOverview({ onUnavailable }: { onUnavailable: () => void }) {
                     ) : null
                   }
                 >
-                  {list(overview.today.items, "오늘 일정과 업무")}
+                  {list(todayItems, "오늘 일정과 업무")}
                 </OverviewCard>
                 <OverviewCard
                   title="기한이 지난 업무"
-                  empty={`${scope}기한이 지난 업무가 없습니다.`}
-                  isEmpty={overview.overdue.items.length === 0}
+                  empty={`${scope}${except}기한이 지난 업무가 없습니다.`}
+                  isEmpty={overdueItems.length === 0}
                   hasMore={overview.overdue.hasMore}
                   more={
                     overview.overdue.hasMore ? (
@@ -174,7 +204,7 @@ export function HomeOverview({ onUnavailable }: { onUnavailable: () => void }) {
                     ) : null
                   }
                 >
-                  {list(overview.overdue.items, "기한이 지난 업무")}
+                  {list(overdueItems, "기한이 지난 업무")}
                 </OverviewCard>
               </div>
               <div className="flex min-w-0 flex-col gap-6">
@@ -323,6 +353,7 @@ function OverviewRow({
   const badge = overviewBadge(item);
   const href = overviewHref(item);
   const details = [
+    isRecent ? null : (importanceBadge(item.importance)?.label ?? null),
     isRecent ? null : overviewWhen(item, today),
     item.subtitle,
     isRecent ? null : overviewResult(item),
