@@ -24,6 +24,8 @@ type SettingsProps = {
 const RESULT_COPY: Record<SaveResult, string> = {
   synced: "저장했습니다. 다른 기기에서도 같은 모양으로 보입니다.",
   device: "지금은 사무소가 읽기 전용이라 이 기기에만 적용했습니다.",
+  changed:
+    "다른 기기에서 먼저 바꾼 설정을 불러왔습니다. 처음 상태로 되돌리려면 설정을 열어 다시 선택해 주세요.",
 };
 
 function LayoutDialog({

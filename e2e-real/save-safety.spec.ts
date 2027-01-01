@@ -121,11 +121,12 @@ test("저장된 뒤 응답을 잃으면 입력을 지키고 다시 눌러도 고
     await expect(page.getByRole("alert").filter({ hasText: NETWORK_ERROR })).toBeVisible();
     await expect(page.getByLabel(/^이름/)).toHaveValue(name);
     expect(keys).toHaveLength(1);
+    expect(keys[0]).toBeTruthy();
     expect(await savedCustomers(page, name)).toBe(1);
 
     await page.getByRole("button", { name: "등록", exact: true }).click();
     // 방금 저장된 고객을 같은 고객 후보로 보여 주면 그 안내에서 멈춘다. 아니면 같은 키로 다시 보내 같은 고객을 연다.
-    const duplicate = page.getByRole("dialog");
+    const duplicate = page.getByRole("dialog").filter({ hasText: name });
     await expect
       .poll(async () => /\/customers\/\d+$/.test(page.url()) || (await duplicate.isVisible()))
       .toBe(true);

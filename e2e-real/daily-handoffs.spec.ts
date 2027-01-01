@@ -76,6 +76,13 @@ test("대표가 만든 업무가 맡은 직원에게 이어지고 직원의 완�
     const seen = await pageApi<{ status: string }>(owner.page, "GET", `/api/tasks/${taskId}`);
     expect(seen.status).toBe(200);
     expect(seen.body.status).toBe("DONE");
+    await owner.page.goto("/tasks");
+    await owner.page
+      .getByRole("group", { name: "업무 상태" })
+      .getByRole("button", { name: "완료", exact: true })
+      .click();
+    const row = owner.page.getByRole("row").filter({ hasText: title });
+    await expect(row.getByText("완료", { exact: true }).first()).toBeVisible();
     expect([403, 404]).toContain(
       (await pageApi(stranger.page, "GET", `/api/tasks/${taskId}`)).status,
     );

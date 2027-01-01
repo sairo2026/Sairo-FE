@@ -17,11 +17,11 @@ export function ArrangedTable<Row>({
   /** 숨기거나 옮길 수 없는 열. 상세로 들어가는 첫 열과 선택 열이다. */
   fixedKeys: readonly string[];
 }) {
-  const { isSupported, layout, save, reset } = useItemLayout(viewKey);
+  const { isSupported, isReady, layout, save, reset } = useItemLayout(viewKey);
   const columns = isSupported ? visibleItems(table.columns, layout, fixedKeys) : table.columns;
   return (
     <>
-      {isSupported ? (
+      {isReady ? (
         <div className="mb-3">
           <LayoutSettings
             buttonLabel="열 설정"

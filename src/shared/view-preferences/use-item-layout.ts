@@ -22,8 +22,8 @@ import type { ViewPreference } from "./view-preference.api";
 const FRESH_MS = 60_000;
 const MAX_ATTEMPTS = 3;
 
-/** synced는 다른 기기에도 적용되고, device는 이 기기에만 남는다. */
-export type SaveResult = "synced" | "device";
+/** synced는 다른 기기에도 적용되고, device는 이 기기에만 남는다. changed는 다른 기기의 새 설정을 불러왔을 뿐 바꾸지 않았다. */
+export type SaveResult = "synced" | "device" | "changed";
 
 function hasCode(error: unknown, code: string): boolean {
   return error instanceof ApiError && error.code === code;
@@ -31,7 +31,10 @@ function hasCode(error: unknown, code: string): boolean {
 
 /** 서버 값이 그대로일 때만 이 기기에 남긴 값을 쓴다. 다른 기기가 새로 저장했으면 그 값을 따른다. */
 async function loadPreference(viewKey: string, signal?: AbortSignal): Promise<ViewPreference> {
+  const epoch = readTabPrincipalEpoch("member");
   const latest = await fetchViewPreference(viewKey, signal);
+  // 기다리는 사이 계정이 바뀌었으면 새 계정의 기기 저장소를 읽거나 지우지 않는다.
+  if (readTabPrincipalEpoch("member") !== epoch) return latest;
   const local = readLocalPreference(viewKey);
   if (local === null) return latest;
   if (local.version === latest.version) return local;
@@ -54,6 +57,11 @@ export function useItemLayout(viewKey: string) {
     refetchOnWindowFocus: true,
     retry: false,
   });
+
+  /** 누른 사람의 설정만 저장한다. 기다리는 사이 계정이나 사무소가 바뀌었으면 다음 요청을 보내지 않는다. */
+  function assertSamePrincipal(): void {
+    if (readTabPrincipalEpoch("member") !== epoch) throw new Error("view preference owner changed");
+  }
 
   async function readBase(): Promise<ViewPreference> {
     await queryClient.cancelQueries({ queryKey });
@@ -78,6 +86,7 @@ export function useItemLayout(viewKey: string) {
   async function save(change: LayoutChange): Promise<SaveResult> {
     let base = await readBase();
     for (let attempt = 1; ; attempt += 1) {
+      assertSamePrincipal();
       const value = { ...base.value, ...applyLayoutChange(parseItemLayout(base.value), change) };
       try {
         return keepSynced(await saveViewPreference(viewKey, value, base.version));
@@ -89,24 +98,27 @@ export function useItemLayout(viewKey: string) {
     }
   }
 
+  /** 보던 설정만 지운다. 다른 기기가 먼저 저장했으면 지우지 않고 그 설정을 보여 준다. */
   async function reset(): Promise<SaveResult> {
-    let { version } = await readBase();
-    for (let attempt = 1; ; attempt += 1) {
-      if (version === 0) return keepSynced({ value: null, version: 0 });
-      try {
-        return keepSynced(await resetViewPreference(viewKey, version));
-      } catch (error) {
-        if (hasCode(error, "OFFICE_WRITE_RESTRICTED")) return keepOnDevice(null, version);
-        if (error instanceof ApiError && error.status === 404) {
-          return keepSynced({ value: null, version: 0 });
-        }
-        if (!hasCode(error, "VERSION_CONFLICT") || attempt >= MAX_ATTEMPTS) throw error;
-        ({ version } = await fetchViewPreference(viewKey));
+    const { version } = await readBase();
+    assertSamePrincipal();
+    if (version === 0) return keepSynced({ value: null, version: 0 });
+    try {
+      return keepSynced(await resetViewPreference(viewKey, version));
+    } catch (error) {
+      if (hasCode(error, "OFFICE_WRITE_RESTRICTED")) return keepOnDevice(null, version);
+      if (error instanceof ApiError && error.status === 404) {
+        return keepSynced({ value: null, version: 0 });
       }
+      if (!hasCode(error, "VERSION_CONFLICT")) throw error;
+      assertSamePrincipal();
+      queryClient.setQueryData(queryKey, await loadPreference(viewKey));
+      return "changed";
     }
   }
 
   const layout =
     isSupported && query.data ? parseItemLayout(query.data.value) : DEFAULT_ITEM_LAYOUT;
-  return { isSupported, layout, save, reset };
+  // 저장한 설정을 읽기 전에 창을 열면 기본 배치와 비교하게 되므로 그때까지 설정 단추를 내지 않는다.
+  return { isSupported, isReady: isSupported && !query.isPending, layout, save, reset };
 }

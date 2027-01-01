@@ -16,9 +16,9 @@ import { useItemLayout } from "@/shared/view-preferences/use-item-layout";
 /** 왼쪽 메뉴의 보이기와 순서. 숨겨도 볼 수 있는 화면은 달라지지 않는다. */
 export function MenuSettingsCard() {
   const { context, role, canImport } = useOfficeAccess();
-  const { isSupported, layout, save, reset } = useItemLayout(MENU_VIEW_KEY);
+  const { isReady, layout, save, reset } = useItemLayout(MENU_VIEW_KEY);
   const { isNarrowed } = useRecordScope();
-  if (!isSupported || role === null) return null;
+  if (!isReady || role === null) return null;
   const menu = getOfficeMenu(
     role,
     (href) => decideAccess(context, href, canImport).kind === "allow",
