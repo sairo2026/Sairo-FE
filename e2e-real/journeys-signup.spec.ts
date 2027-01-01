@@ -40,6 +40,28 @@ async function openLink(page: Page, path: string) {
   return verified;
 }
 
+const LINK_PROBLEM = {
+  REPLACED: "더 최근에 보낸 인증 메일이 있습니다. 가장 최근에 받은 메일의 링크를 눌러 주세요.",
+  ALREADY_USED: /^이미 인증에 쓴 링크입니다\./,
+};
+
+/** 새 서버는 링크를 쓸 수 없는 이유까지 주고 화면도 그 이유를 안내한다. 이전 서버에서는 하나로 안내한다. */
+async function expectLinkProblem(
+  page: Page,
+  response: Response,
+  reason: keyof typeof LINK_PROBLEM,
+) {
+  expect(response.status()).toBe(422);
+  const body = (await response.json()) as { code: string; reason?: string | null };
+  expect(body.code).toBe("TOKEN_INVALID");
+  if (process.env.E2E_WORK_FEATURES === "1") {
+    expect(body.reason).toBe(reason);
+    await expect(page.getByText(LINK_PROBLEM[reason])).toBeVisible();
+  } else {
+    await expect(page.getByText(/더 이상 쓸 수 없는 인증 링크입니다/)).toBeVisible();
+  }
+}
+
 test("여정 1·2 첫 화면에서 가입으로 들어가 재발송·만료 링크 오류를 거쳐 이메일 가입을 마친다", async ({
   page,
   browser,
@@ -101,9 +123,7 @@ test("여정 1·2 첫 화면에서 가입으로 들어가 재발송·만료 링�
     expect(secondLink).not.toBe(firstLink);
 
     const superseded = await openLink(page, firstLink);
-    expect(superseded.status()).toBe(422);
-    expect(await superseded.json()).toMatchObject({ code: "TOKEN_INVALID" });
-    await expect(page.getByText(/더 이상 쓸 수 없는 인증 링크입니다/)).toBeVisible();
+    await expectLinkProblem(page, superseded, "REPLACED");
     await expect(page.getByLabel(/^이름/)).toHaveCount(0);
     await expect(page.getByLabel(/^휴대폰 번호/)).toHaveCount(0);
     await expect(page.getByRole("checkbox")).toHaveCount(0);
@@ -122,9 +142,7 @@ test("여정 1·2 첫 화면에서 가입으로 들어가 재발송·만료 링�
     const { context, page: other } = await openPublicPage(browser);
     try {
       const reused = await openLink(other, secondLink);
-      expect(reused.status()).toBe(422);
-      expect(await reused.json()).toMatchObject({ code: "TOKEN_INVALID" });
-      await expect(other.getByText(/더 이상 쓸 수 없는 인증 링크입니다/)).toBeVisible();
+      await expectLinkProblem(other, reused, "ALREADY_USED");
       await expect(other.getByLabel(/^이름/)).toHaveCount(0);
       await expect(other.getByLabel(/^휴대폰 번호/)).toHaveCount(0);
       await expect(other.getByRole("checkbox")).toHaveCount(0);
@@ -132,6 +150,7 @@ test("여정 1·2 첫 화면에서 가입으로 들어가 재발송·만료 링�
       const forged = await openLink(other, "/signup/verify-email?token=forged-token-value-0000");
       expect(forged.status()).toBe(422);
       expect(await forged.json()).toMatchObject({ code: "TOKEN_INVALID" });
+      await expect(other.getByText(/더 이상 쓸 수 없는 인증 링크입니다/)).toBeVisible();
     } finally {
       await context.close();
     }
