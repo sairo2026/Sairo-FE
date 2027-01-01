@@ -288,12 +288,111 @@ async function checkRegularPurchase(browser: Browser, page: Page) {
   console.log("SAIRO-EVIDENCE regular subscription active after stub approval");
 }
 
+/** 진단 전용. 새로 열고 요금제를 고르는 일을 되풀이해, 조건이 보이지 않는 경우의 순서를 남긴다. 신청은 하지 않는다. */
+async function probeSelection(page: Page, name: string) {
+  await page.addInitScript(() => {
+    const view = window as unknown as { probeLog: Array<[number, string]> };
+    view.probeLog = [];
+    let last = "";
+    const note = () => {
+      const group = document.querySelector(
+        '[role="radiogroup"][aria-label="출시 프로모션 요금제"]',
+      );
+      const radios = group ? Array.from(group.querySelectorAll("[role=radio]")) : [];
+      const section = group?.closest("section");
+      const state = group
+        ? [
+            radios.map((item) => (item.getAttribute("aria-checked") === "true" ? 1 : 0)).join(""),
+            radios.map((item) => ((item as HTMLButtonElement).disabled ? "x" : "o")).join(""),
+            group.getAttribute("data-probe") ?? "new",
+            Array.from(section?.querySelectorAll("[role=status],[role=alert]") ?? [])
+              .map((item) => (item.textContent ?? "").slice(0, 40))
+              .join("/"),
+          ].join("|")
+        : "no group";
+      if (state === last) return;
+      last = state;
+      view.probeLog.push([Math.round(performance.now()), state]);
+    };
+    document.addEventListener("DOMContentLoaded", () => {
+      new MutationObserver(note).observe(document.documentElement, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ["aria-checked", "disabled", "data-probe"],
+      });
+      document.addEventListener(
+        "click",
+        (event) => {
+          const radio = (event.target as Element | null)?.closest?.("[role=radio]");
+          view.probeLog.push([
+            Math.round(performance.now()),
+            "click " + (radio ? "radio" : "other"),
+          ]);
+        },
+        true,
+      );
+    });
+  });
+  let missing = 0;
+  for (let round = 1; round <= 24; round += 1) {
+    const reads: string[] = [];
+    const pending: Promise<void>[] = [];
+    const onDone = (request: PageRequest) => {
+      const url = new URL(request.url());
+      if (!url.pathname.startsWith("/api/")) return;
+      pending.push(
+        (async () => {
+          const response = await request.response().catch(() => null);
+          const timing = request.timing();
+          const isPlan = url.searchParams.has("planCode");
+          const body = isPlan ? ((await response?.text().catch(() => "")) ?? "") : "";
+          reads.push(
+            [
+              new Date(timing.startTime).toISOString().slice(17, 23),
+              url.pathname.replace("/api/", "") + (isPlan ? "?plan" : ""),
+              response?.status() ?? "failed",
+              Math.round(timing.responseEnd) + "ms",
+              body.slice(0, 160),
+            ].join(" "),
+          );
+        })(),
+      );
+    };
+    page.on("requestfinished", onDone);
+    page.on("requestfailed", onDone);
+    await page.goto("/billing");
+    const group = page.getByRole("radiogroup", { name: "출시 프로모션 요금제" });
+    await expect(group).toBeVisible();
+    await group.evaluate((element) => element.setAttribute("data-probe", "same"));
+    await group.getByRole("radio", { name: new RegExp("^" + name) }).click();
+    const shown = await expect(page.getByLabel("신청 확정 문구", { exact: true }))
+      .toBeVisible()
+      .then(
+        () => true,
+        () => false,
+      );
+    page.off("requestfinished", onDone);
+    page.off("requestfailed", onDone);
+    if (!shown) {
+      missing += 1;
+      await Promise.all(pending);
+      const log = await page.evaluate(
+        () => (window as unknown as { probeLog: Array<[number, string]> }).probeLog,
+      );
+      console.log("SAIRO-EVIDENCE probe " + round + " log " + JSON.stringify(log.slice(-14)));
+      console.log("SAIRO-EVIDENCE probe " + round + " reads " + JSON.stringify(reads));
+    }
+  }
+  console.log("SAIRO-EVIDENCE probe rounds=24 missing=" + missing);
+}
+
 if (process.env.E2E_PAID_MONTHS) {
   test("격리 유료 계약과 두 동의, 첫 승인 후 원장과 확정 일정 재조회", async ({
     browser,
     request,
   }) => {
-    test.setTimeout(360_000);
+    test.setTimeout(1_200_000);
     expect(process.env.GITHUB_ACTIONS).toBe("true");
     expect(process.env.RUNNER_ENVIRONMENT).toBe("github-hosted");
     expect(process.env.GITHUB_EVENT_NAME).toBe("workflow_dispatch");
@@ -346,6 +445,7 @@ if (process.env.E2E_PAID_MONTHS) {
       });
       await expect(card).toContainText(`첫 결제 50% 할인, 이어서 ${months}개월 무료`);
       const radio = card.getByRole("radio", { name: new RegExp("^" + plan.name) });
+      await probeSelection(page, plan.name);
       // 고른 뒤 조건이 보이지 않으면 클릭이 먹지 않은 것, 카드가 새로 그려진 것, 조건 조회 실패를 구별해 남긴다.
       const reads: string[] = [];
       const onRead = (r: Response) => {
