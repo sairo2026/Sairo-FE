@@ -567,6 +567,40 @@ test("여정 32 접속 중인 구성원의 역할을 낮추고 내보내면 다�
       ).toBe(true);
     });
 
+    await test.step("직원 계정으로는 운영자 화면과 API를 열 수 없다", async () => {
+      for (const path of ["/api/ops/me", "/api/ops/home", "/api/ops/members"]) {
+        expect([401, 403], path).toContain((await pageApi(member.page, "GET", path)).status);
+      }
+      await member.page.goto("/ops");
+      await expect(member.page).toHaveURL(/\/ops\/login/);
+    });
+
+    await test.step("접근을 정지하면 바로 자료를 볼 수 없고 해제하면 다시 일한다", async () => {
+      await owner.page.goto(`/members/${agentMembershipId}`);
+      await owner.page.getByRole("button", { name: "접근 정지" }).click();
+      const dialog = owner.page.getByRole("dialog", { name: "접근 정지" });
+      await dialog.getByLabel("사유").fill("여정 시험의 접근 정지");
+      await dialog.getByRole("button", { name: "정지", exact: true }).click();
+      await passStepUpIfAsked(owner.page);
+      await expect(owner.page.getByText("접근을 정지했습니다.")).toBeVisible();
+      for (const path of ["/api/home", "/api/customers", "/api/properties"]) {
+        expect([401, 403], path).toContain((await pageApi(member.page, "GET", path)).status);
+      }
+      await member.page.goto("/customers");
+      await expect(member.page).not.toHaveURL(/\/customers/);
+
+      await owner.page.getByRole("button", { name: "정지 해제" }).click();
+      await owner.page
+        .getByRole("dialog", { name: "접근 정지를 해제하시겠습니까" })
+        .getByRole("button", { name: "해제", exact: true })
+        .click();
+      await passStepUpIfAsked(owner.page);
+      await expect(owner.page.getByText("접근 정지를 해제했습니다.")).toBeVisible();
+      await member.context.clearCookies();
+      await loginViaUi(member.page, agent.email, /\/home$/);
+      expect((await pageApi(member.page, "GET", "/api/home")).status).toBe(200);
+    });
+
     await test.step("대표가 구성원을 내보낸다", async () => {
       await owner.page.goto(`/members/${agentMembershipId}`);
       await owner.page.getByRole("button", { name: "내보내기" }).click();

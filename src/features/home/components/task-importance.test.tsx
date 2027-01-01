@@ -183,7 +183,11 @@ describe("업무 중요도", () => {
       );
       await user.click(screen.getByRole("button", { name }));
       await waitFor(() => expect(slices().at(-1)?.sort).toBe("dueDate,asc"));
-      expect(slices().at(-1)?.criteria).toMatchObject({ status: "TODO", sourceType: "MANUAL" });
+      expect(slices().at(-1)?.criteria).toMatchObject({
+        status: "TODO",
+        sourceType: "MANUAL",
+        view: name === "개인 업무" ? "PERSONAL" : "ASSIGNED",
+      });
       expect(screen.getByText(/^쓸 수 없는 조건은 빼고/).textContent).toContain(
         "개인 업무나 배정 업무만 볼 때",
       );
@@ -195,6 +199,20 @@ describe("업무 중요도", () => {
             sort === "importance,desc" && ["PERSONAL", "ASSIGNED"].includes(criteria.view ?? ""),
         ),
       ).toBe(false);
+    },
+  );
+
+  it.each(["PERSONAL", "ASSIGNED"])(
+    "주소에 %s 보기와 중요도 순서가 함께 있으면 처음부터 기본 순서로 보낸다",
+    async (view) => {
+      setMockWorkFeatures(ON);
+      visitTestUrl(`/tasks?view=${view}&sort=importance%2Cdesc&source=MANUAL`);
+      renderOffice(<TaskListRoute />, { role: "OWNER" });
+      await waitFor(() => expect(bodies("POST /api/tasks/slice").length).toBeGreaterThan(0));
+      expect(await screen.findByText(/^쓸 수 없는 조건은 빼고/)).not.toBeNull();
+      for (const body of bodies("POST /api/tasks/slice")) {
+        expect(body).toMatchObject({ sort: "dueDate,asc", criteria: { view } });
+      }
     },
   );
 

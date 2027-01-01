@@ -130,11 +130,16 @@ export async function answerLicenseQuestion(scope: Pick<Page, "getByRole" | "get
   await expect(scope.getByLabel("자격증 번호")).toHaveCount(0);
 }
 
-export async function loginViaUi(page: Page, email: string, expectedPath: RegExp = /\/home$/) {
+export async function loginViaUi(
+  page: Page,
+  email: string,
+  expectedPath: RegExp = /\/home$/,
+  password: string = PASSWORD,
+) {
   await page.goto("/login");
   await page.getByRole("link", { name: "이메일로 로그인하기" }).click();
   await page.getByLabel(/^이메일/).fill(email);
-  await page.getByLabel(/^비밀번호/).fill(PASSWORD);
+  await page.getByLabel(/^비밀번호/).fill(password);
   await page.getByRole("button", { name: "로그인하기", exact: true }).click();
   await expect(page).toHaveURL(expectedPath);
 }

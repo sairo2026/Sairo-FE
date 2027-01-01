@@ -28,7 +28,15 @@ const PDF_BYTES = Buffer.from(
 );
 
 let world: JourneyWorld;
-const ids = { property: 0, customer: 0, contract: 0, coordination: 0, inquiry: 0, attachment: 0 };
+const ids = {
+  property: 0,
+  photo: 0,
+  customer: 0,
+  contract: 0,
+  coordination: 0,
+  inquiry: 0,
+  attachment: 0,
+};
 
 function responseFor(page: Page, method: string, path: RegExp | string) {
   return page.waitForResponse((r: Response) => {
@@ -264,6 +272,7 @@ test("여정 28 파일을 올리고 같은 바이트로 내려받으며 다른 �
       expect(photo.status()).toBe(201);
       const body = (await photo.json()) as { photoId: number; objectKey: string; url: string };
       expect(body.objectKey).toMatch(new RegExp(`^properties/${ids.property}/.+\\.png$`));
+      ids.photo = body.photoId;
       const detail = await pageApi<{ photos?: { photoId: number }[] }>(
         page,
         "GET",
@@ -957,6 +966,7 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
     expect(more, `${list} ${path} ${keyword} 결과가 한 페이지를 넘음`).toBe(false);
     return items;
   }
+  let memberOfA = 0;
   const owner = await loginAs(browser, world.a.owner.email);
   try {
     await owner.page.goto("/customers/new");
@@ -1021,6 +1031,15 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
       }
     }
 
+    const members = await pageApi<{ items: { membershipId: number; email?: string }[] }>(
+      owner.page,
+      "GET",
+      "/api/offices/current/memberships",
+    );
+    expect(members.status).toBe(200);
+    memberOfA = members.body.items[0]?.membershipId ?? 0;
+    expect(memberOfA).toBeGreaterThan(0);
+
     // 계약 당사자 검색: 화면은 이름을 주소(query)에 넣지 않고 POST 본문으로 보내고, A는 자기 계약을 찾는다.
     // 대상 계약은 앞선 여정에서 취소(CANCELLED)로 바뀌므로 상태 조건이 없는 전체 탭에서 찾는다.
     await owner.page.goto("/contracts?tab=all");
@@ -1075,6 +1094,17 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
       }
       const name = screen.split("/")[1];
       await captureEvidence(page, `j33-b-opens-a-${name}.png`);
+    }
+    // 주소를 알아도 다른 사무소의 사진을 고치거나 지우지 못하고 구성원 정보도 볼 수 없다.
+    const photo = `/api/properties/${ids.property}/photos/${ids.photo}`;
+    expect(ids.photo).toBeGreaterThan(0);
+    for (const [method, path, body] of [
+      ["PATCH", photo, { description: "다른 사무소" }],
+      ["DELETE", photo, undefined],
+      ["GET", `/api/memberships/${memberOfA}`, undefined],
+    ] as const) {
+      const refused = await pageApi(page, method, path, body, { "If-Match": "0" });
+      expect([403, 404], `${method} ${path} ${refused.status}`).toContain(refused.status);
     }
     for (const path of ["/properties", "/customers", "/contracts", "/coordinations"]) {
       await page.goto(path);
@@ -1192,6 +1222,20 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
     console.log(`J33 ids=${JSON.stringify(ids)}`);
   } finally {
     await context.close();
+  }
+
+  const again = await loginAs(browser, world.a.owner.email);
+  try {
+    const kept = await pageApi<{ photos?: { photoId: number }[] }>(
+      again.page,
+      "GET",
+      `/api/properties/${ids.property}`,
+    );
+    expect(kept.status).toBe(200);
+    expect(JSON.stringify(kept.body)).toContain(`"photoId":${ids.photo}`);
+    console.log("SAIRO-EVIDENCE J33 office B could not change A photo or read A member");
+  } finally {
+    await again.context.close();
   }
 });
 
