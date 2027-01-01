@@ -563,10 +563,11 @@ type PaymentBlock = "loading" | "error" | "no-contract" | "unverified";
 /**
  * 확정한 요금제가 없을 때의 안내. 사무소별 상태를 주지 않는 이전 서버에서는 전체 접수가 닫혀 있으면 견적도 수락할 수 없다.
  * 이때 요금제 안내로 보내면 시작할 요금제를 찾다가 되돌아오게 되므로, 지금 신청할 수 없다고 바로 알린다.
+ * 어느 조회든 실패했거나 끝나지 않았으면 닫혔다고 단정하지 않는다.
  */
-function NoContractNote({ hasOfficeStatus }: { hasOfficeStatus: boolean }) {
+function NoContractNote({ lacksOfficeStatus }: { lacksOfficeStatus: boolean }) {
   const offer = usePublicLaunchOffer();
-  if (!hasOfficeStatus && offer.data && !isGeneralPurchaseOpen(offer.data)) {
+  if (lacksOfficeStatus && offer.isSuccess && offer.data && !isGeneralPurchaseOpen(offer.data)) {
     return (
       <FormAlert variant="notice">
         지금은 새 요금제를 신청하거나 결제할 수 없습니다. 신청할 수 있게 되면 이 화면에서
@@ -585,10 +586,10 @@ function NoContractNote({ hasOfficeStatus }: { hasOfficeStatus: boolean }) {
 
 function PaymentBlockNote({
   block,
-  hasOfficeStatus,
+  lacksOfficeStatus,
 }: {
   block: PaymentBlock;
-  hasOfficeStatus: boolean;
+  lacksOfficeStatus: boolean;
 }) {
   if (block === "loading") {
     return <MutedNote>요금제와 결제 조건을 확인하고 있습니다.</MutedNote>;
@@ -601,7 +602,7 @@ function PaymentBlockNote({
     );
   }
   if (block === "no-contract") {
-    return <NoContractNote hasOfficeStatus={hasOfficeStatus} />;
+    return <NoContractNote lacksOfficeStatus={lacksOfficeStatus} />;
   }
   return (
     <MutedNote>정액제 계약과 결제 금액을 확인할 수 없어 첫 결제를 진행할 수 없습니다.</MutedNote>
@@ -623,7 +624,7 @@ function SubscriptionActions({
   promotionHasPaymentStep,
   promotionApplicable,
   paymentBlock,
-  hasOfficeStatus,
+  lacksOfficeStatus,
 }: {
   subscription: SubscriptionCurrent;
   chargeAmount: number | null;
@@ -643,8 +644,8 @@ function SubscriptionActions({
   promotionApplicable: boolean;
   /** 정상 요금 첫 결제 안내 카드가 이유와 다음 할 일을 이미 보이면 null이다. */
   paymentBlock: PaymentBlock | null;
-  /** 서버가 사무소별 정상 요금 상태를 주는지. 이전 서버는 주지 않는다. */
-  hasOfficeStatus: boolean;
+  /** 서버가 사무소별 정상 요금 상태를 주지 않는 것을 확인했는지. 이전 서버만 참이다. 조회 실패와 확인 중은 거짓이다. */
+  lacksOfficeStatus: boolean;
 }) {
   const queryClient = useQueryClient();
   const [dialog, setDialog] = useState<"pay" | "cancel" | "withdraw" | null>(null);
@@ -868,7 +869,7 @@ function SubscriptionActions({
       !promotionApplicable &&
       flatRatePayment === null &&
       paymentBlock ? (
-        <PaymentBlockNote block={paymentBlock} hasOfficeStatus={hasOfficeStatus} />
+        <PaymentBlockNote block={paymentBlock} lacksOfficeStatus={lacksOfficeStatus} />
       ) : null}
       {unpaidAmountMismatch && chargeAmount !== null && !isPaying && !verifying ? (
         <FormAlert variant="notice">
@@ -1483,7 +1484,7 @@ function SubscriptionView({
             promotionFirstPayment={promotionFirstPayment}
             promotionApplicable={promotionEligible}
             paymentBlock={paymentBlock}
-            hasOfficeStatus={Boolean(firstPaidStatus)}
+            lacksOfficeStatus={promotionCheck === null && firstPaid.isSuccess && !firstPaidStatus}
             renewalConsentMissed={renewalConsentMissed}
             promotionCheck={promotionCheck}
             onRecheckPromotion={() => void paidPromotion.refetch()}
