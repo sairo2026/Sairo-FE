@@ -387,7 +387,7 @@ describe("구독 현황", () => {
       await delay(400);
       await user.click(retry);
       await waitFor(() => expect(confirmed).toHaveBeenCalledTimes(2));
-      expect(confirmed.mock.calls[1][0]).toEqual({ invoiceId: 47, amount: 59000 });
+      expect(confirmed).toHaveBeenLastCalledWith({ invoiceId: 47, amount: 59000 });
     },
   );
 
