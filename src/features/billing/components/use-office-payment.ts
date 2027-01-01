@@ -47,35 +47,16 @@ type Submission = {
 type PaymentLock = {
   token: symbol;
   /**
-   * declined는 결제사의 확정 거절, refused는 서버가 처리를 마치고 돌려준 그 밖의 오류, unsettled는 앞선 결제 시도의
-   * 결과가 확정되지 않아 거절된 경우다. 모두 새로 읽은 상태로 확인해야 풀린다.
+   * declined는 이번 요청이 직접 받은 결제사의 거절, refused는 서버가 처리를 마치고 돌려준 그 밖의 오류다. 둘 다 새로 읽은
+   * 상태로 확인해야 풀린다. null은 결과를 모르는 경우다. 응답이 유실됐거나 앞선 시도가 확정되지 않아 거절된 경우이며, 그 뒤
+   * 청구서가 실패로 바뀌어도 풀지 않는다. 서버는 결제사에서 주문을 찾지 못한 청구서도 실패로 닫고, 그 주문은 나중에 승인될 수 있다.
    */
-  outcome: "declined" | "refused" | "unsettled" | null;
+  outcome: "declined" | "refused" | null;
   retryId: number | null;
-  /** 요청 직전의 청구서와, 요청 뒤 결제 진행 중이 보였는지. 응답이 유실돼도 새 실패를 옛 실패와 구분한다. */
-  baseline: PaymentTicket["baseline"];
-  seenInFlight: boolean;
-  /** 이 요청이 끝났는지. 사무소를 오가면 전송 중에도 확인 화면이 보이므로, 끝나기 전의 실패는 이번 결과로 보지 않는다. */
+  /** 이 요청이 끝났는지. 사무소를 오가면 전송 중에도 확인 화면이 보이므로, 끝나기 전에 시작한 확인으로는 풀지 않는다. */
   finished: boolean;
 };
 const unresolved = new WeakMap<QueryClient, Map<number, PaymentLock>>();
-
-/**
- * 응답이 유실된 결제가 이번에 새로 실패했는지. 서버는 결제사가 거절했거나 결제사에서 주문을 한 시간 넘게 찾지 못한 청구서를 실패로 닫고, 그 전에는 진행 중으로 둔다.
- * 요청 전부터 실패였던 청구서는 진행 중을 거친 것을 보지 못했으면 이번 결과로 보지 않는다.
- */
-function isNewFailure(
-  lock: PaymentLock,
-  latest: { invoiceId: number; status: string } | null | undefined,
-) {
-  return (
-    latest?.status === "FAILED" &&
-    (lock.retryId === null || latest.invoiceId === lock.retryId) &&
-    (lock.seenInFlight ||
-      lock.baseline?.invoiceId !== latest.invoiceId ||
-      lock.baseline.status !== "FAILED")
-  );
-}
 
 /** 같은 탭의 결제 화면들이 공유한다. 결제 정보나 잠금을 브라우저 저장소에 남기지 않는다. */
 export function useOfficePayment(source: PaymentSource) {
@@ -112,24 +93,6 @@ export function useOfficePayment(source: PaymentSource) {
       }
     };
   }, [client, source, state]);
-
-  const watching = !!state && state.phase !== "finished";
-  useEffect(() => {
-    if (!watching || typeof officeId !== "number") return;
-    const observe = () => {
-      const lock = unresolved.get(client)?.get(officeId);
-      const latest = client.getQueryData<SubscriptionCurrent>(billingKeys.subscription);
-      // 첫 결제는 요청 전에 청구서 번호를 모른다. 진행 중인 청구서가 있으면 결제를 시작할 수 없으므로 뒤에 보인 것은 이번 것이다.
-      if (
-        lock &&
-        isPaymentInFlight(latest) &&
-        (lock.retryId === null || latest?.latestInvoice?.invoiceId === lock.retryId)
-      )
-        lock.seenInFlight = true;
-    };
-    observe();
-    return client.getQueryCache().subscribe(observe);
-  }, [client, officeId, watching]);
 
   // 재마운트나 사무소 변경 후에도 완료 콜백은 요청 당시 키와 요청 번호만 다룬다.
   function owns(ticket: PaymentTicket, phase: PaymentState["phase"]) {
@@ -201,8 +164,8 @@ export function useOfficePayment(source: PaymentSource) {
       const unknown = retryConflict || isPaymentResultUnknown(caught);
       // 서버가 처리를 마치고 돌려준 오류도 표시만 한다. 새로 읽은 상태로 확인한 뒤에 푼다.
       const verifying = caught instanceof ApiError && caught.code === "PAYMENT_VERIFYING";
-      if (lock?.token === ticket.token && lock.outcome === null && !unknown)
-        lock.outcome = verifying ? "unsettled" : "refused";
+      if (lock?.token === ticket.token && lock.outcome === null && !unknown && !verifying)
+        lock.outcome = "refused";
       // 재결제의 INVALID_TRANSITION은 서버가 결제사를 부르기 전에 내는 거절이다. 이미 결제된 구독에도 나오므로 바로 풀지 않고,
       // 다시 확인할 때 같은 청구서가 실패로 남은 것까지 맞으면 푼다. 승인 뒤 반영에 실패한 결제는 처리 중으로 남아 풀리지 않는다.
       if (lock?.token === ticket.token && lock.outcome === null && retryConflict)
@@ -231,15 +194,8 @@ export function useOfficePayment(source: PaymentSource) {
         const known =
           latest !== undefined &&
           (latest.status === "ACTIVE" || (!isPaymentInFlight(latest) && !newlyPaid));
-        // 닫힌 앞선 시도 때문에 거절된 첫 결제는 기다려도 결과가 나오지 않는다. 진행 중이거나 결제된 청구서가 없는 것을 새로 읽어
-        // 확인했을 때만 잠금을 풀어, 새로고침하지 않고도 나중에 다시 누를 수 있게 한다. 중복 청구는 서버가 같은 코드로 막는다.
-        const unsettled =
-          verifying &&
-          ticket.isFirstPayment &&
-          latest?.status === "PRE_PAYMENT" &&
-          latest.latestInvoice?.status !== "PAID" &&
-          !isPaymentInFlight(latest);
-        const waiting = verifying ? !unsettled : !certain && !known;
+        // 앞선 시도가 확정되지 않아 거절됐으면 실패 청구서가 보여도 결제사의 거절인지 알 수 없으므로 잠금을 유지한다.
+        const waiting = verifying || (!certain && !known);
         finish(ticket, {
           phase: waiting ? "checking" : "finished",
           error:
@@ -285,8 +241,6 @@ export function useOfficePayment(source: PaymentSource) {
         token,
         outcome: null,
         retryId: subscription.status === "PRE_PAYMENT" ? null : invoiceId,
-        baseline,
-        seenInFlight: false,
         finished: false,
       });
       unresolved.set(client, locks);
@@ -304,17 +258,8 @@ export function useOfficePayment(source: PaymentSource) {
     return true;
   }
 
-  /** 재결제한 청구서를 읽은 결과가 진행 중이면 기억한다. 바로 다음 조회에서 실패로 바뀌어도 새 실패로 알아본다. */
-  function noteInvoice(invoice: { invoiceId: number; status: string }) {
-    const lock = typeof officeId === "number" ? unresolved.get(client)?.get(officeId) : undefined;
-    if (!lock || lock.retryId !== invoice.invoiceId) return false;
-    if (invoice.status !== "PROCESSING" && invoice.status !== "VERIFYING") return false;
-    lock.seenInFlight = true;
-    return true;
-  }
-
   // 거절 응답을 받은 뒤에 시작한 조회에서만 같은 사무소의 실패나 미접수를 대사한다.
-  // 과거 FAILED 청구서나 전송 오류만으로는 재요청을 열지 않는다. 응답이 유실된 결제는 요청 뒤에 새로 실패한 청구서만 거절로 본다.
+  // 실패 청구서나 전송 오류만으로는 재요청을 열지 않는다. 결과를 모르는 결제는 결제 완료가 확인될 때만 끝낸다.
   function beginDeclineCheck() {
     if (typeof officeId !== "number" || !state || !owns(state, "checking")) return;
     const locks = unresolved.get(client);
@@ -342,8 +287,6 @@ export function useOfficePayment(source: PaymentSource) {
           retry: false,
         });
         if (!current() || before.invoiceId !== id) return false;
-        // 진행 중이던 앞선 청구서는 여기서만 보인다. 기억해 두어야 다음 확인 때 새로 실패한 것인지 안다.
-        if (noteInvoice(before)) return false;
         const status = client.getQueryState<SubscriptionCurrent>(billingKeys.subscription);
         if (
           status?.status !== "success" ||
@@ -359,8 +302,7 @@ export function useOfficePayment(source: PaymentSource) {
             notice: "앞선 청구서는 결제가 완료됐습니다. 새 청구서를 확인해 주세요.",
           });
         const notCharged =
-          before.status === "CANCELLED" ||
-          (before.status === "FAILED" && (answered !== null || isNewFailure(lock, before))) ||
+          (answered !== null && (before.status === "CANCELLED" || before.status === "FAILED")) ||
           (before.status === "UNBILLED" && answered === "refused");
         return (
           notCharged &&
@@ -370,18 +312,16 @@ export function useOfficePayment(source: PaymentSource) {
           })
         );
       }
-      const outcome = answered ?? (isNewFailure(lock, latest) ? "declined" : null);
-      if (!outcome) return false;
+      if (!answered) return false;
       if (id === null) {
         // 접수되지 않은 첫 결제에는 청구서가 없을 수 있다. 결제 완료 청구서가 있으면 풀지 않는다.
         if (fresh.status !== "PRE_PAYMENT") return false;
-        if (outcome === "declined" ? latest?.status !== "FAILED" : latest?.status === "PAID")
+        if (answered === "declined" ? latest?.status !== "FAILED" : latest?.status === "PAID")
           return false;
       } else {
-        // 청구서가 아직 미청구인 재결제도 허용하므로, 이번 요청이 거절됐으면 미청구도 미결제로 본다. 앞선 시도를 확인하던
-        // 중이었으면 그 청구서가 실패로 확정된 뒤에만 푼다.
+        // 청구서가 아직 미청구인 재결제도 허용하므로, 이번 요청이 거절됐으면 미청구도 미결제로 본다.
         const unpaid =
-          latest?.status === "FAILED" || (outcome === "refused" && latest?.status === "UNBILLED");
+          latest?.status === "FAILED" || (answered === "refused" && latest?.status === "UNBILLED");
         if (
           !latest ||
           !unpaid ||
@@ -399,7 +339,7 @@ export function useOfficePayment(source: PaymentSource) {
           staleTime: 0,
           retry: false,
         });
-        if (!current() || noteInvoice(detail)) return false;
+        if (!current()) return false;
         const status = client.getQueryState<SubscriptionCurrent>(billingKeys.subscription);
         if (
           status?.status !== "success" ||
@@ -422,13 +362,11 @@ export function useOfficePayment(source: PaymentSource) {
       return release({
         notice: undefined,
         error:
-          outcome === "unsettled" && id === null
-            ? FIRST_PAYMENT_UNSETTLED_COPY
-            : outcome === "refused"
-              ? "결제를 시작하지 못했습니다. 청구 금액과 카드 등록, 구독 구매 동의를 확인한 뒤 다시 진행해 주세요. 그대로이면 고객지원으로 문의해 주세요."
-              : id === null
-                ? "첫 결제가 거절됐습니다. 카드와 청구 내역을 확인해 주세요."
-                : "재결제가 거절됐습니다. 카드와 청구 내역을 확인해 주세요.",
+          answered === "refused"
+            ? "결제를 시작하지 못했습니다. 청구 금액과 카드 등록, 구독 구매 동의를 확인한 뒤 다시 진행해 주세요. 그대로이면 고객지원으로 문의해 주세요."
+            : id === null
+              ? "첫 결제가 거절됐습니다. 카드와 청구 내역을 확인해 주세요."
+              : "재결제가 거절됐습니다. 카드와 청구 내역을 확인해 주세요.",
       });
     };
   }
@@ -456,7 +394,6 @@ export function useOfficePayment(source: PaymentSource) {
   return {
     submit,
     beginDeclineCheck,
-    noteInvoice,
     confirm,
     sending: state?.phase === "sending",
     checking: state?.phase === "checking" ? state : null,

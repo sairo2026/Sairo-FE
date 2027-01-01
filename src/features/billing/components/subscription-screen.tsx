@@ -74,7 +74,10 @@ import { isGeneralPurchaseOpen } from "../model/launch-offer-state";
 import { SUBSCRIPTION_STATUS, labelOf, PLAN_LABEL } from "../model/labels";
 import { cardLabel } from "../model/card-issuer";
 import { COPY, describeBillingError } from "../model/messages";
-import { PAYMENT_RESULT_UNKNOWN_COPY } from "../model/launch-paid-promotion-copy";
+import {
+  PAYMENT_LOCKED_COPY,
+  PAYMENT_RESULT_UNKNOWN_COPY,
+} from "../model/launch-paid-promotion-copy";
 
 const DAY_MS = 86_400_000;
 const REMINDER_DAYS = [30, 14, 7, 1];
@@ -717,7 +720,6 @@ function SubscriptionActions({
           staleTime: 0,
         }),
       ]);
-      payment.noteInvoice(invoice);
       const current = queryClient.getQueryState<SubscriptionCurrent>(billingKeys.subscription);
       if (
         current?.status === "success" &&
@@ -878,10 +880,10 @@ function SubscriptionActions({
           <TextLink href="/support">결제 금액 문의하기</TextLink>
         </FormAlert>
       ) : null}
-      {paymentOutcomeUncertain ? (
+      {paymentOutcomeUncertain && !verifying ? (
         <MutedNote>
-          같은 결제를 다시 요청하기 전에 <TextLink href="/billing/invoices">결제 내역</TextLink>을
-          확인해 주세요.
+          {PAYMENT_LOCKED_COPY} <TextLink href="/billing/invoices">결제 내역 보기</TextLink>{" "}
+          <TextLink href="/support">결제 확인 문의하기</TextLink>
         </MutedNote>
       ) : null}
       <div className="flex flex-wrap gap-3">
@@ -1082,6 +1084,9 @@ function SubscriptionActions({
                   endDate ? formatSeoulDateTime(endDate) : "현재 이용 기간이 끝나는 시점",
                 )}
           </p>
+          {verifying || paymentOutcomeUncertain ? (
+            <FormAlert variant="notice">{COPY.cancelWhileVerifying}</FormAlert>
+          ) : null}
           {shownImmediate ? null : (
             <p className="text-caption text-ink-2">
               기간이 끝나기를 기다리지 않고 사무소를 바로 종료하려면{" "}

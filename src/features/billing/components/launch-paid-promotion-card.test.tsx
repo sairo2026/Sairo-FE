@@ -1871,9 +1871,11 @@ describe("첫 결제 실패 안내", () => {
       );
       expect(within(card).queryByText(/결제된 금액은 없습니다/)).toBeNull();
       const pay = within(card).getByRole("button", { name: /첫 결제.*결제하기/ });
-      await waitFor(() => expect(pay).toHaveProperty("disabled", paid));
+      // 앞선 시도가 확정되지 않아 거절됐으면 완료된 청구서가 보이지 않아도 잠금을 유지한다.
+      const locked = paid || code === "PAYMENT_VERIFYING";
+      await waitFor(() => expect(pay).toHaveProperty("disabled", locked));
       expect(within(card).queryAllByRole("button", { name: "결제 결과 다시 확인" })).toHaveLength(
-        paid ? 1 : 0,
+        locked ? 1 : 0,
       );
     },
   );
@@ -1882,25 +1884,37 @@ describe("첫 결제 실패 안내", () => {
     [402, "PAYMENT_METHOD_REQUIRED"],
     [409, "INVALID_TRANSITION"],
     [409, "PAYMENT_VERIFYING"],
-  ])("%i %s 뒤 구독을 새로 읽지 못하면 잠그고, 다시 확인한 뒤에 푼다", async (status, code) => {
-    let broken = false;
-    const card = await failFirstPayment(() => {
-      broken = true;
-      server.use(
-        http.get("/api/subscriptions/current", () =>
-          broken ? errorResponse(500, "INTERNAL_ERROR", "오류") : undefined,
-        ),
-      );
-      return errorResponse(status, code, "확인 필요");
-    });
-    const check = await within(card).findByRole("button", { name: "결제 결과 다시 확인" });
-    const pay = () => within(card).getByRole("button", { name: /첫 결제.*결제하기/ });
-    expect(pay()).toHaveProperty("disabled", true);
-    broken = false;
-    await userEvent.setup().click(check);
-    await waitFor(() => expect(pay()).toHaveProperty("disabled", false));
-    expect(within(card).queryByRole("button", { name: "결제 결과 다시 확인" })).toBeNull();
-  });
+  ])(
+    "%i %s 뒤 구독을 새로 읽지 못하면 잠그고, 거절이면 다시 확인한 뒤에 푼다",
+    async (status, code) => {
+      let broken = false;
+      const card = await failFirstPayment(() => {
+        broken = true;
+        server.use(
+          http.get("/api/subscriptions/current", () =>
+            broken ? errorResponse(500, "INTERNAL_ERROR", "오류") : undefined,
+          ),
+        );
+        return errorResponse(status, code, "확인 필요");
+      });
+      const check = await within(card).findByRole("button", { name: "결제 결과 다시 확인" });
+      const pay = () => within(card).getByRole("button", { name: /첫 결제.*결제하기/ });
+      expect(pay()).toHaveProperty("disabled", true);
+      broken = false;
+      await userEvent.setup().click(check);
+      if (code === "PAYMENT_VERIFYING") {
+        await waitFor(() => expect(check.getAttribute("aria-disabled")).not.toBe("true"));
+        expect(pay()).toHaveProperty("disabled", true);
+        expect(within(card).getByText(/뒤늦게 승인될 수 있습니다/)).not.toBeNull();
+        expect(
+          within(card).getByRole("link", { name: "결제 확인 문의하기" }).getAttribute("href"),
+        ).toBe("/support");
+        return;
+      }
+      await waitFor(() => expect(pay()).toHaveProperty("disabled", false));
+      expect(within(card).queryByRole("button", { name: "결제 결과 다시 확인" })).toBeNull();
+    },
+  );
 
   it("서버 오류(500)도 결제 여부를 단정하지 않는다", async () => {
     const card = await failFirstPayment(() => errorResponse(500, "INTERNAL_ERROR", "오류"));

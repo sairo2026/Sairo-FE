@@ -80,8 +80,8 @@ export function AuthSuspensionScreen() {
             </div>
           ) : (
             <EmptyState
-              title="인증이 중단되지 않았습니다."
-              description="현재 사무소 인증은 정상입니다."
+              title="인증 중단으로 멈춘 구독이 없습니다."
+              description="사무소 승인 상태는 사무소 인증 화면에서 확인해 주세요."
             />
           )
         }
