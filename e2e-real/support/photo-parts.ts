@@ -99,5 +99,33 @@ export async function verifyPhotoParts(page: Page, propertyId: number) {
       page.off("request", track);
     }
   }
+  await verifyBrokenPart(page, propertyId, join(dir, "10485760.png"), expected);
   console.log("SAIRO-EVIDENCE PHOTO-PARTS original=2 storage=2 list=3 db=3");
+}
+
+/** 두 번째 조각을 보내다 연결이 끊기면 사진이 생기지 않고, 완료를 부르지 않으며, 보낸 조각을 취소한다. */
+async function verifyBrokenPart(page: Page, propertyId: number, file: string, expected: Photo[]) {
+  const root = `/api/properties/${propertyId}/photos/uploads`;
+  const sent: string[] = [];
+  const broken = (url: URL) => url.pathname.startsWith(root);
+  await page.route(broken, async (route) => {
+    const step = new URL(route.request().url()).pathname.slice(root.length + 1);
+    sent.push(step);
+    if (step === "parts/1") await route.abort("connectionreset");
+    else await route.fallback();
+  });
+  const cancelled = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === `${root}/cancel`,
+  );
+  await page.getByLabel("사진 파일 선택").setInputFiles(file);
+  expect((await cancelled).ok()).toBe(true);
+  await expect(
+    page.getByText(/사진의 저장 여부가 확인되지 않았습니다|올리지 못했습니다/).first(),
+  ).toBeVisible();
+  await page.unroute(broken);
+  expect(sent).toEqual(["parts/0", "parts/1", "cancel"]);
+  expect(
+    sqlRows<Photo>(`SELECT id AS "photoId", object_key AS "objectKey", sort_order AS "sortOrder"
+            FROM property_photo WHERE property_id = ${propertyId} ORDER BY sort_order, id`),
+  ).toEqual(expected);
 }
