@@ -521,9 +521,31 @@ async function checkCancelAndRefundRequest(page: Page) {
   await page.getByRole("button", { name: "해지 예약", exact: true }).click();
   const cancelDialog = page.getByRole("dialog", { name: "구독 해지를 예약하시겠습니까?" });
   await expect(cancelDialog).toContainText("그 전까지는 지금처럼 이용하실 수 있고");
+  // 안내가 보이지 않으면 요청이 거절된 것, 다시 로그인하게 된 것, 안내만 사라진 것을 구별해 남긴다.
+  const answers: number[] = [];
+  const onCancel = (r: Response) => {
+    if (new URL(r.url()).pathname === "/api/subscriptions/cancel") answers.push(r.status());
+  };
+  page.on("response", onCancel);
   await cancelDialog.getByRole("button", { name: "해지 예약", exact: true }).click();
-  await passStepUpIfAsked(page);
-  await expect(page.getByText(/해지가 예약됐습니다\. 종료 예정/)).toBeVisible();
+  const asked = await passStepUpIfAsked(page);
+  try {
+    await expect(page.getByText(/해지가 예약됐습니다\. 종료 예정/)).toBeVisible();
+  } catch (error) {
+    const shown = {
+      answers,
+      asked,
+      path: new URL(page.url()).pathname,
+      dialogs: await page.getByRole("dialog").count(),
+      alerts: (await page.getByRole("alert").allInnerTexts()).map((text) => text.slice(0, 120)),
+      notes: (await page.getByRole("status").allInnerTexts()).map((text) => text.slice(0, 120)),
+      reserved: await page.getByText(/해지가 예약되어/).count(),
+    };
+    console.log("SAIRO-EVIDENCE cancellation notice missing " + JSON.stringify(shown));
+    throw error;
+  } finally {
+    page.off("response", onCancel);
+  }
   const reserved = await subscription();
   expect(reserved).toMatchObject({ status: "ACTIVE", currentPeriodEnd: before.currentPeriodEnd });
   expect(new Date(String(reserved.cancellationEffectiveAt)).getTime()).toBe(

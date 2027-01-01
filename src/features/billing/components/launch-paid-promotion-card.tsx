@@ -53,6 +53,7 @@ import {
 import { cardLabel } from "../model/card-issuer";
 import { PLAN_LABEL } from "../model/labels";
 import {
+  PAYMENT_LOCKED_COPY,
   PAYMENT_RESULT_UNKNOWN_COPY,
   applicationJustClosedCopy,
   isStalePromotionError,
@@ -1019,12 +1020,10 @@ function FirstPaymentStep({
           </Button>
         ) : null}
         {paymentUncertain ? (
-          <Link
-            href="/billing/invoices"
-            className="text-caption font-semibold text-primary underline"
-          >
-            결제 내역 보기
-          </Link>
+          <MutedNote>
+            {PAYMENT_LOCKED_COPY} <TextLink href="/billing/invoices">결제 내역 보기</TextLink>{" "}
+            <TextLink href="/support">결제 확인 문의하기</TextLink>
+          </MutedNote>
         ) : null}
         {card ? <MutedNote>결제 카드 {card}</MutedNote> : null}
         {checkingDeadline ? (
