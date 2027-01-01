@@ -1,0 +1,173 @@
+import type { Page, Response } from "@playwright/test";
+import { expect, test } from "./support/test";
+import { clockOffsetMs } from "./support/env";
+import { pageApi } from "./support/flows";
+import { createCustomer, createProperty } from "./support/followup";
+import { ensureWorld, loginAs, type JourneyWorld } from "./support/journey-world";
+import { prepareOperator } from "./support/operator-setup";
+import { operatorStepUp, storedOperatorLogin } from "./support/ops";
+
+// 한 사람이 남긴 일이 다른 사람과 다른 화면 폭에 그대로 이어지는지 본다.
+// 업무 배정과 완료, 고객지원 답변과 알림, 모바일 폭에서 등록한 자료의 PC 재조회.
+
+test.describe.configure({ mode: "serial", timeout: 300_000 });
+test.use({ actionTimeout: 45_000, navigationTimeout: 60_000 });
+
+const RUN = Date.now().toString(36).slice(-5);
+let world: JourneyWorld;
+
+test.beforeAll(async ({ browser, request }) => {
+  test.setTimeout(900_000);
+  world = await ensureWorld(browser, request);
+});
+
+function answered(page: Page, method: string, path: string | RegExp) {
+  return page.waitForResponse((response: Response) => {
+    const { pathname } = new URL(response.url());
+    return (
+      response.request().method() === method &&
+      (typeof path === "string" ? pathname === path : path.test(pathname))
+    );
+  });
+}
+
+test("대표가 만든 업무가 맡은 직원에게만 보이고 직원의 완료가 대표에게 보인다", async ({
+  browser,
+}) => {
+  const title = `이어달리기 업무 ${RUN}`;
+  const owner = await loginAs(browser, world.a.owner.email);
+  const assistant = await loginAs(browser, world.deputy.email);
+  const stranger = await loginAs(browser, world.b.owner.email);
+  try {
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(
+      Date.now() + clockOffsetMs(),
+    );
+    await owner.page.goto("/tasks");
+    await owner.page.getByRole("button", { name: "+ 업무 만들기" }).click();
+    const dialog = owner.page.getByRole("dialog", { name: "오늘의 업무 생성" });
+    await dialog.getByLabel("할 일 제목").fill(title);
+    const assignee = dialog.getByLabel(/^담당자/);
+    const choice = assignee.locator("option").filter({ hasText: world.deputy.name });
+    await assignee.selectOption((await choice.first().getAttribute("value")) ?? "");
+    await dialog.getByLabel("예정일").fill(today);
+    const created = answered(owner.page, "POST", "/api/tasks");
+    await dialog.getByRole("button", { name: "업무 생성" }).click();
+    const response = await created;
+    expect([200, 201]).toContain(response.status());
+    const { taskId } = (await response.json()) as { taskId: number };
+
+    await assistant.page.goto("/tasks");
+    await assistant.page.getByRole("button", { name: `업무 ${title} 열기` }).click();
+    const opened = assistant.page.getByRole("dialog", { name: "업무 수정" });
+    await expect(opened.getByLabel(/^담당자/)).toBeDisabled();
+    const finished = answered(assistant.page, "PATCH", new RegExp(`^/api/tasks/${taskId}(/|$)`));
+    await opened.getByRole("button", { name: "완료 처리" }).click();
+    expect((await finished).ok()).toBe(true);
+
+    const seen = await pageApi<{ status: string }>(owner.page, "GET", `/api/tasks/${taskId}`);
+    expect(seen.status).toBe(200);
+    expect(seen.body.status).toBe("DONE");
+    expect([403, 404]).toContain(
+      (await pageApi(stranger.page, "GET", `/api/tasks/${taskId}`)).status,
+    );
+  } finally {
+    await owner.context.close();
+    await assistant.context.close();
+    await stranger.context.close();
+  }
+});
+
+test("운영자의 공개 답변만 문의한 사람에게 보이고 알림에서 바로 열린다", async ({
+  browser,
+  request,
+}) => {
+  const question = `이어달리기 문의 ${RUN}`;
+  const reply = `공개 답변 ${RUN}`;
+  const memo = `내부 메모 ${RUN}`;
+  const owner = await loginAs(browser, world.a.owner.email);
+  try {
+    await owner.page.goto("/support/new");
+    await owner.page.getByLabel(/^문의 유형/).selectOption("BUG");
+    await owner.page.getByLabel(/^문의 내용/).fill(question);
+    const created = answered(owner.page, "POST", "/api/support-inquiries");
+    await owner.page.getByRole("button", { name: "문의 접수" }).click();
+    expect((await created).status()).toBe(201);
+    await expect(owner.page).toHaveURL(/\/support\/\d+/);
+    const inquiryId = Number(new URL(owner.page.url()).pathname.split("/").at(-1));
+
+    await prepareOperator(browser, request, "support", ["고객지원"]);
+    const operator = await storedOperatorLogin(browser, "support");
+    try {
+      await operatorStepUp(operator);
+      const { page } = operator;
+      await page.goto(`/ops/inquiries/${inquiryId}`);
+      await expect(page.getByText(question).first()).toBeVisible();
+      await page.getByLabel("내부 메모 내용").fill(memo);
+      await page.getByRole("button", { name: /^내부 메모/ }).click();
+      await expect(page.getByText(/내부 메모를 저장했습니다/)).toBeVisible();
+      await page.getByLabel("공개 답변 내용").fill(reply);
+      const sent = answered(page, "POST", `/api/ops/support-inquiries/${inquiryId}/answer`);
+      await page.getByRole("button", { name: "공개 답변 등록(고객에게 공개)" }).click();
+      expect((await sent).ok()).toBe(true);
+    } finally {
+      await operator.context.close();
+    }
+
+    await owner.page.goto(`/support/${inquiryId}`);
+    await expect(owner.page.getByText(reply)).toBeVisible();
+    await expect(owner.page.getByText(memo)).toHaveCount(0);
+    const detail = await pageApi(owner.page, "GET", `/api/support-inquiries/${inquiryId}`);
+    expect(detail.status).toBe(200);
+    expect(JSON.stringify(detail.body)).not.toContain(memo);
+    const notices = await pageApi<{
+      items: { targetType: string | null; targetId: number | null }[];
+    }>(owner.page, "GET", "/api/notifications?unreadOnly=false&page=0&size=50");
+    expect(notices.status).toBe(200);
+    expect(
+      notices.body.items.some(
+        (item) => item.targetType === "SUPPORT_TICKET" && item.targetId === inquiryId,
+      ),
+    ).toBe(true);
+  } finally {
+    await owner.context.close();
+  }
+});
+
+test("모바일 폭에서 등록한 고객과 매물이 PC 폭에서도 같은 값으로 보인다", async ({ browser }) => {
+  const property = `모바일등록매물${RUN}`;
+  const customer = `모바일등록고객${RUN}`;
+  const phone = await loginAs(browser, world.a.owner.email);
+  const desktop = await loginAs(browser, world.a.owner.email);
+  try {
+    await phone.page.setViewportSize({ width: 360, height: 780 });
+    const propertyPath = await createProperty(phone.page, property, world.a.owner.name);
+    const customerPath = await createCustomer(
+      phone.page,
+      customer,
+      `mobile${RUN}@example.com`,
+      world.a.owner.name,
+      "01044443333",
+    );
+    await desktop.page.setViewportSize({ width: 1440, height: 900 });
+    for (const [path, name] of [
+      [propertyPath, property],
+      [customerPath, customer],
+    ] as const) {
+      const values = await pageApi(phone.page, "GET", `/api${path}`);
+      const again = await pageApi(desktop.page, "GET", `/api${path}`);
+      expect([values.status, again.status], path).toEqual([200, 200]);
+      expect(again.body, path).toEqual(values.body);
+      for (const { page } of [phone, desktop]) {
+        await page.goto(path);
+        await expect(page.getByRole("heading", { name, exact: true }).first()).toBeVisible();
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        );
+        expect(overflow, `${path} 가로 넘침`).toBeLessThanOrEqual(0);
+      }
+    }
+  } finally {
+    await phone.context.close();
+    await desktop.context.close();
+  }
+});
