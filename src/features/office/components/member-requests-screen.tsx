@@ -11,7 +11,6 @@ import { invalidateSeatPricing, useSeatCapacity } from "@/features/billing/hooks
 import { useLaunchAvailability } from "@/shared/components/feedback/launch-availability";
 import { useState } from "react";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
-import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { invalidateAssignmentCaches } from "@/shared/session/assignment-caches";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { Button, ButtonLink } from "@/shared/components/ui/button";
@@ -34,13 +33,16 @@ import { officeKeys, useMemberships } from "../hooks/office-queries";
 import { REQUEST_SOURCE_LABEL, ROLE_LABEL, labelOf } from "../model/labels";
 import {
   INVITE_BLOCKED_COPY,
-  INVITE_TARGET_NOT_FOUND_COPY,
+  describeInviteTargetError,
   describeOfficeError,
   fieldErrorMap,
   isApiCode,
   isApiStatus,
 } from "../model/messages";
 import { membershipInviteBody, validateInvite, validateReason } from "../model/validation";
+import { useOfficeAuthority } from "../hooks/use-co-owners";
+import { StaffAuthorityBlocked } from "./authority-check";
+import { SentInvitationsCard } from "./sent-invitations-card";
 import { MutedNote, ReasonDialog } from "@/shared/components/feedback/page-parts";
 import { LegalNoticeBox } from "@/shared/legal-notices/legal-notice-box";
 import { STAFF_APPROVE_NOTICE } from "@/shared/legal-notices/notices";
@@ -50,7 +52,12 @@ import type { LegalNoticeConfirmationInput } from "@/shared/legal-notices/confir
 import { useLegalNoticeGate } from "@/shared/legal-notices/use-legal-notice-gate";
 
 type PendingRow = OfficeMembershipListWire["items"][number];
-type SentInvitation = { membershipId: number; expiresAt: string };
+type SentInvitation = {
+  membershipId: number;
+  /** 보낸 초대 목록이 있는 서버만 준다. 있으면 상대가 받을 수 있는지 알려 주지 않는 접수 응답이다. */
+  invitationId?: number;
+  expiresAt: string;
+};
 
 function InviteForm({
   sentInvitation,
@@ -68,15 +75,19 @@ function InviteForm({
   const mutation = useMutation({
     mutationFn: (address: string) => inviteMember(membershipInviteBody(address)),
     onSuccess: async (result) => {
-      onSentInvitationChange({ membershipId: result.membershipId, expiresAt: result.expiresAt });
+      onSentInvitationChange({
+        membershipId: result.membershipId,
+        expiresAt: result.expiresAt,
+        invitationId: result.invitationId,
+      });
       setEmail("");
       await queryClient.invalidateQueries({ queryKey: officeKeys.memberships });
     },
     onError: (caught) => {
-      setErrors(fieldErrorMap(caught));
+      setErrors(isApiStatus(caught, 404) ? {} : fieldErrorMap(caught));
       setFormError(
         isApiStatus(caught, 404)
-          ? INVITE_TARGET_NOT_FOUND_COPY
+          ? describeInviteTargetError(caught)
           : isApiCode(caught, "PENDING_MEMBERSHIP_EXISTS")
             ? INVITE_BLOCKED_COPY
             : describeOfficeError(caught, "초대를 보내지 못했습니다. 다시 시도해 주세요."),
@@ -127,8 +138,9 @@ function InviteForm({
         </div>
         {sentInvitation ? (
           <FormNotice>
-            초대를 보냈습니다. {formatSeoulDateTime(sentInvitation.expiresAt)}까지 수락할 수
-            있습니다.
+            {sentInvitation.invitationId !== undefined
+              ? `초대를 접수했습니다. 상대가 사이로에서 인증한 이메일이면 안내가 가고 ${formatSeoulDateTime(sentInvitation.expiresAt)}까지 수락할 수 있습니다. 받지 못했다고 하면 주소를 확인하거나, 상대에게 사무소를 검색해 참여를 요청해 달라고 알려 주세요.`
+              : `초대를 보냈습니다. ${formatSeoulDateTime(sentInvitation.expiresAt)}까지 수락할 수 있습니다.`}
           </FormNotice>
         ) : null}
         {formError ? <FormAlert>{formError}</FormAlert> : null}
@@ -421,7 +433,8 @@ function PendingTable({
 
 export function MemberRequestsScreen() {
   const purchase = useCanOfferWebPurchase();
-  const { role, context } = useOfficeAccess();
+  const { role, context, isReadOnly } = useOfficeAccess();
+  const { canManageStaff, check } = useOfficeAuthority();
   const launch = useLaunchAvailability();
   const beforePayment = context.accessCondition === "VERIFIED_UNPAID";
   const admissionsOpen = !launch.isError && launch.data?.officeAdmission === true;
@@ -431,7 +444,7 @@ export function MemberRequestsScreen() {
     setSentInvitation((current) => (current?.membershipId === id ? null : current));
   }
 
-  if (role !== "OWNER") return <ErrorScreen kind="forbidden" />;
+  if (!canManageStaff) return <StaffAuthorityBlocked title="참여 요청·초대" check={check} />;
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
@@ -461,7 +474,7 @@ export function MemberRequestsScreen() {
           </ButtonLink>
         </div>
       ) : null}
-      <UserSeatCapacity />
+      {role === "OWNER" ? <UserSeatCapacity /> : null}
       {admissionsOpen ? (
         <InviteForm sentInvitation={sentInvitation} onSentInvitationChange={setSentInvitation} />
       ) : (
@@ -471,6 +484,13 @@ export function MemberRequestsScreen() {
             : "현재 신규 초대와 참여 승인을 진행할 수 없습니다. 기존 요청은 계속 확인할 수 있습니다."}
         </FormNotice>
       )}
+      <SentInvitationsCard
+        isReadOnly={isReadOnly}
+        canInvite={admissionsOpen}
+        onCancelled={(id) =>
+          setSentInvitation((current) => (current?.invitationId === id ? null : current))
+        }
+      />
       <Card title="승인 대기">
         <PendingTable admissionsOpen={admissionsOpen} onInvitationChanged={clearSentInvitation} />
       </Card>

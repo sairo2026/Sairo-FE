@@ -12,6 +12,11 @@ import { enableMockImportSessions } from "./handlers/import-sessions";
 import { legalReviewHandlers } from "./handlers/legal-review";
 import { migrationState } from "./handlers/migration";
 import { setMockOfficeState } from "./handlers/office";
+import {
+  buildMockAccountNotification,
+  buildMockInvitation,
+  setMockOfficeExtra,
+} from "./handlers/office-extra";
 import { setMockOperatorRepresentative } from "./handlers/ops-operators";
 import { setMockOperatorRoles, setMockTrustedDevices } from "./handlers/ops-session";
 import { setMockWorkFeatures } from "./handlers/work-features";
@@ -23,6 +28,7 @@ import { setMockVisitState } from "./handlers/visit";
 import { buildMockReceivedOffer, setMockCobrokerage } from "./handlers/visit-cobrokerage";
 import { setMockVisitStaff } from "./handlers/visit-staff";
 
+const OFFICE_EXTRA_STORAGE_KEY = "sairo-mock-office-extra";
 const ROLE_STORAGE_KEY = "sairo-mock-office-role";
 const OPS_ROLES_STORAGE_KEY = "sairo-mock-ops-roles";
 const TRUSTED_DEVICE_STORAGE_KEY = "sairo-mock-trusted-device";
@@ -91,6 +97,30 @@ function applyStoredRole(): void {
       if (state?.role && state.accessCondition === "PAYMENT_OVERDUE") {
         setMyMembership(2, state.role);
       }
+    }
+  } catch {
+    return;
+  }
+}
+
+/**
+ * 아직 켜지 않은 사무소 기능을 점검할 때 쓴다. 쉼표로 나눈 이름(notifications, contact, invitations, coowners)의
+ * 기능이 있는 서버처럼 응답한다. 보낸 초대 목록만 기본으로 있고 나머지는 없다.
+ */
+function applyStoredOfficeExtra(): void {
+  try {
+    const names = window.localStorage.getItem(OFFICE_EXTRA_STORAGE_KEY)?.split(",") ?? [];
+    if (names.includes("notifications")) {
+      setMockOfficeExtra({ notifications: [buildMockAccountNotification()] });
+    }
+    if (names.includes("contact")) setMockOfficeExtra({ businessContactPhone: null });
+    // 순회 점검이 뜻 없는 404를 만나지 않도록 보낸 초대 목록만 기본으로 켠다. 기능이 없는 서버는 no-invitations로 확인한다.
+    setMockOfficeExtra({
+      invitationsEnabled: !names.includes("no-invitations"),
+      invitations: names.includes("invitations") ? [buildMockInvitation()] : [],
+    });
+    if (names.includes("coowners")) {
+      setMockOfficeExtra({ coOwners: { enabled: true, myPermissions: ["STAFF"], items: [] } });
     }
   } catch {
     return;
@@ -314,6 +344,7 @@ function workSharingHandlersForCheck() {
 
 applyStoredRole();
 applyStoredImportContracts();
+applyStoredOfficeExtra();
 applyStoredOpsRoles();
 applyStoredTrustedDevice();
 applyStoredBulkProperties();

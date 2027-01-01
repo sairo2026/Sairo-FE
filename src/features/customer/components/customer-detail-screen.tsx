@@ -22,6 +22,12 @@ import { Modal } from "@/shared/components/ui/modal";
 import { Tabs } from "@/shared/components/ui/tabs";
 import { formatSeoulDate } from "@/shared/lib/format";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
+import { confirmRemoval, useDeletionEffect } from "@/shared/deletion-effect/deletion-effect";
+import type { RemovalResult } from "@/shared/deletion-effect/deletion-effect";
+import {
+  DeletionEffectPending,
+  DeletionEffectSummary,
+} from "@/shared/deletion-effect/deletion-effect-summary";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { useWorkFeature } from "@/shared/session/work-features";
 import { useRecordPermission } from "@/shared/session/record-permission";
@@ -236,23 +242,66 @@ function ActivityPanel({ customer }: { customer: CustomerDetail }) {
   );
 }
 
+const REMOVAL_RESULT_COPY: Record<RemovalResult, { title: string; body?: string }> = {
+  deleted: { title: "고객을 영구 삭제했습니다." },
+  archived: {
+    title: "고객을 보관했습니다.",
+    body: "고객 목록에서 ‘보관 고객 보기’를 켜고 고객 상세에서 ‘복원’을 누르면 되돌릴 수 있습니다.",
+  },
+  unconfirmed: {
+    title: "고객 처리 결과를 확인해 주세요.",
+    body: "요청은 처리했지만 보관했는지 삭제했는지 확인하지 못했습니다. 고객 목록에서 ‘보관 고객 보기’를 켜 확인해 주세요.",
+  },
+};
+
 function RemoveDialog({ customer, onClose }: { customer: CustomerDetail; onClose: () => void }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [error, setError] = useState<string>();
+  const [result, setResult] = useState<RemovalResult>();
+  async function leave() {
+    await queryClient.invalidateQueries({ queryKey: customerKeys.all });
+    router.push("/customers");
+  }
+  const removal = useDeletionEffect("customers", customer.customerId);
+  const { effect } = removal;
+  const isUnknown = removal.isChecking || removal.isMissing;
+  // 서버가 결과를 알려 주지 않으면 고객 상세에 있는 값으로 안내한다.
+  const isDeletion = effect ? effect.effect === "DELETE" : customer.deletable;
   const mutation = useMutation({
-    mutationFn: () => deleteCustomer(customer.customerId),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: customerKeys.all });
-      router.push("/customers");
+    mutationFn: async () => {
+      await deleteCustomer(customer.customerId);
+      return removal.isSupported ? confirmRemoval("customers", customer.customerId) : null;
+    },
+    onSuccess: async (confirmed) => {
+      // 영구 삭제한 고객의 상세를 다시 불러오면 404 화면이 안내 위에 뜨므로 확인을 누른 뒤에 정리한다.
+      if (confirmed) setResult(confirmed);
+      else await leave();
     },
     onError: (caught) => setError(describeCustomerError(caught, "고객을 처리하지 못했습니다.")),
   });
+  if (result) {
+    const finish = () => {
+      queryClient.removeQueries({ queryKey: customerKeys.detail(customer.customerId) });
+      void leave();
+    };
+    return (
+      <Modal
+        size="notice"
+        isOpen
+        title={REMOVAL_RESULT_COPY[result].title}
+        onClose={finish}
+        footer={<Button onClick={finish}>확인</Button>}
+      >
+        {REMOVAL_RESULT_COPY[result].body ? <p>{REMOVAL_RESULT_COPY[result].body}</p> : null}
+      </Modal>
+    );
+  }
   return (
     <Modal
       size="notice"
       isOpen
-      title={customer.deletable ? "오입력 고객 삭제" : "고객 보관"}
+      title={isDeletion ? "오입력 고객 삭제" : "고객 보관"}
       onClose={onClose}
       footer={
         <>
@@ -261,27 +310,36 @@ function RemoveDialog({ customer, onClose }: { customer: CustomerDetail; onClose
           </Button>
           <Button
             isLoading={mutation.isPending}
+            disabled={isUnknown || effect?.effect === "BLOCKED"}
             onClick={() => {
               setError(undefined);
               mutation.mutate();
             }}
           >
-            {customer.deletable ? "삭제" : "보관"}
+            {isDeletion ? (effect ? "영구 삭제" : "삭제") : "보관"}
           </Button>
         </>
       }
     >
       <div className="flex flex-col gap-3">
-        <p>
-          {customer.deletable
-            ? "현재 참조하는 기록이 없어 완전히 삭제됩니다. 삭제하면 되돌릴 수 없고, 백업에서 개별 복구도 보장되지 않습니다."
-            : "참조하는 기록이 있어 삭제하지 않고 보관합니다. 보관한 고객은 기본 목록에서 숨겨집니다."}
-        </p>
-        <p className="text-caption text-ink-2">
-          처리 시점에 병합한 고객을 포함해 소유·점유, 관심 매물, 수요 조건, 상담, 방문 조율, 계약,
-          업무 등 연결 기록을 다시 확인합니다. 연결 기록이 남아 있으면 보관하고, 없으면 영구
-          삭제합니다.
-        </p>
+        {effect ? (
+          <DeletionEffectSummary effect={effect} />
+        ) : isUnknown ? (
+          <DeletionEffectPending isMissing={removal.isMissing} />
+        ) : (
+          <>
+            <p>
+              {customer.deletable
+                ? "현재 참조하는 기록이 없어 완전히 삭제됩니다. 삭제하면 되돌릴 수 없고, 백업에서 개별 복구도 보장되지 않습니다."
+                : "참조하는 기록이 있어 삭제하지 않고 보관합니다. 보관한 고객은 기본 목록에서 숨겨집니다."}
+            </p>
+            <p className="text-caption text-ink-2">
+              처리 시점에 병합한 고객을 포함해 소유·점유, 관심 매물, 수요 조건, 상담, 방문 조율,
+              계약, 업무 등 연결 기록을 다시 확인합니다. 연결 기록이 남아 있으면 보관하고, 없으면
+              영구 삭제합니다.
+            </p>
+          </>
+        )}
         <p className="text-caption text-ink-2">
           보관한 고객은 고객 목록에서 ‘보관 고객 보기’를 켜고 고객 상세에서 ‘복원’을 눌러 주세요.
         </p>

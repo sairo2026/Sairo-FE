@@ -7,6 +7,7 @@ import {
 
 export { fieldErrorMap, isApiCode, isApiStatus };
 import { ApiError } from "@/shared/api/client";
+import { INVITE_TARGET_NOT_FOUND_COPY } from "@/shared/lib/invite-copy";
 
 const MESSAGE_BY_CODE: Record<string, string> = {
   PENDING_REGISTRATION_EXISTS:
@@ -28,7 +29,16 @@ const MESSAGE_BY_CODE: Record<string, string> = {
   DEPUTY_VISIT_LOCKED: "지금은 이 방문 업무를 진행할 수 없습니다. 고객지원에 문의해 주세요.",
 };
 
-export { INVITE_TARGET_NOT_FOUND_COPY } from "@/shared/lib/invite-copy";
+/**
+ * 초대할 수 없는 주소(404)의 안내. 공통 사전에는 이 뜻의 문구가 없어, 서버가 이메일 칸의 안내를 주면 그대로 쓴다.
+ */
+export function describeInviteTargetError(error: unknown): string {
+  const fromServer =
+    error instanceof ApiError
+      ? error.fieldErrors?.find((item) => item.field === "email")?.message
+      : undefined;
+  return fromServer || INVITE_TARGET_NOT_FOUND_COPY;
+}
 
 /** 초대한 주소의 가입·소속 여부를 단정하지 않는다. 자기 사무소에서 확인할 수 있는 것만 안내한다. */
 export const INVITE_BLOCKED_COPY =

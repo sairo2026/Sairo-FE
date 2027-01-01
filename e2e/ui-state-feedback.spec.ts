@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { useMockOfficeRole } from "./support/app";
+import { useMockOfficeExtra, useMockOfficeRole } from "./support/app";
 import { callMockApi, fixMockClock } from "./support/scenario";
 
 test("접근 정지 구성원 목록의 빈 문구는 Heading/H4를 사용한다", async ({ page }) => {
@@ -39,6 +39,8 @@ test("보낸 구성원 초대를 취소하면 해당 초대는 수락할 수 있
   page,
 }) => {
   await useMockOfficeRole(page, "OWNER");
+  // 보낸 초대 목록이 없는 서버에서는 승인 대기 목록에서 초대를 취소한다.
+  await useMockOfficeExtra(page, ["no-invitations"]);
   await page.goto("/members/requests");
   await page.getByLabel("초대할 이메일").fill("ui-invite-state@example.com");
   await page.getByRole("button", { name: "초대 보내기", exact: true }).click();

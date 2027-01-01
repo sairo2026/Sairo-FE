@@ -27,6 +27,13 @@ export type FieldError = z.infer<typeof FieldErrorSchema>;
 
 export const QuotaScopeSchema = z.enum(["MEMBERSHIP", "APPROVAL"]);
 
+/** 합치기에 동의하면 닫히는 계정. 이름을 받지 못한 계정이면 가입일만 온다. */
+export const MergeAccountSchema = z.object({
+  maskedName: z.string().nullish(),
+  joinedOn: z.iso.date(),
+});
+export type MergeAccount = z.infer<typeof MergeAccountSchema>;
+
 /** 모든 오류 응답의 공통 본문과 상태별로 덧붙는 선택 필드. */
 export const ApiErrorBodySchema = z.object({
   code: z.string(),
@@ -59,5 +66,9 @@ export const ApiErrorBodySchema = z.object({
   /** 403 SUBPROCESSING_CONSENT_REQUIRED에서만: 막힌 업무 종류(CUSTOMER_DATA_SAVE, NEW_VISIT_LINK)와 제한 중에도 쓸 수 있는 업무 코드. */
   restrictedKind: z.string().optional(),
   allowedTasks: z.array(z.string()).optional(),
+  /** 로그인 방식 연결의 409에서만: 닫을 계정과 카카오 합치기에 한 번만 쓰는 토큰. 토큰은 화면 메모리 밖에 두지 않는다. */
+  mergeTicket: z.string().optional().catch(undefined),
+  mergeTicketExpiresAt: z.iso.datetime({ offset: true }).optional().catch(undefined),
+  mergeAccount: MergeAccountSchema.optional().catch(undefined),
 });
 export type ApiErrorBody = z.infer<typeof ApiErrorBodySchema>;

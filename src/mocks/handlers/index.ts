@@ -15,6 +15,7 @@ import { quickRecordHandlers } from "./quick-records";
 import { legalNoticeHandlers } from "./legal-notices";
 import { openTaskHandlers } from "./open-tasks";
 import { officeHandlers } from "./office";
+import { officeExtraHandlers } from "./office-extra";
 import { addressHandlers } from "./address";
 import { bulkJobHandlers } from "./bulk-jobs";
 import { propertyHandlers } from "./property";
@@ -73,6 +74,7 @@ export const handlers = [
   ...calendarHandlers,
   ...accountHandlers,
   ...settingsHandlers,
+  ...officeExtraHandlers,
   ...officeHandlers,
   ...memberHandoverHandlers,
   ...quickRecordHandlers,

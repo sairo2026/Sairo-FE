@@ -75,6 +75,25 @@ export function verifySignupEmail(token: string) {
   });
 }
 
+/**
+ * 보낸 인증 링크의 상태. 보낸 탭은 statusTicket으로, 링크를 연 탭은 token으로 묻는다.
+ * 인증 결과(티켓)는 주지 않으며 가입과 변경은 링크를 연 탭에서만 이어진다.
+ */
+export function fetchEmailLinkStatus(
+  proof: { statusTicket: string } | { token: string },
+  signal?: AbortSignal,
+) {
+  return apiFetch("/api/auth/email-verification/status", {
+    method: "POST",
+    body: proof,
+    cache: "no-store",
+    retry: false,
+    signal,
+    schema: z.object({ state: z.string() }),
+    ...PUBLIC_FLOW,
+  });
+}
+
 export function sendPhoneVerification(request: PhoneVerificationSendRequest) {
   return apiFetch("/api/auth/phone-verification", {
     method: "POST",
@@ -157,10 +176,10 @@ export function fetchMe() {
   return apiFetch("/api/me", { cache: "no-store", schema: MeResponseSchema, skipAuthEvents: true });
 }
 
-export function sendLoginMethodEmailVerification(email: string) {
+export function sendLoginMethodEmailVerification(request: { email: string }) {
   return apiFetch("/api/me/login-methods/email/verification", {
     method: "POST",
-    body: { email },
+    body: request,
     schema: EmailLoginMethodVerificationResponseSchema,
   });
 }
@@ -173,7 +192,10 @@ export function verifyLoginMethodEmail(token: string) {
   });
 }
 
-export function linkEmailLoginMethod(request: LoginMethodLinkRequest) {
+/** `mergeUnusedAccount`는 합치기를 되묻는 409를 받고 사용자가 동의한 뒤에만 더한다. */
+export function linkEmailLoginMethod(
+  request: LoginMethodLinkRequest & { mergeUnusedAccount?: true },
+) {
   return apiFetch("/api/me/login-methods/email", {
     method: "POST",
     body: request,
@@ -186,6 +208,19 @@ export function linkKakaoLoginMethod(request: { code: string; state: string }) {
     method: "POST",
     body: request,
     schema: KakaoLoginMethodLinkResponseSchema,
+  });
+}
+
+/**
+ * 합치기 동의. 카카오 인증 결과를 함께 보내지 않는다.
+ * 재인증이 필요하면 자동으로 다시 보내지 않고 화면이 토큰의 기한과 회원을 확인한 뒤 이어서 보낸다.
+ */
+export function mergeKakaoAccount(mergeTicket: string) {
+  return apiFetch("/api/me/login-methods/kakao", {
+    method: "POST",
+    body: { mergeTicket, mergeUnusedAccount: true },
+    schema: KakaoLoginMethodLinkResponseSchema,
+    skipStepUp: true,
   });
 }
 

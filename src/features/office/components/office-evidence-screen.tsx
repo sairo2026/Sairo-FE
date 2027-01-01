@@ -15,7 +15,7 @@ import { uploadDocumentParts } from "@/shared/api/upload-document-parts";
 import { cn } from "@/shared/lib/cn";
 import { submitEvidence } from "../api/office.api";
 import { useRefreshOfficeState } from "../hooks/office-queries";
-import { ENTITY_TYPE_LABEL } from "../model/labels";
+import { ENTITY_TYPE_LABEL, LICENSE_FORMAT_NOTICE } from "../model/labels";
 import type { EvidenceType } from "../model/labels";
 import { describeOfficeError, fieldErrorMap, isApiCode } from "../model/messages";
 import {
@@ -152,12 +152,14 @@ export type OfficeEvidenceScreenProps = {
   registrationId: number | null;
   entity: EntityType;
   warning?: string | null;
+  licenseNotice?: string | null;
 };
 
 export function OfficeEvidenceScreen({
   registrationId,
   entity,
   warning,
+  licenseNotice,
 }: OfficeEvidenceScreenProps) {
   const router = useRouter();
   const refresh = useRefreshOfficeState();
@@ -316,6 +318,11 @@ export function OfficeEvidenceScreen({
             <FormNotice>
               같은 사업자등록번호의 사무소가 이미 있습니다. 신청은 계속 진행되며 운영자가
               확인합니다.
+            </FormNotice>
+          ) : null}
+          {licenseNotice === "CHECK_FORMAT" ? (
+            <FormNotice>
+              신청한 개설등록번호가 흔한 형식과 다릅니다. {LICENSE_FORMAT_NOTICE}
             </FormNotice>
           ) : null}
           {formError ? (

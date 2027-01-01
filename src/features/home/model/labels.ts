@@ -32,6 +32,7 @@ export function isAutoTask(sourceType: string): boolean {
 export const NOTIFICATION_TYPE_LABEL: Record<string, string> = {
   OFFICE_REVIEW: "사무소 심사",
   MEMBERSHIP_APPROVAL_NEEDED: "참여 승인",
+  MEMBERSHIP_RESULT: "참여 결과",
   INVITATION: "초대",
   ASSIGNEE_CHANGED: "담당 변경",
   VISIT_SCHEDULED: "방문 일정",

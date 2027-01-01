@@ -24,6 +24,7 @@ export const WORK_FEATURES = [
   "contactDetails",
   "matchExclusion",
   "taskDetail",
+  "deletionEffects",
 ] as const;
 
 export type WorkFeature = (typeof WORK_FEATURES)[number];
