@@ -25,6 +25,7 @@ function apiError(
   extra: {
     retryAfterSeconds?: number;
     traceId?: string;
+    reason?: string;
     fieldErrors?: Array<{ field: string; code?: string; message: string }>;
   } = {},
 ) {
