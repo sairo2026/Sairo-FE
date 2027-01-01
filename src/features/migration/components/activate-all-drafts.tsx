@@ -608,7 +608,8 @@ function DraftManagerSelect({ label, owner, value, disabled, onChange }: DraftMa
       placeholder="담당자 선택"
       options={(members.data ?? []).map((m) => ({
         value: String(m.membershipId),
-        label: m.displayName + (owner === m.membershipId ? " · 대표 (기본)" : ""),
+        // 기본 담당자는 서버가 정한다. 직원이 보면 대표가 아니라 본인일 수 있어 역할을 적지 않는다.
+        label: m.displayName + (owner === m.membershipId ? " (기본)" : ""),
       }))}
       onValueChange={(id) => {
         if (id) onChange(Number(id));

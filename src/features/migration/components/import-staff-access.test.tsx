@@ -345,9 +345,15 @@ describe("직원의 가져온 매물 활성 등록", () => {
       open("/import/350");
       await user.click(await screen.findByRole("checkbox", { name: "모의 상가" }));
       // 중개보조원이 가져온 매물은 대표가 담당하므로 담당자를 고르게 하지 않는다.
-      expect(screen.queryByLabelText("담당자가 없는 매물에 지정할 담당자") === null).toBe(
-        role === "DEPUTY",
-      );
+      const manager = screen.queryByLabelText("담당자가 없는 매물에 지정할 담당자");
+      expect(manager === null).toBe(role === "DEPUTY");
+      if (manager) {
+        const picked = await within(manager).findByRole<HTMLOptionElement>("option", {
+          name: /\(기본\)$/,
+        });
+        expect(picked.value).toBe("1");
+        expect(picked.textContent).not.toContain("· 대표");
+      }
       expect(screen.queryByRole("link", { name: "매물 상세" }) === null).toBe(role === "DEPUTY");
       await user.click(screen.getByRole("button", { name: "선택한 매물 미리보기" }));
       await screen.findByRole("button", { name: "확인한 1건 활성 등록" });
