@@ -585,6 +585,42 @@ describe("홈 대시보드", () => {
     await waitFor(() =>
       expect(document.activeElement?.getAttribute("href")).toBe("/coordinations/9720"),
     );
+    expect(within(calendar).getByText("방문 5건을 더 불러왔습니다.")).not.toBeNull();
+  });
+
+  it("다음 쪽을 기다리는 동안 사용자가 초점을 옮기면 응답이 와도 초점을 빼앗지 않는다", async () => {
+    const user = userEvent.setup();
+    const today = seoulTodayKey();
+    setMockWorkState({
+      todayVisits: Array.from({ length: 25 }, (_, i) => ({
+        scheduleItemId: 9800 + i,
+        coordinationId: 9700 + i,
+        scheduledStartAt: `${today}T${String(8 + Math.floor(i / 4)).padStart(2, "0")}:00:00+09:00`,
+        propertyAddress: `초점 유지 매물 ${i}`,
+        customerName: `초점 유지 고객 ${i}`,
+      })),
+    });
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.get("/api/home/calendar", async ({ request }) => {
+        if (new URL(request.url).searchParams.has("visitOffset")) await gate;
+      }),
+    );
+    renderOffice(<HomeDashboard />, { role: "OWNER" });
+    const calendar = await screen.findByRole("region", { name: "캘린더" });
+    const more = await within(calendar).findByRole("button", { name: "방문 더 보기 (20/25건)" });
+    more.focus();
+    await user.keyboard("{Enter}");
+    const first = within(calendar)
+      .getAllByRole("link")
+      .find((link) => link.getAttribute("href") === "/coordinations/9700");
+    first?.focus();
+    release();
+    await waitFor(() => expect(calendarVisitHrefs(calendar)).toHaveLength(25));
+    expect(document.activeElement?.getAttribute("href")).toBe("/coordinations/9700");
   });
 
   it("다시 받는 중에는 방문 더 보기를 막아 낡은 첫 쪽 뒤로 이어 받지 않는다", async () => {

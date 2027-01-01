@@ -11,7 +11,7 @@ import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { createChangeRequest, createVisitRequest, withdrawVisitRequest } from "../api/request.api";
 import type { RequestListItem } from "../api/request.api";
 import { requestKeys, useChangeSlots, useVisitRequests } from "../hooks/request-queries";
-import { invalidateVisitSchedule } from "../hooks/visit-queries";
+import { invalidateVisitSchedule, visitKeys } from "../hooks/visit-queries";
 import { ITEM_RESULT_LABEL, labelOf } from "../model/labels";
 import { describeRequestQuota, describeVisitError, violatedRuleCodes } from "../model/messages";
 import {
@@ -47,6 +47,19 @@ const SUBMITTABLE = ["FINAL_CONFIRMATION_REQUIRED", "APPLYING"];
 function useRefreshAll() {
   const queryClient = useQueryClient();
   return () => invalidateVisitSchedule(queryClient);
+}
+
+/**
+ * 변경 신청은 승인 전까지 확정 일정을 옮기지 않으므로 펼쳐 둔 홈 캘린더 쪽은 다시 받지 않는다.
+ * 조율 상태(재승인 필요)는 바뀌므로 방문 화면과 홈 요약은 다시 받는다.
+ */
+function useRefreshWithoutCalendar() {
+  const queryClient = useQueryClient();
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: visitKeys.all }),
+      queryClient.invalidateQueries({ queryKey: ["home", "summary"] }),
+    ]);
 }
 
 export function RequestFailure({ error }: { error: unknown }) {
@@ -345,7 +358,7 @@ function ChangeItem({
   /** 신청 결과 안내가 숨겨지지 않도록 부모에게 이 방문을 계속 보여 달라고 알린다. */
   onKeep?: () => void;
 }) {
-  const refresh = useRefreshAll();
+  const refresh = useRefreshWithoutCalendar();
   const { role, isReadOnly } = useOfficeAccess();
   const [notice, setNotice] = useState<string>();
   const slots = useChangeSlots(detail.coordinationId, item.itemId, isOpen);
