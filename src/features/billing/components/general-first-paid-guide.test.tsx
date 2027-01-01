@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { errorResponse } from "@/mocks/error-responses";
 import {
@@ -292,6 +292,34 @@ describe("정상 요금 첫 결제 안내", () => {
     renderOffice(<SubscriptionScreen />, { role: "OWNER" });
     expect(await screen.findByText("요금제를 골라 주세요")).not.toBeNull();
     expect(screen.queryByText(closedCopy)).toBeNull();
+  });
+
+  it.each([
+    ["사무소 상태", "/api/subscriptions/flat-rate-contract"],
+    ["프로모션", "/api/subscriptions/launch-paid-promotion"],
+    ["공개 요금", "/api/public/launch-offer"],
+  ])("%s 조회가 실패하거나 끝나지 않으면 신청이 끝났다고 단정하지 않는다", async (_, path) => {
+    for (const answer of ["failed", "pending"] as const) {
+      prePayment();
+      serveStatus(null);
+      serveOffer(false);
+      let reads = 0;
+      server.use(
+        http.get(path, async () => {
+          reads += 1;
+          if (answer === "pending") await delay("infinite");
+          return errorResponse(503, "SERVICE_UNAVAILABLE", "응답 실패");
+        }),
+      );
+      const { queryClient, unmount } = renderOffice(<SubscriptionScreen />, { role: "OWNER" });
+      await screen.findByText("구독 현황");
+      await waitFor(() => expect(reads).toBeGreaterThan(0));
+      await waitFor(() => expect(queryClient.isFetching()).toBe(answer === "pending" ? 1 : 0));
+      expect(screen.queryByText(closedCopy), answer).toBeNull();
+      unmount();
+      queryClient.clear();
+      server.resetHandlers();
+    }
   });
 
   it.each(["ACTIVE", "PAST_DUE_GRACE", "PAST_DUE_RESTRICTED"] as const)(
