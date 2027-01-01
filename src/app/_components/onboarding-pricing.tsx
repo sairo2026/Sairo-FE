@@ -8,14 +8,19 @@ import { LaunchPromotionPreview } from "@/features/billing/components/launch-pro
 import { usePublicLaunchOffer } from "@/features/billing/hooks/billing-queries";
 import { TextLink } from "@/shared/components/feedback/page-parts";
 import { Card } from "@/shared/components/ui/card";
+import { BrowserOnly } from "@/shared/lib/native-app";
 
-export function LaunchOnboardingPricing({
-  officeAdmission,
-  showPlans = false,
-}: {
-  officeAdmission?: boolean;
-  showPlans?: boolean;
-}) {
+type OnboardingPricingProps = { officeAdmission?: boolean; showPlans?: boolean };
+
+export function LaunchOnboardingPricing(props: OnboardingPricingProps) {
+  return (
+    <BrowserOnly>
+      <OnboardingPricingCard {...props} />
+    </BrowserOnly>
+  );
+}
+
+function OnboardingPricingCard({ officeAdmission, showPlans = false }: OnboardingPricingProps) {
   const query = usePublicLaunchOffer();
   const offer = query.isSuccess && query.data?.published ? query.data : null;
   const hasPlans = offer && (offer.plans.length > 0 || offer.businessMaxAvailableForInquiry);
@@ -65,14 +70,22 @@ export function LaunchOnboardingPricing({
   );
 }
 
+/** 앱 안에서는 새 구독을 팔지 않으므로 요금 안내로 연결하지 않는다. */
+function PricingLink() {
+  return (
+    <BrowserOnly>
+      <TextLink href="/pricing" className="inline-flex min-h-8 items-center clickable-link">
+        요금 안내
+      </TextLink>
+    </BrowserOnly>
+  );
+}
+
 /** 가입 화면에는 요금·프로모션 상세를 싣지 않고 한 줄 링크만 둔다. 상세는 요금 페이지와 대표의 구독·결제 화면에서 본다. */
 export function SignupPricingNote() {
   return (
     <p className="mb-4 break-keep text-caption text-ink-2">
-      가입 후 새 사무소를 등록하거나 기존 사무소에 참여할 수 있습니다.{" "}
-      <TextLink href="/pricing" className="inline-flex min-h-8 items-center clickable-link">
-        요금 안내
-      </TextLink>
+      가입 후 새 사무소를 등록하거나 기존 사무소에 참여할 수 있습니다. <PricingLink />
     </p>
   );
 }
@@ -80,12 +93,12 @@ export function SignupPricingNote() {
 /** 사무소 등록·시작 화면의 요금 안내. 요금제 목록과 프로모션 조건은 싣지 않고 요금 페이지로 연결한다. */
 export function OfficeSetupPricingNote() {
   return (
-    <p className="break-keep text-caption text-ink-2">
-      요금과 출시 혜택의 신청 가능 여부는 사무소 등록 후 구독·결제 화면에서 확인할 수 있습니다.{" "}
-      <TextLink href="/pricing" className="inline-flex min-h-8 items-center clickable-link">
-        요금 안내
-      </TextLink>
-    </p>
+    <BrowserOnly>
+      <p className="break-keep text-caption text-ink-2">
+        요금과 출시 혜택의 신청 가능 여부는 사무소 등록 후 구독·결제 화면에서 확인할 수 있습니다.{" "}
+        <PricingLink />
+      </p>
+    </BrowserOnly>
   );
 }
 

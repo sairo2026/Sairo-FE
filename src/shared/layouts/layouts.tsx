@@ -7,6 +7,7 @@ import { WindowScrollHint } from "@/shared/components/ui/scroll-more-hint";
 import { ToastProvider } from "@/shared/components/ui/toast";
 import { CookieNotice } from "@/shared/legal/cookie-notice";
 import { cn } from "@/shared/lib/cn";
+import { BrowserOnly } from "@/shared/lib/native-app";
 import { MobileTabBar, type MobileTabBarProps } from "./mobile-tab-bar";
 
 type LayoutProps = { children: ReactNode };
@@ -43,9 +44,11 @@ export function PublicSiteLayout({ children, footer }: LayoutProps & { footer?: 
             aria-label="공개 메뉴"
             className="flex flex-wrap gap-x-5 gap-y-1 text-body font-medium whitespace-nowrap text-ink-2"
           >
-            <Link href="/pricing" className="clickable-link px-1">
-              요금 안내
-            </Link>
+            <BrowserOnly>
+              <Link href="/pricing" className="clickable-link px-1">
+                요금 안내
+              </Link>
+            </BrowserOnly>
             <Link href="/legal" className="clickable-link px-1">
               약관과 정책
             </Link>
