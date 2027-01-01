@@ -1,338 +1,121 @@
-import { writeFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
-import { settle, useMockOfficeRole, type MockOfficeRole } from "../support/app";
+import { settle, useMockOfficeRole } from "../support/app";
 import { fixMockClock } from "../support/scenario";
-import * as step from "./capture-steps";
-import { measureLayout } from "./measure-layout";
 
-const CAPTURE = Boolean(process.env.VISUAL_CAPTURE);
+// 진단 전용. 병합하지 않는다. 새 기능 값이 켜진 서버처럼 합성 값을 붙여 화면을 찍는다.
+const FEATURES =
+  "homeOverview,homeRecontact,taskImportance,contactDates,contactDetails,listFilters,matchExclusion,recommendationReasons,customerTimeline,calendarRange,coverPhoto,propertyBuildingName,exportSummary";
 
-type Shot = {
-  name: string;
-  path: string;
-  role: MockOfficeRole | null;
-  /** 화면 전체 길이를 찍는다(긴 입력 화면). */
-  full?: boolean;
-  /** 화면을 열기 전에 하는 준비(합성 자료 주입 등). */
-  prepare?: (page: Page) => Promise<void>;
-  /** 화면이 열린 뒤 모달이나 패널을 여는 동작. */
-  act?: (page: Page) => Promise<void>;
-  /** 화면을 찍고 layout을 기록한 뒤, 테스트가 끝나기 직전에 하는 마무리 단언. */
-  after?: (page: Page) => Promise<void>;
-  /** 휴대폰 인증을 요구하는 모의 설정으로 연다. */
-  phoneRequired?: boolean;
-};
+async function prepare(page: Page) {
+  await fixMockClock(page);
+  await useMockOfficeRole(page, "OWNER");
+  await page.addInitScript((features) => {
+    window.localStorage.setItem("sairo-mock-work-features", features);
+    const original = window.fetch.bind(window);
+    const levels = ["HIGH", "NORMAL", "LOW"];
+    type Row = Record<string, unknown>;
+    const mark = (rows: Row[]) =>
+      rows.map((row, index) => ({ ...row, importance: levels[index % 3] }));
+    window.fetch = async (input, init) => {
+      const response = await original(input, init);
+      const path = new URL(
+        input instanceof Request ? input.url : String(input),
+        window.location.origin,
+      ).pathname;
+      const wanted =
+        ["/api/home/overview", "/api/tasks", "/api/tasks/slice", "/api/customers/slice"].includes(
+          path,
+        ) || path === "/api/customers/301";
+      if (!response.ok || !wanted) return response;
+      const body = (await response.clone().json()) as Row;
+      let next: Row = body;
+      if (path === "/api/home/overview") {
+        const sample = mark([
+          { kind: "TASK", id: 9001, title: "김수요 상담 이어서 연락", subtitle: "김수요" },
+          {
+            kind: "TASK",
+            id: 9002,
+            title: "입주 희망일이 바뀌었는지 다시 확인하고 후보 매물 안내",
+            subtitle: "아주 긴 이름을 가진 합성 고객 상호 주식회사",
+          },
+        ]).map((row) => ({
+          ...row,
+          date: body.date,
+          status: "TODO",
+          reason: "DUE_TODAY",
+          assigneeName: "이중개",
+        }));
+        next = {
+          ...body,
+          priority: mark(body.priority as Row[]),
+          recontact: { items: sample, hasMore: true },
+        };
+      } else if (path.startsWith("/api/tasks")) {
+        if (Array.isArray(body.items)) next = { ...body, items: mark(body.items as Row[]) };
+      } else if (path === "/api/customers/slice") {
+        next = {
+          ...body,
+          items: (body.items as Row[]).map((row, index) => ({
+            ...row,
+            lastContactAt: index === 1 ? null : "2026-11-01T10:00:00+09:00",
+            nextContactOn: ["2026-11-02", "2026-12-24", null][index % 3],
+          })),
+        };
+      } else {
+        next = { ...body, lastContactAt: "2026-11-01T10:00:00+09:00", nextContactOn: "2026-11-02" };
+      }
+      return new Response(JSON.stringify(next), {
+        status: response.status,
+        headers: response.headers,
+      });
+    };
+  }, FEATURES);
+}
 
-const SHOTS: readonly Shot[] = [
-  { name: "01-시작-로그인", path: "/login", role: null },
-  { name: "02-이메일-로그인", path: "/login/email", role: null },
-  { name: "03-비밀번호-찾기", path: "/password/forgot", role: null },
-  { name: "04-가입", path: "/signup", role: null },
-  { name: "05-이메일-가입", path: "/signup/email", role: null },
-  { name: "06-사무소-시작", path: "/office/start", role: "NEW" },
-  { name: "07-사무소-참여-검색", path: "/office/join", role: "NEW" },
-  { name: "08-사무소-등록", path: "/office/register", role: "NEW" },
-  { name: "09-사무소-증빙", path: "/office/register/evidence?registrationId=31", role: "NEW" },
-  { name: "10-사무소-심사", path: "/office/review", role: "NEW" },
-  { name: "11-홈", path: "/home", role: "OWNER" },
-  { name: "12-알림함", path: "/notifications", role: "OWNER" },
-  { name: "13-알림함-방문신청", path: "/notifications?tab=visit-request", role: "OWNER" },
-  { name: "14-매물-목록", path: "/properties", role: "OWNER" },
-  { name: "15-매물-등록", path: "/properties/new", role: "OWNER" },
-  { name: "16-고객-목록", path: "/customers", role: "OWNER" },
-  { name: "17-고객-등록", path: "/customers/new", role: "OWNER" },
-  { name: "18-방문-조율", path: "/coordinations", role: "OWNER" },
-  { name: "19-방문-조율-만들기", path: "/coordinations/new", role: "OWNER" },
-  { name: "20-계약-목록", path: "/contracts", role: "OWNER" },
-  { name: "21-계약-등록", path: "/contracts/new", role: "OWNER" },
-  { name: "22-데이터-이전", path: "/import", role: "OWNER" },
-  { name: "23-데이터-내보내기", path: "/exports", role: "OWNER" },
-  { name: "24-월말결산", path: "/settlements", role: "OWNER" },
-  { name: "25-구성원", path: "/members", role: "OWNER" },
-  { name: "26-구독-결제", path: "/billing", role: "OWNER" },
-  { name: "27-요금", path: "/pricing", role: null },
-  { name: "28-이용약관", path: "/legal/terms", role: null },
-  { name: "29-비밀번호-재설정", path: "/password/reset?token=valid-token-0000000000", role: null },
+const SHOTS: { name: string; path: string; act?: (page: Page) => Promise<void> }[] = [
+  { name: "홈", path: "/home" },
   {
-    name: "30-이메일-인증-완료",
-    path: "/signup/verify-email?token=valid-token-0000000000",
-    role: null,
-  },
-  { name: "31-이메일-가입-전체", path: "/signup/email", role: null, full: true },
-  {
-    name: "32-홈-알림-패널",
-    path: "/home",
-    role: "OWNER",
+    name: "업무-목록-상세조건",
+    path: "/tasks",
     act: async (page) => {
-      await page.getByRole("button", { name: /알림 열기/ }).click();
+      await page.getByRole("button", { name: "상세 조건 열기" }).click();
     },
   },
   {
-    name: "33-홈-업무-만들기",
-    path: "/home",
-    role: "OWNER",
+    name: "업무-만들기",
+    path: "/tasks",
     act: async (page) => {
       await page
-        .getByRole("button", { name: /업무 만들기/ })
+        .getByRole("button", { name: /업무 (만들기|추가|생성)/ })
         .first()
         .click();
+      await expect(page.getByRole("dialog")).toBeVisible();
     },
   },
-  { name: "34-매물-상세", path: "/properties/501", role: "OWNER" },
-  {
-    name: "65-홈-방문-조율-현황",
-    path: "/home",
-    role: "OWNER",
-    act: async (page) => {
-      const tiles = page.getByRole("region", { name: "방문 조율 현황" });
-      await expect(tiles.getByRole("link")).toHaveCount(9);
-      await tiles.scrollIntoViewIfNeeded();
-    },
-  },
-  { name: "35-고객-상세", path: "/customers/301", role: "OWNER" },
-  { name: "36-매물-등록-전체", path: "/properties/new", role: "OWNER", full: true },
-  { name: "37-고객-등록-전체", path: "/customers/new", role: "OWNER", full: true },
-  { name: "38-사무소-등록-전체", path: "/office/register", role: "NEW", full: true },
-  {
-    name: "39-사무소-증빙-전체",
-    path: "/office/register/evidence?registrationId=31",
-    role: "NEW",
-    full: true,
-  },
-  {
-    name: "40-가입-이메일-발송후",
-    path: "/signup/email",
-    role: null,
-    phoneRequired: true,
-    act: step.sendEmailLink,
-  },
-  {
-    name: "41-가입-휴대폰-코드발송후",
-    path: "/signup/email",
-    role: null,
-    phoneRequired: true,
-    act: step.phoneCodeSent,
-  },
-  {
-    name: "42-가입-휴대폰-코드입력중",
-    path: "/signup/email",
-    role: null,
-    phoneRequired: true,
-    act: step.phoneCodeTyping,
-  },
-  {
-    name: "43-가입-이메일-휴대폰-인증완료",
-    path: "/signup/email",
-    role: null,
-    phoneRequired: true,
-    act: step.emailAndPhoneVerified,
-  },
-  {
-    name: "44-가입-약관-보기-팝업",
-    path: "/signup/email",
-    role: null,
-    phoneRequired: true,
-    act: step.openTermsPopup,
-  },
-  {
-    name: "45-가입-비밀번호-설정",
-    path: "/signup/email",
-    role: null,
-    phoneRequired: true,
-    act: step.toPasswordStep,
-  },
-  {
-    name: "46-가입-비밀번호-확인-불일치",
-    path: "/signup/email",
-    role: null,
-    phoneRequired: true,
-    act: step.passwordMismatch,
-  },
-  {
-    name: "47-가입-비밀번호-길이-오류",
-    path: "/signup/email",
-    role: null,
-    phoneRequired: true,
-    act: step.passwordTooShort,
-  },
-  { name: "48-가입-카카오-정보입력", path: "/signup/kakao", role: null, phoneRequired: true },
-  {
-    name: "49-가입-이미-가입된-계정",
-    path: "/signup/kakao",
-    role: null,
-    phoneRequired: true,
-    act: step.kakaoDuplicate,
-  },
-  {
-    name: "50-로그인-비밀번호-불일치",
-    path: "/login/email",
-    role: null,
-    act: step.wrongPasswordLogin,
-  },
-  {
-    name: "50-1-로그인-잠금",
-    path: "/login/email",
-    role: null,
-    act: step.lockedLogin,
-  },
-  {
-    name: "51-비밀번호-찾기-메일발송후",
-    path: "/password/forgot",
-    role: null,
-    act: step.forgotPasswordSent,
-  },
-  {
-    name: "52-사무소-참여-검색결과",
-    path: "/office/join",
-    role: "NEW",
-    act: step.searchJoinOffice,
-  },
-  { name: "53-사무소-참여-정보확인", path: "/office/join", role: "NEW", act: step.openJoinForm },
-  {
-    name: "54-사무소-참여-요청완료-팝업",
-    path: "/office/join",
-    role: "NEW",
-    act: step.joinRequested,
-  },
-  {
-    name: "55-사무소-등록번호-입력",
-    path: "/office/register",
-    role: "NEW",
-    act: step.fillRegisterLookup,
-  },
-  {
-    name: "56-사무소-기본정보-입력전",
-    path: "/office/register",
-    role: "NEW",
-    act: step.toRegisterDetails,
-  },
-  {
-    name: "57-사무소-기본정보-입력후",
-    path: "/office/register",
-    role: "NEW",
-    act: step.fillRegisterDetails,
-  },
-  {
-    name: "58-사무소-증빙-업로드완료",
-    path: "/office/register/evidence?registrationId=31",
-    role: "NEW",
-    act: step.attachEvidence,
-  },
-  {
-    name: "59-사무소-심사-진행중",
-    path: "/office/register/evidence?registrationId=31",
-    role: "NEW",
-    act: step.submitEvidence,
-  },
-  {
-    name: "60-매물-등록-중복-알림",
-    path: "/properties/new",
-    role: "OWNER",
-    act: step.duplicatePropertyDialog,
-  },
-  {
-    name: "61-매물-삭제불가-방문조율",
-    path: "/properties/9001",
-    role: "OWNER",
-    act: step.openArchiveDialog,
-  },
-  {
-    name: "62-매물-삭제불가-계약",
-    path: "/properties/9002",
-    role: "OWNER",
-    act: step.openArchiveDialog,
-  },
-  {
-    name: "63-매물-삭제-완료",
-    path: "/properties/501",
-    role: "OWNER",
-    act: step.archiveCompleted,
-  },
-  {
-    name: "64-매물-목록-선택",
-    path: "/properties",
-    role: "OWNER",
-    act: step.selectAllProperties,
-  },
-  {
-    name: "66-구성원-참여-요청-승인-대기",
-    path: "/members/requests",
-    role: "OWNER",
-    full: true,
-    prepare: step.seedPendingJoinRequests,
-    act: step.pendingRequestsListed,
-  },
-  {
-    name: "67-사무소-참여-승인-대기-상태",
-    path: "/office/join",
-    role: "NEW",
-    act: step.joinRequestConfirmed,
-  },
-  {
-    name: "68-직원-결제전-이용시작-대기",
-    path: "/access",
-    role: "AGENT_UNPAID",
-    act: step.accessNoticeShown,
-  },
-  {
-    name: "69-구성원-승인-대화상자-체크전",
-    path: "/members/requests",
-    role: "OWNER",
-    prepare: step.prepareApproveDialog,
-    act: step.approveDialogBeforeCheck,
-    after: step.approveDialogClosedWithoutApproval,
-  },
-  {
-    name: "70-구성원-승인-대화상자-체크후",
-    path: "/members/requests",
-    role: "OWNER",
-    prepare: step.prepareApproveDialog,
-    act: step.approveDialogChecked,
-    after: step.approveDialogClosedWithoutApproval,
-  },
-  {
-    name: "71-기존-이용자-역할-변경-안내",
-    path: "/home",
-    role: "OWNER",
-    prepare: step.prepareRoleChangeNotice,
-    act: step.roleChangeNoticeShown,
-    after: step.roleChangeNoticeNotConfirmed,
-  },
+  { name: "업무-전체-순서빠짐", path: "/tasks?status=DONE&sort=importance%2Cdesc" },
+  { name: "고객-목록", path: "/customers" },
+  { name: "고객-상세", path: "/customers/301" },
 ];
 
-test.describe("화면 캡처(디자인 비교용)", () => {
-  test.skip(!CAPTURE, "VISUAL_CAPTURE가 켜진 수동 실행에서만 돈다.");
-  test.use({ viewport: { width: 1440, height: 1024 } });
-
-  for (const shot of SHOTS) {
-    test(shot.name, async ({ page }) => {
-      await fixMockClock(page);
-      await useMockOfficeRole(page, shot.role);
-      if (shot.phoneRequired) {
-        await page.addInitScript(() =>
-          window.localStorage.setItem("sairo-mock-phone-verification", "required"),
-        );
-      }
-      if (shot.prepare) await shot.prepare(page);
-      await page.goto(shot.path);
-      await settle(page);
-      if (shot.role !== null) {
-        await expect(page).not.toHaveURL(/\/login(?:\?|$)/);
-      }
-      if (shot.act) {
-        await shot.act(page);
+for (const width of [1440, 360]) {
+  test.describe(`${width}px`, () => {
+    test.use({ viewport: { width, height: width === 360 ? 780 : 1000 } });
+    for (const shot of SHOTS) {
+      test(shot.name, async ({ page }) => {
+        await prepare(page);
+        await page.goto(shot.path);
+        await settle(page);
+        if (shot.act) await shot.act(page);
         await page.waitForTimeout(400);
-      }
-      await page.screenshot({
-        path: `visual-captures/${shot.name}.png`,
-        fullPage: shot.full === true,
+        await page.screenshot({
+          path: `visual-captures/${width}-${shot.name}.png`,
+          fullPage: true,
+        });
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        );
+        expect(overflow).toBeLessThanOrEqual(1);
       });
-      const layouts = await measureLayout(page);
-      await writeFile(
-        `visual-captures/${shot.name}.layout.json`,
-        JSON.stringify({ route: shot.path, role: shot.role, layouts }, null, 2) + "\n",
-      );
-      if (shot.after) await shot.after(page);
-    });
-  }
-});
+    }
+  });
+}
