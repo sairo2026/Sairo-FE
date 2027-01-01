@@ -426,7 +426,7 @@ export function useOfficePayment(source: PaymentSource) {
           outcome === "unsettled" && id === null
             ? FIRST_PAYMENT_UNSETTLED_COPY
             : outcome === "refused"
-              ? "결제를 시작하지 못했습니다. 청구 금액과 카드 등록, 구독 구매 동의를 확인한 뒤 다시 진행해 주세요."
+              ? "결제를 시작하지 못했습니다. 청구 금액과 카드 등록, 구독 구매 동의를 확인한 뒤 다시 진행해 주세요. 계속되면 문의해 주세요."
               : id === null
                 ? "첫 결제가 거절됐습니다. 카드와 청구 내역을 확인해 주세요."
                 : "재결제가 거절됐습니다. 카드와 청구 내역을 확인해 주세요.",

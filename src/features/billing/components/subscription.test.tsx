@@ -516,59 +516,67 @@ describe("구독 현황", () => {
     },
   );
 
-  it.each(["처리 중", "확인 중", "결제 완료", "미납 합계 변경", "청구서 금액 변경", "환불 기록"])(
-    "재결제가 409로 거절된 뒤 새로 읽은 청구서가 %s이면 잠금을 풀지 않는다",
-    async (reason) => {
-      billingState.subscription = buildSubscription({
-        ...readyRetry(),
-        status: "PAST_DUE_RESTRICTED",
-        canRetryPayment: true,
-        outstandingAmount: 59900,
-      });
-      const post = vi.fn();
-      server.use(
-        http.post("/api/subscriptions/retry-payment/confirmed", () => {
-          post();
-          const status = { "처리 중": "PROCESSING", "확인 중": "VERIFYING", "결제 완료": "PAID" }[
-            reason
+  // 마지막은 청구서가 그대로 미결제여도 서버가 결제사를 부르기 전에 거절했다고 볼 수 없는 답이다.
+  it.each([
+    "처리 중",
+    "확인 중",
+    "결제 완료",
+    "미납 합계 변경",
+    "청구서 금액 변경",
+    "환불 기록",
+    "그대로인데 모르는 409",
+  ])("재결제가 409로 거절된 뒤 새로 읽은 청구서가 %s이면 잠금을 풀지 않는다", async (reason) => {
+    billingState.subscription = buildSubscription({
+      ...readyRetry(),
+      status: "PAST_DUE_RESTRICTED",
+      canRetryPayment: true,
+      outstandingAmount: 59900,
+    });
+    const post = vi.fn();
+    server.use(
+      http.post("/api/subscriptions/retry-payment/confirmed", () => {
+        post();
+        const status = { "처리 중": "PROCESSING", "확인 중": "VERIFYING", "결제 완료": "PAID" }[
+          reason
+        ];
+        if (status) {
+          billingState.subscription.latestInvoice = { invoiceId: 47, status };
+          billingState.invoices = [buildInvoiceItem({ invoiceId: 47, status })];
+        } else if (reason === "미납 합계 변경") {
+          billingState.subscription.outstandingAmount = 119800;
+        } else if (reason === "그대로인데 모르는 409") {
+          return errorResponse(409, "VERSION_CONFLICT", "확인 필요");
+        } else {
+          billingState.invoices = [
+            buildInvoiceItem({
+              invoiceId: 47,
+              status: "FAILED",
+              ...(reason === "환불 기록" ? { refundedAmount: 100 } : { amount: 79000 }),
+            }),
           ];
-          if (status) {
-            billingState.subscription.latestInvoice = { invoiceId: 47, status };
-            billingState.invoices = [buildInvoiceItem({ invoiceId: 47, status })];
-          } else if (reason === "미납 합계 변경") {
-            billingState.subscription.outstandingAmount = 119800;
-          } else {
-            billingState.invoices = [
-              buildInvoiceItem({
-                invoiceId: 47,
-                status: "FAILED",
-                ...(reason === "환불 기록" ? { refundedAmount: 100 } : { amount: 79000 }),
-              }),
-            ];
-          }
-          return errorResponse(409, "INVALID_TRANSITION", "확인 필요");
-        }),
-      );
-      const user = userEvent.setup();
-      const { queryClient } = show();
-      await user.click(await readyRetryButton());
-      await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
-      const settled = () =>
-        waitFor(() => expect(queryClient.isFetching() + queryClient.isMutating()).toBe(0));
-      await settled();
-      const check = screen.queryByRole("button", { name: "결제 결과 다시 확인" });
-      if (check) await user.click(check);
-      await settled();
-      await delay(400);
-      const retry = screen.queryByRole("button", { name: "지금 재결제" });
-      if (retry) {
-        expect(retry.getAttribute("aria-disabled")).toBe("true");
-        await user.click(retry);
-      }
-      expect(post).toHaveBeenCalledTimes(1);
-      expect(screen.queryByText(/결제를 시작하지 못했습니다/)).toBeNull();
-    },
-  );
+        }
+        return errorResponse(409, "INVALID_TRANSITION", "확인 필요");
+      }),
+    );
+    const user = userEvent.setup();
+    const { queryClient } = show();
+    await user.click(await readyRetryButton());
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    const settled = () =>
+      waitFor(() => expect(queryClient.isFetching() + queryClient.isMutating()).toBe(0));
+    await settled();
+    const check = screen.queryByRole("button", { name: "결제 결과 다시 확인" });
+    if (check) await user.click(check);
+    await settled();
+    await delay(400);
+    const retry = screen.queryByRole("button", { name: "지금 재결제" });
+    if (retry) {
+      expect(retry.getAttribute("aria-disabled")).toBe("true");
+      await user.click(retry);
+    }
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/결제를 시작하지 못했습니다/)).toBeNull();
+  });
 
   it("구독이 활성으로 바뀌면 대표의 이전 접근 상태도 서버에서 다시 확인하도록 한다", async () => {
     const client = retryingClient();

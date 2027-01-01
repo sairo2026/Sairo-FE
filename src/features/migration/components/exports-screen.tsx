@@ -412,6 +412,11 @@ function CreateForm({
                   />
                 ))}
               </div>
+              {!isOwner && tables.some((table) => table.code === "TASK") ? (
+                <p className="text-caption text-ink-2">
+                  업무에서는 내가 참여하지 않은 공유 업무가 빠질 수 있습니다.
+                </p>
+              ) : null}
               {tableError ? (
                 <p role="alert" className="text-caption text-danger">
                   {tableError}

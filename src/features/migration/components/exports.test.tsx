@@ -131,6 +131,24 @@ describe("데이터 내보내기", () => {
     expect(screen.queryByText(/에게 허용할 표/)).toBeNull();
   });
 
+  it.each([
+    ["소속공인중개사에게 업무 표가 있으면", "AGENT", ["CUSTOMER", "TASK"], true],
+    ["소속공인중개사에게 업무 표가 없으면", "AGENT", ["CUSTOMER"], false],
+    ["대표에게는", "OWNER", ["CUSTOMER", "TASK"], false],
+  ] as const)(
+    "%s 공유 업무가 빠질 수 있다는 안내를 맞게 보인다",
+    async (_name, role, policy, shown) => {
+      migrationState.callerRole = role;
+      supportState.exportPolicy = [...policy];
+      renderOffice(<ExportsScreen />, { role });
+      if (role === "OWNER") await userEvent.setup().click(await screen.findByLabelText("표 선택"));
+      expect((await screen.findAllByLabelText("고객")).length).toBeGreaterThan(0);
+      expect(screen.queryByText(/내가 참여하지 않은 공유 업무가 빠질 수 있습니다/) !== null).toBe(
+        shown,
+      );
+    },
+  );
+
   it("직원에게 회수된 표는 선택에서 지우고 다시 허용되어도 몰래 내보내지 않는다", async () => {
     migrationState.callerRole = "AGENT";
     supportState.exportPolicy = ["CUSTOMER", "PROPERTY"];
