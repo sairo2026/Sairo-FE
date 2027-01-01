@@ -6,7 +6,7 @@ import type { Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
 import { publishConsentDocuments } from "./support/consent-docs";
 import { clockOffsetMs } from "./support/env";
-import { sqlExec } from "./support/tenancy-db";
+import { sqlExec, sqlRows } from "./support/tenancy-db";
 import { verifyPhotoParts } from "./support/photo-parts";
 import { PNG_BYTES } from "./support/files";
 import { pageApi, pickVisitCandidate, pickVisitCustomer, PASSWORD } from "./support/flows";
@@ -600,15 +600,28 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)},
         expect(
           (await pageApi(otherOffice.page, "GET", `/api/import-batches/${batchId}`)).status,
         ).toBe(404);
-        for (const name of IMPORT_NAMES) {
-          const found = await pageApi<{ items: unknown[] }>(
+        // 검색어의 숫자는 전화번호와도 맞춰 본다. 숫자를 뺀 이름은 반드시 0건이어야 하고,
+        // 원래 이름으로 나온 고객은 번호가 우연히 맞은 A 자기 고객이어야 한다.
+        for (const name of [...IMPORT_NAMES, ...IMPORT_NAMES.map((item) => item.slice(0, -5))]) {
+          const found = await pageApi<{ items: { customerId: number }[] }>(
             otherOffice.page,
             "POST",
             "/api/customers/slice",
             { criteria: { keyword: name }, page: 0, size: 25 },
           );
           expect(found.status).toBe(200);
-          expect(found.body.items).toHaveLength(0);
+          const ids = found.body.items.map((item) => item.customerId);
+          if (!/\d/.test(name)) expect(ids).toEqual([]);
+          if (ids.length === 0) continue;
+          expect(ids.every(Number.isSafeInteger)).toBe(true);
+          const offices = sqlRows<{ office: number }>(
+            `SELECT DISTINCT office_id AS office FROM customer WHERE id IN (${ids.join(",")})`,
+          );
+          console.log(
+            `SAIRO-EVIDENCE J29 office A search -> ${ids.length} rows, offices=${JSON.stringify(offices)} own=${world.a.officeId}`,
+          );
+          expect(offices).toEqual([{ office: world.a.officeId }]);
+          for (const { id } of received) expect(ids).not.toContain(id);
         }
       } finally {
         await otherOffice.context.close();
