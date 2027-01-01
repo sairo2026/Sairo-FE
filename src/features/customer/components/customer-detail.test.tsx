@@ -507,11 +507,14 @@ describe("희망조건", () => {
           : item,
       ),
     });
+    const asked = vi.fn();
+    server.use(http.get(/\/(candidate|matching)-properties/, asked));
     const user = userEvent.setup();
     renderOffice(<CustomerDetailScreen customerId={301} />, { role: "AGENT" });
     await openTab(user, "희망조건");
     expect(await screen.findByText(/보관한 고객에게는 매물을 추천하지 않습니다/)).not.toBeNull();
     expect(screen.queryByRole("button", { name: "후보 매물 보기" })).toBeNull();
+    expect(asked).not.toHaveBeenCalled();
   });
 
   it("등록된 희망조건을 범위로 보여주고 후보 매물에 보증하지 않는다는 문구를 함께 보여준다", async () => {

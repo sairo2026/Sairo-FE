@@ -15,6 +15,7 @@ import type { PaymentAttempt, SubscriptionCurrent } from "../api/wire";
 import { billingKeys, isPaymentInFlight } from "../hooks/billing-queries";
 import {
   FIRST_PAYMENT_UNSETTLED_COPY,
+  PAYMENT_NOT_SENT_CHECK_COPY,
   PAYMENT_NOT_SENT_COPY,
   isPaymentNotSent,
   isPaymentResultUnknown,
@@ -235,7 +236,10 @@ export function useOfficePayment(source: PaymentSource) {
         finish(ticket, {
           phase: waiting ? "checking" : "finished",
           error: notSent
-            ? PAYMENT_NOT_SENT_COPY
+            ? // 새로 읽은 상태가 미결제일 때만 다시 시도를 권한다.
+              waiting || latest?.status === "ACTIVE"
+              ? PAYMENT_NOT_SENT_CHECK_COPY
+              : PAYMENT_NOT_SENT_COPY
             : ticket.source === "promotion"
               ? promotionErrorCopy(caught, "payment")
               : verifying && ticket.isFirstPayment

@@ -129,6 +129,10 @@ export function isPaymentNotSent(error: unknown): boolean {
 export const PAYMENT_NOT_SENT_COPY =
   "결제 시스템에 연결하지 못해 결제를 보내지 않았습니다. 이번 요청으로 결제된 금액은 없습니다. 잠시 뒤에 다시 시도해 주세요.";
 
+/** 이번 요청은 보내지 않았지만 앞선 결제가 남았을 수 있을 때. 다시 결제하라고 권하지 않는다. */
+export const PAYMENT_NOT_SENT_CHECK_COPY =
+  "이번 결제 요청은 보내지 않았습니다. 앞선 결제가 처리됐을 수 있으니 구독 상태와 결제 내역을 먼저 확인해 주세요.";
+
 /** 이번 요청이 결제사에 가지 않은 것이 확실한 거절인지. 앞선 결제의 결과까지 알려 주지는 않는다. */
 export function isRefusedBeforeCharge(error: unknown): boolean {
   return (

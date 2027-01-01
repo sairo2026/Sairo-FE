@@ -1501,13 +1501,55 @@ describe("구독 현황", () => {
       await new Promise((resolve) => setTimeout(resolve, 300));
       expect(attempts).toBe(1);
       expect(screen.queryByText(/결제 결과를 확인하고 있습니다/)).toBeNull();
-      await waitFor(() =>
-        expect(
-          screen
-            .getByRole("button", { name: first ? "지금 결제" : "지금 재결제" })
-            .getAttribute("aria-disabled"),
-        ).not.toBe("true"),
+      // 단추가 실제로 다시 눌려 새 요청이 나가는지까지 본다.
+      if (first) {
+        await user.click(await screen.findByRole("button", { name: "지금 결제" }));
+        await user.click(
+          within(await screen.findByRole("dialog")).getByRole("button", { name: "결제하기" }),
+        );
+      } else {
+        await user.click(await readyRetryButton());
+      }
+      await waitFor(() => expect(attempts).toBe(2));
+    },
+  );
+
+  it.each(["조회 실패", "확인 중", "결제 완료", "이용 중"])(
+    "보내지 않았다는 503 뒤 새로 읽은 상태가 %s이면 다시 결제하라고 권하지 않는다",
+    async (after) => {
+      const before = buildSubscription({
+        status: "PRE_PAYMENT",
+        readiness: { hasBillingKey: true, hasValidConsent: true },
+      });
+      billingState.subscription = before;
+      let attempts = 0;
+      server.use(
+        http.post("/api/subscriptions/first-payment", () => {
+          attempts += 1;
+          if (after === "조회 실패")
+            server.use(http.get("/api/subscriptions/current", () => mockErrors.server()));
+          else if (after === "이용 중")
+            billingState.subscription = buildSubscription({ status: "ACTIVE" });
+          else
+            billingState.subscription = {
+              ...before,
+              latestInvoice: { invoiceId: 88, status: after === "확인 중" ? "VERIFYING" : "PAID" },
+            };
+          return errorResponse(503, "PAYMENT_SYSTEM_UNAVAILABLE", "결제 시스템 오류");
+        }),
       );
+      const user = userEvent.setup();
+      show();
+      await user.click(await screen.findByRole("button", { name: "지금 결제" }));
+      await user.click(
+        within(await screen.findByRole("dialog")).getByRole("button", { name: "결제하기" }),
+      );
+      expect(await screen.findByText(/앞선 결제가 처리됐을 수 있으니/)).not.toBeNull();
+      expect(screen.queryByText(/잠시 뒤에 다시 시도/)).toBeNull();
+      const pay = screen.queryByRole<HTMLButtonElement>("button", { name: "지금 결제" });
+      if (pay) await user.click(pay);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(attempts).toBe(1);
     },
   );
 
