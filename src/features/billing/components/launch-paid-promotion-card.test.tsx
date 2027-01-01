@@ -1888,7 +1888,7 @@ describe("첫 결제 실패 안내", () => {
     "%i %s 뒤 구독을 새로 읽지 못하면 잠그고, 거절이면 다시 확인한 뒤에 푼다",
     async (status, code) => {
       let broken = false;
-      const card = await failFirstPayment(() => {
+      const { card, queryClient } = await submitFirstPayment(() => {
         broken = true;
         server.use(
           http.get("/api/subscriptions/current", () =>
@@ -1903,7 +1903,8 @@ describe("첫 결제 실패 안내", () => {
       broken = false;
       await userEvent.setup().click(check);
       if (code === "PAYMENT_VERIFYING") {
-        await waitFor(() => expect(check.getAttribute("aria-disabled")).not.toBe("true"));
+        await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+        await waitFor(() => expect(queryClient.isFetching()).toBe(0));
         expect(pay()).toHaveProperty("disabled", true);
         expect(within(card).getByText(/뒤늦게 승인될 수 있습니다/)).not.toBeNull();
         expect(
@@ -1913,6 +1914,57 @@ describe("첫 결제 실패 안내", () => {
       }
       await waitFor(() => expect(pay()).toHaveProperty("disabled", false));
       expect(within(card).queryByRole("button", { name: "결제 결과 다시 확인" })).toBeNull();
+    },
+  );
+
+  it.each(["200 확인 중", "응답 유실"] as const)(
+    "프로모션 첫 결제가 %s이면 청구서가 실패로 바뀌어도 잠그고 해지와 철회에서 알린다",
+    async (reply) => {
+      const posted = vi.fn();
+      const ready = () => billingState.subscription;
+      const { card, queryClient } = await submitFirstPayment(
+        () => {
+          posted();
+          billingState.subscription = buildSubscription({
+            ...ready(),
+            latestInvoice: { invoiceId: 47, status: "VERIFYING" },
+          });
+          return reply === "응답 유실"
+            ? HttpResponse.error()
+            : HttpResponse.json({
+                status: "PRE_PAYMENT",
+                invoiceId: 47,
+                paymentStatus: "VERIFYING",
+              });
+        },
+        (current) => current,
+      );
+      await waitFor(() => expect(posted).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+      billingState.subscription = buildSubscription({
+        ...ready(),
+        latestInvoice: { invoiceId: 47, status: "FAILED" },
+      });
+      await queryClient.invalidateQueries({ queryKey: billingKeys.subscription });
+      const user = userEvent.setup();
+      await user.click(await within(card).findByRole("button", { name: "결제 결과 다시 확인" }));
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      const pay = within(card).getByRole("button", { name: /첫 결제.*결제하기/ });
+      expect(pay).toHaveProperty("disabled", true);
+      expect(within(card).getByText(/뒤늦게 승인될 수 있습니다/)).not.toBeNull();
+
+      await user.click(within(card).getByRole("button", { name: "신청 철회" }));
+      const withdraw = await screen.findByRole("dialog", { name: /철회할까요/ });
+      expect(
+        within(withdraw).getByText(/철회한 뒤에도 그 결제가 승인될 수 있습니다/),
+      ).not.toBeNull();
+      expect(within(withdraw).queryByText(/결제된 금액 없이/)).toBeNull();
+      await user.click(within(withdraw).getByRole("button", { name: "취소" }));
+      await user.click(screen.getByRole("button", { name: "결제하지 않고 해지" }));
+      const cancel = await screen.findByRole("dialog", { name: /해지하시겠습니까/ });
+      expect(within(cancel).getByText(/해지한 뒤에도 그 결제가 승인될 수 있습니다/)).not.toBeNull();
+      expect(posted).toHaveBeenCalledTimes(1);
     },
   );
 

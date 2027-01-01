@@ -1084,7 +1084,7 @@ function SubscriptionActions({
                   endDate ? formatSeoulDateTime(endDate) : "현재 이용 기간이 끝나는 시점",
                 )}
           </p>
-          {verifying || paymentOutcomeUncertain ? (
+          {verifying || payment.locked ? (
             <FormAlert variant="notice">{COPY.cancelWhileVerifying}</FormAlert>
           ) : null}
           {shownImmediate ? null : (
