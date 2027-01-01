@@ -33,6 +33,8 @@ export default defineConfig({
         /roles\//,
         /scenarios\/(?!04-05|13-14|15-17)/,
         "**/landmarks.spec.ts",
+        // 390px와 1440px를 직접 정해 데스크톱에서 모두 검사한다.
+        "**/property-buildings.spec.ts",
       ],
       use: {
         ...devices["Desktop Chrome"],
