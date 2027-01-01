@@ -2,6 +2,7 @@ import { z } from "zod";
 import { WorkHandoverResponseSchema } from "@/lib/api/contracts/member-handover.schema";
 import type { WorkHandoverRequest } from "@/lib/api/contracts/member-handover.schema";
 import { TaskListResponseSchema } from "@/lib/api/contracts/work.schema";
+import { MembershipDetailWithIdentitySchema } from "@/lib/api/contracts/member-legal-identity.schema";
 import {
   EmploymentRosterCreateResponseSchema,
   EmploymentRosterListResponseSchema,
@@ -9,7 +10,6 @@ import {
   MembershipApproveResponseSchema,
   MembershipCancelResponseSchema,
   MembershipCreateResponseSchema,
-  MembershipDetailResponseSchema,
   MembershipInvitationAcceptResponseSchema,
   MembershipInvitationCancelResponseSchema,
   MembershipInvitationResendResponseSchema,
@@ -283,7 +283,9 @@ export function listMemberships(params: MembershipListParams) {
 }
 
 export function fetchMembershipDetail(membershipId: number) {
-  return apiFetch(`/api/memberships/${membershipId}`, { schema: MembershipDetailResponseSchema });
+  return apiFetch(`/api/memberships/${membershipId}`, {
+    schema: MembershipDetailWithIdentitySchema,
+  });
 }
 
 /**

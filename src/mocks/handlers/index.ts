@@ -16,6 +16,7 @@ import { legalNoticeHandlers } from "./legal-notices";
 import { openTaskHandlers } from "./open-tasks";
 import { officeHandlers } from "./office";
 import { officeExtraHandlers } from "./office-extra";
+import { legalIdentityHandlers } from "./legal-identity";
 import { addressHandlers } from "./address";
 import { bulkJobHandlers } from "./bulk-jobs";
 import { propertyHandlers } from "./property";
@@ -78,6 +79,7 @@ export const handlers = [
   ...officeHandlers,
   ...memberHandoverHandlers,
   ...quickRecordHandlers,
+  ...legalIdentityHandlers,
   ...legalNoticeHandlers,
   ...subprocessingConsentHandlers,
   // 묶음 업로드(sessionId)는 일반 업로드보다 먼저 받고, 아니면 다음 처리기로 넘긴다.

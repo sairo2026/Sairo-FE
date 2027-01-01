@@ -1,5 +1,5 @@
 import { normalizeLinkToken } from "@/shared/lib/link-token";
-import { parseSubmittedSlots, rangesToBlocks } from "./customer-times";
+import { BLOCK_MINUTES, parseSubmittedSlots, rangesToBlocks } from "./customer-times";
 import { kstParts } from "./time";
 
 /** Accept a token or a link from this app, without ever putting it in a query string. */
@@ -21,20 +21,15 @@ export function previousCustomerToken(value: string, origin: string): string | n
   }
 }
 
-/** The picker cannot represent five-minute edges; omit them instead of widening availability. */
+/** 이전에 확인한 시간을 서버 격자(5분) 그대로 옮긴다. 넓히지 않으며 날짜를 넘는 구간은 뺀다. */
 export function safeReusableBlocks(raw: unknown) {
   return rangesToBlocks(
     parseSubmittedSlots(raw).flatMap((slot) => {
       const start = kstParts(slot.startsAt);
       const end = kstParts(slot.endsAt);
-      if (
-        start.date !== end.date ||
-        (!start.time.endsWith(":00") && !start.time.endsWith(":30")) ||
-        (!end.time.endsWith(":00") && !end.time.endsWith(":30"))
-      ) {
-        return [];
-      }
+      if (start.date !== end.date) return [];
       return [{ date: start.date, start: start.time, end: end.time }];
     }),
+    BLOCK_MINUTES,
   );
 }

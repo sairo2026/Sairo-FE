@@ -95,10 +95,13 @@ import {
 } from "./link-legal-notices";
 import { kstParts, todayKst } from "../model/time";
 import {
+  BLOCK_MINUTES,
+  SLOT_MINUTES,
   blocksToDrafts,
   listWindowDates,
   parseSubmittedSlots,
   rangesToBlocks,
+  setRange,
   slotStartTimes,
   toSubmitSlots,
   acceptsCustomerResponse,
@@ -189,6 +192,7 @@ function initialBlocks(link: PublicVisitLinkResponse): SelectedBlocks {
       const end = kstParts(slot.endsAt);
       return { date: start.date, start: start.time, end: end.time };
     }),
+    BLOCK_MINUTES,
   );
 }
 
@@ -694,7 +698,7 @@ export function TimeForm({
       setFormError(undefined);
       setReuseNotice(
         Object.keys(blocks).length > 0
-          ? "표시 가능한 이전 시간을 현재 선택에 추가했습니다. 일부 시간은 단위가 달라 제외될 수 있습니다. 확인·수정한 뒤 제출해 주세요."
+          ? "표시 가능한 이전 시간을 현재 선택에 추가했습니다. 화면에서 고를 수 없는 시간은 제외될 수 있습니다. 확인·수정한 뒤 제출해 주세요."
           : "이번 방문 기간에 화면에서 재사용할 수 있는 시간이 없습니다. 새 시간을 선택해 주세요.",
       );
     },
@@ -703,7 +707,7 @@ export function TimeForm({
       setReuseNotice(undefined);
     },
   });
-  const drafts = blocksToDrafts(selected);
+  const drafts = blocksToDrafts(selected, BLOCK_MINUTES);
   const mutation = useMutation({
     mutationFn: (request: AvailableTimesSubmitRequest) =>
       trackConsentRequest(request, () =>
@@ -746,17 +750,9 @@ export function TimeForm({
   });
   const isWithdrawAll = isResubmit && drafts.length === 0;
 
-  function toggle(date: string, minutes: number) {
+  function changeRange(date: string, start: number, end: number, isOn: boolean) {
     userChangedTimes.current = true;
-    setSelected((current) => {
-      const set = new Set(current[date] ?? []);
-      if (set.has(minutes)) set.delete(minutes);
-      else set.add(minutes);
-      const next = { ...current };
-      if (set.size === 0) delete next[date];
-      else next[date] = [...set].sort((x, y) => x - y);
-      return next;
-    });
+    setSelected((current) => setRange(current, date, start, end, isOn));
     setErrors([]);
     setFormError(undefined);
   }
@@ -851,8 +847,12 @@ export function TimeForm({
     }
     const blocks: SelectedBlocks = {};
     for (const date of matching) {
-      const available = slotStartTimes().filter(
-        (minute) => minute >= start && minute + 30 <= end && !isPast(date, minute),
+      // 고를 때 30분 칩이 이미 지났으면 그 칩의 시간은 넣지 않는다. 제출 전에 지나 거절되는 일을 줄인다.
+      const available = slotStartTimes(BLOCK_MINUTES).filter(
+        (minute) =>
+          minute >= start &&
+          minute + BLOCK_MINUTES <= end &&
+          !isPast(date, minute - (minute % SLOT_MINUTES)),
       );
       if (available.length > 0) blocks[date] = available;
     }
@@ -973,7 +973,7 @@ export function TimeForm({
             setActiveDate(date);
           }}
           selected={selected}
-          onToggle={toggle}
+          onChange={changeRange}
           isPast={isPast}
           isDisabled={isClosed}
           drafts={drafts}

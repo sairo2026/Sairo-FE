@@ -56,6 +56,12 @@ describe("매물 상세", () => {
     expect(screen.getByText(/2027-03-31 · 계약/)).not.toBeNull();
   });
 
+  it("외부에 공개되지 않는다는 안내와 방문 링크로 보이는 정보를 함께 알린다", async () => {
+    renderOffice(<PropertyDetailScreen propertyId={501} />, { role: "OWNER" });
+    const note = await screen.findByText(/사무소 안에서 쓰며 외부에 공개되지 않습니다/);
+    expect(note.textContent).toContain("방문 링크를 받은 사람에게는");
+  });
+
   it("출입승인 화면으로 가는 링크를 보여준다", async () => {
     renderOffice(<PropertyDetailScreen propertyId={501} />, { role: "OWNER" });
     const link = await screen.findByRole("link", { name: "출입 승인" });

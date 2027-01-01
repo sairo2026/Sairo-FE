@@ -89,6 +89,7 @@ import {
 } from "../model/labels";
 import { describePropertyError, fieldErrorMap, isApiCode } from "../model/messages";
 import { CustomFieldsSection } from "./custom-fields-section";
+import { PropertyVisibilityNote } from "./property-visibility-note";
 import {
   CategoryQuickAdd,
   CustomerNamePicker,
@@ -1043,6 +1044,7 @@ export function PropertyForm(props: FormProps) {
           </summary>
           <p className="mt-1 pb-1 text-ink-2">{PROPERTY_ENTRY_COPY.responsibilityDetails}</p>
         </details>
+        <PropertyVisibilityNote />
         {isReadOnly ? (
           <FormNotice>
             지금은 읽기만 가능합니다. 저장하려면 사무소의 구독·결제 상태를 확인해 주세요.

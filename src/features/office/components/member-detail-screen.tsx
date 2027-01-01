@@ -10,7 +10,7 @@ import { invalidateAssignmentCaches } from "@/shared/session/assignment-caches";
 import { authContextQueryKey } from "@/shared/session/auth-context-key";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { useWorkFeature } from "@/shared/session/work-features";
-import type { MembershipDetailResponse } from "@/lib/api/contracts/office.schema";
+import type { MembershipDetailWithIdentity } from "@/lib/api/contracts/member-legal-identity.schema";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
@@ -32,6 +32,7 @@ import {
   labelOf,
 } from "../model/labels";
 import { describeOfficeError } from "../model/messages";
+import { MemberLegalIdentityCard } from "./member-legal-identity-card";
 import { validateReason } from "../model/validation";
 import { transferPath } from "../model/work-transfer";
 import {
@@ -45,7 +46,7 @@ import type { HandoverPhase } from "./work-handover-card";
 
 type Dialog = "suspend" | "reinstate" | "revoke" | null;
 
-function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
+function MemberDetailBody({ detail }: { detail: MembershipDetailWithIdentity }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { isReadOnly } = useOfficeAccess();
@@ -173,6 +174,8 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
           ]}
         />
       </Card>
+
+      <MemberLegalIdentityCard detail={detail} />
 
       {isOwnerTarget ? null : (
         <Card title="넘어갈 담당 업무">

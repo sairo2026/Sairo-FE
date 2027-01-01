@@ -55,16 +55,19 @@ export function ButtonLink({
   variant = "cancel",
   size = "md",
   className,
+  "aria-describedby": ariaDescribedBy,
 }: {
   href: string;
   children: ReactNode;
   variant?: ButtonVariant;
   size?: ButtonSize;
   className?: string;
+  "aria-describedby"?: string;
 }) {
   return (
     <Link
       href={href}
+      aria-describedby={ariaDescribedBy}
       className={cn(
         buttonBaseClass,
         buttonSizeClass[size],
