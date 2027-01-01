@@ -211,3 +211,21 @@ export const ACTIVATION_STATUS_TEXT: Record<string, string> = {
   INVALID_REQUEST: "입력 내용을 확인해 주세요.",
   DUPLICATE_PROPERTY: "중복 후보를 매물 상세에서 확인해 주세요.",
 };
+
+/** 담당자를 바꿔 보내도 결과가 같은, 편집 권한이 없는 매물인지. */
+export function isActivationEditDenied(item: { status: string; reason?: string | null }): boolean {
+  return item.status === "MANAGER_UNAVAILABLE" && item.reason === "EDIT_NOT_ALLOWED";
+}
+
+export function activationResultText(item: {
+  status: string;
+  reason?: string | null;
+}): string | undefined {
+  return isActivationEditDenied(item)
+    ? "이 매물은 담당자나 대표가 활성화해야 합니다. 담당자에게 활성화하거나 매물을 공유해 달라고 요청해 주세요."
+    : ACTIVATION_STATUS_TEXT[item.status];
+}
+
+/** 목록의 MANAGER_UNAVAILABLE은 담당자 문제와 편집 권한을 나누지 않으므로, 직원에게는 둘 다 알린다. */
+export const STAFF_MANAGER_CHECK_TEXT =
+  "담당자를 확인해 주세요. 내가 담당하지 않는 매물은 담당자나 대표가 활성화해야 합니다.";

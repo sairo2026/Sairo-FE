@@ -47,7 +47,15 @@ const resultStatus = z.enum([
 ]);
 const result = z.object({
   confirmed: z.boolean(),
-  items: z.array(z.object({ propertyId: id, status: resultStatus, version: id.nullish() })),
+  items: z.array(
+    z.object({
+      propertyId: id,
+      status: resultStatus,
+      version: id.nullish(),
+      // 이전 서버에는 없다. 담당자 문제와 편집 권한이 없는 경우를 나눈다.
+      reason: z.string().nullish(),
+    }),
+  ),
 });
 export type ActivationResult = z.infer<typeof result>;
 export const activationKey = (officeId: number | null, batchId: number) =>

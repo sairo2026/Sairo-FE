@@ -168,6 +168,28 @@ it("일부가 실패하면 이유를 남기고 최신 버전으로 실패한 매
   expect(sent.at(-1)?.items).toEqual([{ propertyId: 10, version: 7 }]);
 });
 
+it("편집 권한이 없는 매물은 이유를 남기고 다시 시도할 매물에 넣지 않는다", async () => {
+  respond = (body) =>
+    HttpResponse.json({
+      confirmed: true,
+      items: body.items.map((item) =>
+        item.propertyId === 10
+          ? {
+              propertyId: 10,
+              status: "MANAGER_UNAVAILABLE",
+              version: null,
+              reason: "EDIT_NOT_ALLOWED",
+            }
+          : { propertyId: item.propertyId, status: "ACTIVATED", version: 4, reason: null },
+      ),
+    });
+  const user = await openPlan();
+  await user.click(screen.getByRole("button", { name: "대상 250건 활성 등록" }));
+  await screen.findByText(/활성 등록 249건 · 이미 활성 0건 · 처리하지 못함 0건 .* 건너뜀 3건/);
+  expect(screen.getByText(/담당자나 대표가 활성화해야 합니다/)).not.toBeNull();
+  expect(screen.queryByRole("button", { name: /다시 시도/ })).toBeNull();
+});
+
 it("응답이 끊기면 실패라고 하지 않고, 목록을 다시 읽지 못해도 결과를 남긴다", async () => {
   const user = await openPlan();
   respond = (body, attempt) => {

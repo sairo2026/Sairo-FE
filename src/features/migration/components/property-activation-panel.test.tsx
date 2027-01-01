@@ -189,6 +189,68 @@ it("현재 페이지의 초안만 미리 보고 기존 담당자·주소를 보�
   expect(screen.queryByRole("checkbox", { name: "모의 상가" })).toBeNull();
 });
 
+it("편집 권한이 없는 매물은 담당자나 대표에게 요청하게 하고 선택에서 빼며 나머지는 그대로 등록한다", async () => {
+  const user = userEvent.setup();
+  const bodies: unknown[] = [];
+  server.use(
+    http.get(path, () => HttpResponse.json(data)),
+    http.post(path, async ({ request }) => {
+      const body = (await request.json()) as { confirm: boolean };
+      bodies.push(body);
+      return HttpResponse.json({
+        confirmed: body.confirm,
+        items: body.confirm
+          ? [{ propertyId: 11, status: "ACTIVATED", version: 5, reason: null }]
+          : [
+              { propertyId: 11, status: "READY", version: 4, reason: null },
+              {
+                propertyId: 12,
+                status: "MANAGER_UNAVAILABLE",
+                version: null,
+                reason: "EDIT_NOT_ALLOWED",
+              },
+            ],
+      });
+    }),
+  );
+  open();
+  await user.click(
+    await screen.findByRole("checkbox", { name: "이 페이지 임시저장 매물 전체 선택" }),
+  );
+  await user.type(screen.getByLabelText("모의 상가 주소"), "모의길 2");
+  await user.click(screen.getByRole("button", { name: "선택한 매물 미리보기" }));
+  expect(await screen.findByText(/담당자나 대표가 활성화해야 합니다/)).not.toBeNull();
+  expect(await screen.findByText(/담당자: 이중개/)).not.toBeNull();
+  expect(screen.queryByText("담당자 확인 필요")).toBeNull();
+  expect(screen.getByRole("checkbox", { name: "모의 점포" })).toHaveProperty("checked", false);
+  expect(screen.getByRole("checkbox", { name: "모의 상가" })).toHaveProperty("checked", true);
+  await user.click(screen.getByRole("button", { name: "확인한 1건 활성 등록" }));
+  await waitFor(() =>
+    expect(bodies.at(-1)).toEqual({
+      confirm: true,
+      items: [{ propertyId: 11, version: 4, address: "모의길 2", managingMembershipId: 1 }],
+    }),
+  );
+});
+
+it("이유를 주지 않는 이전 서버의 담당자 문제는 지금 문구 그대로 보인다", async () => {
+  const user = userEvent.setup();
+  server.use(
+    http.get(path, () => HttpResponse.json(data)),
+    http.post(path, () =>
+      HttpResponse.json({
+        confirmed: false,
+        items: [{ propertyId: 12, status: "MANAGER_UNAVAILABLE", version: null }],
+      }),
+    ),
+  );
+  open();
+  await user.click(await screen.findByRole("checkbox", { name: "모의 점포" }));
+  await user.click(screen.getByRole("button", { name: "선택한 매물 미리보기" }));
+  expect(await screen.findByText("담당자 확인 필요")).not.toBeNull();
+  expect(screen.getByRole("checkbox", { name: "모의 점포" })).toHaveProperty("checked", true);
+});
+
 it("404인 기존 서버에는 일괄 작업이나 자동 활성화 안내를 보이지 않는다", async () => {
   open();
   await screen.findByText(/매물 목록에서 가져온 매물/);

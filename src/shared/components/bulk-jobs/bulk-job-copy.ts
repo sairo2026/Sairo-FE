@@ -64,7 +64,10 @@ export function describeBulkJobFailure(reason: string | null | undefined): strin
   );
 }
 
-export function describeBulkItemReason(reason: string | null | undefined): string {
+export function describeBulkItemReason(reason: string | null | undefined, kind?: string): string {
+  if (reason === "MANAGER_UNAVAILABLE" && kind === "PROPERTY_ACTIVATE") {
+    return "담당자를 확인해 주세요. 내가 담당하지 않는 매물은 담당자나 대표가 활성화해야 합니다.";
+  }
   return REASON_COPY[reason ?? ""] ?? "처리하지 못했습니다. 상세를 열어 확인해 주세요.";
 }
 

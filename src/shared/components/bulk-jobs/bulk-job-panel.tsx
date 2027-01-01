@@ -224,7 +224,9 @@ function FailedItems({
           {others.map((item) => (
             <li key={item.itemNo} className="break-words">
               <ItemName item={item} />
-              <span className="block text-caption">{describeBulkItemReason(item.reason)}</span>
+              <span className="block text-caption">
+                {describeBulkItemReason(item.reason, job.kind)}
+              </span>
             </li>
           ))}
         </ul>

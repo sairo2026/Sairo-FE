@@ -331,7 +331,7 @@ export function BulkJobDialog({
             </p>
             {blocked.map((item) => (
               <p key={item.reason} className="text-caption">
-                {count(item.count)}: {describeBulkItemReason(item.reason)}
+                {count(item.count)}: {describeBulkItemReason(item.reason, kind)}
               </p>
             ))}
             <p className="text-caption">

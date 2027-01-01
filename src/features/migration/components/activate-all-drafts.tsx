@@ -25,7 +25,12 @@ import {
   readActivation,
   type ActivationInput,
 } from "../api/property-activation.api";
-import { ACTIVATION_STATUS_TEXT } from "../model/labels";
+import {
+  ACTIVATION_STATUS_TEXT,
+  STAFF_MANAGER_CHECK_TEXT,
+  activationResultText,
+  isActivationEditDenied,
+} from "../model/labels";
 import { describeMigrationError } from "../model/messages";
 
 /** 서버가 한 번에 받는 최대 건수. 목록도 같은 크기로 읽는다. */
@@ -75,6 +80,7 @@ async function readTargets(
   batchId: number,
   signal: AbortSignal,
   assertActive: () => void,
+  managerCheckText: string | undefined,
   only?: ReadonlyMap<number, Outcome>,
 ): Promise<Omit<Plan, "epoch">> {
   const targets: Target[] = [];
@@ -104,7 +110,7 @@ async function readTargets(
         rest.push({
           ...item,
           status: "skipped",
-          reason: ACTIVATION_STATUS_TEXT.MANAGER_UNAVAILABLE,
+          reason: managerCheckText,
         });
       else targets.push({ ...item, version: row.version, needsManager });
     }
@@ -144,6 +150,9 @@ export function ActivateAllDrafts({
   isListFailed: boolean;
 }) {
   const client = useQueryClient();
+  const { role } = useOfficeAccess();
+  const managerCheckText =
+    role === "OWNER" ? ACTIVATION_STATUS_TEXT.MANAGER_UNAVAILABLE : STAFF_MANAGER_CHECK_TEXT;
   const key = activationKey(officeId, batchId);
   const [plan, setPlan] = useState<Plan>();
   // 쪽별 등록의 담당자와 따로 둔다. 함께 쓰면 확인한 뒤 바뀐 담당자가 남은 매물에 지정된다.
@@ -208,9 +217,15 @@ export function ActivateAllDrafts({
           ...(item.needsManager && managerId ? { managingMembershipId: managerId } : {}),
         }));
         const result = await activateProperties(batchId, items, true, signal);
-        const byId = new Map(result.items.map((item) => [item.propertyId, item.status]));
+        const byId = new Map(result.items.map((item) => [item.propertyId, item]));
         for (const item of chunk) {
-          const status = byId.get(item.propertyId);
+          const answer = byId.get(item.propertyId);
+          const status = answer?.status;
+          if (answer && isActivationEditDenied(answer)) {
+            // 다시 보내도 결과가 같으므로 다시 시도할 매물에 넣지 않는다.
+            outcomes.push({ ...item, status: "skipped", reason: activationResultText(answer) });
+            continue;
+          }
           outcomes.push(
             status === "ACTIVATED"
               ? { ...item, status: "done" }
@@ -263,7 +278,7 @@ export function ActivateAllDrafts({
         if (stop.current) throw new ReadingStopped();
       };
       if (request.kind === "scan") {
-        const found = await readTargets(batchId, controller.signal, assertActive);
+        const found = await readTargets(batchId, controller.signal, assertActive, managerCheckText);
         setPicked(undefined);
         setPlan({ epoch, ...found });
         return;
@@ -287,7 +302,13 @@ export function ActivateAllDrafts({
           .map((item) => [item.propertyId, item]),
       );
       // 다른 곳에서 바뀐 매물도 있으므로 최신 상태를 읽은 뒤 아직 임시저장인 매물만 보낸다.
-      const found = await readTargets(batchId, controller.signal, assertActive, again);
+      const found = await readTargets(
+        batchId,
+        controller.signal,
+        assertActive,
+        managerCheckText,
+        again,
+      );
       const sent = await send(
         found.targets,
         request.managerId,

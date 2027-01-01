@@ -10,6 +10,7 @@ import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
 import { Checkbox, SelectField } from "@/shared/components/ui/select-field";
 import { TextField } from "@/shared/components/ui/text-field";
+import { useApprovedMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
 import {
@@ -21,7 +22,12 @@ import {
 } from "../api/property-activation.api";
 import type { ImportBatchDetail } from "../api/wire";
 import { useCanActivateImported } from "../hooks/use-staff-activation";
-import { ACTIVATION_STATUS_TEXT } from "../model/labels";
+import {
+  ACTIVATION_STATUS_TEXT,
+  STAFF_MANAGER_CHECK_TEXT,
+  activationResultText,
+  isActivationEditDenied,
+} from "../model/labels";
 import { ActivateAllDrafts, DraftManager } from "./activate-all-drafts";
 import { useActivationPage } from "./import-execution-options";
 
@@ -47,6 +53,13 @@ export function PropertyActivationPanel({
       locked={isLocked || isReadOnly}
     />
   );
+}
+
+/** 이름을 찾지 못하면 아무것도 덧붙이지 않는다. 안내 문장에 담당자라는 말이 이미 있다. */
+function ManagerName({ membershipId }: { membershipId: number }) {
+  const members = useApprovedMembers();
+  const name = members.data?.find((item) => item.membershipId === membershipId)?.displayName;
+  return name ? <> 담당자: {name}</> : null;
 }
 
 type Review = { page: ActivationPage; items: ActivationInput[]; result: ActivationResult };
@@ -86,6 +99,15 @@ function Activation({
       page: ActivationPage;
     }) => activateProperties(batchId, items, confirm),
     onSuccess: (result, request) => {
+      const denied = result.items.filter(isActivationEditDenied);
+      if (denied.length > 0) {
+        // 담당자를 바꿔 보내도 결과가 같으므로 선택에서 뺀다. 나머지는 그대로 이어서 등록한다.
+        setSelected((current) => {
+          const next = { ...current };
+          for (const item of denied) delete next[item.propertyId];
+          return next;
+        });
+      }
       if (!request.confirm) {
         setReview({ page: request.page, items: request.items, result });
         return;
@@ -291,7 +313,11 @@ function Activation({
                 {row.address || "주소 미입력"} ·{" "}
                 {row.registrationStage === "ACTIVE"
                   ? "활성 등록"
-                  : (ACTIVATION_STATUS_TEXT[row.reason ?? ""] ?? "임시저장")}
+                  : row.reason === "MANAGER_UNAVAILABLE" &&
+                      role !== "OWNER" &&
+                      row.managingMembershipId
+                    ? STAFF_MANAGER_CHECK_TEXT
+                    : (ACTIVATION_STATUS_TEXT[row.reason ?? ""] ?? "임시저장")}
               </span>
               {input && !row.address && row.registrationStage === "DRAFT" && !locked ? (
                 <TextField
@@ -304,7 +330,12 @@ function Activation({
                 />
               ) : null}
               {result ? (
-                <span className="text-caption">{ACTIVATION_STATUS_TEXT[result.status]}</span>
+                <span className="text-caption">
+                  {activationResultText(result)}
+                  {isActivationEditDenied(result) && row.managingMembershipId ? (
+                    <ManagerName membershipId={row.managingMembershipId} />
+                  ) : null}
+                </span>
               ) : null}
             </li>
           );
