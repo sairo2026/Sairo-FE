@@ -321,10 +321,14 @@ export function useOfficePayment(source: PaymentSource) {
           staleTime: 0,
           retry: false,
         });
+        if (!current() || before.invoiceId !== id) return false;
+        // 진행 중이던 앞선 청구서는 여기서만 보인다. 기억해 두어야 다음 확인 때 새로 실패한 것인지 안다.
+        if (before.status === "PROCESSING" || before.status === "VERIFYING") {
+          lock.seenInFlight = true;
+          return false;
+        }
         const status = client.getQueryState<SubscriptionCurrent>(billingKeys.subscription);
         if (
-          !current() ||
-          before.invoiceId !== id ||
           status?.status !== "success" ||
           status.isInvalidated ||
           status.fetchStatus !== "idle" ||
