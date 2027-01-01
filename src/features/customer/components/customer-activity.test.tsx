@@ -959,12 +959,34 @@ describe("추천에서 빼기", () => {
     await user.click(screen.getByRole("button", { name: "국민대 앞 아파트 추천에서 빼기" }));
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "빼기" }));
-    expect(await within(dialog).findByText(/빠졌는지 확인하지 못했습니다/)).not.toBeNull();
+    expect(await within(dialog).findByText(/뺀 기록에 이 매물이 아직 없습니다/)).not.toBeNull();
     expect(puts).toBe(1);
     isRecorded = true;
     await user.click(within(dialog).getByRole("button", { name: "빼기" }));
     expect(await screen.findByText(/추천에서 뺐습니다/)).not.toBeNull();
     expect(puts).toBe(2);
+  });
+
+  it("빼기의 응답을 잃으면 뒤쪽 기록까지 읽고, 읽지 못하면 빠지지 않았다고 하지 않는다", async () => {
+    let isBroken = true;
+    const other = excludedPage(null).items.map((item) => ({ ...item, propertyId: 9 }));
+    server.use(
+      http.put("/api/demand-conditions/81/excluded-properties/501", () => HttpResponse.error()),
+      http.get("/api/demand-conditions/81/excluded-properties", ({ request }) => {
+        if (!new URL(request.url).searchParams.has("cursor")) {
+          return HttpResponse.json({ items: other, size: 25, hasNext: true, nextCursor: "next" });
+        }
+        return isBroken ? mockErrors.forbidden() : HttpResponse.json(excludedPage(null));
+      }),
+    );
+    const user = await openCandidates();
+    await user.click(screen.getByRole("button", { name: "국민대 앞 아파트 추천에서 빼기" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "빼기" }));
+    expect(await within(dialog).findByText(/빠졌는지 확인하지 못했습니다/)).not.toBeNull();
+    isBroken = false;
+    await user.click(within(dialog).getByRole("button", { name: "빼기" }));
+    expect(await screen.findByText(/추천에서 뺐습니다/)).not.toBeNull();
   });
 
   it("되돌리기의 응답을 잃으면 되돌린 기록을 읽었을 때만 되돌렸다고 한다", async () => {

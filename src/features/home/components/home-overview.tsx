@@ -57,6 +57,7 @@ export function HomeOverview({ onUnavailable }: { onUnavailable: () => void }) {
   const isEmptyOffice = useIsEmptyOffice(role !== null && !isDeputy && !isReadOnly);
   const needsCard = useNeedsCardNotice(isOwner);
   const hasImportance = useWorkFeature("taskImportance").status === "on";
+  const hasRecontact = useWorkFeature("homeRecontact").status === "on";
   const [creating, setCreating] = useState(false);
   const [openTaskId, setOpenTaskId] = useState<number | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -105,7 +106,11 @@ export function HomeOverview({ onUnavailable }: { onUnavailable: () => void }) {
       </div>
       <QueryGate query={query} loadingLabel="오늘 할 일을 불러오는 중입니다.">
         {(data) => {
-          const overview = overviewForRole(data, isDeputy);
+          // 기능이 꺼진 서버가 값을 보내더라도 묶음을 만들거나 다른 목록에서 업무를 빼지 않는다.
+          const overview = overviewForRole(
+            hasRecontact ? data : { ...data, recontact: null },
+            isDeputy,
+          );
           const scope = mine ? "내 담당 중 " : "";
           const recontact = overview.recontact;
           const todayItems = withoutRecontact(overview.today.items, overview);
@@ -117,6 +122,7 @@ export function HomeOverview({ onUnavailable }: { onUnavailable: () => void }) {
               label={label}
               today={overview.date}
               isRecent={isRecent}
+              hasImportance={hasImportance}
               onOpenTask={setOpenTaskId}
             />
           );
@@ -308,7 +314,11 @@ function OverviewCard({
         </div>
         {hint ? <p className="text-caption text-ink-2">{hint}</p> : null}
       </div>
-      {isEmpty && !hasMore ? <p className="text-caption text-ink-2">{empty}</p> : null}
+      {isEmpty ? (
+        <p className="text-caption text-ink-2">
+          {hasMore ? "여기에 먼저 보일 항목은 없지만 나머지가 더 있습니다." : empty}
+        </p>
+      ) : null}
       {isEmpty ? null : children}
       {more}
     </section>
@@ -320,19 +330,27 @@ function OverviewList({
   label,
   today,
   isRecent,
+  hasImportance,
   onOpenTask,
 }: {
   items: readonly OverviewItem[];
   label: string;
   today: string;
   isRecent: boolean;
+  hasImportance: boolean;
   onOpenTask: (taskId: number) => void;
 }) {
   return (
     <ul aria-label={label} className="flex flex-col gap-2">
       {items.map((item) => (
         <li key={`${item.kind}-${item.id}`}>
-          <OverviewRow item={item} today={today} isRecent={isRecent} onOpenTask={onOpenTask} />
+          <OverviewRow
+            item={item}
+            today={today}
+            isRecent={isRecent}
+            hasImportance={hasImportance}
+            onOpenTask={onOpenTask}
+          />
         </li>
       ))}
     </ul>
@@ -343,17 +361,19 @@ function OverviewRow({
   item,
   today,
   isRecent,
+  hasImportance,
   onOpenTask,
 }: {
   item: OverviewItem;
   today: string;
   isRecent: boolean;
+  hasImportance: boolean;
   onOpenTask: (taskId: number) => void;
 }) {
   const badge = overviewBadge(item);
   const href = overviewHref(item);
   const details = [
-    isRecent ? null : (importanceBadge(item.importance)?.label ?? null),
+    isRecent || !hasImportance ? null : (importanceBadge(item.importance)?.label ?? null),
     isRecent ? null : overviewWhen(item, today),
     item.subtitle,
     isRecent ? null : overviewResult(item),

@@ -1,14 +1,10 @@
-"use client";
-
-import { useState } from "react";
 import type { ContactDates } from "../api/wire";
 import { isContactOverdue, lastContactText } from "../model/contact-dates";
 
 /** 다음 연락일. 지난 날짜는 색만으로 나타내지 않고 글자로도 알린다. */
 export function NextContactValue({ dates }: { dates: ContactDates }) {
-  const [now] = useState(() => new Date());
   if (!dates.nextContactOn) return <>정하지 않음</>;
-  return isContactOverdue(dates, now) ? (
+  return isContactOverdue(dates, new Date()) ? (
     <span className="font-semibold text-status-danger-text">{dates.nextContactOn} 지남</span>
   ) : (
     <>{dates.nextContactOn}</>

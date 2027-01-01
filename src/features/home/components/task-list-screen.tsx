@@ -610,7 +610,7 @@ export function TaskListScreen({
                   className="text-left font-semibold text-ink hover:text-primary hover:underline"
                 >
                   {row.title}
-                  {badgeOf(row)}
+                  {importanceStatus === "on" ? badgeOf(row) : null}
                 </button>
               ),
             },

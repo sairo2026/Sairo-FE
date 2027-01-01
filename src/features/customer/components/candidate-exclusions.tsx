@@ -20,14 +20,33 @@ import { useMemberWrite } from "../hooks/use-member-write";
 import { EXCLUSION_REASONS, exclusionReasonLabel } from "../model/match-reasons";
 import { describeCustomerError } from "../model/messages";
 
-/** 최근에 뺀 기록에서 이 매물이 지금 빠져 있는지 읽는다. 읽지 못했으면 확인하지 못한 것으로 본다. */
-async function isNowExcluded(conditionId: number, propertyId: number, signal: AbortSignal) {
+/** 결과 확인에 읽는 기록의 최대 쪽 수. 한 쪽은 25건이다. */
+const MAX_CHECK_PAGES = 8;
+
+/**
+ * 뺀 기록에서 이 매물이 지금 빠져 있는지 읽는다. 전에 빼 둔 매물이면 그 기록이 뒤쪽에 있으므로 끝까지 이어 읽는다.
+ * 끝까지 읽지 못했으면 빠지지 않은 것과 구분해 unknown을 준다.
+ */
+async function readExclusion(
+  conditionId: number,
+  propertyId: number,
+  signal: AbortSignal,
+): Promise<"excluded" | "absent" | "unknown"> {
   try {
-    const page = await fetchExcludedPage(conditionId, undefined, signal);
-    return page.items.some((item) => item.propertyId === propertyId && !item.restoredAt);
+    let cursor: string | undefined;
+    for (let count = 0; count < MAX_CHECK_PAGES; count += 1) {
+      const page = await fetchExcludedPage(conditionId, cursor, signal);
+      if (page.items.some((item) => item.propertyId === propertyId && !item.restoredAt)) {
+        return "excluded";
+      }
+      if (!page.hasNext) return "absent";
+      if (!page.nextCursor) return "unknown";
+      cursor = page.nextCursor;
+    }
   } catch {
-    return false;
+    // 아래에서 확인하지 못한 것으로 본다.
   }
+  return "unknown";
 }
 
 /** 후보 한 건을 이 희망조건의 추천에서 뺀다. 결과를 모르면 다시 보내지 않고 뺀 기록을 읽어 확인한다. */
@@ -60,7 +79,8 @@ export function ExcludeCandidate({
         return null;
       } catch (caught) {
         if (!isWriteOutcomeUnknown(caught)) throw caught;
-        return (await isNowExcluded(conditionId, propertyId, signal)) ? null : { caught };
+        const found = await readExclusion(conditionId, propertyId, signal);
+        return found === "excluded" ? null : { caught, found };
       }
     });
     if (result.status === "ignored") return;
@@ -69,7 +89,9 @@ export function ExcludeCandidate({
     } else if (result.value) {
       setError(
         withWriteReference(
-          "추천에서 빠졌는지 확인하지 못했습니다. ‘뺀 후보 보기’에서 먼저 확인해 주세요. 보이지 않으면 다시 빼도 두 번 기록되지 않습니다.",
+          result.value.found === "absent"
+            ? "뺀 기록에 이 매물이 아직 없습니다. 다시 눌러 주세요. 다시 빼도 두 번 기록되지 않습니다."
+            : "추천에서 빠졌는지 확인하지 못했습니다. ‘뺀 후보 보기’에서 먼저 확인해 주세요. 보이지 않으면 다시 빼도 두 번 기록되지 않습니다.",
           result.value.caught,
         ),
       );

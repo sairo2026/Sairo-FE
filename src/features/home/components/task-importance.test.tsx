@@ -196,10 +196,24 @@ describe("홈의 다시 연락할 고객", () => {
     expect(await screen.findByText(/중요도가 높은 업무, 기한이 지난 업무/)).not.toBeNull();
   });
 
-  it("묶음을 주지 않는 서버에서는 칸을 만들지 않는다", async () => {
-    setMockWorkFeatures({ homeOverview: true });
+  it("받은 지난 업무가 모두 다시 연락할 업무여도 더 있으면 없다고 하지 않는다", async () => {
+    setMockWorkFeatures({ homeOverview: true, homeRecontact: true });
+    setMockHomeOverview({ recontact, overdue: { items: recontact.items, hasMore: true } });
     renderOffice(<HomeScreen />, { role: "OWNER" });
-    await screen.findByRole("region", { name: "기한이 지난 업무" });
+    await screen.findByRole("region", { name: "다시 연락할 고객" });
+    const overdue = screen.getByRole("region", { name: "기한이 지난 업무" });
+    expect(overdue.textContent).not.toContain("없습니다");
+    expect(within(overdue).getByText("더 있음")).not.toBeNull();
+    expect(within(overdue).getByRole("link", { name: "업무 목록에서 나머지 보기" })).not.toBeNull();
+  });
+
+  it("기능이 꺼졌으면 값이 와도 칸을 만들거나 지난 업무에서 빼지 않는다", async () => {
+    setMockWorkFeatures({ homeOverview: true });
+    setMockHomeOverview({ recontact });
+    renderOffice(<HomeScreen />, { role: "OWNER" });
+    const overdue = await screen.findByRole("region", { name: "기한이 지난 업무" });
+    expect(within(overdue).getByText("보통 업무")).not.toBeNull();
+    expect(overdue.textContent).not.toContain("중요도");
     expect(screen.queryByRole("region", { name: "다시 연락할 고객" })).toBeNull();
     expect(screen.queryByText(/중요도가 높은 업무/)).toBeNull();
   });
