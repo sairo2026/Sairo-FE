@@ -21,8 +21,15 @@ export const TASK_SORT_OPTIONS = [
   { value: "importance,desc", label: "중요도 높은 순" },
 ] as const;
 
-/** 중요도를 주는 서버(taskImportance)의 미완료 업무에만 쓰는 순서. 다른 서버나 완료·전체에 보내면 400이다. */
+/**
+ * 중요도를 주는 서버(taskImportance)에서만 쓰는 순서. 업무가 많은 사무소에서 느려지는 조합은 서버가 400으로
+ * 거절하므로 미완료에서만 쓰고, 개인 업무나 배정 업무만 볼 때는 쓰지 않는다.
+ */
 export const IMPORTANCE_SORT = "importance,desc";
+
+export function allowsImportanceSort(status: string, view: string): boolean {
+  return status === "TODO" && view !== "PERSONAL" && view !== "ASSIGNED";
+}
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 

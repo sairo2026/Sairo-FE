@@ -164,6 +164,40 @@ describe("업무 중요도", () => {
     expect(isAllowed).toBe(true);
   });
 
+  it.each(["개인 업무", "배정 업무"])(
+    "%s만 보면 중요도 순서만 빼고 알리며 고를 수도 없다",
+    async (name) => {
+      setMockWorkFeatures(ON);
+      visitTestUrl("/tasks?sort=importance%2Cdesc&source=MANUAL");
+      const user = userEvent.setup();
+      renderOffice(<TaskListRoute />, { role: "OWNER" });
+      const slices = () =>
+        bodies("POST /api/tasks/slice") as { sort: string; criteria: { view?: string } }[];
+      await waitFor(() => expect(slices().at(-1)).toMatchObject({ sort: "importance,desc" }));
+      await user.click(screen.getByRole("button", { name: "공유 업무" }));
+      await waitFor(() =>
+        expect(slices().at(-1)).toMatchObject({
+          sort: "importance,desc",
+          criteria: { view: "SHARED" },
+        }),
+      );
+      await user.click(screen.getByRole("button", { name }));
+      await waitFor(() => expect(slices().at(-1)?.sort).toBe("dueDate,asc"));
+      expect(slices().at(-1)?.criteria).toMatchObject({ status: "TODO", sourceType: "MANUAL" });
+      expect(screen.getByText(/^쓸 수 없는 조건은 빼고/).textContent).toContain(
+        "개인 업무나 배정 업무만 볼 때",
+      );
+      await user.click(screen.getByRole("button", { name: "상세 조건 1개 적용 중" }));
+      expect(screen.queryByRole("option", { name: "중요도 높은 순" })).toBeNull();
+      expect(
+        slices().some(
+          ({ sort, criteria }) =>
+            sort === "importance,desc" && ["PERSONAL", "ASSIGNED"].includes(criteria.view ?? ""),
+        ),
+      ).toBe(false);
+    },
+  );
+
   it("주소에 완료와 중요도 순서가 함께 있으면 순서를 보내지 않는다", async () => {
     setMockWorkFeatures(ON);
     visitTestUrl("/tasks?status=DONE&sort=importance%2Cdesc");
