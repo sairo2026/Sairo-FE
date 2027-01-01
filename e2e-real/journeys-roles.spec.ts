@@ -333,6 +333,9 @@ test("여정 7 중개보조원과 소속공인중개사는 대표 전용 화면�
         page.getByText("사무소에 속한 구성원의 이름과 역할을 확인합니다."),
       ).toBeVisible();
       await expect(page.getByText(agent.name).first()).toBeVisible();
+      // 응답을 화면이 반영한 뒤에 본다. 반영 전에는 안내가 없는 것이 당연하다.
+      await page.waitForLoadState("networkidle");
+      await page.waitForTimeout(500);
       await expect(page.getByText(/대표가 맡긴 권한이 있는지 확인하지 못했습니다/)).toHaveCount(0);
       await expect(page.getByText("공동 대표")).toHaveCount(0);
       await expect(page.getByRole("link", { name: "참여 요청·초대" })).toHaveCount(0);
