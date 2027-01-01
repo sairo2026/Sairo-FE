@@ -11,6 +11,7 @@ import {
   invoiceDetail,
   buildSubscription,
   resetBillingState,
+  MOCK_LAUNCH_OFFER,
 } from "@/mocks/handlers/billing";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
@@ -2933,6 +2934,14 @@ describe("유료 이어가기와 구독 화면", () => {
       expect(screen.queryByRole("link", { name: "구독 구매 동의하기" })).toBeNull();
       // 서버가 이용 인원으로 계산한 구간을 고른 요금제처럼 보이지 않는다.
       expect(screen.getByText(/요금제 선택 전 · 현재 이용 인원 \d+명/)).not.toBeNull();
+      // 접수가 닫혀 있으면 시작할 수 없는 요금제를 찾아가게 하지 않는다.
+      expect(await screen.findByText(/지금은 새 요금제를 신청하거나 결제할 수 없/)).not.toBeNull();
+      server.use(
+        http.get("/api/public/launch-offer", () =>
+          HttpResponse.json({ ...MOCK_LAUNCH_OFFER, quoteAcceptanceEnabled: true }),
+        ),
+      );
+      await userEvent.click(screen.getByRole("button", { name: "신청 가능 여부 다시 확인" }));
       expect(await screen.findByText(/아직 확정한 요금제가 없어/)).not.toBeNull();
       expect(screen.getByRole("link", { name: "요금제 안내" }).getAttribute("href")).toBe(
         "/billing/plans",
@@ -2961,6 +2970,7 @@ describe("유료 이어가기와 구독 화면", () => {
     );
     expect(await screen.findByText(/결제 조건을 불러오지 못해/)).not.toBeNull();
     expect(screen.queryByText(/아직 확정한 요금제가 없어/)).toBeNull();
+    expect(screen.queryByText(/지금은 새 요금제를 신청하거나 결제할 수 없/)).toBeNull();
     allowRead = true;
     await user.click(screen.getByRole("button", { name: "결제 조건 다시 확인" }));
     await waitFor(() => expect(button).toHaveProperty("disabled", false));

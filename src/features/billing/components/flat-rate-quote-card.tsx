@@ -42,9 +42,12 @@ export function quoteTermsPath(url: string): string | null {
 
 export function FlatRateQuoteCard({
   hasOfficeStatus = false,
+  isStatusKnown = false,
 }: {
   /** 서버가 사무소별 정상 요금 상태를 주는지. 주지 않는 서버에서는 전체 공개 여부도 함께 지킨다. */
   hasOfficeStatus?: boolean;
+  /** 위 값을 서버에서 확인했는지. 확인 전에는 신청할 수 없다고 단정하지 않는다. */
+  isStatusKnown?: boolean;
 }) {
   const client = useQueryClient();
   const offer = usePublicLaunchOffer();
@@ -126,6 +129,11 @@ export function FlatRateQuoteCard({
       tone="panel"
     >
       <div className="flex flex-col gap-4">
+        {isStatusKnown && !hasOfficeStatus && !offer.data.quoteAcceptanceEnabled ? (
+          <FormAlert variant="notice">
+            지금은 새 요금제를 신청할 수 없습니다. 견적에서는 금액만 확인할 수 있습니다.
+          </FormAlert>
+        ) : null}
         <div className="flex flex-wrap gap-2">
           {offer.data.plans.map((plan) => (
             <Button
