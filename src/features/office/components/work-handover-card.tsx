@@ -38,7 +38,7 @@ import {
   rememberUnconfirmedHandover,
 } from "@/shared/session/unconfirmed-handover";
 import type { UnconfirmedHandover } from "@/shared/session/unconfirmed-handover";
-import { handOverWork } from "../api/office.api";
+import { countHandoverTasks, fetchMembershipDetail, handOverWork } from "../api/office.api";
 import { useHandoverTaskCount } from "../hooks/office-queries";
 import { describeOfficeError, isApiCode, isApiStatus } from "../model/messages";
 
@@ -51,15 +51,44 @@ const KIND_LABEL: Record<HandoverKind, string> = {
 /** sending은 처음 보내는 중, rechecking은 결과를 모르는 요청을 다시 확인하는 중이다. */
 export type HandoverPhase = "idle" | "sending" | "rechecking";
 
+/** 남은 담당만 "진행 고객 4건, 매물 7건"처럼 적는다. */
+function describeRemaining(kinds: readonly HandoverKind[], counts: HandoverCounts): string {
+  return kinds
+    .filter((kind) => counts[kind] > 0)
+    .map((kind) => `${KIND_LABEL[kind]} ${counts[kind]}건`)
+    .join(", ");
+}
+
+type HandoverCounts = Record<HandoverKind, number>;
+
+/** 다시 보내기 직전의 담당 건수. 화면에 남은 건수는 처음 누른 때의 것일 수 있어 새로 읽는다. 읽지 못하면 null이다. */
+async function readLatestCounts(membershipId: number): Promise<HandoverCounts | null> {
+  try {
+    const [latest, manualTasks] = await Promise.all([
+      fetchMembershipDetail(membershipId),
+      countHandoverTasks(membershipId).catch(() => null),
+    ]);
+    return {
+      CUSTOMER: latest.assignedCounts.customers,
+      PROPERTY: latest.assignedCounts.properties,
+      TASK: manualTasks ?? latest.assignedCounts.tasks,
+    };
+  } catch {
+    return null;
+  }
+}
+
 type Attempt = {
   handover: UnconfirmedHandover;
   principal: SessionPrincipal;
   membershipId: number;
   isRecheck: boolean;
+  /** 다시 보내도 된다고 확인받은 건수. 아직 묻지 않았으면 null, 건수를 읽지 못한 채 확인받았으면 "unread"다. */
+  accepted: HandoverCounts | "unread" | null;
 };
 
 const UNCONFIRMED_MESSAGE =
-  "넘어갔는지 확인하지 못했습니다. ‘인계 결과 다시 확인’을 누르면 같은 인계가 두 번 처리되지 않습니다.";
+  "넘어갔는지 확인하지 못했습니다. ‘인계 결과 다시 확인’을 누르면 같은 인계를 두 번 처리하지 않고 결과를 확인합니다.";
 
 const STORAGE_BLOCKED_MESSAGE =
   "브라우저가 이 사이트의 저장을 막고 있어 업무를 넘기지 않았습니다. 저장하지 못하면 중간에 연결이 끊겼을 때 넘어갔는지 확인할 수 없습니다. 브라우저 설정에서 이 사이트의 데이터 저장을 허용하거나 다른 브라우저에서 다시 넘겨 주세요.";
@@ -70,6 +99,26 @@ function isExpired(handover: UnconfirmedHandover): boolean {
 
 /** 누른 뒤 실제로 보내기 전에 기간이 지나 서버에 보내지 않았다. */
 class HandoverExpiredError extends Error {}
+
+/** 다시 보내면 확인받지 않은 담당까지 넘어갈 수 있어 서버에 보내지 않았다. */
+class HandoverRecheckError extends Error {
+  constructor(readonly counts: HandoverCounts | null) {
+    super("다시 보내기 전에 확인이 필요하다.");
+  }
+}
+
+/**
+ * 처음 요청이 서버에 닿지 않았으면 다시 보낼 때 처음으로 인계되고, 그사이 새로 맡은 것까지 넘어간다.
+ * 연결을 기다리느라 늦게 보낼 수도 있어 보내기 직전에 건수를 새로 읽고, 확인받은 것보다 많으면 멈춘다.
+ */
+async function assertAccepted({ handover, membershipId, accepted }: Attempt): Promise<void> {
+  if (accepted === "unread") return;
+  const latest = await readLatestCounts(membershipId);
+  const isCovered =
+    latest !== null &&
+    handover.request.kinds.every((kind) => latest[kind] <= (accepted?.[kind] ?? 0));
+  if (!isCovered) throw new HandoverRecheckError(latest);
+}
 
 /** 결과를 여전히 모를 때, 오류에 따라 무엇을 하면 확인할 수 있는지 알린다. */
 function describeUnconfirmed(error: unknown): string {
@@ -133,6 +182,11 @@ export function WorkHandoverCard({
   const [expiredKey, setExpiredKey] = useState<string>();
   const [result, setResult] = useState<string>();
   const [confirming, setConfirming] = useState<WorkHandoverRequest | null>(null);
+  // 결과를 모르는 요청을 다시 보내기 전에 묻는 내용. counts가 null이면 지금 건수를 읽지 못했다.
+  const [resending, setResending] = useState<{
+    sent: UnconfirmedHandover;
+    counts: HandoverCounts | null;
+  } | null>(null);
   const [epoch] = useState(() => readTabPrincipalEpoch("member"));
   const sending = useRef(false);
   const messageRef = useRef<HTMLDivElement>(null);
@@ -169,7 +223,9 @@ export function WorkHandoverCard({
 
   const handover = useMutation({
     retry: false,
-    mutationFn: async ({ handover: sent, membershipId }: Attempt) => {
+    mutationFn: async (attempt: Attempt) => {
+      const { handover: sent, membershipId } = attempt;
+      if (attempt.isRecheck) await assertAccepted(attempt);
       // 연결을 기다리느라 늦게 실행될 수 있으므로 누른 때가 아니라 보내기 직전에 다시 본다.
       if (isExpired(sent)) throw new HandoverExpiredError();
       return handOverWork(membershipId, sent.request, sent.key);
@@ -177,7 +233,7 @@ export function WorkHandoverCard({
     onSuccess: async (response, { handover: sent, principal, membershipId }) => {
       forgetUnconfirmedHandover(principal, membershipId, sent.key);
       // 확인 창을 먼저 닫아야 결과 안내로 옮긴 포커스가 되돌려지지 않는다.
-      setConfirming(null);
+      closeDialogs();
       if (epoch !== readTabPrincipalEpoch("member")) return;
       setResult(resultText(response, receiverOf(response.toMembershipId)));
       setReceiverId("");
@@ -185,7 +241,12 @@ export function WorkHandoverCard({
       await onChanged();
     },
     onError: async (caught, { handover: sent, principal, membershipId, isRecheck }) => {
-      setConfirming(null);
+      if (caught instanceof HandoverRecheckError) {
+        onPhaseChange("idle");
+        setResending({ sent, counts: caught.counts });
+        return;
+      }
+      closeDialogs();
       if (caught instanceof HandoverExpiredError) {
         // 처음 보내는 인계였으면 서버에 간 적이 없으므로 확인할 결과도 없다.
         if (!isRecheck) forgetUnconfirmedHandover(principal, membershipId, sent.key);
@@ -233,32 +294,47 @@ export function WorkHandoverCard({
     },
   });
 
-  function send(sent: UnconfirmedHandover, isRecheck: boolean) {
+  function closeDialogs() {
+    setConfirming(null);
+    setResending(null);
+  }
+
+  function send(
+    sent: UnconfirmedHandover,
+    isRecheck: boolean,
+    accepted: Attempt["accepted"] = null,
+  ) {
     if (sending.current) return;
     setError(undefined);
     setResult(undefined);
     onConflict(undefined);
     if (epoch !== readTabPrincipalEpoch("member")) {
-      setConfirming(null);
+      closeDialogs();
       setError("로그인한 계정이 바뀌었습니다. 화면을 새로 열어 주세요.");
       return;
     }
     const principal = readConfirmedSessionPrincipal("member");
     if (principal === null) {
       // 누구의 요청인지 모르면 새로고침 뒤에 결과를 다시 확인할 수 없으므로 보내지 않는다.
-      setConfirming(null);
+      closeDialogs();
       setError("로그인한 계정을 아직 확인하지 못했습니다. 잠시 뒤 다시 눌러 주세요.");
       void queryClient.invalidateQueries({ queryKey: authContextQueryKey });
       return;
     }
     if (!isRecheck && !rememberUnconfirmedHandover(principal, detail.membershipId, sent)) {
-      setConfirming(null);
+      closeDialogs();
       setError(STORAGE_BLOCKED_MESSAGE);
       return;
     }
     sending.current = true;
     onPhaseChange(isRecheck ? "rechecking" : "sending");
-    handover.mutate({ handover: sent, principal, membershipId: detail.membershipId, isRecheck });
+    handover.mutate({
+      handover: sent,
+      principal,
+      membershipId: detail.membershipId,
+      isRecheck,
+      accepted,
+    });
   }
 
   /** 서버가 멱등 키를 버린 뒤에는 같은 요청으로 결과를 알 수 없어, 대표가 건수를 직접 확인하고 푼다. */
@@ -439,6 +515,37 @@ export function WorkHandoverCard({
         }}
         onCancel={() => {
           if (!handover.isPending) setConfirming(null);
+        }}
+      />
+      <ConfirmDialog
+        isOpen={resending !== null}
+        title="인계 결과를 다시 확인할까요?"
+        message={
+          resending ? (
+            <div className="flex flex-col gap-2">
+              <p>앞선 인계가 처리됐으면 결과만 확인하고 담당은 더 바뀌지 않습니다.</p>
+              <p>
+                처리되지 않았으면 {detail.displayName}님이 지금 맡은{" "}
+                {resending.counts
+                  ? describeRemaining(resending.sent.request.kinds, resending.counts)
+                  : resending.sent.request.kinds.map((kind) => KIND_LABEL[kind]).join("·")}
+                의 담당을 {receiverOf(resending.sent.request.toMembershipId)}으로 바꿉니다. 처음
+                넘긴 뒤에 새로 맡은 것도 함께 넘어갑니다.
+              </p>
+              {resending.counts ? null : (
+                <p>지금 맡은 건수를 읽지 못했습니다. 건수를 확인하고 넘기려면 취소해 주세요.</p>
+              )}
+            </div>
+          ) : null
+        }
+        confirmLabel="다시 확인하기"
+        isPending={handover.isPending}
+        guardConfirm
+        onConfirm={() => {
+          if (resending) send(resending.sent, true, resending.counts ?? "unread");
+        }}
+        onCancel={() => {
+          if (!handover.isPending) setResending(null);
         }}
       />
     </Card>
