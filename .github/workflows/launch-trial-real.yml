@@ -25,7 +25,7 @@ on:
       verify_paid_months:
         description: "기본 무과금 검사 후 별도 임시 DB에서 합성 PG와 유료 혜택을 검사할 무료 개월 수"
         type: choice
-        options: ["off", "1", "3", "regular", "renewal", "swap", "server"]
+        options: ["off", "1", "3", "regular", "renewal", "late", "swap", "server"]
         default: "off"
       return_be_ref:
         description: "server 시험에서 먼저 띄우고 되돌아갈 서버의 전체 커밋 SHA. 비우면 지금 운영 서버다."
@@ -329,6 +329,11 @@ jobs:
               echo "Fresh synthetic renewal ledger for $plan"
               E2E_VERIFY_RENEWAL=1 E2E_PAID_MONTHS="$months" E2E_PAID_PLAN="$plan" bash scripts/launch-trial-real-ci.sh
             done
+            exit 0
+          fi
+          if [[ "$E2E_PAID_MONTHS" == late ]]; then
+            echo "Fresh synthetic ledger for an approval that arrives after cancellation"
+            E2E_VERIFY_RENEWAL=1 E2E_LATE_APPROVAL=1 E2E_PAID_MONTHS=1 E2E_PAID_PLAN=PRO bash scripts/launch-trial-real-ci.sh
             exit 0
           fi
           [[ "$E2E_PAID_MONTHS" == 1 || "$E2E_PAID_MONTHS" == 3 || "$E2E_PAID_MONTHS" == regular ]]

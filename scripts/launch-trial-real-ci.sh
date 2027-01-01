@@ -969,6 +969,22 @@ if [[ -n "${E2E_PAID_MONTHS:-}" ]]; then
   run_browser_specs e2e-real/paid-promotion.spec.ts
   jq -e '.stats | .expected == 1 and .unexpected == 0 and .flaky == 0 and .skipped == 0' \
     "$private_dir/playwright.json" >/dev/null
+  if [[ "${E2E_LATE_APPROVAL:-0}" == 1 ]]; then
+    [[ "$(sql -c "SELECT
+      (SELECT count(*) FROM billing_invoice) = 2 AND
+      (SELECT count(*) FROM billing_charge_attempt) = 2 AND
+      NOT EXISTS (SELECT FROM billing_charge_attempt WHERE pg_environment IS DISTINCT FROM 'TEST') AND
+      (SELECT count(*) FROM billing_invoice i JOIN billing_charge_attempt a ON a.invoice_id=i.id
+        WHERE i.status='PAID' AND a.result='SUCCESS') = 2 AND
+      (SELECT count(*) FROM refund_request) = 1 AND
+      EXISTS (SELECT FROM refund_request r JOIN billing_invoice i ON i.id=r.invoice_id
+        WHERE r.status='RECEIVED' AND r.reason_code='LATE_APPROVAL' AND r.pg_refund_id IS NULL
+          AND r.refund_amount=$monthly_won AND i.amount=$monthly_won) AND
+      EXISTS (SELECT FROM subscription WHERE status='ENDED');")" == t ]]
+    [[ -f "$E2E_CYCLE_DIR/verified" && ! -f "$E2E_CYCLE_DIR/failed" ]]
+    echo 'Late approval after cancellation reconciled: subscription stays ended, one full refund request received.'
+    exit 0
+  fi
   if [[ "${E2E_VERIFY_RENEWAL:-0}" == 1 ]]; then
     [[ "$(sql -c "SELECT
       (SELECT count(*) FROM billing_invoice) = 2 AND

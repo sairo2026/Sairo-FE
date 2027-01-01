@@ -291,6 +291,63 @@ async function checkRegularPurchase(browser: Browser, page: Page) {
   console.log("SAIRO-EVIDENCE regular subscription active after stub approval");
 }
 
+/** 결제 결과를 모르는 채 해지한 뒤 승인이 확인되는 순서. 구독은 되살아나지 않고 전액 환불이 한 번만 접수돼야 한다. */
+async function checkLateApproval(page: Page, dir: string) {
+  const current = async () => {
+    const result = await pageApi<{ status: string }>(page, "GET", "/api/subscriptions/current");
+    expect(result.status).toBe(200);
+    return result.body;
+  };
+  const state = () =>
+    sqlValue(
+      "SELECT i.id || ':' || i.status || ':' || a.result FROM billing_invoice i JOIN billing_charge_attempt a ON a.invoice_id = i.id ORDER BY i.id DESC LIMIT 1",
+    ) ?? "";
+  const [invoiceId = "", invoiceStatus, attempt] = state().split(":");
+  console.log(
+    `SAIRO-EVIDENCE renewal without an answer: ${(await current()).status} ${invoiceStatus} ${attempt}`,
+  );
+  expect(attempt).toBe("VERIFYING");
+  await expect(page.getByRole("button", { name: "지금 재결제", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "구독 해지", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "구독을 해지하시겠습니까?" })
+    .getByRole("button", { name: "지금 해지", exact: true })
+    .click();
+  await passStepUpIfAsked(page);
+  await expect.poll(async () => (await current()).status).toBe("ENDED");
+  console.log(
+    `SAIRO-EVIDENCE cancelled while the answer is missing: ${state().slice(invoiceId.length + 1)}`,
+  );
+
+  writeFileSync(join(dir, "cancelled"), "", { flag: "wx" });
+  await expect
+    .poll(
+      () =>
+        existsSync(join(dir, "failed"))
+          ? "failed"
+          : existsSync(join(dir, "verified"))
+            ? "ready"
+            : "pending",
+      { timeout: 25_000 },
+    )
+    .toBe("ready");
+  expect(state()).toBe(`${invoiceId}:PAID:SUCCESS`);
+  await page.goto("/billing");
+  await expect(page.getByRole("link", { name: "환불 신청 내역" })).toBeVisible();
+  expect((await current()).status).toBe("ENDED");
+  await expect(page.getByText("구독 중", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "지금 재결제", exact: true })).toHaveCount(0);
+
+  await page.goto(`/billing/invoices/${invoiceId}`);
+  await expect(page.getByText("성공", { exact: true }).first()).toBeVisible();
+  await page.goto("/billing/refunds");
+  const row = page.getByRole("row").filter({ hasText: "승인 지연" });
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText("접수");
+  await expect(row).toContainText(testPlan().regularText);
+  console.log("SAIRO-EVIDENCE late approval: ended subscription kept, one full refund received");
+}
+
 async function verifyRenewal(browser: Browser, email: string) {
   const dir = process.env.E2E_CYCLE_DIR;
   if (
@@ -350,6 +407,14 @@ async function verifyRenewal(browser: Browser, email: string) {
     await early.context.close();
   }
   const late = await advance("renew", "declined");
+  if (process.env.E2E_LATE_APPROVAL === "1") {
+    try {
+      await checkLateApproval(late.page, dir);
+    } finally {
+      await late.context.close();
+    }
+    return;
+  }
   try {
     const { page } = late;
     const amount = testPlan().monthly;

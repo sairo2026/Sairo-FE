@@ -289,13 +289,15 @@ test("소유자와 점유자는 자기 매물의 신청만 보고, 고른 방문
         await dialog.getByRole("button", { name: "선택하기" }).click();
         selected = Number(/\/(\d+)\/select$/.exec((await selecting).url())?.[1]);
         await expect(guest.getByText(/선택한 신청이 확정되었습니다/)).toBeVisible();
-        await expect(guest.getByText(/다른 신청 1건은 시간 마감되었습니다/)).toBeVisible();
+        await expect(
+          guest.getByText(/시간이 겹치는 다른 신청 1건은 .마감된 신청.으로 표시됩니다/),
+        ).toBeVisible();
       });
       expect(selected).toBe(chosen.requestId);
       for (const { path, requestId } of [chosen, late]) {
         await page.goto(path);
-        const outcome = page.getByText(/^(확정 완료|시간 마감)$/).first();
-        await expect(outcome).toHaveText(requestId === selected ? "확정 완료" : "시간 마감");
+        const outcome = page.getByText(/^(확정 완료|마감된 신청)$/).first();
+        await expect(outcome).toHaveText(requestId === selected ? "확정 완료" : "마감된 신청");
       }
     });
   } finally {

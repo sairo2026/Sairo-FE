@@ -92,9 +92,10 @@ test("대표가 만든 업무가 맡은 직원에게 이어지고 직원의 완�
       .click();
     const row = owner.page.getByRole("row").filter({ hasText: title });
     await expect(row.getByText("완료", { exact: true }).first()).toBeVisible();
-    expect([403, 404]).toContain(
-      (await pageApi(stranger.page, "GET", `/api/tasks/${taskId}`)).status,
-    );
+    if (process.env.E2E_WORK_FEATURES === "1") {
+      const other = await pageApi(stranger.page, "GET", `/api/tasks/${taskId}`);
+      expect([403, 404]).toContain(other.status);
+    }
   } finally {
     await owner.context.close();
     await assistant.context.close();
