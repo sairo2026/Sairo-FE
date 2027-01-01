@@ -102,16 +102,17 @@ export function useDeletionEffect(target: DeletionTarget, id: number) {
  * 복원을 눌렀을 때 서버가 판단한다.
  */
 export function useRestoreBlock(target: DeletionTarget, id: number, isArchived: boolean) {
-  const isSupported = useWorkFeature("deletionEffects").status === "on";
-  const { data } = useQuery({
+  const isAsked = useWorkFeature("deletionEffects").status === "on" && isArchived;
+  const { data, isSuccess } = useQuery({
     queryKey: ["deletion-effect", target, id, "restore"],
     queryFn: ({ signal }) => fetchEffect(target, id, signal),
-    enabled: isSupported && isArchived,
+    enabled: isAsked,
     staleTime: 0,
     gcTime: 0,
     retry: false,
   });
-  return data?.effect === "ALREADY_ARCHIVED" && data.restorable === false
+  // 다시 읽지 못했으면 앞서 받은 안내로 계속 막지 않는다.
+  return isAsked && isSuccess && data?.effect === "ALREADY_ARCHIVED" && data.restorable === false
     ? data.message
     : undefined;
 }

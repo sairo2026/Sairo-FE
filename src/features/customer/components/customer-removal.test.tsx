@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -95,30 +95,39 @@ describe("고객 삭제·보관 전 안내", () => {
     expect(dialog.getByRole("button", { name: "보관" })).toHaveProperty("disabled", true);
   });
 
-  it.each([
-    [false, true],
-    [true, false],
-  ])("보관된 고객의 복원 가능 여부가 %s이면 복원 단추 꺼짐: %s", async (restorable, disabled) => {
-    setMockWorkFeatures({ deletionEffects: true });
+  function archiveCustomer() {
     const customer = getMockCustomerState().customers.find((item) => item.customerId === 301);
     Object.assign(customer ?? {}, { deletedAt: "2027-01-02T09:00:00+09:00", status: "ARCHIVED" });
-    let asked = 0;
-    server.use(
-      http.get("/api/deletion-effects/customers/301", () => {
-        asked += 1;
-        return HttpResponse.json({
-          effect: "ALREADY_ARCHIVED",
-          restorable,
-          message: "이미 보관된 기록입니다.",
-        });
-      }),
-    );
-    renderOffice(<CustomerDetailScreen customerId={301} />, { role: "AGENT" });
-    const restore = await screen.findByRole("button", { name: "복원" });
-    await waitFor(() => expect(asked).toBe(1));
-    await waitFor(() => expect(restore).toHaveProperty("disabled", disabled));
-    expect(screen.queryByText("이미 보관된 기록입니다.") !== null).toBe(disabled);
-  });
+  }
+
+  it.each(["복원 가능", "조회 실패"])(
+    "복원할 수 없던 고객을 다시 읽어 %s이면 복원 단추를 다시 켠다",
+    async (next) => {
+      setMockWorkFeatures({ deletionEffects: true });
+      archiveCustomer();
+      let isFirst = true;
+      server.use(
+        http.get("/api/deletion-effects/customers/301", () => {
+          if (!isFirst && next === "조회 실패") return new HttpResponse(null, { status: 503 });
+          return HttpResponse.json({
+            effect: "ALREADY_ARCHIVED",
+            restorable: !isFirst,
+            message: "이미 보관된 기록입니다.",
+          });
+        }),
+      );
+      const { queryClient } = renderOffice(<CustomerDetailScreen customerId={301} />, {
+        role: "AGENT",
+      });
+      expect(await screen.findByText("이미 보관된 기록입니다.")).not.toBeNull();
+      const restore = screen.getByRole("button", { name: "복원" });
+      expect(restore).toHaveProperty("disabled", true);
+      isFirst = false;
+      await act(() => queryClient.refetchQueries({ queryKey: ["deletion-effect"] }));
+      await waitFor(() => expect(restore).toHaveProperty("disabled", false));
+      expect(screen.queryByText("이미 보관된 기록입니다.")).toBeNull();
+    },
+  );
 
   it("영구 삭제는 되돌릴 수 없다고 알리고 결과를 다시 확인해 보여준다", async () => {
     setMockWorkFeatures({ deletionEffects: true });
