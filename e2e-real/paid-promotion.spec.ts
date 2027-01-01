@@ -71,9 +71,9 @@ async function checkPaidSeats(page: Page, stage: "confirmed" | "approved" = "app
  * 카드사가 끝자리를 가려 준 카드를 재현한다. 운영에 등록된 카드 대부분이 이렇다.
  * 비즈니스는 끝자리가 없고 개인은 일부가 가려져 있으며, 프로는 네 자리를 모두 안다.
  */
-async function registerPlanCard(page: Page, code: keyof typeof plans) {
+async function registerPlanCard(page: Page, code: string) {
   await registerStubCard(page);
-  const digits = { PERSONAL: "'12*4'", PRO: null, BUSINESS: "NULL" }[code];
+  const digits = code === "PRO" ? null : code === "BUSINESS" ? "NULL" : "'12*4'";
   if (digits === null) return;
   expect(
     sqlExec(
