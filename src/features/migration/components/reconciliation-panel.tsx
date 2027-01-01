@@ -80,10 +80,17 @@ function Comparison({ data }: { data: ImportReconciliation }) {
         </p>
       ) : (
         <FormNotice>
-          원본과 저장 결과가 다릅니다.{" "}
-          <a href="#import-row-results" className="font-semibold text-primary hover:underline">
-            실패한 줄 확인하기
-          </a>
+          {/* 서버는 성공한 줄과 저장된 자료를 비교한다. 실패한 줄 때문에 달라지지는 않는다. */}
+          원본과 저장 결과가 다릅니다. 가져온 뒤 완전히 삭제한 자료가 있으면 다를 수 있습니다.
+          {data.rows?.failed ? (
+            <>
+              {" "}
+              저장하지 못한 줄은 따로 있습니다.{" "}
+              <a href="#import-row-results" className="font-semibold text-primary hover:underline">
+                실패한 줄 확인하기
+              </a>
+            </>
+          ) : null}
         </FormNotice>
       )}
       {contracts.length > 0 ? (

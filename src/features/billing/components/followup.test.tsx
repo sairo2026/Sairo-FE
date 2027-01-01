@@ -371,8 +371,12 @@ describe("인증 중단과 반환 안내", () => {
       context: { accessCondition: "AUTH_REVOKED" },
     });
     expect(await screen.findByText("사무소 인증이 회수되었습니다.")).not.toBeNull();
-    expect(screen.getByRole("link", { name: "사무소 인증 소명" }).getAttribute("href")).toBe(
+    expect(screen.getByText(/소명 자료를 고객지원으로 제출해 주세요/)).not.toBeNull();
+    expect(screen.getByRole("link", { name: "회수 사유 보기" }).getAttribute("href")).toBe(
       "/office/verification",
+    );
+    expect(screen.getByRole("link", { name: "고객지원 문의" }).getAttribute("href")).toBe(
+      "/support",
     );
     expect(screen.queryByText("인증 중단으로 멈춘 구독이 없습니다.")).toBeNull();
     expect(screen.queryByText(/재인증 기한/)).toBeNull();

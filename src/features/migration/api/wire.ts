@@ -53,6 +53,7 @@ export const ImportReconciliationSchema = z.object({
   executed: z.boolean(),
   matched: z.boolean(),
   savedRecords: z.number(),
+  rows: z.object({ failed: z.number() }).nullish(),
   contracts: z
     .array(
       z.object({

@@ -251,20 +251,30 @@ describe("원본과 저장 결과 대조", () => {
     );
   });
 
-  it("다르면 다르다고 알리고 실패한 줄로 이어 준다", async () => {
-    migrationState.sessions = true;
-    completed("CUSTOMER");
-    server.use(
-      http.get("/api/import-batches/:batchId/reconciliation", () =>
-        HttpResponse.json({ executed: true, matched: false, savedRecords: 9, contracts: [] }),
-      ),
-    );
-    openBatch(331);
-    expect(await screen.findByText(/원본과 저장 결과가 다릅니다/)).not.toBeNull();
-    expect(screen.getByRole("link", { name: "실패한 줄 확인하기" }).getAttribute("href")).toBe(
-      "#import-row-results",
-    );
-  });
+  it.each([2, 0])(
+    "다르면 까닭을 알리고 실패한 줄이 있을 때만 이어 준다 (실패 %i줄)",
+    async (failed) => {
+      migrationState.sessions = true;
+      completed("CUSTOMER");
+      server.use(
+        http.get("/api/import-batches/:batchId/reconciliation", () =>
+          HttpResponse.json({
+            executed: true,
+            matched: false,
+            savedRecords: 9,
+            rows: { total: 12, succeeded: 10, failed, skipped: 0, unprocessed: 2 - failed },
+            contracts: [],
+          }),
+        ),
+      );
+      openBatch(331);
+      expect(
+        await screen.findByText(/가져온 뒤 완전히 삭제한 자료가 있으면 다를 수 있습니다/),
+      ).not.toBeNull();
+      const link = screen.queryByRole("link", { name: "실패한 줄 확인하기" });
+      expect(link?.getAttribute("href")).toBe(failed ? "#import-row-results" : undefined);
+    },
+  );
 
   it("같다고 확인한 뒤 다시 비교하지 못하면 앞선 결과를 거둔다", async () => {
     let isDown = false;

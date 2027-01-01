@@ -63,8 +63,8 @@ export function AuthSuspensionScreen() {
               <Card title="재개 방법">
                 <ol className="flex list-decimal flex-col gap-2 pl-5 text-body text-ink">
                   <li>
-                    <TextLink href="/office/verification">사무소 인증 소명</TextLink>으로 소명
-                    자료를 제출합니다. 운영자가 확인한 뒤 재개를 처리합니다.
+                    소명 자료를 <TextLink href="/support">고객지원</TextLink>으로 제출합니다.
+                    운영자가 확인한 뒤 재개를 처리합니다.
                   </li>
                   <li>
                     재개된 뒤 남은 무료 기간이 있으면 이어서 이용하고, 없으면 카드 등록과 구독 구매
@@ -84,8 +84,13 @@ export function AuthSuspensionScreen() {
             // 인증이 회수돼도 구독은 중단되지 않을 수 있다. 이때 서버는 재인증 기한을 주지 않는다.
             <EmptyState
               title="사무소 인증이 회수되었습니다."
-              description="소명 자료를 제출하면 운영자가 확인합니다."
-              action={<TextLink href="/office/verification">사무소 인증 소명</TextLink>}
+              description="회수 사유를 확인하고 소명 자료를 고객지원으로 제출해 주세요."
+              action={
+                <span className="flex flex-wrap justify-center gap-4">
+                  <TextLink href="/office/verification">회수 사유 보기</TextLink>
+                  <TextLink href="/support">고객지원 문의</TextLink>
+                </span>
+              }
             />
           ) : (
             <EmptyState title="인증 중단으로 멈춘 구독이 없습니다." />
