@@ -47,7 +47,7 @@ type Submission = {
 type PaymentLock = {
   token: symbol;
   /**
-   * declined는 결제사의 확정 거절, refused는 서버가 처리를 마치고 돌려준 그 밖의 오류, unsettled는 앞선 첫 결제 시도의
+   * declined는 결제사의 확정 거절, refused는 서버가 처리를 마치고 돌려준 그 밖의 오류, unsettled는 앞선 결제 시도의
    * 결과가 확정되지 않아 거절된 경우다. 모두 새로 읽은 상태로 확인해야 풀린다.
    */
   outcome: "declined" | "refused" | "unsettled" | null;
@@ -153,10 +153,8 @@ export function useOfficePayment(source: PaymentSource) {
       const unknown = retryConflict || isPaymentResultUnknown(caught);
       // 서버가 처리를 마치고 돌려준 오류도 표시만 한다. 새로 읽은 상태로 확인한 뒤에 푼다.
       const verifying = caught instanceof ApiError && caught.code === "PAYMENT_VERIFYING";
-      if (lock?.token === ticket.token && lock.outcome === null && !unknown) {
-        if (!verifying) lock.outcome = "refused";
-        else if (ticket.isFirstPayment) lock.outcome = "unsettled";
-      }
+      if (lock?.token === ticket.token && lock.outcome === null && !unknown)
+        lock.outcome = verifying ? "unsettled" : "refused";
       if (!owns(ticket, "sending")) return;
       if (unknown) {
         finish(ticket, { phase: "checking" });
@@ -171,13 +169,6 @@ export function useOfficePayment(source: PaymentSource) {
       try {
         latest = await refreshIfVisible(submission);
       } finally {
-        // 닫힌 앞선 시도 때문에 거절된 첫 결제는 기다려도 결과가 나오지 않는다. 진행 중인 청구서가 없는 것을 새로 읽어
-        // 확인했을 때만 잠금을 풀어, 새로고침하지 않고도 나중에 다시 누를 수 있게 한다. 중복 청구는 서버가 같은 코드로 막는다.
-        const unsettled =
-          verifying &&
-          ticket.isFirstPayment &&
-          latest?.status === "PRE_PAYMENT" &&
-          !isPaymentInFlight(latest);
         // 확정 거절이 아니면 새로 읽은 상태가 미결제이거나 이미 이용 중일 때만 확인을 끝낸다. 청구 전 거절도 앞선 결제가
         // 없었다는 뜻은 아니어서, 상태를 읽지 못했으면 잠금을 유지한다.
         const certain = caught instanceof ApiError && caught.code === "PAYMENT_FAILED";
@@ -188,6 +179,14 @@ export function useOfficePayment(source: PaymentSource) {
         const known =
           latest !== undefined &&
           (latest.status === "ACTIVE" || (!isPaymentInFlight(latest) && !newlyPaid));
+        // 닫힌 앞선 시도 때문에 거절된 첫 결제는 기다려도 결과가 나오지 않는다. 진행 중이거나 결제된 청구서가 없는 것을 새로 읽어
+        // 확인했을 때만 잠금을 풀어, 새로고침하지 않고도 나중에 다시 누를 수 있게 한다. 중복 청구는 서버가 같은 코드로 막는다.
+        const unsettled =
+          verifying &&
+          ticket.isFirstPayment &&
+          latest?.status === "PRE_PAYMENT" &&
+          latest.latestInvoice?.status !== "PAID" &&
+          !isPaymentInFlight(latest);
         const waiting = verifying ? !unsettled : !certain && !known;
         finish(ticket, {
           phase: waiting ? "checking" : "finished",
@@ -268,9 +267,10 @@ export function useOfficePayment(source: PaymentSource) {
         if (outcome === "declined" ? latest?.status !== "FAILED" : latest?.status === "PAID")
           return false;
       } else {
-        // 청구서가 아직 미청구인 재결제도 허용하므로, 결제사 거절이 아니면 미청구도 미결제로 본다.
+        // 청구서가 아직 미청구인 재결제도 허용하므로, 이번 요청이 거절됐으면 미청구도 미결제로 본다. 앞선 시도를 확인하던
+        // 중이었으면 그 청구서가 실패로 확정된 뒤에만 푼다.
         const unpaid =
-          latest?.status === "FAILED" || (outcome !== "declined" && latest?.status === "UNBILLED");
+          latest?.status === "FAILED" || (outcome === "refused" && latest?.status === "UNBILLED");
         if (
           !latest ||
           !unpaid ||
@@ -314,7 +314,7 @@ export function useOfficePayment(source: PaymentSource) {
         phase: "finished",
         notice: undefined,
         error:
-          outcome === "unsettled"
+          outcome === "unsettled" && id === null
             ? FIRST_PAYMENT_UNSETTLED_COPY
             : outcome === "refused"
               ? "결제를 시작하지 못했습니다. 카드 등록과 구독 구매 동의를 확인한 뒤 다시 진행해 주세요."
