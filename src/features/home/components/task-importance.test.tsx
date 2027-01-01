@@ -143,13 +143,14 @@ describe("업무 중요도", () => {
     const slices = () => bodies("POST /api/tasks/slice") as { sort: string; criteria: object }[];
     await waitFor(() => expect(slices().at(-1)).toMatchObject({ sort: "importance,desc" }));
     for (const name of ["완료", "전체"]) {
+      const sent = slices().length;
       await user.click(screen.getByRole("button", { name }));
-      await waitFor(() =>
-        expect(slices().at(-1)).toMatchObject({
-          sort: "dueDate,asc",
-          criteria: { sourceType: "MANUAL", ...(name === "완료" ? { status: "DONE" } : {}) },
-        }),
-      );
+      await waitFor(() => expect(slices().length).toBeGreaterThan(sent));
+      expect(slices().at(-1)?.sort).toBe("dueDate,asc");
+      expect(slices().at(-1)?.criteria).toEqual({
+        sourceType: "MANUAL",
+        ...(name === "완료" ? { status: "DONE" } : {}),
+      });
       expect(screen.getByText(/^쓸 수 없는 조건은 빼고/).textContent).toContain(
         "중요도 높은 순은 미완료에서만",
       );
@@ -168,6 +169,7 @@ describe("업무 중요도", () => {
     visitTestUrl("/tasks?status=DONE&sort=importance%2Cdesc");
     renderOffice(<TaskListRoute />, { role: "OWNER" });
     expect((await screen.findByText(/^쓸 수 없는 조건은 빼고/)).textContent).toContain("순서");
+    await screen.findByText(/업무가 없습니다/);
     expect(bodies("POST /api/tasks/slice")).toEqual([]);
   });
 

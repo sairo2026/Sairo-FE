@@ -148,7 +148,7 @@ export function promotionErrorCopy(error: unknown, action: PromotionAction): str
   switch (code) {
     case "FEATURE_NOT_OPEN":
       return action === "payment"
-        ? "지금은 출시 프로모션 첫 결제를 진행할 수 없습니다. 결제된 금액은 없습니다. 최신 상태를 다시 불러왔습니다."
+        ? "지금은 출시 프로모션 첫 결제를 진행할 수 없습니다. 이번 요청으로 결제된 금액은 없습니다. 최신 상태를 다시 불러왔습니다."
         : "출시 프로모션 신청이 지금 열려 있지 않습니다. 최신 상태를 다시 불러왔습니다.";
     case "CONSENT_TERMS_MISMATCH":
       return "화면에 보인 조건이 최신 조건과 달라 처리하지 못했습니다. 최신 조건을 다시 불러왔으니 내용을 확인한 뒤 다시 진행해 주세요.";
@@ -160,7 +160,7 @@ export function promotionErrorCopy(error: unknown, action: PromotionAction): str
       return "현재 사무소 이용 인원이 선택한 요금제의 정원을 넘어 처리하지 못했습니다. 인원을 정리하거나 다른 요금제를 골라 주세요.";
     case "PAYMENT_METHOD_REQUIRED":
       if (action === "payment") {
-        return "결제에 쓸 카드나 그 카드로 한 결제 동의가 확인되지 않았습니다. 결제된 금액은 없습니다. 동의한 뒤 카드를 바꿨다면 다시 동의하고, 카드가 없다면 먼저 등록해 주세요.";
+        return "결제에 쓸 카드나 그 카드로 한 결제 동의가 확인되지 않았습니다. 이번 요청으로 결제된 금액은 없습니다. 동의한 뒤 카드를 바꿨다면 다시 동의하고, 카드가 없다면 먼저 등록해 주세요.";
       }
       return "사용할 수 있는 카드가 확인되지 않았습니다. 결제된 금액은 없습니다. 카드를 등록하거나 교체한 뒤 다시 진행해 주세요.";
     case "VERIFIED_EMAIL_REQUIRED":
