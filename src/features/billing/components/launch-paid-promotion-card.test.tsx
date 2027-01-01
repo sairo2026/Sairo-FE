@@ -1867,7 +1867,11 @@ describe("첫 결제 실패 안내", () => {
     },
   );
 
-  it("청구 전 거절이어도 구독을 새로 읽지 못하면 잠그고, 다시 확인한 뒤에 푼다", async () => {
+  it.each([
+    [402, "PAYMENT_METHOD_REQUIRED"],
+    [409, "INVALID_TRANSITION"],
+    [409, "PAYMENT_VERIFYING"],
+  ])("%i %s 뒤 구독을 새로 읽지 못하면 잠그고, 다시 확인한 뒤에 푼다", async (status, code) => {
     let broken = false;
     const card = await failFirstPayment(() => {
       broken = true;
@@ -1876,7 +1880,7 @@ describe("첫 결제 실패 안내", () => {
           broken ? errorResponse(500, "INTERNAL_ERROR", "오류") : undefined,
         ),
       );
-      return errorResponse(402, "PAYMENT_METHOD_REQUIRED", "카드 필요");
+      return errorResponse(status, code, "확인 필요");
     });
     const check = await within(card).findByRole("button", { name: "결제 결과 다시 확인" });
     const pay = () => within(card).getByRole("button", { name: /첫 결제.*결제하기/ });

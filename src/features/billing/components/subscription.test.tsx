@@ -1894,18 +1894,25 @@ describe("구독 현황", () => {
     },
   );
 
-  it("재결제가 청구 전에 거절됐어도 구독을 새로 읽지 못하면 잠그고, 다시 확인한 뒤에 푼다", async () => {
+  it.each(["FAILED", "UNBILLED"] as const)(
+    "재결제가 청구 전에 거절됐어도 구독을 새로 읽지 못하면 잠그고, 다시 확인한 뒤에 푼다 (%s)",
+    async (invoiceStatus) => {
     billingState.subscription = buildSubscription({
       status: "ENDED",
       isInReturnPeriod: true,
       canRetryPayment: true,
       outstandingAmount: 59900,
       nextChargeAmount: null,
-      latestInvoice: { invoiceId: 501, status: "FAILED" },
+        latestInvoice: { invoiceId: 501, status: invoiceStatus },
       readiness: { hasBillingKey: true, hasValidConsent: true, cardRegistrationAvailable: true },
     });
     billingState.invoices = [
-      buildInvoiceItem({ invoiceId: 501, status: "FAILED", amount: 59900, refundedAmount: 0 }),
+        buildInvoiceItem({
+          invoiceId: 501,
+          status: invoiceStatus,
+          amount: 59900,
+          refundedAmount: 0,
+        }),
     ];
     let broken = false;
     const posted = vi.fn();
@@ -1933,7 +1940,8 @@ describe("구독 현황", () => {
     );
     expect(screen.queryByRole("button", { name: "결제 결과 다시 확인" })).toBeNull();
     expect(posted).toHaveBeenCalledTimes(1);
-  });
+    },
+  );
 
   it("최신 구독을 다시 가져오는 중이거나 실패하면 이전 구독의 재결제를 보내지 않는다", async () => {
     const invoiceId = 47;
