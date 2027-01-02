@@ -145,6 +145,7 @@ export function useSessionPrincipalSync(
       // 약관 재동의 전에는 이전 서버가 내 정보 조회를 거절한다. 업무 화면도 열리지 않으므로 재동의를 마친 응답에서 확인한다.
       if (legacy && (query.state.data as AuthContextResponse).reconsentRequired) {
         if (readConfirmedSessionPrincipal(scope)) invalidateTabPrincipal(scope);
+        checked.delete(query);
         return;
       }
       if (legacy) {

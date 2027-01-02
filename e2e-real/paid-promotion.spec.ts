@@ -658,25 +658,37 @@ if (process.env.E2E_PAID_MONTHS) {
       await expect(card).toContainText(`첫 결제 50% 할인, 이어서 ${months}개월 무료`);
       const radio = card.getByRole("radio", { name: new RegExp("^" + plan.name) });
       // 결제 전 화면은 접근 상태를 15초마다 다시 읽는다. 열어 두기만 한 화면이 가려지거나 초점이 풀리면 안 된다.
-      await radio.focus();
-      await page.evaluate(() => {
-        const seen = { covered: 0, blurred: 0 };
-        Object.assign(window, { __screenHold: seen });
-        new MutationObserver(() => {
-          if (document.querySelector('dialog[aria-label="계정 확인 중"]')) seen.covered += 1;
-        }).observe(document.body, { childList: true, subtree: true });
-        document.activeElement?.addEventListener("blur", () => (seen.blurred += 1));
-      });
       const reread = () =>
         page.waitForResponse((r) => new URL(r.url()).pathname === "/api/auth/context", {
           timeout: 25_000,
         });
+      // 처음 열 때의 조회들이 끝난 뒤부터 본다.
+      await reread();
+      await page.waitForTimeout(1_000);
+      await radio.focus();
+      await page.evaluate(() => {
+        const seen = { covered: 0, lost: [] as string[] };
+        Object.assign(window, { __screenHold: seen });
+        const focused = document.activeElement;
+        new MutationObserver(() => {
+          if (document.querySelector('dialog[aria-label="계정 확인 중"]')) seen.covered += 1;
+          const now = document.activeElement;
+          if (now !== focused) seen.lost.push(focused?.isConnected ? "disabled" : "removed");
+        }).observe(document.body, { childList: true, subtree: true, attributes: true });
+      });
       await reread();
       await reread();
       await page.waitForTimeout(1_000);
-      expect(
-        await page.evaluate(() => (window as unknown as { __screenHold: unknown }).__screenHold),
-      ).toEqual({ covered: 0, blurred: 0 });
+      const held = await page.evaluate(
+        () =>
+          (window as unknown as { __screenHold: { covered: number; lost: string[] } }).__screenHold,
+      );
+      console.log(
+        "SAIRO-EVIDENCE unpaid screen covered " + held.covered + ", focus lost " + held.lost.length,
+        held.lost.slice(0, 3).join(),
+      );
+      expect(held.covered).toBe(0);
+      expect(held.lost).toHaveLength(0);
       await expect(radio).toBeFocused();
       console.log("SAIRO-EVIDENCE unpaid screen stays open while access is reread");
       // 고른 뒤 조건이 보이지 않으면 클릭이 먹지 않은 것, 카드가 새로 그려진 것, 조건 조회 실패를 구별해 남긴다.

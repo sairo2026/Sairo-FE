@@ -15,10 +15,7 @@ import {
 } from "@/features/ops/trusted-device/trusted-device-api";
 import { ApiError, ApiNetworkError, apiFetch } from "@/shared/api/client";
 import { fetchMe } from "./account.api";
-import {
-  readConfirmedSessionPrincipal,
-  readTabPrincipalEpoch,
-} from "@/shared/session/session-principal";
+import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
 import { notifyMemberSessionConfirmed } from "@/shared/session/session-broadcast";
 import type { SessionScope } from "@/shared/session/session-broadcast";
 
@@ -41,7 +38,17 @@ async function inSameSession<T>(scope: SessionScope, load: () => Promise<T>): Pr
   throw new ApiNetworkError("aborted");
 }
 
-async function loadContextWithUser(): Promise<SessionContext> {
+/** 사용자 번호를 뺀 나머지가 같은지. 사무소·역할·접근 조건 중 하나라도 다르면 이전 화면을 둘 근거가 없다. */
+function isSameAccess(previous: SessionContext, next: SessionContext): boolean {
+  return (
+    previous.officeId === next.officeId &&
+    previous.role === next.role &&
+    previous.accessCondition === next.accessCondition &&
+    previous.reconsentRequired === next.reconsentRequired
+  );
+}
+
+async function loadContextWithUser(previous?: SessionContext): Promise<SessionContext> {
   const context = await apiFetch("/api/auth/context", {
     schema: sessionContextSchema,
     cache: "no-store",
@@ -52,10 +59,11 @@ async function loadContextWithUser(): Promise<SessionContext> {
     return { ...context, userId: (await fetchMe()).userId };
   } catch (error) {
     if (error instanceof ApiError && error.isSessionExpired) throw error;
-    // 이미 계정을 확인한 탭에서 일시적으로 실패하면 조회 실패로 끝낸다. 보던 화면은 그대로 두고 다음 조회에서 다시 확인한다.
+    // 계정을 확인해 둔 접근 상태가 그대로이고 일시적으로 실패한 때만 조회 실패로 끝낸다. 보던 화면은 두고 다음 조회에서 다시 확인한다.
     const isRefused = error instanceof ApiError && error.status < 500;
-    if (!isRefused && readConfirmedSessionPrincipal("member")) throw error;
-    // 첫 화면이거나 내 정보를 거절하는 상태면 접근 상태는 열고, 이전 서버의 계정 확인 경로가 화면을 보호한다.
+    if (!isRefused && previous?.userId !== undefined && isSameAccess(previous, context))
+      throw error;
+    // 첫 화면이거나 사무소·역할이 바뀌었으면 접근 상태를 먼저 알린다. 이전 서버의 계정 확인 경로가 화면을 정리하고 보호한다.
     return context;
   }
 }
@@ -65,8 +73,8 @@ async function loadContextWithUser(): Promise<SessionContext> {
  * 사용자 번호를 주지 않는 이전 서버에서는 내 정보까지 읽은 뒤에 접근 상태를 돌려준다. 계정을 모르는 접근 상태가
  * 화면에 먼저 닿지 않으므로, 대기 화면이 15초마다 다시 읽어도 쓰던 화면을 가리고 계정을 확인할 일이 없다.
  */
-export async function fetchAuthContext() {
-  const context = await inSameSession("member", loadContextWithUser);
+export async function fetchAuthContext(previous?: SessionContext) {
+  const context = await inSameSession("member", () => loadContextWithUser(previous));
   // 같은 계정의 소셜 로그인은 주체가 바뀌지 않아도 앱의 만료 상태를 해제해야 한다.
   notifyMemberSessionConfirmed();
   return context;
