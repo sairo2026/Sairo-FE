@@ -71,13 +71,23 @@ test("매물 목록: 새로고침하면 조건이 남고, 다른 계정이 남�
   await expect(sort).toHaveValue("name,asc");
   await expect(page).toHaveURL(/sort=name/);
 
-  // 카카오 로그인처럼 화면을 새로 연 뒤 이 브라우저가 기억한 계정이 바뀐 상태를 만든다.
-  await page.evaluate(() =>
+  // 다른 계정(9999)이 조건을 남긴 뒤 카카오 로그인처럼 화면을 새로 열며 지금 계정으로 바뀐 상태를 만든다.
+  const before = await page.evaluate(() => {
+    const state = window.history.state as Record<string, unknown>;
+    const owner = state.sairoListOwner as { userId: number; officeId: number | null };
+    window.history.replaceState(
+      { ...state, sairoListOwner: { ...owner, userId: 9_999 } },
+      "",
+      window.location.href,
+    );
     window.localStorage.setItem(
       "sairo:session-principal:member",
-      JSON.stringify({ userId: 9_999, officeId: null }),
-    ),
-  );
+      JSON.stringify({ userId: 9_999, officeId: owner.officeId }),
+    );
+    return owner.userId;
+  });
+  expect(before).toEqual(expect.any(Number));
+  expect(before).not.toBe(9_999);
   await page.reload();
   await settle(page);
   await expect(sort).toHaveValue("");
