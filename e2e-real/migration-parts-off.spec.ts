@@ -169,24 +169,56 @@ test(`큰 파일 되돌리기 단계 ${phase}`, async ({ browser, request }) => 
       evidence("남은 묶음 파일 실행", result);
     }
 
-    // 4) 기능이 꺼지면 새 접수는 거절되고, 서버 오류로 번지지 않는다.
+    // 4) 기능이 꺼지면 남은 자료는 읽을 수 있고, 새로 만들기와 차례 실행만 거절된다.
     if (!ON) {
-      for (const path of [`/api/import-sessions/${state.session}`, `/api/import-uploads/${state.upload}`]) {
-        const closed = await pageApi(page, "GET", path);
-        evidence("꺼진 주소", { path: path.split("/")[2], status: closed.status });
-        expect(closed.status).toBeGreaterThanOrEqual(400);
-        expect(closed.status).toBeLessThan(500);
-      }
+      const kept = await pageApi<{ files?: unknown[] }>(page, "GET", `/api/import-sessions/${state.session}`);
+      expect(kept.status).toBe(200);
+      const upload = await pageApi<{ status: string }>(page, "GET", `/api/import-uploads/${state.upload}`);
+      expect(upload.status).toBe(200);
+      const key = () => ({ "Idempotency-Key": crypto.randomUUID() });
+      const refused = [
+        await pageApi(page, "POST", "/api/import-sessions", { name: "꺼진 묶음" }, key()),
+        await pageApi(
+          page,
+          "POST",
+          `/api/import-sessions/${state.session}/execute`,
+          { files: [{ batchId: state.waiting[0], version: 0 }] },
+          key(),
+        ),
+      ].map(({ status }) => status);
+      evidence("꺼진 동안", { kept: kept.status, upload: upload.body.status, refused });
+      expect(refused).toEqual([404, 404]);
     }
     if (phase === "next-off") {
       await page.goto("/import");
       await expect(page.getByLabel("가져올 자료")).toBeVisible();
       await expect(page.getByRole("button", { name: "새 묶음 만들기" })).toHaveCount(0);
+      // 묶음 화면은 열리고 남은 파일을 보인다. 파일을 더하려 해도 서버가 거절해 개수가 그대로다.
+      const count = async () =>
+        (await pageApi<{ files: unknown[] }>(page, "GET", `/api/import-sessions/${state.session}`)).body
+          .files.length;
+      const before = await count();
       await page.goto(`/import/sessions/${state.session}`);
       const main = page.getByRole("main");
-      await expect(main).toContainText(/찾을 수 없|열 수 없|사용할 수 없|불러오지 못|확인하지 못|없습니다/);
-      await expect(page.getByRole("button", { name: "올리기", exact: true })).toHaveCount(0);
-      evidence("꺼진 묶음 화면", { text: (await main.innerText()).replace(/\s+/g, " ").slice(0, 160) });
+      await expect(main).toContainText("나눈파일", { timeout: 60_000 });
+      const add = page.getByRole("button", { name: "올리기", exact: true });
+      if (await add.isVisible()) {
+        await page.getByLabel("더할 자료").selectOption({ label: "고객" });
+        await page.locator("#import-session-file").setInputFiles({
+          name: "꺼진동안.csv",
+          mimeType: "text/csv",
+          buffer: Buffer.from(`\ufeff${COLUMNS.join(",")}\r\n꺼짐1,꺼진고객,메모\r\n`),
+        });
+        const answer = page.waitForResponse(
+          (response) =>
+            response.request().method() === "POST" && response.url().includes("/api/import-batches"),
+        );
+        await add.click();
+        expect((await answer).status()).toBe(404);
+        await expect(main.getByText(/꺼진동안\.csv/).first()).toBeVisible();
+      }
+      expect(await count()).toBe(before);
+      evidence("꺼진 묶음 화면", { text: (await main.innerText()).replace(/\s+/g, " ").slice(-400) });
     }
     // 5) 다시 켜면 끊겼던 올리기를 이어서 마칠 수 있다.
     if (phase === "next-on") {
