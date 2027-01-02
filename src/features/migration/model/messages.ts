@@ -232,7 +232,8 @@ export const MIGRATION_ERROR_BY_CODE: Record<string, string> = {
   STEP_UP_REQUIRED: "본인 확인이 필요합니다. 확인 후 이어서 진행해 주세요.",
   EXPORT_EXPIRED: "내보내기 파일이 만료됐습니다. 다시 내보내기를 요청해 주세요.",
   CHANGE_REQUEST_LIMIT_EXCEEDED: "표준 범위의 수정 요청은 1회까지입니다.",
-  PAYMENT_FAILED: "결제가 승인되지 않았습니다. 결제된 금액은 없습니다. 다시 시도해 주세요.",
+  PAYMENT_FAILED:
+    "카드사에서 결제를 승인하지 않았습니다. 다시 결제하기 전에 결제 내역을 확인해 주세요.",
   PAYMENT_VERIFYING:
     "직전 결제 결과를 확인하고 있습니다. 확인이 끝날 때까지 다시 결제할 수 없습니다.",
 };

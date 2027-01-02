@@ -81,19 +81,19 @@ function describeRestriction(context: AuthContextResponse): AccessNotice {
     ? {
         title: "재인증이 중단되어 접근이 제한되었습니다",
         description:
-          "사업자 재인증이 중단되어 업무 화면을 사용할 수 없습니다. 대표는 인증 소명과 구독, 반환용 조회와 내보내기를 할 수 있습니다.",
+          "사업자 재인증이 중단되어 업무 화면을 사용할 수 없습니다. 대표는 사무소 인증 확인과 구독, 반환용 조회와 내보내기를 할 수 있습니다.",
       }
     : {
         title: "사무소 인증이 회수되어 접근이 제한되었습니다",
         description:
-          "사업자 인증이 회수되어 업무 화면을 사용할 수 없습니다. 대표는 인증 소명과 구독, 반환용 조회와 내보내기를 할 수 있습니다.",
+          "사업자 인증이 회수되어 업무 화면을 사용할 수 없습니다. 대표는 사무소 인증 확인과 구독, 반환용 조회와 내보내기를 할 수 있습니다.",
       };
   return {
     ...base,
     details: isOwner ? [] : ["직원은 대표가 인증을 정리할 때까지 사무소 데이터를 볼 수 없습니다."],
     actions: isOwner
       ? [
-          { label: "인증 소명", href: AUTH_ROUTES.officeVerification },
+          { label: "사무소 인증 확인", href: AUTH_ROUTES.officeVerification },
           { label: "구독·결제", href: AUTH_ROUTES.billing },
           ...ACCOUNT_ACTIONS,
         ]
