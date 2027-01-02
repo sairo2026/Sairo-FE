@@ -363,7 +363,8 @@ function StatusBody({
             무료 종료까지 {reminder}일 남았습니다.
           </p>
         ) : null}
-        {subscription.firstBillingScheduledAt ? (
+        {/* 해지를 예약했으면 첫 결제도 진행되지 않는다. */}
+        {subscription.firstBillingScheduledAt && !subscription.cancellationEffectiveAt ? (
           <p className="text-body text-ink-2">
             첫 결제 예정 {formatSeoulDateTime(subscription.firstBillingScheduledAt)}. 결제 준비와
             실제 청구 시작은 다릅니다.

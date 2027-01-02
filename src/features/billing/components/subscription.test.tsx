@@ -627,6 +627,25 @@ describe("구독 현황", () => {
     }
   });
 
+  it.each([
+    [null, true],
+    ["2099-03-01T00:00:00+09:00", false],
+  ])(
+    "무료 체험의 첫 결제 예정일은 해지를 예약하면 거둔다 (%s)",
+    async (cancellationEffectiveAt, shown) => {
+      billingState.subscription = buildSubscription({
+        status: "TRIAL",
+        trialEndsAt: "2099-03-01T00:00:00+09:00",
+        firstBillingScheduledAt: "2099-03-01T00:00:00+09:00",
+        cancellationEffectiveAt,
+      });
+      show();
+      expect(await screen.findByRole("heading", { name: "구독 현황" })).not.toBeNull();
+      expect((await screen.findAllByText(/2099-03-01/)).length).toBeGreaterThan(0);
+      expect(screen.queryByText(/첫 결제 예정/) !== null).toBe(shown);
+    },
+  );
+
   it("앱에서도 이미 확정한 정액 계약의 기록을 보고, 조회에 실패하면 다시 확인할 수 있다", async () => {
     window.__SAIRO_APP__ = { platform: "android" };
     billingState.subscription = buildSubscription({ status: "ACTIVE" });

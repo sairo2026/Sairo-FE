@@ -56,6 +56,7 @@ const CARD_REMOVE_WARNING =
   "등록된 카드를 해제하면 다음 결제부터 자동결제가 되지 않아 이용이 중단될 수 있습니다. 해제하지 않고 다른 카드로 교체하는 것을 권합니다. 이미 결제된 내역은 그대로 남습니다.";
 
 function firstBillingText(subscription: SubscriptionCurrent) {
+  if (subscription.cancellationEffectiveAt) return null;
   const at = firstBillingOf(subscription.firstBillingScheduledAt, subscription.status);
   return at ? formatSeoulDate(at) : null;
 }
@@ -424,7 +425,9 @@ export function CardResultScreen({
   }, [unknownResult, queryClient]);
 
   if (register.isSuccess && register.data.registered) {
-    const firstBillingAt = firstBillingOf(register.data.firstBillingScheduledAt, current?.status);
+    const firstBillingAt = current?.cancellationEffectiveAt
+      ? null
+      : firstBillingOf(register.data.firstBillingScheduledAt, current?.status);
     const date = firstBillingAt ? formatSeoulDate(firstBillingAt) : null;
     return (
       <Result title="카드 등록 결과">
