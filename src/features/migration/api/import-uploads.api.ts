@@ -193,6 +193,8 @@ export async function sendLargeFile(request: {
   asStaff: boolean;
   signal: AbortSignal;
   idempotencyKey: string;
+  /** 같은 원본이 이미 있다는 안내를 보고도 새로 올리겠다고 골랐는지. */
+  confirmDuplicate?: boolean;
   uploadId?: number;
   sha256?: string;
   onHashed: (sha256: string) => void;
@@ -233,6 +235,7 @@ export async function sendLargeFile(request: {
         sha256,
         targetType: request.targetType,
         sessionId: request.sessionId,
+        ...(request.confirmDuplicate ? { confirmDuplicate: true } : {}),
       },
       idempotencyKey: request.idempotencyKey,
       signal,

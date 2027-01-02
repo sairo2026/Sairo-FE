@@ -16,6 +16,7 @@ import {
   AlreadySplittingError,
   OtherSessionUploadError,
   cancelImportUpload,
+  fetchImportUpload,
   hashFile,
   sendLargeFile,
 } from "../api/import-uploads.api";
@@ -365,6 +366,7 @@ export function SessionFileUploader({
         asStaff,
         signal: current,
         idempotencyKey: receipt.key,
+        confirmDuplicate: item.acceptsSame,
         uploadId: item.uploadId,
         sha256: item.sha256,
         onHashed: (sha256) => patch(id, { sha256 }),
@@ -401,6 +403,22 @@ export function SessionFileUploader({
     }
     queryClient.setQueryData(migrationKeys.sheets(batch.batchId), batch);
     return true;
+  }
+
+  /** 같은 원본이 이미 있어 접수하지 않았으면 사용자에게 물을 말. 그 밖의 오류면 undefined. */
+  async function earlierFound(error: unknown, fileName: string, current: AbortSignal) {
+    if (error instanceof EarlierUploadFound) return error.message;
+    if (!(error instanceof ApiError) || error.code !== "IMPORT_UPLOAD_ALREADY_EXISTS") {
+      return undefined;
+    }
+    const { existingUploadId } = error.details;
+    const existing =
+      existingUploadId === undefined
+        ? undefined
+        : await fetchImportUpload(existingUploadId, current).catch(() => undefined);
+    return existing?.sessionId === sessionId
+      ? earlierUploadText(existing, fileName)
+      : "같은 내용의 파일을 앞서 올렸습니다. 다시 올리면 같은 자료가 두 번 들어갈 수 있습니다. 같은 파일이면 빼 주세요.";
   }
 
   async function run(targets: QueueItem[]) {
@@ -488,8 +506,9 @@ export function SessionFileUploader({
         setItems((list) => list.filter(({ id }) => id !== item.id));
         refresh();
       } catch (error) {
-        if (error instanceof EarlierUploadFound && !current.aborted) {
-          patch(item.id, { receipt: undefined, state: "asking", message: error.message });
+        const found = await earlierFound(error, item.file.name, current);
+        if (found !== undefined && !current.aborted) {
+          patch(item.id, { receipt: undefined, state: "asking", message: found });
           refresh();
           continue;
         }

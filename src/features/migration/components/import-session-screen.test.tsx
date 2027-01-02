@@ -2118,6 +2118,41 @@ describe("큰 파일", () => {
     await waitFor(() => expect(importSessionState.uploads).toHaveLength(2));
   });
 
+  it("서버가 같은 내용이라고 거절하면 까닭을 알리고, 확인한 뒤에만 확인 표시와 새 번호로 보낸다", async () => {
+    addMockSession();
+    const sent: Array<{ key: string | null; confirmed: unknown }> = [];
+    server.use(
+      http.post("/api/import-uploads", async ({ request }) => {
+        const body = (await request.clone().json()) as { confirmDuplicate?: boolean };
+        sent.push({
+          key: request.headers.get("Idempotency-Key"),
+          confirmed: body.confirmDuplicate,
+        });
+        // 묶음 목록에는 아직 보이지 않던 같은 원본.
+        if (sent.length > 1) return;
+        const existing = addMockUpload({
+          fileName: "큰고객.csv",
+          size: 4_000_001,
+          status: "FAILED",
+          failureCode: "INTERNAL_ERROR",
+          retryable: true,
+        });
+        return errorResponse(409, "IMPORT_UPLOAD_ALREADY_EXISTS", "이미 올린 파일입니다.", {
+          existingUploadId: existing.uploadId,
+        });
+      }),
+    );
+    const user = userEvent.setup();
+    open();
+    await pick(user, [large()]);
+    await press(user, "올리기");
+    expect(await screen.findByText(/나누다가 멈췄습니다.*이어서 나눠 주세요/)).not.toBeNull();
+    await press(user, "큰고객.csv 그대로 올리기");
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent.map(({ confirmed }) => confirmed)).toEqual([undefined, true]);
+    expect(sent[0]?.key).not.toBe(sent[1]?.key);
+  });
+
   it("화면을 연 뒤 다른 창이 같은 원본을 넣었으면 접수하기 전에 묻는다", async () => {
     addMockSession();
     let hidden = true;

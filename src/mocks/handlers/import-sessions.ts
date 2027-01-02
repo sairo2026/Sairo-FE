@@ -627,6 +627,7 @@ export const importSessionHandlers = [
       sha256: string;
       targetType: string;
       sessionId?: number;
+      confirmDuplicate?: boolean;
     };
     const first = replay(request, body);
     if (first instanceof Response) return first;
@@ -647,6 +648,18 @@ export const importSessionHandlers = [
     if (ongoing) {
       remember(request, body, ongoing.uploadId);
       return HttpResponse.json(toUpload(ongoing), { status: 201 });
+    }
+    const existing = importSessionState.uploads.find(
+      (item) =>
+        item.sha256 === body.sha256 &&
+        item.sessionId === body.sessionId &&
+        item.targetType === body.targetType &&
+        (["SPLITTING", "COMPLETED"].includes(item.status) || item.createdFiles || item.retryable),
+    );
+    if (existing && !body.confirmDuplicate) {
+      return errorResponse(409, "IMPORT_UPLOAD_ALREADY_EXISTS", "이미 올린 파일입니다.", {
+        existingUploadId: existing.uploadId,
+      });
     }
     if (
       importSessionState.uploads.filter(({ status }) => ["UPLOADING", "SPLITTING"].includes(status))
@@ -721,7 +734,7 @@ export const importSessionHandlers = [
     if (blocked) return blocked;
     const upload = findUpload(params.uploadId);
     if (!upload) return mockErrors.notFound();
-    if (upload.status === "COMPLETED") return conflict();
+    if (upload.status === "COMPLETED" || upload.status === "SPLITTING") return conflict();
     upload.status = "CANCELLED";
     upload.expiresAt = null;
     return new HttpResponse(null, { status: 204 });

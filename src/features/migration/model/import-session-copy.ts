@@ -154,9 +154,13 @@ export function earlierUploadText(upload: ImportUpload, fileName: string): strin
   if (upload.status === "SPLITTING") {
     return `${which}을 지금 나누고 있습니다. ${twice} 같은 파일이면 빼 주세요.`;
   }
-  return `${which}이 앞서 ${partlyCreated(upload)}만 묶음에 들어간 채 멈췄습니다. ${twice} ${
+  const made = partlyCreated(upload);
+  const stopped = made
+    ? `${which}이 앞서 ${made}만 묶음에 들어간 채 멈췄습니다.`
+    : `${which}을 앞서 올렸는데 나누다가 멈췄습니다.`;
+  return `${stopped} ${twice} ${
     upload.status === "FAILED" && upload.retryable === true
-      ? "이 줄은 빼고, 큰 파일 올리기의 '이어서 나누기'를 눌러 주세요."
+      ? "이 줄은 빼고, 큰 파일 올리기에서 이어서 나눠 주세요."
       : "앞서 만든 파일을 아래 목록에서 먼저 뺀 뒤 그대로 올려 주세요."
   }`;
 }

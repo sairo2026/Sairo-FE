@@ -57,6 +57,8 @@ export const ApiErrorBodySchema = z.object({
   changedItems: z.array(z.record(z.string(), z.unknown())).optional(),
   /** 여러 파일 묶음의 409에서만: 확인한 뒤 바뀌었거나 실행할 수 없는 파일. 읽을 수 없는 값이면 없는 것으로 본다. */
   changedFiles: z.array(z.record(z.string(), z.unknown())).optional().catch(undefined),
+  /** 409 IMPORT_UPLOAD_ALREADY_EXISTS에서만: 같은 내용을 앞서 올린 큰 파일의 번호. */
+  existingUploadId: z.number().int().positive().optional().catch(undefined),
   violatedRules: z.array(z.string()).optional(),
   candidatePropertyIds: z.array(z.number()).optional(),
   /** 409 SCHEDULE_CONFLICT에서만: 직접 기록하려는 방문과 겹치는 확정 방문. 화면이 모양을 다시 확인한다. */
