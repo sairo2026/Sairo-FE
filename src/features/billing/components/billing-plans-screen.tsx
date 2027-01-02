@@ -15,6 +15,7 @@ import { Card } from "@/shared/components/ui/card";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { TextField } from "@/shared/components/ui/text-field";
 import { formatKrw } from "@/shared/lib/format";
+import { useIsOtherOffice } from "./subscription-office";
 import { useAcceptedQuoteId } from "../hooks/use-accepted-quote";
 import { useFlatRateContract } from "../hooks/use-flat-rate-contract";
 import { describeGeneralFirstPaid } from "../model/general-first-paid";
@@ -203,8 +204,11 @@ function PlanContract() {
 
 export function BillingPlansScreen() {
   const subscription = useSubscription();
+  const isOtherOffice = useIsOtherOffice(subscription.data);
   const legacyOpen =
-    subscription.isSuccess && subscription.data.readiness.legacyPurchaseConsentAvailable === true;
+    !isOtherOffice &&
+    subscription.isSuccess &&
+    subscription.data.readiness.legacyPurchaseConsentAvailable === true;
 
   return (
     <div className="flex flex-col gap-6">

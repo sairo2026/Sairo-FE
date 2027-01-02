@@ -320,10 +320,13 @@ describe("카드 등록", () => {
   });
 
   it("등록 전에는 결제되지 않는다는 안내와 첫 결제 예정일을 보여주고 안내 확인 전에는 등록하지 않고 오류를 보여준다", async () => {
+    billingState.subscription = buildSubscription({
+      firstBillingScheduledAt: "2099-01-09T00:00:00+09:00",
+    });
     renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
     expect(
       await screen.findByText(
-        /결제수단을 등록해도 지금 결제되지 않습니다. 첫 결제 예정일은 2027-01-09이며/,
+        /결제수단을 등록해도 지금 결제되지 않습니다. 첫 결제 예정일은 2099-01-09이며/,
       ),
     ).not.toBeNull();
     expect(screen.getByText(/카드 정보는 결제대행사 결제창에서 직접 입력되며/)).not.toBeNull();
@@ -942,9 +945,24 @@ describe("카드 등록 결과", () => {
     expect(screen.getByRole("alert").textContent).toContain("카드 등록이 완료되지 않았습니다");
   });
 
+  it.each([
+    ["카드 관리", () => <CardScreen />],
+    ["카드 등록 결과", () => <CardResultScreen />],
+    ["구매 동의", () => <ConsentScreen />],
+  ])("%s 화면은 다른 사무소의 구독이 오면 그 사무소의 카드를 보이지 않는다", async (_, view) => {
+    const card = { cardIssuer: "신한", cardLast4: "4321", registeredAt: "2027-01-01T00:00:00Z" };
+    billingState.subscription = buildSubscription({ officeId: 13, paymentMethod: card });
+    renderOffice(view(), { role: "OWNER" });
+    expect(
+      await screen.findByText(/다른 사무소의 구독 정보를 받아 표시하지 않았습니다/),
+    ).not.toBeNull();
+    expect(document.body.textContent).not.toContain("4321");
+    expect(screen.queryByRole("button", { name: /카드 해제|동의하고/ })).toBeNull();
+  });
+
   it("등록 실패로 돌아오면 결제된 금액이 없다고 안내한다", () => {
     renderOffice(<CardResultScreen failCode="INVALID_CARD" />, { role: "OWNER" });
-    expect(screen.getByRole("alert").textContent).toContain("결제된 금액은 없습니다");
+    expect(screen.getByRole("alert").textContent).toContain("이번 등록으로 결제된 금액은 없습니다");
   });
 
   it.each([
