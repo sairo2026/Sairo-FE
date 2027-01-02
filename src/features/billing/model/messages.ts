@@ -42,6 +42,12 @@ export const COPY = {
   cancelWhilePaid:
     "방금 결제한 금액이 구독에 아직 반영되지 않았습니다. 해지하기 전에 결제 내역을 확인해 주세요. 오래 걸리면 고객지원으로 문의해 주세요.",
   cancelImmediateDone: "구독이 종료됐습니다. 종료 후 30일 동안 자료 조회와 내보내기가 가능합니다.",
+  cancelEndedInstead:
+    "이용 기간이 이미 끝나 예약되지 않고 구독이 바로 종료됐습니다. 종료 후 30일 동안 자료 조회와 내보내기가 가능합니다.",
+  cancelReservedInstead: (date: string) =>
+    `이용 기간이 갱신되어 바로 종료되지 않고 해지가 예약됐습니다. 종료 예정 ${date}. 그 사이 결제가 있었는지 결제 내역을 확인해 주세요.`,
+  cancelUnconfirmed: (date: string) =>
+    `해지 요청이 처리됐습니다. 종료 시각은 ${date}입니다. 구독 현황에서 상태를 확인해 주세요.`,
   cancelTermsChanged:
     "확인하는 사이 이용 기간이나 구독 상태가 바뀌어 해지하지 않았습니다. 해지를 다시 눌러 언제 종료되는지 확인해 주세요.",
   cancelDone: (date: string) =>
@@ -109,7 +115,7 @@ export const ERROR_BY_CODE: Record<string, string> = {
   PAYMENT_SYSTEM_UNAVAILABLE:
     "지금 결제 시스템이 응답하지 못하고 있습니다. 카드 등록이나 결제가 처리되었는지는 아직 확인되지 않았으니, 다시 요청하기 전에 카드와 결제 상태를 먼저 확인해 주세요.",
   PAYMENT_FAILED:
-    "카드사에서 결제를 승인하지 않았습니다. 결제된 금액은 없습니다. 카드 한도·유효기간을 확인하거나 다른 카드를 등록해 주세요.",
+    "카드사에서 결제를 승인하지 않았습니다. 다시 결제하기 전에 결제 내역을 확인해 주세요. 카드 한도·유효기간을 확인하거나 다른 카드를 등록해 주세요.",
   PAYMENT_METHOD_REQUIRED:
     "결제하려면 결제수단 등록과 결제 조건 동의가 먼저 필요합니다. 동의를 마쳤는데도 같은 안내가 나오면 카드를 다시 등록해 주세요.",
   INVALID_TRANSITION:

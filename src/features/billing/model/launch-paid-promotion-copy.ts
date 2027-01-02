@@ -27,7 +27,7 @@ export const PROMOTION_UNAVAILABLE_COPY: Record<string, string> = {
   CLOSED_BY_REFUND:
     "첫 결제 금액을 전액 환불해 출시 프로모션 구독이 종료되었습니다. 정상 요금은 청구되지 않습니다. 자료는 반환 기간 안에 내려받을 수 있습니다.",
   WITHDRAWN:
-    "출시 프로모션 신청을 철회했습니다. 결제된 금액은 없으며, 같은 사무소는 이 프로모션을 다시 신청할 수 없습니다.",
+    "출시 프로모션 신청을 철회했습니다. 같은 사무소는 이 프로모션을 다시 신청할 수 없습니다.",
 };
 
 /** 신청할 수 있던 화면을 열어 둔 사이 신청 기간이 끝났을 때의 안내. 결제에 관한 말은 청구 기록이 없는 결제 전 사무소에만 한다. */
@@ -182,7 +182,7 @@ export function promotionErrorCopy(error: unknown, action: PromotionAction): str
         ? "결제 안내 이메일을 보내지 못했습니다. 결제 상태를 먼저 확인해 주세요."
         : "지금은 안내 이메일을 보낼 수 없습니다. 잠시 뒤 다시 확인해 주세요.";
     case "PAYMENT_FAILED":
-      return "카드사에서 결제를 승인하지 않았습니다. 결제된 금액은 없습니다. 카드 한도·유효기간을 확인한 뒤 다시 시도하거나 다른 카드로 교체해 주세요.";
+      return "카드사에서 결제를 승인하지 않았습니다. 다시 결제하기 전에 결제 내역을 확인해 주세요. 카드 한도·유효기간을 확인한 뒤 다시 시도하거나 다른 카드로 교체해 주세요.";
     case "PAYMENT_VERIFYING":
       if (action === "payment") return FIRST_PAYMENT_UNSETTLED_COPY;
       return "직전 결제 결과를 결제사에 확인하고 있습니다. 중복 결제를 막기 위해 지금은 처리할 수 없습니다. 확인이 끝나면 상태가 바뀝니다.";
