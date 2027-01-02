@@ -174,7 +174,7 @@ export function OfficeAccessGate({ children }: { children: ReactNode }) {
     const officeId = accessData.officeId ?? null;
     // 확인하는 사이 로그아웃·다른 탭의 로그인으로 세션이 바뀌었다면 늦게 온 응답으로 이동하지 않는다.
     const epoch = readTabPrincipalEpoch("member");
-    fetchMe()
+    (accessData.userId === undefined ? fetchMe() : Promise.resolve({ userId: accessData.userId }))
       .then((me) => {
         if (!isMounted.current || pathnameRef.current !== landing) return;
         if (readTabPrincipalEpoch("member") !== epoch) return;

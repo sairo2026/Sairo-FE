@@ -1,14 +1,26 @@
 // @vitest-environment jsdom
-import { cleanup, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { HttpResponse, http } from "msw";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { RETURN_COPY } from "@/features/billing/model/legal-copy";
 import { SUBPROCESSING_COPY } from "@/features/subprocessing/model/copy";
+import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
 import { HELP_SECTIONS } from "../model/help-content";
 import { HelpScreen } from "./help-screen";
 
+let stop: () => void;
+beforeAll(() => {
+  stop = startMockServer();
+});
+afterAll(() => stop());
+function serveOverview(homeOverview: boolean) {
+  server.use(http.get("/api/work/features", () => HttpResponse.json({ homeOverview })));
+}
+
 afterEach(() => {
   cleanup();
+  server.resetHandlers();
   delete window.__SAIRO_APP__;
 });
 
@@ -84,8 +96,26 @@ describe("사용법 안내 내용", () => {
 });
 
 describe("사용법 화면", () => {
-  it("목차가 각 안내 항목으로 이동한다", () => {
+  it("서버에 아직 없는 기능의 안내와 바로 가기는 보이지 않는다", async () => {
+    let asked = 0;
+    server.use(
+      http.get("/api/work/features", () => {
+        asked += 1;
+        return HttpResponse.json({ code: "RESOURCE_NOT_FOUND", message: "없음" }, { status: 404 });
+      }),
+    );
     renderOffice(<HelpScreen />, { role: "OWNER" });
+    await waitFor(() => expect(asked).toBe(1));
+    expect(screen.queryByRole("region", { name: /오늘 할 일과 기록 찾아보기/ })).toBeNull();
+    expect(screen.queryByText(/큰 달력 보기/)).toBeNull();
+    expect(hasLink("건물별 매물 보기")).toBe(false);
+    expect(screen.getByRole("region", { name: /^3\. 쓰던 엑셀 자료 옮기기/ })).not.toBeNull();
+  });
+
+  it("목차가 각 안내 항목으로 이동한다", async () => {
+    serveOverview(true);
+    renderOffice(<HelpScreen />, { role: "OWNER" });
+    await screen.findByRole("region", { name: /오늘 할 일과 기록 찾아보기/ });
     expect(screen.getByRole("heading", { level: 1, name: "사용법" })).not.toBeNull();
     const toc = screen.getByRole("navigation", { name: "사용법 목차" });
     const links = within(toc).getAllByRole("link");
@@ -249,13 +279,15 @@ describe("사용법 화면", () => {
     ).not.toBeNull();
   });
 
-  it("구독 안내는 전환 동의가 없으면 결제되지 않고 구독이 끝난다고 알린다", () => {
+  it("구독 안내는 전환 동의가 없으면 결제되지 않고 구독이 끝난다고 알린다", async () => {
+    serveOverview(true);
     renderOffice(<HelpScreen />, { role: "OWNER" });
     const text = screen.getByRole("region", { name: /구독과 결제 확인/ }).textContent ?? "";
     expect(text).toContain(
       "정상 요금은 자동으로 결제되지 않고 무료 기간이 끝날 때 구독이 종료됩니다",
     );
     expect(hrefOf("구독·결제 열기")).toBe("/billing");
+    await screen.findByRole("link", { name: "건물별 매물 보기" });
     expect(hrefOf("건물별 매물 보기")).toBe("/properties/buildings");
   });
 

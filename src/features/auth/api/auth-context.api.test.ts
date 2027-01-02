@@ -2,8 +2,13 @@
 import { HttpResponse, http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { server, startMockServer } from "@/mocks/server";
-import { forgetConfirmedSessionPrincipalInTab } from "@/shared/session/session-principal";
+import {
+  confirmSessionPrincipalInTab,
+  forgetConfirmedSessionPrincipalInTab,
+  resetConfirmedSessionPrincipalsForTest,
+} from "@/shared/session/session-principal";
 import * as trustedDevice from "@/features/ops/trusted-device/trusted-device-api";
+import { fetchMe } from "./account.api";
 import { fetchAuthContext, fetchOperatorMeRecovering } from "./auth-context.api";
 
 let stop: () => void;
@@ -12,6 +17,7 @@ beforeAll(() => {
 });
 afterEach(() => {
   server.resetHandlers();
+  resetConfirmedSessionPrincipalsForTest();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   history.replaceState(null, "", "/");
@@ -131,9 +137,52 @@ describe("접근 상태의 로그인 사용자", () => {
     serve(11);
     expect(await fetchAuthContext()).toMatchObject({ userId: 11, officeId: 42 });
   });
-  it("구버전 서버는 사용자 번호 없이 읽는다", async () => {
+  it("구버전 서버에서는 내 정보까지 읽어 계정을 알고 있는 접근 상태만 돌려준다", async () => {
     serve(undefined);
-    expect((await fetchAuthContext()).userId).toBeUndefined();
+    const me = await fetchMe();
+    expect((await fetchAuthContext()).userId).toBe(me.userId);
+  });
+  it("신버전 서버에서는 내 정보를 더 읽지 않는다", async () => {
+    serve(11);
+    const read = vi.fn();
+    server.use(
+      http.get("/api/me", () => {
+        read();
+        return new HttpResponse(null, { status: 500 });
+      }),
+    );
+    await fetchAuthContext();
+    expect(read).not.toHaveBeenCalled();
+  });
+  it.each([401, 503])(
+    "계정을 확인한 탭에서 구버전 서버가 내 정보를 %i로 끝내면 계정을 모르는 접근 상태를 주지 않는다",
+    async (status) => {
+      serve(undefined);
+      confirmSessionPrincipalInTab("member", { userId: 7, officeId: 42 });
+      const code = status === 401 ? "UNAUTHENTICATED" : "SERVICE_UNAVAILABLE";
+      server.use(
+        http.get("/api/me", () => HttpResponse.json({ code, message: "실패" }, { status })),
+      );
+      await expect(fetchAuthContext()).rejects.toMatchObject({ status });
+    },
+  );
+  it("아직 계정을 확인하지 못한 탭에서는 내 정보가 일시적으로 실패해도 첫 화면을 연다", async () => {
+    serve(undefined);
+    server.use(http.get("/api/me", () => new HttpResponse(null, { status: 503 })));
+    const context = await fetchAuthContext();
+    expect(context).toMatchObject({ accessCondition: "ACTIVE", officeId: 42 });
+    expect(context.userId).toBeUndefined();
+  });
+  it("약관 재동의 전이라 내 정보가 거절돼도 접근 상태는 읽는다", async () => {
+    serve(undefined);
+    server.use(
+      http.get("/api/me", () =>
+        HttpResponse.json({ code: "RECONSENT_REQUIRED", message: "재동의" }, { status: 403 }),
+      ),
+    );
+    const context = await fetchAuthContext();
+    expect(context).toMatchObject({ accessCondition: "ACTIVE", officeId: 42 });
+    expect(context.userId).toBeUndefined();
   });
   it.each([0, 1.5, "11", null])("서버가 보낸 잘못된 사용자 번호 %j를 거절한다", async (id) => {
     serve(id);

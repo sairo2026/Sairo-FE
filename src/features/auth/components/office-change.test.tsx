@@ -331,6 +331,27 @@ describe("접근 응답의 사용자 번호로 이전 화면 보호", () => {
     expect(screen.getByLabelText("메모")).toHaveProperty("value", "");
     await vi.waitFor(() => expect(readConfirmedSessionPrincipal("member")?.userId).toBe(2));
   });
+  it("약관 재동의 전에는 구서버의 접근 상태를 여러 번 읽어도 화면을 닫거나 입력을 지우지 않는다", async () => {
+    const client = createQueryClient();
+    server.fetchMe.mockRejectedValue(
+      new ApiError(403, { code: "RECONSENT_REQUIRED", message: "재동의" }),
+    );
+    client.setQueryData(authContextQueryKey, access({ reconsentRequired: true }));
+    render(
+      <QueryClientProvider client={client}>
+        <AuthEventsProvider>
+          <input aria-label="동의" />
+        </AuthEventsProvider>
+      </QueryClientProvider>,
+    );
+    fireEvent.change(screen.getByLabelText("동의"), { target: { value: "고름" } });
+    for (let read = 0; read < 2; read += 1) {
+      act(() => void client.setQueryData(authContextQueryKey, access({ reconsentRequired: true })));
+      await settle();
+    }
+    expect(screen.getByRole("textbox")).toHaveProperty("value", "고름");
+    expect(screen.queryByRole("button", { name: "계정 다시 확인" })).toBeNull();
+  });
   it("같은 구서버 응답의 중복 캐시 알림은 내 정보 조회를 반복하지 않는다", async () => {
     const client = await openFirstOffice();
     const before = server.fetchMe.mock.calls.length;
