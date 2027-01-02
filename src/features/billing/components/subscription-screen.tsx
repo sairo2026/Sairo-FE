@@ -23,7 +23,7 @@ import { PurchasePolicyLinks } from "./purchase-policy-links";
 import { CardRegistrationClosedNote } from "./card-registration-closed-note";
 import { GeneralFirstPaidGuide } from "./general-first-paid-guide";
 import { promotionDate, promotionEnd } from "./paid-promotion-summary";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { OtherOfficeNotice, useIsOtherOffice } from "./subscription-office";
 import { useOfficePayment, usePaymentUnresolved } from "./use-office-payment";
 import type { ReactNode } from "react";
@@ -710,7 +710,16 @@ function SubscriptionActions({
   const [dialog, setDialog] = useState<"pay" | "cancel" | "withdraw" | null>(null);
   const [paymentReview, setPaymentReview] = useState<string | null>(null);
   const [error, setError] = useState<string>();
-  const [notice, setNotice] = useState<string>();
+  const [storedNotice, setNotice] = useState<string>();
+  // 해지가 예약됐다는 안내. 다른 곳에서 예약을 취소한 것을 읽으면 더는 보이지 않는다.
+  const [reservedNotice, setReservedNotice] = useState<string>();
+  const notice =
+    storedNotice !== undefined &&
+    storedNotice === reservedNotice &&
+    subscription.status !== "ENDED" &&
+    !subscription.cancellationEffectiveAt
+      ? undefined
+      : storedNotice;
   const payment = useOfficePayment("subscription");
   const pendingPayment = payment.checking;
 
@@ -808,18 +817,25 @@ function SubscriptionActions({
   const [shownImmediate, setShownImmediate] = useState(false);
   // 해지가 처리된 뒤 새로 읽은 구독으로 종료 방식을 확인하는 중인지. 확인하기 전에는 방식과 시각을 말하지 않는다.
   const [cancelCheck, setCancelCheck] = useState<"checking" | "unknown" | null>(null);
-  // 해지가 처리되기 전에 마지막으로 구독을 읽은 시각. 이보다 나중에 읽은 구독이면 어느 단추로 다시 읽었든 결과로 쓴다.
-  const [readBeforeCancel, setReadBeforeCancel] = useState(0);
+  // 해지가 처리되기 전까지 구독을 읽은 횟수. 이보다 늘었으면 어느 단추로 다시 읽었든 결과로 쓴다. PC 시각은 뒤로 갈 수 있어 견주지 않는다.
+  const [readsBeforeCancel, setReadsBeforeCancel] = useState(0);
+  const countReads = () =>
+    queryClient.getQueryState(billingKeys.subscription)?.dataUpdateCount ?? 0;
+  const reads = useSyncExternalStore(
+    (onChange) => queryClient.getQueryCache().subscribe(onChange),
+    countReads,
+    () => 0,
+  );
   const latest = useSubscription(false);
   const reservedAt = latest.data?.cancellationEffectiveAt;
   if (
     cancelCheck !== null &&
     latest.data &&
     // 해지 창은 종료됐거나 예약된 구독에서 열리지 않으므로, 둘 중 하나면 해지 뒤에 읽은 값이다.
-    (latest.data.status === "ENDED" || reservedAt || latest.dataUpdatedAt > readBeforeCancel)
+    (latest.data.status === "ENDED" || reservedAt || reads > readsBeforeCancel)
   ) {
     setCancelCheck(null);
-    setNotice(
+    const result =
       latest.data.status === "ENDED"
         ? shownImmediate
           ? COPY.cancelImmediateDone
@@ -829,8 +845,9 @@ function SubscriptionActions({
             COPY.cancelNotReserved
           : shownImmediate
             ? COPY.cancelReservedInstead(formatSeoulDateTime(reservedAt))
-            : COPY.cancelDone(formatSeoulDateTime(reservedAt)),
-    );
+            : COPY.cancelDone(formatSeoulDateTime(reservedAt));
+    setNotice(result);
+    setReservedNotice(reservedAt ? result : undefined);
   }
   const confirmCancel = async () => {
     setCancelCheck("checking");
@@ -844,7 +861,7 @@ function SubscriptionActions({
       setDialog(null);
       setError(undefined);
       setNotice(undefined);
-      setReadBeforeCancel(queryClient.getQueryState(billingKeys.subscription)?.dataUpdatedAt ?? 0);
+      setReadsBeforeCancel(countReads());
       await confirmCancel();
       void refreshRelated();
     },
@@ -1200,7 +1217,7 @@ function SubscriptionActions({
           </p>
           {verifying || chargeElsewhere === "checking" || payment.locked ? (
             <FormAlert variant="notice">{COPY.cancelWhileVerifying}</FormAlert>
-          ) : chargeElsewhere === "paid" ? (
+          ) : prePaymentCharge === "paid" ? (
             <FormAlert variant="notice">{COPY.paidNotReflected}</FormAlert>
           ) : null}
           {shownImmediate ? null : (
@@ -1408,6 +1425,7 @@ function SubscriptionView({
       const options = { cancelRefetch };
       void statusClient.invalidateQueries({ queryKey: billingKeys.subscription }, options);
       void statusClient.invalidateQueries({ queryKey: flatRateContractKey }, options);
+      void statusClient.invalidateQueries({ queryKey: flatRatePaidConversionKey }, options);
       const promotionKey = launchPaidPromotionKeys.status(null);
       void statusClient.invalidateQueries({ queryKey: promotionKey, exact: true }, options);
     };
