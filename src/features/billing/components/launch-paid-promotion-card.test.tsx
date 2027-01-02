@@ -1250,6 +1250,9 @@ describe("출시 유료 프로모션 카드", () => {
       ).toBeTruthy(),
     );
     expect(screen.queryByRole("button", { name: "이 요금제로 신청 확정" })).toBeNull();
+    // 아직 모르는 것을 신청할 수 없다고 단정하지 않는다.
+    expect(await screen.findByText("신청할 수 있는지 다시 확인하는 중입니다.")).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "신청 조건 다시 확인" })).toBeNull();
     release();
     expect(await screen.findByRole("button", { name: "이 요금제로 신청 확정" })).not.toBeNull();
   });
@@ -1518,6 +1521,8 @@ describe("출시 유료 프로모션 카드", () => {
           ...current,
           reconsentRequired: true,
           cardReady: true,
+          // 서버는 전환 동의 기간 전이면 재동의 문구를 보낸다.
+          consent: { ...must(current.consent), statementVersion: "FLAT_RATE_PAID_RECONSENT_V1" },
           schedule: { ...must(current.schedule), renewalConsentOpensAt: opensAt },
         }),
       ),
@@ -1527,6 +1532,52 @@ describe("출시 유료 프로모션 카드", () => {
     expect(await card.findByRole("button", { name: "결제 조건 동의 기록" })).not.toBeNull();
     expect(card.queryByRole("button", { name: "정상 요금 전환 동의 기록" })).toBeNull();
     expect(card.getByText(/이전 결제 동의를 더 이상 쓸 수 없어/)).not.toBeNull();
+  });
+
+  it.each([
+    [
+      "느려도 서버가 전환 동의 문구를 주면",
+      "LAUNCH_RENEWAL_CONSENT_V2",
+      1,
+      "정상 요금 전환 동의 기록",
+    ],
+    ["빨라도 서버가 재동의 문구를 주면", "FLAT_RATE_PAID_RECONSENT_V1", -1, "결제 조건 동의 기록"],
+  ])("이 기기의 시계가 %s 그 동의로 안내한다", async (_name, statementVersion, days, button) => {
+    const user = userEvent.setup();
+    prePayment(true);
+    openMockPaidPromotion();
+    show();
+    await confirmPlan(user, "프로");
+    await within(await promotionCard()).findByRole("button", { name: "결제 조건 동의 기록" });
+    cleanup();
+    setMockPaidPromotion({ paidAtMs: Date.now() - 100 * DAY_MS });
+    billingState.subscription = { ...billingState.subscription, status: "ACTIVE" };
+    const current = must(await readLaunchPaidPromotion(null));
+    const opensAt = new Date(Date.now() + days * DAY_MS).toISOString();
+    server.use(
+      http.get("/api/subscriptions/launch-paid-promotion", () =>
+        HttpResponse.json({
+          ...current,
+          reconsentRequired: true,
+          cardReady: true,
+          consent: {
+            ...must(current.consent),
+            statementVersion,
+            checkItems: statementVersion.endsWith("_V2")
+              ? [
+                  { code: "CHECK_CONVERSION_V2", text: "정상 요금 전환을 확인했습니다." },
+                  { code: "CHECK_REFUND_TERMS_V2", text: "환불 기준을 확인했습니다." },
+                ]
+              : undefined,
+          },
+          schedule: { ...must(current.schedule), renewalConsentOpensAt: opensAt },
+        }),
+      ),
+    );
+    show();
+    const card = within(await promotionCard());
+    expect(await card.findByRole("button", { name: button })).not.toBeNull();
+    expect(card.queryByText(/동의 항목을 확인할 수 없습니다/)).toBeNull();
   });
 
   it("전환 동의 시작과 만료를 지나면 서버에서 새 일정을 읽고 이전 동의 입력을 남기지 않는다", async () => {

@@ -585,6 +585,13 @@ function PromotionChecks({
   );
 }
 
+/** 서버가 준 문구의 종류를 따른다. 종류가 적히지 않은 옛 문구일 때만 이 기기의 시각으로 가른다. */
+function consentKind(version: string | undefined, opensAt: string): "renewal" | "reconsent" {
+  if (version?.includes("RENEWAL_CONSENT")) return "renewal";
+  if (version?.includes("RECONSENT")) return "reconsent";
+  return new Date().getTime() < Date.parse(opensAt) ? "reconsent" : "renewal";
+}
+
 function EligibleStep({
   data,
   current,
@@ -663,8 +670,7 @@ function EligibleStep({
     quote.statement.trim() &&
     quote.statementHash.trim() &&
     quote.termsContentHash.trim();
-  const offer =
-    current &&
+  const confirmable =
     plan &&
     eligible.includes(plan) &&
     selected.isSuccess &&
@@ -678,6 +684,9 @@ function EligibleStep({
     quote.planCode === plan
       ? quote
       : null;
+  const offer = current ? confirmable : null;
+  // 조건은 맞고 기본 상태만 다시 읽는 중이다. 신청할 수 없다고 말하지 않는다.
+  const isRechecking = selectable && !current && confirmable !== null;
   const offerReason = selected.data?.offerUnavailableReason ?? null;
   const preview = offer ? (selected.data?.schedule ?? null) : null;
 
@@ -767,7 +776,12 @@ function EligibleStep({
           신청 조건을 불러오지 못했습니다. 잠시 뒤 다시 골라 주세요.
         </FormAlert>
       ) : null}
-      {plan !== null && selected.data && !offer ? (
+      {isRechecking ? (
+        <p role="status" className="text-caption text-ink-2">
+          신청할 수 있는지 다시 확인하는 중입니다.
+        </p>
+      ) : null}
+      {plan !== null && selected.data && !offer && !isRechecking ? (
         <FormAlert variant="notice">
           {selected.data.state === "ELIGIBLE"
             ? quote && !validQuote && !offerReason
@@ -776,7 +790,7 @@ function EligibleStep({
             : promotionUnavailableCopy(selected.data.unavailableReason)}
         </FormAlert>
       ) : null}
-      {plan !== null && !selected.isPending && !offer ? (
+      {plan !== null && !selected.isPending && !offer && !isRechecking ? (
         <div>
           <Button
             variant="outlined"
@@ -1446,8 +1460,7 @@ function RenewalConsentNotice({
     );
   }
   // 전환 동의 기간 전에 서버가 동의를 요구하면 대표 변경 등으로 결제 동의를 다시 받는 것이다. 전환 동의로 기록되지 않는다.
-  const isBeforeWindow = new Date().getTime() < Date.parse(schedule.renewalConsentOpensAt);
-  const renewalKind = isBeforeWindow ? "reconsent" : "renewal";
+  const renewalKind = consentKind(data.consent?.statementVersion, schedule.renewalConsentOpensAt);
   return (
     <div className="flex flex-col gap-3">
       <FormNotice>
