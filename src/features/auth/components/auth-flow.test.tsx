@@ -25,6 +25,7 @@ import {
 } from "@/shared/session/session-principal";
 import * as AuthContextApi from "../api/auth-context.api";
 import { authContextQueryKey } from "../hooks/use-auth-context";
+import { rememberNotification } from "@/features/home/model/pending-notification";
 import { saveReturnPath } from "../model/return-path";
 import { AccessNoticeScreen } from "./access-notice-screen";
 import { AuthEventsProvider } from "./auth-events-provider";
@@ -146,6 +147,23 @@ describe("OfficeAccessGate", () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(navigation.replace).toHaveBeenCalledTimes(1);
       expect(storedReturn()).toBeNull();
+      unmount();
+      navigation.replace.mockClear();
+      renderGate();
+      await screen.findByText(/업무 화면/);
+      expect(navigation.replace).not.toHaveBeenCalled();
+    });
+
+    it("로그인하지 않고 누른 휴대전화 알림이 있으면 보던 화면보다 먼저 한 번만 이어 연다", async () => {
+      navigation.pathname = "/home";
+      saveReturnPath("/customers/12", SAME);
+      rememberNotification(77);
+      const { unmount } = renderGate(true);
+      await waitFor(() =>
+        expect(navigation.replace).toHaveBeenCalledWith("/notifications/open?id=77"),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(navigation.replace).toHaveBeenCalledTimes(1);
       unmount();
       navigation.replace.mockClear();
       renderGate();

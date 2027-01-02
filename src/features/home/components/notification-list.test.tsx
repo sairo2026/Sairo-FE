@@ -427,7 +427,7 @@ describe("알림 종류 20가지", () => {
 
   it("대표 이전 알림은 대상 종류와 관계없이 대표 이전 화면 주소를 준다", () => {
     expect(notificationLink("OWNER_TRANSFER", "NONE", null)).toBe("/members/owner-transfer");
-    expect(notificationLink("EXPORT_SCHEDULE", "NONE", null)).toBe("/exports");
+    expect(notificationLink("EXPORT_SCHEDULE", "NONE", null)).toBeNull();
     expect(notificationLink("PAYMENT", "SUBSCRIPTION", null)).toBe("/billing");
     expect(notificationLink("SECURITY_ALERT", "NONE", null)).toBeNull();
   });

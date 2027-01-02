@@ -23,6 +23,10 @@ import { isReconnecting, useAuthContext } from "../hooks/use-auth-context";
 import { describeGrace, describeOverdueBanner } from "../model/access-notice";
 import { landingPathFor } from "../model/landing";
 import { consumeReturnPath } from "../model/return-path";
+import {
+  notificationOpenPath,
+  takePendingNotification,
+} from "@/features/home/model/pending-notification";
 import { decideAccess, isOfficeRole, isStaffImportPath } from "../model/access-policy";
 import { getMobileMenu } from "../model/mobile-menu";
 import {
@@ -160,6 +164,14 @@ export function OfficeAccessGate({ children }: { children: ReactNode }) {
     if (hasJudgedReturn.current || !accessData || decision === null) return;
     hasJudgedReturn.current = true;
     const saved = consumeReturnPath();
+    // 로그인하지 않고 누른 휴대전화 알림이 있으면 그 알림을 먼저 연다.
+    if (isAllowed && pathname === landingPathFor(accessData)) {
+      const pending = takePendingNotification();
+      if (pending !== null) {
+        router.replace(notificationOpenPath(pending));
+        return;
+      }
+    }
     if (
       saved === null ||
       !isAllowed ||
