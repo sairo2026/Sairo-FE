@@ -240,8 +240,14 @@ describe("큰 파일 조각 올리기", () => {
       if (method === "PUT") return new Response(null, { status: 204 });
       return Response.json(upload());
     };
-    await expect(send()).rejects.toMatchObject({ status: 429 });
+    const steps: string[] = [];
+    await expect(
+      send({ onProgress: ({ phase }: { phase: string }) => void steps.push(phase) }),
+    ).rejects.toMatchObject({ status: 429 });
     expect(partCalls().map(({ path }) => path.slice(-1))).toEqual(["0", "0", "0", "0", "1"]);
+    // 기다리는 동안에는 기다린다고 알리고, 다시 보낼 때는 전송 중으로 돌아간다.
+    expect(steps.filter((step) => step === "waiting")).toHaveLength(3);
+    expect(steps.at(-1)).toBe("sending");
   });
 
   it("이어 올릴 때는 상태부터 읽고, 이미 끝난 파일은 새로 올리지 않는다", async () => {

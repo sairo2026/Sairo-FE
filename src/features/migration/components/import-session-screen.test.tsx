@@ -2158,6 +2158,31 @@ describe("큰 파일", () => {
     expect(file.detail.status).toBe("EXECUTING");
   });
 
+  it("실행 확인 창을 연 뒤 나누기로 생긴 파일은 이번 실행에서 빠진다고 알린다", async () => {
+    const session = addMockSession();
+    addMockSessionFile(session, { fileName: "먼저.csv" }, true);
+    const upload = addMockUpload({
+      fileName: "큰고객.csv",
+      status: "SPLITTING",
+      totalFiles: 1,
+      createdFiles: 0,
+      expiresAt: null,
+    });
+    const user = userEvent.setup();
+    open();
+    await press(user, "차례대로 실행");
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.queryByText(/더 생겼습니다/)).toBeNull();
+    addMockSessionFile(session, { fileName: "큰고객 2-10001행.csv" }, true);
+    upload.status = "COMPLETED";
+    upload.createdFiles = 1;
+    expect(
+      await dialog.findByText(/묶음에 파일 1개가 더 생겼습니다/, undefined, { timeout: 15_000 }),
+    ).not.toBeNull();
+    const targets = within(dialog.getByRole("list", { name: "실행할 파일" }));
+    expect(targets.queryByText("큰고객 2-10001행.csv")).toBeNull();
+  }, 30_000);
+
   it("크기가 같은 앞선 올리기가 여럿이면 하나씩 확인한 뒤 접수한다", async () => {
     addMockSession();
     const source = { size: 4_000_001, status: "COMPLETED", createdFiles: 2, expiresAt: null };

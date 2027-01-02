@@ -56,7 +56,7 @@ type QueueItem = {
   target: string;
   /** asking은 이미 넣은 파일과 같아 보여 올릴지 사용자가 고르기를 기다리는 상태다. */
   state: "waiting" | "sending" | "failed" | "interrupted" | "asking";
-  phase?: "checking" | "sending";
+  phase?: "checking" | "sending" | "waiting";
   percent?: number;
   message?: string;
   /** 다른 묶음에서 올리던 파일이면 그 묶음 번호. */
@@ -175,6 +175,7 @@ function stateText(item: QueueItem): string {
   if (item.state === "failed") return "올리지 못함";
   if (item.state === "interrupted") return item.uploadId ? "올리다 멈춤" : "접수 결과 확인 필요";
   const percent = item.percent === undefined ? "" : ` ${item.percent}%`;
+  if (item.phase === "waiting") return `서버가 바빠 잠시 기다리는 중${percent}`;
   return item.phase === "checking" ? `파일 확인 중${percent}` : `전송 중${percent}`;
 }
 
