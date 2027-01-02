@@ -570,6 +570,10 @@ function StatusBody({
             {autoRetry.isDue
               ? `자동 재시도 예정 시각은 ${formatSeoulDateTime(autoRetry.at)}입니다. ${AUTO_RETRY_DUE}`
               : `다음 자동 재시도 ${formatSeoulDateTime(autoRetry.at)}`}
+            {/* 서버는 자동 재시도에도 재결제와 같은 조건을 확인한다. */}
+            {!autoRetry.isDue && retryBlockedReasonOf(subscription)
+              ? ". 아래에 안내한 사유가 남아 있으면 재시도되지 않습니다."
+              : null}
           </MutedNote>
         ) : null}
       </div>
@@ -1094,10 +1098,15 @@ function SubscriptionActions({
           <TextLink href="/support">결제 금액 문의하기</TextLink>
         </FormAlert>
       ) : null}
-      {purchase && retryBlocked && !verifying && !paymentOutcomeUncertain ? (
+      {purchase &&
+      retryBlocked &&
+      cancelCheck === null &&
+      !verifying &&
+      !paymentOutcomeUncertain ? (
         <RetryBlockedNote reason={retryBlocked} consentPath={consentPath} />
       ) : null}
       {canRetry &&
+      cancelCheck === null &&
       subscription.canRetryPayment &&
       subscription.retryPeriod &&
       !verifying &&
@@ -1391,7 +1400,7 @@ function SubscriptionView({
   promotion: CurrentPromotion;
 }) {
   const status = labelOf(SUBSCRIPTION_STATUS, subscription.status);
-  const paymentUnresolved = useUnsettledPayment() !== null;
+  const unsettledPayment = useUnsettledPayment();
   const ended = subscription.status === "ENDED" && subscription.isInReturnPeriod;
   const preview = useConsentPreview(
     undefined,
@@ -1762,7 +1771,11 @@ function SubscriptionView({
             promotionEligible={promotionEligible}
             renewalConsentMissed={renewalConsentMissed}
             normalPaymentNotice={normalPaymentNotice}
-            prePaymentCharge={prePaymentChargeOf(subscription, paymentUnresolved, chargeElsewhere)}
+            prePaymentCharge={prePaymentChargeOf(
+              subscription,
+              unsettledPayment === "unknown",
+              unsettledPayment === "paid" ? "paid" : chargeElsewhere,
+            )}
           />
         ) : (
           <div className="flex flex-col gap-2 text-body text-ink-2">
