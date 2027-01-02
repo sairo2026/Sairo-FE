@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useNeedsCardNotice } from "@/features/billing/hooks/billing-queries";
+import { WorkCalendarLink } from "@/features/calendar/components/work-calendar-link";
 import { QuickRecordsLink } from "@/features/quick-records/components/quick-records-link";
 import { SubprocessingBanner } from "@/features/subprocessing/components/subprocessing-banner";
 import { CoordinationStatusTiles } from "@/features/visit/components/coordination-status-tiles";
@@ -249,9 +250,12 @@ export function HomeOverview({ onUnavailable }: { onUnavailable: () => void }) {
       </QueryGate>
       <div className="grid grid-cols-1 items-start gap-6 min-[1200px]:grid-cols-[minmax(0,6fr)_minmax(0,5fr)]">
         <section aria-labelledby="home-calendar" className={CARD_CLASS}>
-          <h2 id="home-calendar" className="text-h3 font-semibold text-ink">
-            캘린더
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="home-calendar" className="text-h3 font-semibold text-ink">
+              캘린더
+            </h2>
+            <WorkCalendarLink />
+          </div>
           {mine ? (
             <p className="text-caption text-ink-2">
               캘린더에는 내 담당이 아닌 일정도 함께 보입니다.

@@ -94,10 +94,10 @@ function HelpSectionCard({
 export function HelpScreen() {
   const { context, canImport } = useOfficeAccess();
   const hasWorkspace = decideAccess(context, "/home").kind === "allow";
-  // 앱에서 연 화면에는 브라우저 설치 안내가 맞지 않는다.
+  // 앱에서 연 화면에는 브라우저 설치와 구독·결제 안내를 보이지 않는다.
   const isNativeApp = useIsNativeApp();
   const sections = isNativeApp
-    ? HELP_SECTIONS.filter((section) => section.id !== "install")
+    ? HELP_SECTIONS.filter((section) => !section.webOnly)
     : HELP_SECTIONS;
   const canOpen = (link: HelpLink) =>
     link.access === "open" || decideAccess(context, pathOf(link.href), canImport).kind === "allow";

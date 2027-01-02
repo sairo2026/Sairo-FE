@@ -6,7 +6,10 @@ import { renderOffice } from "@/shared/testing/office-render";
 import { HELP_SECTIONS } from "../model/help-content";
 import { HelpScreen } from "./help-screen";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  delete window.__SAIRO_APP__;
+});
 
 const pageFiles = Object.keys(import.meta.glob("/src/app/**/page.tsx"));
 const routePatterns = pageFiles.map((file) => {
@@ -30,14 +33,16 @@ function hasLink(name: string): boolean {
 }
 
 describe("사용법 안내 내용", () => {
-  it("안내 항목 아홉 개가 정해진 순서로 있다", () => {
+  it("안내 항목 열한 개가 정해진 순서로 있다", () => {
     expect(HELP_SECTIONS.map((section) => section.title)).toEqual([
       "처음 시작하기",
       "고객·매물·계약 등록",
+      "오늘 할 일과 기록 찾아보기",
       "쓰던 엑셀 자료 옮기기",
       "방문 조율 실습",
       "임대 만기 확인",
       "월말결산",
+      "구독과 결제 확인",
       "자료 내보내기와 구독 종료 후 반환",
       "휴대폰 홈 화면에 설치",
       "문의",
@@ -221,6 +226,27 @@ describe("사용법 화면", () => {
     expect(hasLink("방문 조율 열기")).toBe(false);
     expect(hrefOf("문의 남기기")).toBe("/support/new");
     expect(hrefOf("내 계정으로")).toBe("/account");
+  });
+
+  it("앱 안에서는 구독·결제와 브라우저 설치 안내를 보이지 않는다", () => {
+    window.__SAIRO_APP__ = { platform: "ios" };
+    renderOffice(<HelpScreen />, { role: "OWNER" });
+    expect(screen.queryByRole("region", { name: /구독과 결제 확인/ })).toBeNull();
+    expect(screen.queryByRole("region", { name: /휴대폰 홈 화면에 설치/ })).toBeNull();
+    expect(hasLink("구독·결제 열기")).toBe(false);
+    expect(
+      screen.getByRole("region", { name: /자료 내보내기와 구독 종료 후 반환/ }),
+    ).not.toBeNull();
+  });
+
+  it("구독 안내는 전환 동의가 없으면 결제되지 않고 구독이 끝난다고 알린다", () => {
+    renderOffice(<HelpScreen />, { role: "OWNER" });
+    const text = screen.getByRole("region", { name: /구독과 결제 확인/ }).textContent ?? "";
+    expect(text).toContain(
+      "정상 요금은 자동으로 결제되지 않고 무료 기간이 끝날 때 구독이 종료됩니다",
+    );
+    expect(hrefOf("구독·결제 열기")).toBe("/billing");
+    expect(hrefOf("건물별 매물 보기")).toBe("/properties/buildings");
   });
 
   it("글자 크기 안내가 내 계정으로 이어진다", () => {

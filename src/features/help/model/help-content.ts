@@ -22,6 +22,8 @@ export type HelpLink = {
 
 export type HelpSection = {
   id: string;
+  /** 앱 안에서는 보이지 않는 안내. 브라우저 설치와 구독·결제는 웹에서만 안내한다. */
+  webOnly?: true;
   title: string;
   summary: string;
   steps: readonly string[];
@@ -89,6 +91,28 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
       { label: "고객 등록", href: "/customers/new", access: "decide" },
       { label: "매물 등록", href: "/properties/new", access: "decide" },
       { label: "계약 등록", href: "/contracts/new", access: "decide" },
+    ],
+  },
+  {
+    id: "explore",
+    title: "오늘 할 일과 기록 찾아보기",
+    summary:
+      "홈에서 오늘 할 일을 확인하고, 달력과 고객·매물 화면에서 필요한 기록을 찾아봅니다. 지금까지 등록한 자료는 그대로 있습니다.",
+    steps: [
+      "홈의 '먼저 할 일', '다시 연락할 고객', '오늘 일정과 업무'에서 오늘 챙길 일을 확인합니다. '내 담당만 보기'를 켜면 내가 맡은 일만 보입니다.",
+      "홈 캘린더의 '큰 달력 보기'를 누르면 방문과 업무를 일·주·월 단위로 볼 수 있습니다.",
+      "고객 상세의 '이력 모아보기'에서 상담, 방문, 업무, 계약 기록을 한곳에서 봅니다. 다음 연락일을 정하면 그날 홈의 '다시 연락할 고객'에 나옵니다.",
+      "매물 상세의 '맞는 고객'에서 희망조건이 맞는 고객을 찾습니다. 매물 관리의 '건물별 보기'에서는 같은 건물의 매물을 묶어 봅니다.",
+      "매물 상세의 '사진'에서 '대표 사진으로 지정'을 누르면 그 사진이 매물 목록에 나옵니다.",
+    ],
+    notes: [
+      "목록의 '열 설정'에서 볼 열과 순서를 정할 수 있습니다. 왼쪽 메뉴는 내 계정의 '메뉴 설정'에서 숨기거나 순서를 바꿉니다. 이 설정은 나에게만 적용됩니다.",
+      "고객과 매물 화면은 대표와 권한이 있는 직원이 봅니다.",
+    ],
+    links: [
+      { label: "홈 열기", href: "/home", access: "decide" },
+      { label: "고객 관리 열기", href: "/customers", access: "decide" },
+      { label: "건물별 매물 보기", href: "/properties/buildings", access: "decide" },
     ],
   },
   {
@@ -170,6 +194,28 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
     links: [{ label: "월말결산 열기", href: "/settlements", access: "decide" }],
   },
   {
+    id: "billing",
+    webOnly: true,
+    title: "구독과 결제 확인",
+    summary:
+      "이용 중인 요금제와 이용 기간, 결제한 내역을 확인합니다. 구독과 결제는 사무소 대표만 볼 수 있습니다.",
+    steps: [
+      "사무소 관리의 '구독·결제'에서 이용 중인 요금제와 이용 기간, 예정된 결제를 확인합니다.",
+      "'결제 내역'에서 지금까지의 청구와 결제 결과를 봅니다.",
+      "등록한 카드는 '카드 관리'에서 확인하고 바꿉니다.",
+      "출시 프로모션으로 이용 중이면 같은 화면의 '확정 일정'에서 무료 기간과 정상 요금이 시작되는 날을 확인합니다.",
+      "구독을 그만두려면 '해지 예약'을 누릅니다. 예약을 되돌릴 수 있는 동안에는 '해지 예약 취소'가 보입니다.",
+    ],
+    notes: [
+      "출시 프로모션의 무료 기간이 끝난 뒤 정상 요금으로 계속 쓰려면 정해진 기간에 대표가 전환에 동의해야 합니다. 동의하지 않으면 정상 요금은 자동으로 결제되지 않고 무료 기간이 끝날 때 구독이 종료됩니다. 동의할 수 있는 기간은 구독·결제 화면에 날짜로 표시됩니다.",
+      "결제 결과를 확인하는 중이라고 나오면 다시 결제하지 말고 결제 내역에서 결과를 확인해 주세요.",
+    ],
+    links: [
+      { label: "구독·결제 열기", href: "/billing", access: "decide" },
+      { label: "결제 내역 보기", href: "/billing/invoices", access: "decide" },
+    ],
+  },
+  {
     id: "export",
     title: "자료 내보내기와 구독 종료 후 반환",
     summary:
@@ -187,6 +233,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
   },
   {
     id: "install",
+    webOnly: true,
     title: "휴대폰 홈 화면에 설치",
     summary:
       "사이로는 앱스토어에서 내려받는 앱이 아니라 웹사이트입니다. 브라우저에서 홈 화면에 추가하면 아이콘으로 바로 열 수 있습니다.",

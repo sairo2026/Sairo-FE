@@ -78,6 +78,15 @@ describe("홈 기능 선택", () => {
     expect(count("GET /api/home")).toBe(1);
   });
 
+  it("새 홈에서도 달력 기능이 있으면 큰 달력으로 갈 수 있다", async () => {
+    setMockWorkFeatures({ homeOverview: true, calendarRange: true });
+    renderOffice(<HomeScreen />, { role: "OWNER" });
+    const calendar = await region("캘린더");
+    expect(screen.getByRole("switch", { name: "내 담당만 보기" })).not.toBeNull();
+    const link = await within(calendar).findByRole("link", { name: /큰 달력 보기/ });
+    expect(link.getAttribute("href")).toBe("/calendar");
+  });
+
   it("기능 확인이 늦으면 기다리지 않고 기존 홈을 열고, 보는 중에는 바꾸지 않는다", async () => {
     setMockWorkFeatures({ homeOverview: true });
     let answer!: () => void;

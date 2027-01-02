@@ -28,8 +28,9 @@ for (const width of [390, 1440]) {
     page,
   }) => {
     await page.setViewportSize({ width, height: 844 });
-    await useMockWorkFeatures(page, ["calendarRange"]);
+    await useMockWorkFeatures(page, ["calendarRange", "homeOverview"]);
     await page.goto("/home");
+    await expect(page.getByRole("switch", { name: "내 담당만 보기" })).toBeVisible();
     await page.getByRole("link", { name: /큰 달력 보기/ }).click();
     await expect(page.getByRole("heading", { name: "2026년 11월" })).toBeVisible();
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
