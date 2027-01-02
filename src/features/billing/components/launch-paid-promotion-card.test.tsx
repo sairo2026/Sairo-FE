@@ -930,7 +930,7 @@ describe("출시 유료 프로모션 카드", () => {
     billingState.subscription.paymentMethod = null;
     await user.click(within(card).getByRole("button", pay));
     expect(
-      await within(card).findByText(/등록된 카드가 없어 결제를 진행할 수 없습니다/),
+      await within(card).findByText(/등록된 카드가 없어 이번 결제 요청은 보내지 않았습니다/),
     ).not.toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(posted).not.toHaveBeenCalled();
@@ -1196,7 +1196,7 @@ describe("출시 유료 프로모션 카드", () => {
     ).toBe(false);
   });
 
-  it("첫 결제가 승인되지 않으면(PAYMENT_FAILED) 결제된 금액이 없다고 안내한다", async () => {
+  it("첫 결제가 승인되지 않으면(PAYMENT_FAILED) 다시 결제하기 전에 결제 내역을 확인하게 한다", async () => {
     const user = userEvent.setup();
     prePayment(true);
     openMockPaidPromotion();
@@ -1220,7 +1220,9 @@ describe("출시 유료 프로모션 카드", () => {
     );
     const dialog = await screen.findByRole("dialog", { name: "첫 결제를 진행할까요?" });
     await user.click(within(dialog).getByRole("button", { name: "결제하기" }));
-    expect(await within(card).findByText(/카드사에서 결제를 승인하지 않았습니다/)).not.toBeNull();
+    const declined = await within(card).findByText(/카드사에서 결제를 승인하지 않았습니다/);
+    expect(declined.textContent).toContain("결제 내역을 확인해 주세요");
+    expect(declined.textContent).not.toContain("결제된 금액은 없습니다");
   });
 
   it("결제사 확인 중이면 확인 중 안내와 다시 확인 버튼을 보인다", async () => {
@@ -1549,6 +1551,56 @@ describe("출시 유료 프로모션 카드", () => {
       expect(screen.queryByRole("button", { name: "지금 재결제" })).toBeNull();
     },
   );
+  it.each([
+    ["미납", "PAST_DUE_GRACE", "FAILED", 59_000, "미납 청구 확인 필요"],
+    ["결제 확인 중", "PAST_DUE_GRACE", "VERIFYING", 59_000, "결제 상태 확인 필요"],
+    ["결제일이 막 지난 이용 중", "ACTIVE", "PAID", 0, "결제 상태 확인 필요"],
+  ])(
+    "지난 결제일을 다음 결제 예정으로 안내하지 않는다 (%s)",
+    async (_, status, invoiceStatus, outstandingAmount, badge) => {
+      const user = userEvent.setup();
+      prePayment(true);
+      openMockPaidPromotion();
+      show();
+      await confirmPlan(user, "프로");
+      await within(await promotionCard()).findByRole("button", { name: "결제 조건 동의 기록" });
+      cleanup();
+      setMockPaidPromotion({ paidAtMs: Date.now() - 160 * DAY_MS });
+      billingState.subscription = {
+        ...billingState.subscription,
+        status,
+        nextChargeAt: new Date(Date.now() - DAY_MS).toISOString(),
+        latestInvoice: { invoiceId: 47, status: invoiceStatus },
+        outstandingAmount,
+        readiness: { hasBillingKey: true, hasValidConsent: true },
+      };
+      show();
+      const card = within(await promotionCard());
+      await card.findByText(badge);
+      expect(card.queryByText(/다음 결제 예정|다음 결제가 예정되어/)).toBeNull();
+      expect(card.queryByText(/예정된 자동결제는 진행되지 않습니다/)).toBeNull();
+    },
+  );
+  it("확인창을 열 때 다른 사무소의 구독이 오면 결제를 보내지 않는다", async () => {
+    const user = userEvent.setup();
+    prePayment(true);
+    openMockPaidPromotion();
+    show();
+    await confirmPlan(user, "프로");
+    const card = within(await promotionCard());
+    await user.click(
+      await card.findByRole("checkbox", { name: /동의 문구를 확인했고 동의합니다/ }),
+    );
+    await user.click(card.getByRole("button", { name: "결제 조건 동의 기록" }));
+    const pay = await card.findByRole("button", { name: /결제하기$/ });
+    const posted = vi.fn(() => HttpResponse.error());
+    server.use(http.post("/api/subscriptions/first-payment", posted));
+    billingState.subscription = { ...billingState.subscription, officeId: 99 };
+    await user.click(pay);
+    await card.findByText(/이번 결제 요청은 보내지 않았습니다/);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(posted).not.toHaveBeenCalled();
+  });
   it("미동의로 전환 기한을 넘기면 청구 없음과 일반 재결제 차단을 표시한다", async () => {
     const user = userEvent.setup();
     prePayment(true);
@@ -1961,7 +2013,7 @@ describe("첫 결제 실패 안내", () => {
       ).not.toBeNull();
       expect(within(withdraw).queryByText(/결제된 금액 없이/)).toBeNull();
       await user.click(within(withdraw).getByRole("button", { name: "취소" }));
-      await user.click(screen.getByRole("button", { name: "결제하지 않고 해지" }));
+      await user.click(screen.getByRole("button", { name: "구독 해지" }));
       const cancel = await screen.findByRole("dialog", { name: /해지하시겠습니까/ });
       expect(within(cancel).getByText(/해지한 뒤에도 그 결제가 승인될 수 있습니다/)).not.toBeNull();
       expect(posted).toHaveBeenCalledTimes(1);
@@ -2009,19 +2061,20 @@ describe("첫 결제 실패 안내", () => {
     expect(promotionErrorCopy(missing, "payment")).not.toContain("결제된 금액은 없습니다");
   });
 
-  it("거절이 확정된 코드에만 '결제된 금액은 없습니다'를 쓴다", () => {
+  it("보내기 전에 거절된 코드에만 '이번 요청으로 결제된 금액은 없습니다'를 쓴다", () => {
     const fail = (status: number, code: string) => new ApiError(status, { code, message: "m" });
     for (const [status, code] of [
-      [402, "PAYMENT_FAILED"],
       [403, "FEATURE_NOT_OPEN"],
       [402, "PAYMENT_METHOD_REQUIRED"],
       [409, "BILLING_AMOUNT_UNSUPPORTED"],
     ] as const) {
       expect(promotionErrorCopy(fail(status, code), "payment"), code).toContain(
-        "결제된 금액은 없습니다",
+        "이번 요청으로 결제된 금액은 없습니다",
       );
     }
     for (const error of [
+      // 결제사까지 간 요청이다. 이전 서버는 결제사의 모호한 응답에도 이 코드를 보내므로 청구되지 않았다고 단정하지 않는다.
+      fail(402, "PAYMENT_FAILED"),
       new TypeError("Failed to fetch"),
       new DOMException("timeout", "TimeoutError"),
       fail(408, "REQUEST_TIMEOUT"),

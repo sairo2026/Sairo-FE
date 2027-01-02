@@ -149,7 +149,7 @@ describe("정상 요금 첫 결제 안내", () => {
     const user = userEvent.setup();
     renderOffice(<SubscriptionScreen />, { role: "OWNER" });
     expect(await screen.findByText("아직 결제를 시작할 수 없습니다")).not.toBeNull();
-    expect(screen.getByText(/지금까지 결제된 금액은 없습니다/)).not.toBeNull();
+    expect(screen.getByText(/지금 결제되는 금액은 없습니다/)).not.toBeNull();
     expect(screen.getByRole("link", { name: "결제 시작 시점 문의하기" }).getAttribute("href")).toBe(
       "/support",
     );

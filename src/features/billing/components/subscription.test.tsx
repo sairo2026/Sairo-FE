@@ -924,7 +924,7 @@ describe("구독 현황", () => {
     expect(button.getAttribute("aria-disabled")).toBe("true");
   });
 
-  it("첫 결제가 확정 실패하면 사유를 알리고 결제된 금액이 없다고 안내한다", async () => {
+  it("첫 결제가 거절되면 사유를 알리고 다시 결제하기 전에 결제 내역을 확인하게 한다", async () => {
     billingState.subscription = buildSubscription({
       status: "PRE_PAYMENT",
       readiness: { hasBillingKey: true, hasValidConsent: true },
@@ -940,7 +940,10 @@ describe("구독 현황", () => {
     await user.click(
       within(await screen.findByRole("dialog")).getByRole("button", { name: "결제하기" }),
     );
-    expect((await screen.findByRole("alert")).textContent).toContain("결제된 금액은 없습니다");
+    const alert = (await screen.findByRole("alert")).textContent;
+    expect(alert).toContain("카드사에서 결제를 승인하지 않았습니다");
+    expect(alert).toContain("결제 내역을 확인해 주세요");
+    expect(alert).not.toContain("결제된 금액은 없습니다");
   });
 
   it.each([
@@ -1609,7 +1612,7 @@ describe("구독 현황", () => {
         gate.resolve();
       }
       if (outcome === "거절") {
-        await screen.findByText(/결제된 금액은 없습니다/);
+        await screen.findByText(/카드사에서 결제를 승인하지 않았습니다/);
         expect(
           screen.getByRole("button", { name: "지금 재결제" }).getAttribute("aria-disabled"),
         ).toBeNull();
@@ -2743,6 +2746,103 @@ describe("구독 흐름 보완", () => {
       await expectStillLocked(queryClient, name);
     }
     expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["확인 중", "VERIFYING", /보낸 결제의 결과를 확인하고 있습니다/, true],
+    ["결제 완료 기록", "PAID", /앞선 청구 기록이 있으니 결제 내역을 먼저 확인/, false],
+    ["실패 기록", "FAILED", /앞선 청구 기록이 있으니 결제 내역을 먼저 확인/, false],
+  ])(
+    "결제 전이라도 청구 기록이 있으면 청구가 시작되지 않았다고 하지 않는다 (%s)",
+    async (_, invoiceStatus, copy, locked) => {
+      billingState.subscription = buildSubscription({
+        status: "PRE_PAYMENT",
+        ...READY,
+        latestInvoice: { invoiceId: 9, status: invoiceStatus },
+      });
+      const user = userEvent.setup();
+      show();
+      expect(await screen.findByText(copy)).not.toBeNull();
+      expect(screen.queryByText(/실제 청구가 시작된 것이 아닙니다/)).toBeNull();
+      expect(screen.queryByRole("button", { name: "결제하지 않고 해지" })).toBeNull();
+      // 승인이 취소됐다가 다시 승인된 사무소에는 예전 결제 완료 청구서가 남는다. 기록만으로 결제를 막지 않는다.
+      const pay = screen.getByRole("button", { name: "지금 결제" });
+      await waitFor(() => expect(pay.getAttribute("aria-disabled")).toBe(locked ? "true" : null));
+      await user.click(screen.getByRole("button", { name: "구독 해지" }));
+      expect(
+        await screen.findByRole("dialog", { name: "구독을 해지하시겠습니까?" }),
+      ).not.toBeNull();
+    },
+  );
+
+  it("즉시 종료로 안내했어도 서버가 예약으로 처리하면 예약됐다고 알린다", async () => {
+    billingState.subscription = buildSubscription({
+      status: "ACTIVE",
+      ...READY,
+      trialEndsAt: null,
+      nextChargeAt: null,
+      currentPeriodEnd: "2026-01-09T00:00:00+09:00",
+    });
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole("button", { name: "구독 해지" }));
+    const dialog = await screen.findByRole("dialog", { name: "구독을 해지하시겠습니까?" });
+    // 창을 연 사이 갱신 결제가 끝나 이용 기간이 늘었다.
+    billingState.subscription = {
+      ...billingState.subscription,
+      currentPeriodEnd: "2099-02-09T00:00:00+09:00",
+    };
+    await user.click(within(dialog).getByRole("button", { name: "지금 해지" }));
+    const notice = await screen.findByText(/바로 종료되지 않고 해지가 예약됐습니다/);
+    expect(notice.textContent).toContain("2099-02-09 00:00");
+    expect(screen.queryByText(/구독이 종료됐습니다/)).toBeNull();
+  });
+
+  it("예약으로 안내했어도 서버가 바로 종료하면 종료됐다고 알린다", async () => {
+    billingState.subscription = buildSubscription({
+      status: "ACTIVE",
+      ...READY,
+      currentPeriodEnd: "2099-02-09T00:00:00+09:00",
+    });
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole("button", { name: "해지 예약" }));
+    const dialog = await screen.findByRole("dialog", { name: "구독 해지를 예약하시겠습니까?" });
+    billingState.subscription = { ...billingState.subscription, status: "PAST_DUE_GRACE" };
+    await user.click(within(dialog).getByRole("button", { name: "해지 예약" }));
+    expect(await screen.findByText(/예약되지 않고 구독이 바로 종료됐습니다/)).not.toBeNull();
+    expect(screen.queryByText(/해지가 예약됐습니다/)).toBeNull();
+  });
+
+  it("해지 뒤 구독을 새로 읽지 못하면 종료나 예약이라고 단정하지 않는다", async () => {
+    billingState.subscription = buildSubscription({
+      status: "ACTIVE",
+      ...READY,
+      currentPeriodEnd: "2099-02-09T00:00:00+09:00",
+    });
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole("button", { name: "해지 예약" }));
+    const dialog = await screen.findByRole("dialog");
+    server.use(http.get("/api/subscriptions/current", () => HttpResponse.error()));
+    await user.click(within(dialog).getByRole("button", { name: "해지 예약" }));
+    expect(
+      await screen.findByText(/종료 시각은 2099-02-09 00:00입니다/, {}, { timeout: 15_000 }),
+    ).not.toBeNull();
+    expect(screen.queryByText(/해지가 예약됐습니다|구독이 종료됐습니다/)).toBeNull();
+  }, 20_000);
+
+  it("다른 사무소의 구독이 오면 금액과 결제 단추를 보이지 않고 다시 불러오게 한다", async () => {
+    const own = buildSubscription({ status: "PRE_PAYMENT", officeId: 12, ...READY });
+    billingState.subscription = { ...own, officeId: 13 };
+    const user = userEvent.setup();
+    show();
+    await screen.findByText(/다른 사무소의 구독 정보를 받아 표시하지 않았습니다/);
+    expect(screen.queryByRole("button", { name: "지금 결제" })).toBeNull();
+    expect(screen.queryByText(/결제 카드/)).toBeNull();
+    billingState.subscription = own;
+    await user.click(screen.getByRole("button", { name: "구독 정보 다시 불러오기" }));
+    expect(await screen.findByRole("button", { name: "지금 결제" })).not.toBeNull();
   });
 
   it("다른 사무소의 이용 중 구독이 들어와도 첫 결제 잠금을 풀지 않는다", async () => {

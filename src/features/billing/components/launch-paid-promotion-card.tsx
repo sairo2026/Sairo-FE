@@ -18,6 +18,7 @@ import { SecondaryLink } from "@/shared/components/ui/secondary-link";
 import { SelectableCard } from "@/shared/components/ui/selectable-card";
 import { Checkbox } from "@/shared/components/ui/select-field";
 import { formatKrw, formatSeoulDateTime } from "@/shared/lib/format";
+import { authContextQueryKey } from "@/shared/session/auth-context-key";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { fetchSubscription, listInvoices, requestFirstPayment } from "../api/billing.api";
 import type { FirstPaymentRequest } from "@/lib/api/contracts/billing.schema";
@@ -432,7 +433,7 @@ const REFUND_CHECK = "CHECK_REFUND_TERMS_V2";
 const FIRST_PAYMENT_CHECK = "CHECK_FIRST_PAYMENT_V2";
 const CONVERSION_CHECK = "CHECK_CONVERSION_V2";
 const CARD_MISSING =
-  "등록된 카드가 없어 결제를 진행할 수 없습니다. 결제된 금액은 없습니다. 카드를 등록한 뒤 다시 진행해 주세요.";
+  "등록된 카드가 없어 이번 결제 요청은 보내지 않았습니다. 카드를 등록한 뒤 다시 진행해 주세요.";
 const PAYMENT_NOT_SENT =
   "결제 상태가 바뀌어 이번 요청은 보내지 않았습니다. 구독 상태와 결제 내역을 확인한 뒤 다시 진행해 주세요.";
 const CARD_CHECK_FAILED =
@@ -880,10 +881,17 @@ function FirstPaymentStep({
     const isCurrent = beginRequest();
     const cached = () => client.getQueryState<SubscriptionCurrent>(queryKey);
     const differs = (a: SubscriptionCurrent, b: SubscriptionCurrent) =>
-      cardIdentity(a) !== cardIdentity(b) || isPaymentInFlight(a) !== isPaymentInFlight(b);
+      a.officeId !== b.officeId ||
+      cardIdentity(a) !== cardIdentity(b) ||
+      isPaymentInFlight(a) !== isPaymentInFlight(b);
     const updates = cached()?.dataUpdateCount;
     const fresh = await fetchSubscription();
     if (!isCurrent()) throw new Error("payment screen left");
+    // 다른 탭에서 사무소를 바꿨으면 그 사무소의 카드와 구독이 온다. 이 화면의 확인창에 쓰지 않는다.
+    if (fresh.officeId !== subscription.officeId) {
+      void client.invalidateQueries({ queryKey: authContextQueryKey });
+      throw new Error("office changed while checking");
+    }
     const latest = cached();
     // 기다리는 사이 이 화면이 받은 다른 응답과 카드나 청구 상태가 다르면 어느 쪽이 최신인지 알 수 없으므로 다시 읽게 한다.
     if (latest?.data && latest.dataUpdateCount !== updates && differs(latest.data, fresh)) {
@@ -1151,11 +1159,7 @@ function WithdrawAction({ contract }: { contract: PromotionContract }) {
         }
       >
         <div className="flex flex-col gap-2">
-          <p>
-            {paymentUnresolved
-              ? "철회하면 신청과 결제 조건 동의가 함께 취소됩니다."
-              : "철회하면 결제된 금액 없이 신청과 결제 조건 동의가 함께 취소됩니다."}
-          </p>
+          <p>철회하면 신청과 결제 조건 동의가 함께 취소됩니다.</p>
           {paymentUnresolved ? (
             <FormAlert variant="notice">{WITHDRAW_WHILE_UNRESOLVED_COPY}</FormAlert>
           ) : null}
@@ -1260,13 +1264,26 @@ function BenefitPeriod({ data }: { data: LaunchPaidPromotion }) {
   );
 }
 
+/**
+ * 다음 자동결제 안내. 서버는 미납 중에도 지난 이용 기간의 종료일을 다음 결제일로 주므로, 이용 중이고 아직 오지 않은 날짜만
+ * 예정으로 본다. 날짜가 지났거나 결제 결과를 확인하는 중이면 예정도 아니고 없다고도 말할 수 없다.
+ */
+type NextCharge = "scheduled" | "checking" | "none";
+function nextChargeOf(subscription: SubscriptionCurrent): NextCharge {
+  if (isPaymentInFlight(subscription)) return "checking";
+  const { nextChargeAt, cancellationEffectiveAt, status } = subscription;
+  if (!nextChargeAt || cancellationEffectiveAt) return "none";
+  const isAhead = new Date(nextChargeAt).getTime() > new Date().getTime();
+  return status === "ACTIVE" && isAhead ? "scheduled" : "checking";
+}
+
 function RenewalConsentNotice({
   data,
   schedule,
   outstanding,
-  hasNextCharge,
+  nextCharge,
 }: {
-  hasNextCharge: boolean;
+  nextCharge: NextCharge;
   outstanding: boolean;
   data: LaunchPaidPromotion;
   schedule: PromotionSchedule;
@@ -1289,11 +1306,13 @@ function RenewalConsentNotice({
   if (data.state === "NORMAL_BILLING") {
     return (
       <FormNotice>
-        {hasNextCharge
-          ? "다음 결제가 예정되어 있습니다. 구독 현황에서 결제일과 금액을 확인해 주세요."
-          : outstanding
-            ? "현재 정상 요금 전환 동의와 별개로 이미 발행된 미납 청구서가 있습니다. 구독·결제에서 청구 내역을 확인해 주세요."
-            : "현재 유효한 정상 요금 전환 동의가 없어 예정된 자동결제는 진행되지 않습니다."}
+        {outstanding
+          ? "현재 정상 요금 전환 동의와 별개로 이미 발행된 미납 청구서가 있습니다. 구독·결제에서 청구 내역을 확인해 주세요."
+          : nextCharge === "scheduled"
+            ? "다음 결제가 예정되어 있습니다. 구독 현황에서 결제일과 금액을 확인해 주세요."
+            : nextCharge === "checking"
+              ? "결제일이 지났거나 결제 결과를 확인하고 있습니다. 구독 현황과 결제 내역을 확인해 주세요."
+              : "현재 유효한 정상 요금 전환 동의가 없어 예정된 자동결제는 진행되지 않습니다."}
       </FormNotice>
     );
   }
@@ -1365,7 +1384,7 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
   const { contract, schedule } = data;
   const state = data.unavailableReason === "CLOSED_BY_REFUND" ? "NOT_AVAILABLE" : data.state;
   const withdrawn = Boolean(contract?.withdrawnAt);
-  const hasNextCharge = Boolean(subscription.nextChargeAt && !subscription.cancellationEffectiveAt);
+  const nextCharge = nextChargeOf(subscription);
   const outstanding =
     subscription.outstandingAmount > 0 &&
     (subscription.latestInvoice?.status === "FAILED" ||
@@ -1379,11 +1398,13 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
     : checkingDeadline
       ? "신청 마감 확인 중"
       : state === "NORMAL_BILLING" && renewalPending
-        ? hasNextCharge
-          ? "다음 결제 예정"
-          : outstanding
-            ? "미납 청구 확인 필요"
-            : "정상 요금 전환 동의 미완료"
+        ? outstanding
+          ? "미납 청구 확인 필요"
+          : nextCharge === "scheduled"
+            ? "다음 결제 예정"
+            : nextCharge === "checking"
+              ? "결제 상태 확인 필요"
+              : "정상 요금 전환 동의 미완료"
         : STATE_LABEL[state];
   const canWithdraw =
     subscription.status === "PRE_PAYMENT" &&
@@ -1515,7 +1536,7 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
             data={data}
             schedule={schedule}
             outstanding={outstanding}
-            hasNextCharge={hasNextCharge}
+            nextCharge={nextCharge}
           />
         ) : null}
         {!checkingRenewal && reconsent ? (
