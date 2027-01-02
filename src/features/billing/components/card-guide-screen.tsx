@@ -8,7 +8,7 @@ import { FlowFrame } from "@/shared/components/feedback/page-parts";
 import { PageSkeleton } from "@/shared/components/feedback/skeleton";
 import { Button } from "@/shared/components/ui/button";
 import { formatSeoulDate } from "@/shared/lib/format";
-import { useSubscription } from "../hooks/billing-queries";
+import { isUpcoming, useSubscription } from "../hooks/billing-queries";
 import { COPY } from "../model/messages";
 
 export const CARD_GUIDE_SKIP_KEY = "sairo.billing.card-guide.skipped";
@@ -48,7 +48,7 @@ export function CardGuideScreen() {
   if (query.isError) return <ErrorScreen kind="server" onRetry={() => void query.refetch()} />;
   if (shouldSkip) return <PageSkeleton label="이동하는 중입니다." />;
 
-  const date = subscription?.firstBillingScheduledAt
+  const date = isUpcoming(subscription?.firstBillingScheduledAt)
     ? formatSeoulDate(subscription.firstBillingScheduledAt)
     : null;
   return (

@@ -20,7 +20,12 @@ import {
 } from "@/shared/lib/format";
 import { createRefundRequest } from "../api/billing.api";
 import type { InvoiceDetail } from "../api/wire";
-import { billingKeys, useInvoice, useRefundRequestReasons } from "../hooks/billing-queries";
+import {
+  billingKeys,
+  isUpcoming,
+  useInvoice,
+  useRefundRequestReasons,
+} from "../hooks/billing-queries";
 import { serverSplitOf } from "../model/amount-breakdown";
 import {
   ATTEMPT_RESULT,
@@ -198,7 +203,7 @@ function InvoiceView({ invoice }: { invoice: InvoiceDetail }) {
             { label: "동의 한도", value: formatKrw(invoice.consentAmountLimit) },
             { label: "환불된 금액", value: formatKrw(invoice.refundedAmount) },
             { label: "환불 가능 금액", value: formatKrw(invoice.refundableAmount) },
-            ...(invoice.nextRetryAt
+            ...(isUpcoming(invoice.nextRetryAt)
               ? [{ label: "다음 자동 재시도", value: formatSeoulDateTime(invoice.nextRetryAt) }]
               : []),
           ]}

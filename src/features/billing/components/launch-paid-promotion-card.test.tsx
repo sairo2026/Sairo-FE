@@ -2097,14 +2097,15 @@ describe("첫 결제 실패 안내", () => {
 });
 
 describe("신청 마감 직후 안내 문구", () => {
-  it("결제에 관한 말은 결제 전 사무소에만 한다", () => {
+  it("결제됐는지는 말하지 않고, 정상 요금 안내는 결제 전 사무소에만 한다", () => {
     const prePaymentCopy = applicationJustClosedCopy(true);
     expect(prePaymentCopy).toContain("신청 기간이 끝나 신청이 확정되지 않았습니다");
-    expect(prePaymentCopy).toContain("결제된 금액은 없습니다");
-    expect(prePaymentCopy).toContain("그 전에는 결제되지 않습니다");
+    expect(prePaymentCopy).toContain("정상 요금으로 이용하려면");
+    expect(prePaymentCopy).not.toContain("결제된 금액은 없습니다");
+    expect(prePaymentCopy).not.toContain("결제되지 않습니다");
     const otherCopy = applicationJustClosedCopy(false);
     expect(otherCopy).toContain("신청 기간이 끝나 신청이 확정되지 않았습니다");
-    expect(otherCopy).not.toContain("결제");
+    expect(otherCopy).not.toMatch(/결제|정상 요금/);
   });
 });
 

@@ -9,6 +9,7 @@ import { Button } from "@/shared/components/ui/button";
 import { TextField } from "@/shared/components/ui/text-field";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { redeemPromotionCode } from "../api/billing.api";
+import { useIsOtherOffice } from "./subscription-office";
 import {
   billingKeys,
   useCurrentPromotion,
@@ -24,6 +25,7 @@ export function PromotionPeriodsScreen() {
   const periods = usePromotionPeriods();
   const current = useCurrentPromotion();
   const subscription = useSubscription();
+  const isOtherOffice = useIsOtherOffice(subscription.data);
   const { role } = useOfficeAccess();
   const queryClient = useQueryClient();
   const [code, setCode] = useState("");
@@ -73,7 +75,10 @@ export function PromotionPeriodsScreen() {
         title="무료 프로모션 이용내역"
         description="카드 결제 없이 제공된 구독기간과 할인 내역을 확인합니다."
       />
-      {role === "OWNER" && current.data === null && subscription.data?.status === "PRE_PAYMENT" ? (
+      {role === "OWNER" &&
+      current.data === null &&
+      !isOtherOffice &&
+      subscription.data?.status === "PRE_PAYMENT" ? (
         <Card title="프로모션 코드 적용">
           <p className="mb-4 text-body text-ink-2">
             승인된 코드를 적용하면 카드 청구 없이 무료 이용기간이 시작됩니다. 무료 종료 뒤에는 별도

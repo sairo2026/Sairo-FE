@@ -43,6 +43,6 @@ export function tossRegistrationError(code: unknown) {
   if (isCardRegistrationCanceled(code)) return COPY.regCanceled;
   const message = typeof code === "string" ? messages.get(code) : undefined;
   return message
-    ? `${message} 결제된 금액은 없습니다. 오류 코드 ${code}`
-    : `${unknown} 결제된 금액은 없습니다.`;
+    ? `${message} 이번 등록으로 결제된 금액은 없습니다. 오류 코드 ${code}`
+    : `${unknown} 이번 등록으로 결제된 금액은 없습니다.`;
 }
