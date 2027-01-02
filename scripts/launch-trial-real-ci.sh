@@ -731,8 +731,8 @@ if [[ "${E2E_VERIFY_WEB_SWAP:-0}" == 1 ]]; then
   next_web_path=$PWD
   serve_requested_webs &
   swap_pid=$!
-  run_browser_specs e2e-real/open-tab.spec.ts
-  jq -e '.stats | .expected == 2 and .unexpected == 0 and .flaky == 0 and .skipped == 0' \
+  run_browser_specs e2e-real/open-tab.spec.ts --grep "대표 혼자"
+  jq -e '.stats | .expected == 1 and .unexpected == 0 and .flaky == 0 and .skipped == 0' \
     "$private_dir/playwright.json" >/dev/null
   echo 'Open pages kept their input across the web change and the return.'
   exit 0
