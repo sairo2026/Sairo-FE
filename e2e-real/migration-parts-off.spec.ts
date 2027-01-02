@@ -30,7 +30,7 @@ const big = (mark: string) =>
   Buffer.from(
     "\ufeff" +
       [COLUMNS, ...Array.from({ length: 10_001 }, (_, i) => [
-        `${mark}${i + 1}`, `되돌림${i + 1}`, "x".repeat(450),
+        `${mark}${i + 1}`, `되돌림${i + 1}`, "x".repeat(mark === "A" ? 450 : 451),
       ])].map((row) => row.join(",")).join("\r\n"),
   );
 const evidence = (name: string, detail: Record<string, unknown>) =>
