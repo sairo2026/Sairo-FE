@@ -35,6 +35,8 @@ const OverviewItemSchema = z.object({
   assigneeName: z.string().nullish(),
   /** 업무에만 있다. 중요도가 없는 이전 서버는 보내지 않는다. */
   importance: z.string().nullish(),
+  /** 고객 시간을 기다리는 방문의 링크 상태. 그 밖의 항목은 null이고 이전 서버에는 없다. */
+  customerLinkState: z.string().nullish(),
 });
 export type OverviewItem = z.infer<typeof OverviewItemSchema>;
 

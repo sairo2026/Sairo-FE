@@ -17,6 +17,16 @@ const REASON: Record<string, { label: string; tone: BadgeTone }> = {
   APPROVER_ANSWER: { label: "승인자 답변 대기", tone: "amber" },
 };
 
+/**
+ * 고객 시간을 기다리는 까닭. 링크를 만들었다는 것까지만 알고 고객에게 전했는지는 모르므로 보냈다고 적지 않는다.
+ * 모르는 값이면 나누지 않은 문구를 그대로 쓴다.
+ */
+const LINK_STATE: Record<string, { label: string; tone: BadgeTone }> = {
+  NOT_ISSUED: { label: "고객에게 링크 보내기", tone: "orange" },
+  OPEN: { label: "고객 답을 기다리는 중", tone: "amber" },
+  EXPIRED: { label: "링크 기한 지남, 다시 보내기", tone: "red" },
+};
+
 const KIND_LABEL: Record<string, string> = {
   TASK: "업무",
   VISIT: "방문",
@@ -31,7 +41,10 @@ const KIND_LABEL: Record<string, string> = {
 const CLOSED_TO_DEPUTY: readonly string[] = ["CUSTOMER", "PROPERTY", "CONTRACT"];
 
 export function overviewBadge(item: OverviewItem): { label: string; tone: BadgeTone } {
+  const linkState =
+    item.reason === "CUSTOMER_TIME" ? LINK_STATE[item.customerLinkState ?? ""] : null;
   return (
+    linkState ??
     REASON[item.reason ?? ""] ?? {
       label: KIND_LABEL[item.kind] ?? "항목",
       tone: "gray",
