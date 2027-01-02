@@ -129,7 +129,9 @@ export async function checkSessionFiles(
         continue;
       }
       if (!preview.rows.length || newRows <= 0 || newRows > summary.rowCount)
-        throw fail("가져올 행을 확인하지 못했습니다. 파일별 미리보기를 확인하세요.");
+        throw fail(
+          "가져올 행을 확인하지 못했습니다. 파일별 미리보기를 확인하세요. 모든 줄이 오류인 파일은 묶음에서 빼면 나머지를 실행할 수 있습니다.",
+        );
       const excluded = Object.values(state.selection).filter((value) => value === EXCLUDE).length;
       const needsChoice =
         targetType === "PROPERTY" &&

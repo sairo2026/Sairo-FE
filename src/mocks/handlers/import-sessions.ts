@@ -638,7 +638,8 @@ export const importSessionHandlers = [
     if (!/^[0-9a-f]{64}$/.test(body.sha256)) return mockErrors.validation([]);
     const ongoing = importSessionState.uploads.find(
       (item) =>
-        ["UPLOADING", "SPLITTING"].includes(item.status) &&
+        // 서버는 아직 받는 중인 올리기만 이어 준다. 나누기 시작한 뒤에는 새 올리기를 만든다.
+        item.status === "UPLOADING" &&
         item.sha256 === body.sha256 &&
         item.size === body.size &&
         item.targetType === body.targetType,

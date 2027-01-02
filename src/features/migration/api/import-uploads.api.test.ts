@@ -1,7 +1,13 @@
 import { ApiContractError } from "@/shared/api/client";
 import { createHash } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { OtherSessionUploadError, PART_RETRY_DELAYS_MS, sendLargeFile } from "./import-uploads.api";
+import {
+  AlreadySplittingError,
+  OtherSessionUploadError,
+  PART_RETRY_DELAYS_MS,
+  cancelImportUpload,
+  sendLargeFile,
+} from "./import-uploads.api";
 import type { ImportUpload } from "./import-uploads.api";
 
 const PART = 1000;
@@ -95,6 +101,29 @@ describe("큰 파일 조각 올리기", () => {
     expect(onUpload).not.toHaveBeenCalled();
     expect(calls.map((call) => call.method)).toEqual(["GET"]);
   });
+  it.each(["parts", "complete"])(
+    "다른 창이 먼저 끝내 %s 요청이 거절되면 내용이 다르다고 하지 않고 서버 상태를 따른다",
+    async (step) => {
+      let status = "SPLITTING";
+      reply = ({ method, path }) => {
+        if (path.includes(`/${step}`))
+          return Response.json({ code: "INVALID_TRANSITION", message: "" }, { status: 409 });
+        if (method === "PUT") return new Response(null, { status: 204 });
+        return Response.json(upload(method === "GET" ? { status } : {}));
+      };
+      await expect(send()).resolves.toMatchObject({ uploadId: 31, status: "SPLITTING" });
+      // 아직 받는 중인데 거절했으면 앞서 받은 내용과 다른 것이다.
+      status = "UPLOADING";
+      await expect(send()).rejects.toMatchObject({ status: 409 });
+    },
+  );
+
+  it("이미 나누고 있는 올리기는 취소 요청을 보내지 않는다", async () => {
+    reply = () => Response.json(upload({ status: "SPLITTING" }));
+    await expect(cancelImportUpload(31)).rejects.toBeInstanceOf(AlreadySplittingError);
+    expect(calls.map(({ method }) => method)).toEqual(["GET"]);
+  });
+
   it("마지막 조각 뒤 전송 정책이 바뀌면 완료를 요청하지 않는다", async () => {
     reply = ({ method }) =>
       method === "PUT" ? new Response(null, { status: 204 }) : Response.json(upload());

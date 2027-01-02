@@ -2016,6 +2016,77 @@ describe("큰 파일", () => {
     expect(importSessionState.uploads).toHaveLength(2);
   });
 
+  it.each([
+    ["SPLITTING", null, /지금 나누고 있습니다/],
+    ["FAILED", "TOO_LARGE", /파일 3개 중 1개만 묶음에 들어간 채 멈췄습니다/],
+    ["CANCELLED", null, /파일 3개 중 1개만 묶음에 들어간 채 멈췄습니다/],
+  ])(
+    "일부만 나뉜 원본(%s)을 이름을 바꿔 다시 올려도 두 번 들어갈 수 있다고 먼저 알린다",
+    async (status, failureCode, text) => {
+      addMockSession();
+      importSessionState.splitReads = 99;
+      addMockUpload({
+        fileName: "큰고객.csv",
+        size: 4_000_001,
+        status,
+        failureCode,
+        totalFiles: 3,
+        createdFiles: 1,
+        expiresAt: null,
+      });
+      const user = userEvent.setup();
+      open();
+      await pick(user, [new File([new Uint8Array(4_000_001)], "큰고객 (1).csv")]);
+      await press(user, "올리기");
+      expect(await screen.findByText(text)).not.toBeNull();
+      // 올릴 파일 줄의 안내와 큰 파일 상태의 안내가 함께 보일 수 있다.
+      const row = screen.getByRole("list", { name: "올릴 파일" });
+      expect(within(row).getByText(/같은 자료가 두 번 들어갈 수 있습니다/)).not.toBeNull();
+      expect(importSessionState.uploads).toHaveLength(1);
+    },
+  );
+
+  it("취소한 원본도 일부가 묶음에 남았으면 계속 보이고, 실행하기 전에 빠지는 원본을 알린다", async () => {
+    const session = addMockSession();
+    addMockSessionFile(session, { fileName: "큰고객 2-10001행.csv" }, true);
+    addMockUpload({
+      fileName: "큰고객.csv",
+      status: "CANCELLED",
+      totalFiles: 3,
+      createdFiles: 1,
+      expiresAt: null,
+    });
+    addMockUpload({ fileName: "안만든.csv", status: "CANCELLED", expiresAt: null });
+    addMockUpload({
+      fileName: "큰매물.csv",
+      targetType: "PROPERTY",
+      status: "FAILED",
+      failureCode: "EXPIRED",
+      expiresAt: null,
+    });
+    const user = userEvent.setup();
+    open();
+    expect(await screen.findByText(/파일 3개 중 1개만 묶음에 들어 있습니다/)).not.toBeNull();
+    await press(user, "차례대로 실행");
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByText("큰고객.csv · 파일 3개 중 1개만 준비됐습니다.")).not.toBeNull();
+    expect(dialog.getByText("큰매물.csv · 묶음에 넣지 못했습니다.")).not.toBeNull();
+    expect(dialog.queryByText(/안만든/)).toBeNull();
+  });
+
+  it("올리는 중으로 보여도 서버가 이미 나누고 있으면 취소하지 않는다", async () => {
+    addMockSession();
+    importSessionState.splitReads = 99;
+    const item = addMockUpload({ receivedParts: [0, 1, 2] });
+    const user = userEvent.setup();
+    open();
+    const cancel = await screen.findByRole("button", { name: "고객.csv 올리기 취소" });
+    item.status = "SPLITTING";
+    await user.click(cancel);
+    expect(await screen.findByText(/이미 파일을 나누고 있어 취소하지 않았습니다/)).not.toBeNull();
+    expect(item.status).toBe("SPLITTING");
+  });
+
   it("이전에 올리다 만 파일은 다시 선택하라고 알리고 취소할 수 있다", async () => {
     addMockSession();
     addMockUpload({ sessionId: 7, receivedParts: [0] });

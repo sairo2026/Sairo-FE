@@ -1,6 +1,7 @@
 import { ApiError } from "@/shared/api/client";
 import { subjectParticle } from "@/shared/lib/korean";
 import { OtherSessionUploadError, UnreadableFileError } from "../api/import-uploads.api";
+import type { ImportUpload } from "../api/import-uploads.api";
 import { listImportBatches, ImportUploadAccessError } from "../api/migration.api";
 import type { LargeUploadLimits } from "../api/wire";
 import { extensionOf, IMPORT_ACCEPTED_EXTENSIONS, IMPORT_MAX_FILE_BYTES } from "./labels";
@@ -70,6 +71,76 @@ export function uploadFailureText(code: string | null | undefined): string {
     (code && UPLOAD_FAILURE[code]) || "파일을 나누지 못했습니다. 잠시 뒤 상태를 확인해 주세요."
   );
 }
+
+/** 일부만 만들어 묶음에 넣은 원본이면 만든 만큼을 "파일 12개 중 5개"처럼 돌려준다. */
+export function partlyCreated({ createdFiles, totalFiles }: ImportUpload): string | undefined {
+  if (!createdFiles || createdFiles === totalFiles) return undefined;
+  return totalFiles ? `파일 ${totalFiles}개 중 ${createdFiles}개` : `파일 ${createdFiles}개`;
+}
+
+/** 멈춘 원본의 파일이 묶음에 남아 있을 때. 서버는 다시 올린 원본을 처음부터 만들어 같은 자료가 두 번 들어간다. */
+export function leftoverText(upload: ImportUpload): string | undefined {
+  const made = partlyCreated(upload);
+  if (!made || (upload.status !== "FAILED" && upload.status !== "CANCELLED")) return undefined;
+  return upload.status === "FAILED" && upload.retryable === true
+    ? `${made}만 묶음에 넣었습니다. 이어서 나누면 남은 파일만 만듭니다.`
+    : `${made}만 묶음에 들어 있습니다. 이 원본을 다시 올리려면 아래 파일 목록에서 그 파일을 먼저 빼 주세요. 빼지 않으면 같은 자료가 두 번 들어갈 수 있습니다.`;
+}
+
+/** 지금 실행하면 자료가 일부라도 빠지는 원본이면 그 까닭. */
+export function unfinishedText(upload: ImportUpload): string | undefined {
+  const made = partlyCreated(upload);
+  if (upload.status === "UPLOADING") return "아직 다 올리지 않았습니다.";
+  if (upload.status === "SPLITTING") {
+    return `아직 나누고 있습니다${made ? `(${made} 준비)` : ""}.`;
+  }
+  if (upload.status !== "FAILED" && upload.status !== "CANCELLED") return undefined;
+  if (made) return `${made}만 준비됐습니다.`;
+  return upload.status === "FAILED" ? "묶음에 넣지 못했습니다." : undefined;
+}
+
+/**
+ * 다시 올리면 자료가 두 번 들어갈 수 있는, 앞서 올린 같은 원본. 서버는 끝난 원본의 내용 지문을 주지 않아 이름과 크기로 견준다.
+ * 큰 파일은 바이트까지 크기가 같으면 이름만 바꾼 같은 파일일 수 있다.
+ */
+export function earlierUpload(
+  uploads: ImportUpload[],
+  { file, target, large }: { file: File; target: string; large: boolean },
+): ImportUpload | undefined {
+  const same = uploads.filter(
+    (upload) =>
+      upload.size === file.size &&
+      upload.targetType === target &&
+      (large || upload.fileName === file.name),
+  );
+  return (
+    same.find(({ status }) => status === "COMPLETED") ??
+    same.find(({ status }) => status === "SPLITTING") ??
+    same.find((upload) => leftoverText(upload) !== undefined)
+  );
+}
+
+export function earlierUploadText(upload: ImportUpload, fileName: string): string {
+  const which =
+    upload.fileName === fileName
+      ? "이름과 크기가 같은 파일"
+      : `크기가 같은 파일(${upload.fileName})`;
+  if (upload.status === "COMPLETED") {
+    return `${which}을 이 묶음에 이미 넣었습니다. 같은 파일일 수 있습니다. 내용을 고쳤거나 다른 시트를 가져올 파일이면 그대로 올리고, 같은 파일이면 빼 주세요.`;
+  }
+  const twice = "다시 올리면 처음부터 만들어 같은 자료가 두 번 들어갈 수 있습니다.";
+  if (upload.status === "SPLITTING") {
+    return `${which}을 지금 나누고 있습니다. ${twice} 같은 파일이면 빼 주세요.`;
+  }
+  return `${which}이 앞서 ${partlyCreated(upload)}만 묶음에 들어간 채 멈췄습니다. ${twice} ${
+    upload.status === "FAILED" && upload.retryable === true
+      ? "이 줄은 빼고, 큰 파일 올리기의 '이어서 나누기'를 눌러 주세요."
+      : "앞서 만든 파일을 아래 목록에서 먼저 뺀 뒤 그대로 올려 주세요."
+  }`;
+}
+
+export const ALREADY_SPLITTING =
+  "이미 파일을 나누고 있어 취소하지 않았습니다. 나누기가 끝난 뒤 필요 없는 파일을 묶음에서 빼 주세요.";
 
 function fileSizeLabel(bytes: number): string {
   const mib = 1024 * 1024;

@@ -85,7 +85,16 @@ export async function completeImportUpload(
   return result;
 }
 
-export function cancelImportUpload(uploadId: number) {
+/** 서버가 이미 파일을 나누고 있어 취소하지 않았다. */
+export class AlreadySplittingError extends Error {}
+
+/**
+ * 올리기를 취소한다. 화면에는 올리는 중으로 보여도 서버는 나누기를 시작했을 수 있고, 그때 취소하면 일부 파일만 묶음에 남으므로
+ * 먼저 상태를 읽어 나누는 중이면 취소하지 않는다.
+ */
+export async function cancelImportUpload(uploadId: number) {
+  const { status } = await fetchImportUpload(uploadId);
+  if (status === "SPLITTING") throw new AlreadySplittingError();
   return apiFetch(`${base}/${uploadId}`, { method: "DELETE" });
 }
 
@@ -244,6 +253,13 @@ export async function sendLargeFile(request: {
     throw new ApiContractError(base, ["upload"]);
   }
   request.onUpload(upload);
+  // 다른 창이 같은 올리기를 먼저 끝냈거나 앞선 완료 응답을 놓쳤으면 서버는 더 받지 않는다(409). 아직 받는 중일 때의 409만 내용이 다른 것이다.
+  const settled = async (error: unknown) => {
+    if (!(error instanceof ApiError) || error.status !== 409) throw error;
+    const latest = await fetchImportUpload(upload.uploadId, signal);
+    if (latest.status === "UPLOADING" || latest.sessionId !== upload.sessionId) throw error;
+    return latest;
+  };
 
   if (upload.status === "UPLOADING") {
     const received = new Set(upload.receivedParts ?? []);
@@ -255,7 +271,11 @@ export async function sendLargeFile(request: {
     report();
     for (let index = 0; index < upload.partCount; index += 1) {
       if (received.has(index)) continue;
-      await sendPart(upload, file, index, signal);
+      try {
+        await sendPart(upload, file, index, signal);
+      } catch (error) {
+        return await settled(error);
+      }
       received.add(index);
       report();
     }
@@ -268,7 +288,7 @@ export async function sendLargeFile(request: {
     await assertImportUploadAccess(request);
     await request.checkLimits();
     signal.throwIfAborted();
-    return completeImportUpload(upload, { signal });
+    return completeImportUpload(upload, { signal }).catch(settled);
   }
   return upload;
 }

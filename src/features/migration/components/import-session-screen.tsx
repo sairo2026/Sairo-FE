@@ -78,6 +78,7 @@ import {
   sessionTitle,
   stoppedReasonText,
   tooManyFiles,
+  unfinishedText,
 } from "../model/import-session-copy";
 import {
   IMPORT_COPY,
@@ -665,6 +666,10 @@ function SessionBody({
   const serverUploads = session.uploads.filter(
     ({ uploadId, status }) => status !== "UPLOADING" || !localUploads.includes(uploadId),
   );
+  const unfinished = session.uploads.flatMap((upload) => {
+    const reason = unfinishedText(upload);
+    return reason ? [{ uploadId: upload.uploadId, fileName: upload.fileName, reason }] : [];
+  });
   const closedReason = session.canAddFiles === false ? addClosedReason(files.length) : undefined;
   const nameOf = (batchId: number) =>
     files.find(({ batch }) => batch.batchId === batchId)?.batch.fileName ?? "파일";
@@ -987,6 +992,19 @@ function SessionBody({
               열 연결을 마친 파일 {confirming?.ready.length ?? 0}개를 고객, 매물, 계약 순서로 하나씩
               실행합니다. 미리보기에서 오류로 표시된 줄은 가져오지 않고 실패로 남습니다.
             </p>
+            {unfinished.length > 0 ? (
+              <FormNotice>
+                <span className="block">
+                  아래 원본은 일부나 전체가 이번 실행에서 빠집니다. 모두 가져오려면 실행하지 말고
+                  올리기를 먼저 마쳐 주세요.
+                </span>
+                {unfinished.map(({ uploadId, fileName, reason }) => (
+                  <span key={uploadId} className="block break-all">
+                    {fileName} · {reason}
+                  </span>
+                ))}
+              </FormNotice>
+            ) : null}
             <ScrollArea label="실행할 파일 목록" className="max-h-40">
               <ul aria-label="실행할 파일" className="flex flex-col gap-1 text-caption text-ink-2">
                 {confirming?.ready.map(({ batch }) => (

@@ -13,6 +13,7 @@ import { isImportStaff } from "@/shared/session/import-access";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { fetchImportSession } from "../api/import-sessions.api";
 import {
+  AlreadySplittingError,
   OtherSessionUploadError,
   cancelImportUpload,
   hashFile,
@@ -33,11 +34,14 @@ import {
 } from "../model/labels";
 import { CONTRACT_IMPORT_COPY } from "../model/contract-import";
 import {
+  ALREADY_SPLITTING,
   SESSION_MAX_FILES,
   canSplit,
   checkSplitLimits,
   describeSessionUploadError,
   earlierFileText,
+  earlierUpload,
+  earlierUploadText,
   largeUploadHint,
   sessionFileProblem,
   settlesEarlierReceipt,
@@ -430,23 +434,15 @@ export function SessionFileUploader({
         });
         continue;
       }
-      // 서버는 끝난 파일의 내용 지문을 주지 않아 이름과 크기만으로는 수정본인지 알 수 없다. 막지 않고 고르게 한다.
-      if (
-        !item.acceptsSame &&
-        item.uploadId === undefined &&
-        !known?.unresolved &&
-        uploads.some(
-          (upload) =>
-            upload.status === "COMPLETED" &&
-            upload.fileName === item.file.name &&
-            upload.size === item.file.size &&
-            upload.targetType === item.target,
-        )
-      ) {
+      // 이름과 크기만으로는 수정본인지 알 수 없어, 막지 않고 고르게 한다.
+      const earlier =
+        item.acceptsSame || item.uploadId !== undefined || known?.unresolved
+          ? undefined
+          : earlierUpload(uploads, { file: item.file, target: item.target, large: isLarge(item) });
+      if (earlier) {
         patch(item.id, {
           state: "asking",
-          message:
-            "이름과 크기가 같은 파일을 이 묶음에 이미 넣었습니다. 같은 파일일 수 있습니다. 내용을 고쳤거나 다른 시트를 가져올 파일이면 그대로 올리고, 같은 파일이면 빼 주세요.",
+          message: earlierUploadText(earlier, item.file.name),
         });
         continue;
       }
@@ -532,8 +528,9 @@ export function SessionFileUploader({
       try {
         await cancelImportUpload(item.uploadId);
       } catch (error) {
+        if (error instanceof AlreadySplittingError) setNotice(ALREADY_SPLITTING);
         // 이미 사라졌거나 나누기가 끝난 올리기는 아래 서버 목록이 상태를 보여 준다. 그 밖에는 남아 있을 수 있어 줄을 지우지 않는다.
-        if (!(error instanceof ApiError && (error.status === 404 || error.status === 409))) {
+        else if (!(error instanceof ApiError && (error.status === 404 || error.status === 409))) {
           patch(item.id, {
             message: "올리기를 취소했는지 확인하지 못했습니다. 잠시 뒤 다시 취소해 주세요.",
           });
@@ -597,8 +594,8 @@ export function SessionFileUploader({
         ) : null}
         {resumable && !running && !closedReason ? (
           <FormNotice>
-            올리다 멈춘 큰 파일이 있습니다. 같은 파일을 같은 종류로 다시 선택하면 받은 부분부터
-            이어서 올립니다.
+            아직 다 올리지 않은 큰 파일이 있습니다. 다른 창에서 올리는 중이면 그대로 두세요. 멈춘
+            파일은 같은 종류로 다시 선택하면 받은 부분부터 이어서 올립니다.
           </FormNotice>
         ) : null}
         {problem ? (
