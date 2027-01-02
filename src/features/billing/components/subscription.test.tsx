@@ -2475,7 +2475,7 @@ describe("구독 현황", () => {
     },
   );
 
-  it("이용 기간이 지났고 다음 결제가 없으면 자동 결제가 없다고 알리고 해지는 바로 종료될 수 있다고 안내한다", async () => {
+  it("이용 기간이 지났고 다음 결제일이 없으면 자동결제나 이용 지속을 단정하지 않고 해지는 바로 종료될 수 있다고 안내한다", async () => {
     billingState.subscription = buildSubscription({
       status: "ACTIVE",
       ...READY,
@@ -2487,8 +2487,11 @@ describe("구독 현황", () => {
     const user = userEvent.setup();
     show();
     expect(
-      await screen.findByText(/예정된 자동 결제가 없습니다\. 이용은 계속할 수 있습니다\./),
+      await screen.findByText(
+        /현재 확인된 다음 결제일이 없습니다\. 자동결제 여부와 이용이 언제까지/,
+      ),
     ).not.toBeNull();
+    expect(screen.queryByText(/이용은 계속|자동 ?결제가 없습니다/)).toBeNull();
     expect(screen.queryByText(/결제일이 없는 달에는/)).toBeNull();
     expect(screen.queryByRole("button", { name: "해지 예약" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "구독 해지" }));

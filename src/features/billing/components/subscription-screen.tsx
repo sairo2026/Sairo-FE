@@ -586,7 +586,7 @@ function StatusBody({
       : nextSplit && typeof subscription.nextChargeAmount === "number"
         ? amountWithSplitText(subscription.nextChargeAmount, nextSplit)
         : `${formatKrw(subscription.nextChargeAmount)}(부가세 포함)`;
-  // 이용 기간이 지났는데 다음 결제일이 없는 이용 중 구독은 자동 결제가 잡혀 있지 않다. 이용은 계속된다.
+  // 이용 기간이 지난 것으로 보이는데 다음 결제일이 없다. 이유는 이 응답만으로 알 수 없다.
   const noChargeNote =
     status === "ACTIVE" && !subscription.nextChargeAt && isPeriodPassed(subscription)
       ? COPY.noScheduledCharge
