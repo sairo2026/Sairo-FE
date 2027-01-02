@@ -45,7 +45,14 @@ import type {
   PromotionState,
 } from "../api/launch-paid-promotion.api";
 import type { SubscriptionCurrent } from "../api/wire";
-import { billingKeys, isPaymentInFlight, usePublicLaunchOffer } from "../hooks/billing-queries";
+import type { NextCharge } from "../hooks/billing-queries";
+import {
+  billingKeys,
+  isPaymentInFlight,
+  nextChargeOf,
+  usePublicLaunchOffer,
+} from "../hooks/billing-queries";
+import { NEXT_CHARGE_CHECKING } from "../model/messages";
 import {
   boundaryRefetchOptions,
   readPastBoundary,
@@ -1268,19 +1275,6 @@ function BenefitPeriod({ data }: { data: LaunchPaidPromotion }) {
   );
 }
 
-/**
- * 다음 자동결제 안내. 서버는 미납 중에도 지난 이용 기간의 종료일을 다음 결제일로 주므로, 이용 중이고 아직 오지 않은 날짜만
- * 예정으로 본다. 날짜가 지났거나 결제 결과를 확인하는 중이면 예정도 아니고 없다고도 말할 수 없다.
- */
-type NextCharge = "scheduled" | "checking" | "none";
-function nextChargeOf(subscription: SubscriptionCurrent): NextCharge {
-  if (isPaymentInFlight(subscription)) return "checking";
-  const { nextChargeAt, cancellationEffectiveAt, status } = subscription;
-  if (!nextChargeAt || cancellationEffectiveAt) return "none";
-  const isAhead = new Date(nextChargeAt).getTime() > new Date().getTime();
-  return status === "ACTIVE" && isAhead ? "scheduled" : "checking";
-}
-
 function RenewalConsentNotice({
   data,
   schedule,
@@ -1315,7 +1309,7 @@ function RenewalConsentNotice({
           : nextCharge === "scheduled"
             ? "다음 결제가 예정되어 있습니다. 구독 현황에서 결제일과 금액을 확인해 주세요."
             : nextCharge === "checking"
-              ? "결제일이 지났거나 결제 결과를 확인하고 있습니다. 구독 현황과 결제 내역을 확인해 주세요."
+              ? NEXT_CHARGE_CHECKING
               : "현재 유효한 정상 요금 전환 동의가 없어 예정된 자동결제는 진행되지 않습니다."}
       </FormNotice>
     );

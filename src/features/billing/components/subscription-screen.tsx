@@ -62,6 +62,7 @@ import {
   billingKeys,
   isFreeUseActive,
   isPaymentInFlight,
+  nextChargeOf,
   useConsentPreview,
   useCurrentPromotion,
   useLaunchPromotion,
@@ -76,7 +77,7 @@ import { isGeneralPurchaseOpen } from "../model/launch-offer-state";
 import { SUBSCRIPTION_STATUS, labelOf, MEMBER_BAND_LABEL, PLAN_LABEL } from "../model/labels";
 import { cardLabel } from "../model/card-issuer";
 import { isNewConsentClosed, retryBlockedReasonOf } from "../model/retry-blocked";
-import { COPY, describeBillingError } from "../model/messages";
+import { COPY, NEXT_CHARGE_CHECKING, describeBillingError } from "../model/messages";
 import {
   PAYMENT_LOCKED_COPY,
   PAYMENT_RESULT_UNKNOWN_COPY,
@@ -427,7 +428,7 @@ function StatusBody({
               : []),
           ]}
         />
-        {subscription.currentPeriodEnd ? (
+        {subscription.currentPeriodEnd && prePaymentCharge !== "checking" ? (
           <MutedNote>기한까지 결제하지 않으면 구독이 종료됩니다.</MutedNote>
         ) : null}
         {promotionEligible ? (
@@ -575,6 +576,7 @@ function StatusBody({
     status === "ACTIVE" && !subscription.nextChargeAt && isPeriodPassed(subscription)
       ? COPY.noScheduledCharge
       : null;
+  const isChargeChecking = status === "ACTIVE" && nextChargeOf(subscription) === "checking";
   return (
     <div className="flex flex-col gap-2">
       {subscription.cancellationEffectiveAt ? (
@@ -583,12 +585,19 @@ function StatusBody({
         </p>
       ) : (
         <p className="text-body text-ink">
-          {subscription.nextChargeAt
-            ? `다음 결제일 ${formatSeoulDate(subscription.nextChargeAt)} · 예정 금액 ${nextChargeText}`
-            : (normalPaymentNotice ?? noChargeNote ?? "다음 결제 정보가 없습니다.")}
+          {isChargeChecking ? (
+            <>
+              {NEXT_CHARGE_CHECKING} <TextLink href="/billing/invoices">결제 내역 보기</TextLink>
+            </>
+          ) : subscription.nextChargeAt ? (
+            `다음 결제일 ${formatSeoulDate(subscription.nextChargeAt)} · 예정 금액 ${nextChargeText}`
+          ) : (
+            (normalPaymentNotice ?? noChargeNote ?? "다음 결제 정보가 없습니다.")
+          )}
         </p>
       )}
-      {subscription.nextChargeAt || !(normalPaymentNotice ?? noChargeNote) ? (
+      {!isChargeChecking &&
+      (subscription.nextChargeAt || !(normalPaymentNotice ?? noChargeNote)) ? (
         <MutedNote>
           결제일이 없는 달에는 그 달 마지막 날에 결제되고, 다음 달에는 원래 결제일로 돌아갑니다.
         </MutedNote>
@@ -794,18 +803,22 @@ function SubscriptionActions({
     mutationFn: cancelSubscription,
     onSuccess: async (result) => {
       // 해지 방식은 서버가 정한다. 열어 둔 사이 이용 기간이 갱신됐을 수 있으므로 화면의 예상이 아니라 처리 뒤 새로 읽은 구독을 따른다.
-      await refresh();
+      // 해지는 이미 처리됐으므로 창부터 닫고 단정하지 않는 안내를 보인 뒤, 구독을 읽으면 방식을 알린다.
       const date = formatSeoulDateTime(result.effectiveAt);
-      const after = queryClient.getQueryState<SubscriptionCurrent>(billingKeys.subscription);
-      const fresh = after?.status === "success" && !after.isInvalidated ? after.data : undefined;
       setDialog(null);
       setError(undefined);
+      setNotice(COPY.cancelUnconfirmed(date));
+      await queryClient.invalidateQueries({ queryKey: billingKeys.subscription });
+      const after = queryClient.getQueryState<SubscriptionCurrent>(billingKeys.subscription);
+      const fresh = after?.status === "success" && !after.isInvalidated ? after.data : undefined;
+      void refresh();
+      if (!fresh) return;
       setNotice(
-        fresh?.status === "ENDED"
+        fresh.status === "ENDED"
           ? shownImmediate
             ? COPY.cancelImmediateDone
             : COPY.cancelEndedInstead
-          : fresh?.cancellationEffectiveAt
+          : fresh.cancellationEffectiveAt
             ? shownImmediate
               ? COPY.cancelReservedInstead(date)
               : COPY.cancelDone(date)

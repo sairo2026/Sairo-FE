@@ -4,6 +4,9 @@ const pricingVatSummary = "표시된 금액은 부가가치세를 포함한 월 
 const pricingChargeNotice =
   "실제 청구 금액은 청구일의 이용 인원과 요금표 기준으로 계산되며, 결제 전 화면에서 다시 확인하실 수 있습니다.";
 
+export const NEXT_CHARGE_CHECKING =
+  "결제일이 지났거나 결제 결과를 확인하고 있습니다. 구독 상태와 결제 내역을 확인해 주세요.";
+
 export const COPY = {
   pricingTitle: "사무소 단위 월 구독 요금",
   pricingVatSummary,
@@ -45,7 +48,7 @@ export const COPY = {
   cancelEndedInstead:
     "이용 기간이 이미 끝나 예약되지 않고 구독이 바로 종료됐습니다. 종료 후 30일 동안 자료 조회와 내보내기가 가능합니다.",
   cancelReservedInstead: (date: string) =>
-    `이용 기간이 갱신되어 바로 종료되지 않고 해지가 예약됐습니다. 종료 예정 ${date}. 그 사이 결제가 있었는지 결제 내역을 확인해 주세요.`,
+    `구독 상태가 바뀌어 바로 종료되지 않고 해지가 예약됐습니다. 종료 예정 ${date}. 그 사이 결제가 있었는지 결제 내역을 확인해 주세요.`,
   cancelUnconfirmed: (date: string) =>
     `해지 요청이 처리됐습니다. 종료 시각은 ${date}입니다. 구독 현황에서 상태를 확인해 주세요.`,
   cancelTermsChanged:

@@ -207,6 +207,19 @@ export function isPaymentInFlight(subscription: SubscriptionCurrent | undefined)
   return status !== undefined && PAYMENT_IN_FLIGHT.includes(status);
 }
 
+/**
+ * 다음 자동결제 안내. 서버는 미납 중에도 지난 이용 기간의 종료일을 다음 결제일로 주므로, 이용 중이고 아직 오지 않은 날짜만
+ * 예정으로 본다. 날짜가 지났거나 결제 결과를 확인하는 중이면 예정도 아니고 없다고도 말할 수 없다.
+ */
+export type NextCharge = "scheduled" | "checking" | "none";
+export function nextChargeOf(subscription: SubscriptionCurrent): NextCharge {
+  if (isPaymentInFlight(subscription)) return "checking";
+  const { nextChargeAt, cancellationEffectiveAt, status } = subscription;
+  if (!nextChargeAt || cancellationEffectiveAt) return "none";
+  const isAhead = new Date(nextChargeAt).getTime() > new Date().getTime();
+  return status === "ACTIVE" && isAhead ? "scheduled" : "checking";
+}
+
 export function subscriptionRefetchInterval(subscription: SubscriptionCurrent | undefined) {
   return isPaymentInFlight(subscription) ? IN_FLIGHT_POLL_MS : false;
 }
