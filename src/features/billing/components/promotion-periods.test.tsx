@@ -112,6 +112,27 @@ describe("무료 프로모션 이용내역", () => {
     expect(screen.queryByRole("link", { name: "유료 구독 조건 확인하기" })).toBeNull();
   });
 
+  it("무료 갱신 시각이 지났는데 서버가 아직 갱신하지 않았으면 그 시각과 처리 중 안내를 함께 보인다", async () => {
+    server.use(
+      http.get("/api/billing/promotion-periods/current", () =>
+        HttpResponse.json({
+          campaignName: "출시 프로모션",
+          campaignCode: "LAUNCH",
+          startsAt: "2026-01-09T14:30:00+09:00",
+          freeEndsAt: "2099-01-09T14:30:00+09:00",
+          nextFreeRenewalAt: "2026-02-09T14:30:00+09:00",
+          conversionStatus: "CONFIRMATION_REQUIRED",
+          potentialPaidAmount: 49900,
+        }),
+      ),
+      http.get("/api/billing/promotion-periods", () => HttpResponse.json([])),
+    );
+    renderOffice(<PromotionPeriodsScreen />, { role: "OWNER" });
+    const value = (await screen.findByText("다음 무료 갱신")).nextElementSibling;
+    expect(value?.textContent).toContain("2026-02-09 14:30");
+    expect(value?.textContent).toContain("갱신을 처리하는 중일 수 있습니다");
+  });
+
   it("0원 내부 거래와 유료 전환 확인 대기를 분리해 표시한다", async () => {
     server.use(
       http.get("/api/billing/promotion-periods/current", () =>

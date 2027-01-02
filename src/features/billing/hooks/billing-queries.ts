@@ -224,8 +224,8 @@ export function firstBillingOf(
 }
 
 /**
- * 자동 재시도 시각. 실패한 청구서에 남아 있으면 시각이 지났어도 서버의 다음 작업이 재시도한다. 다른 상태에 남은 지난 시각은 보이지
- * 않는다.
+ * 자동 재시도 시각. 실패한 청구서에 남은 지난 시각은 서버 작업을 기다리는 중이거나, 카드나 동의가 없어 재시도를 건너뛴 것이다. 둘을
+ * 구분할 수 없어 두 경우를 함께 안내한다. 다른 상태에 남은 지난 시각은 보이지 않는다.
  */
 export function autoRetryOf(
   invoice: { status: string; nextRetryAt?: string | null } | null | undefined,
