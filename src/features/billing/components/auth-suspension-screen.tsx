@@ -10,6 +10,7 @@ import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { useAuthStatus } from "../hooks/billing-queries";
 import { isMissing } from "../model/labels";
 import { RETURN_COPY, SUSPENSION_COPY } from "../model/legal-copy";
+import { WebPurchaseOnly } from "@/shared/lib/native-app";
 import { breakSentences } from "@/shared/lib/sentences";
 
 export function formatRemaining(totalSeconds: number): string {
@@ -67,8 +68,11 @@ export function AuthSuspensionScreen() {
                     운영자가 확인한 뒤 재개를 처리합니다.
                   </li>
                   <li>
-                    재개된 뒤 남은 무료 기간이 있으면 이어서 이용하고, 없으면 카드 등록과 구독 구매
-                    동의로 다시 구매합니다.
+                    {/* 앱에서는 새 구독을 신청할 수 없어 구매 절차를 안내하지 않는다. */}
+                    <WebPurchaseOnly fallback="재개된 뒤 남은 무료 기간이 있으면 이어서 이용합니다. 이용 상태는 구독 현황에서 확인합니다.">
+                      재개된 뒤 남은 무료 기간이 있으면 이어서 이용하고, 없으면 카드 등록과 구독
+                      구매 동의로 다시 구매합니다.
+                    </WebPurchaseOnly>
                   </li>
                   <li>
                     중단으로 환불 대상이 된 잔여 유료기간의 진행은{" "}

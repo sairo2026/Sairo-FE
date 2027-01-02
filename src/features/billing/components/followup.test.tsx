@@ -398,6 +398,26 @@ describe("인증 중단과 반환 안내", () => {
     expect(screen.getByRole("link", { name: "환불 신청 내역" })).not.toBeNull();
   });
 
+  it("앱 안에서는 재개 뒤 다시 구매하는 절차를 안내하지 않는다", async () => {
+    billingState.authSuspension = {
+      authSuspended: true,
+      suspendedAt: "2026-12-01T09:00:00+09:00",
+      reauthDeadlineAt: null,
+      trialRemainingSeconds: null,
+    };
+    renderOffice(<AuthSuspensionScreen />, { role: "OWNER" });
+    expect(await screen.findByText(/카드 등록과 구독 구매 동의로/)).not.toBeNull();
+    cleanup();
+    window.__SAIRO_APP__ = { platform: "ios" };
+    try {
+      renderOffice(<AuthSuspensionScreen />, { role: "OWNER" });
+      expect(await screen.findByText(/이용 상태는 구독 현황에서 확인합니다/)).not.toBeNull();
+      expect(screen.queryByText(/카드 등록과 구독 구매/)).toBeNull();
+    } finally {
+      delete window.__SAIRO_APP__;
+    }
+  });
+
   it("고정 종료 방식이라 보존된 기간이 없으면 그 줄을 숨기고 조회 실패 시 다시 시도할 수 있다", async () => {
     billingState.authSuspension = {
       authSuspended: true,

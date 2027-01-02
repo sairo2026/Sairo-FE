@@ -155,7 +155,7 @@ export const ERROR_BY_CODE: Record<string, string> = {
   QUOTE_SUPERSEDED:
     "결제 조건이 바뀌어 결제가 진행되지 않았습니다. 최신 금액과 조건을 확인해 주세요.",
   CANCELLATION_ALREADY_EFFECTIVE:
-    "해지 시각이 지나 해지 예약을 취소할 수 없습니다. 구독 현황을 확인하고, 종료된 뒤 다시 이용하시려면 새로 구독해 주세요.",
+    "해지 시각이 지나 해지 예약을 취소할 수 없습니다. 구독 현황에서 종료 시각과 이용 상태를 확인해 주세요.",
   CONSENT_TERMS_MISMATCH:
     "인원이 늘어 결제 금액이 동의한 금액보다 커졌습니다. 새 금액으로 다시 동의해 주세요.",
   TERMS_VERSION_CHANGED:
