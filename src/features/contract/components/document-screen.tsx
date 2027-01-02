@@ -65,6 +65,7 @@ function UploadDialog({
   const [revisionId] = useState(detail.currentRevisionId);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string>();
+  const [needsCheck, setNeedsCheck] = useState(false);
   const set = <K extends keyof DocumentFormValues>(key: K, value: DocumentFormValues[K]) =>
     setValues((current) => ({ ...current, [key]: value }));
 
@@ -86,7 +87,8 @@ function UploadDialog({
         ? submitForm()
         : submitUploadedParts("member", [`${base}/${source}`], submitForm);
     },
-    onSuccess: onClose,
+    // 나눠 올린 파일의 제출 응답을 끝내 받지 못했으면 저장됐다는 것만 안다. 다른 창이 먼저 낸 내용일 수도 있다.
+    onSuccess: (saved) => (saved === undefined ? setNeedsCheck(true) : onClose()),
     onError: (error) => {
       setErrors((current) => ({ ...current, ...fieldErrorMap(error) }));
       setFormError(describeContractError(error, "서류를 올리지 못했습니다."));
@@ -114,17 +116,33 @@ function UploadDialog({
       }
       onClose={onClose}
       footer={
-        <>
-          <Button variant="cancel" onClick={onClose} disabled={mutation.isPending}>
-            취소
-          </Button>
-          <Button onClick={submit} isLoading={mutation.isPending}>
-            올리기
-          </Button>
-        </>
+        needsCheck ? (
+          <Button onClick={onClose}>목록에서 확인하기</Button>
+        ) : (
+          <>
+            <Button variant="cancel" onClick={onClose} disabled={mutation.isPending}>
+              취소
+            </Button>
+            <Button onClick={submit} isLoading={mutation.isPending}>
+              올리기
+            </Button>
+          </>
+        )
       }
     >
-      <div className="flex flex-col gap-4">
+      <div role="status" className="empty:absolute">
+        {needsCheck ? (
+          <FormNotice announce={false}>
+            이 파일은 저장되어 있습니다. 저장된 내용을 이 창에서 확인하지 못했으니 목록에서 서류
+            종류와 날짜를 확인해 주세요.
+          </FormNotice>
+        ) : mutation.isPending && file && file.size > UPLOAD_MAX_BYTES ? (
+          <FormNotice announce={false}>
+            큰 파일을 나눠 올리고 있습니다. 몇 분 걸릴 수 있으니 끝날 때까지 이 창을 닫지 마세요.
+          </FormNotice>
+        ) : null}
+      </div>
+      <div className={needsCheck ? "hidden" : "flex flex-col gap-4"}>
         {formError ? <FormAlert>{formError}</FormAlert> : null}
         {target ? (
           <FormNotice>
