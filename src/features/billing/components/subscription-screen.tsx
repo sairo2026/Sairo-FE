@@ -1838,6 +1838,19 @@ function SubscriptionView({
                     : ". 기한까지 결제되지 않으면 구독이 종료됩니다."}
                 </p>
               )}
+            {promotionCheck === "error" && prePaymentCharge !== "paid" ? (
+              <div role="status" className="flex flex-wrap items-center gap-3">
+                <p>결제 기한을 확인하지 못했습니다.</p>
+                <Button
+                  size="sm"
+                  variant="outlined"
+                  isLoading={paidPromotion.isFetching}
+                  onClick={() => void paidPromotion.refetch()}
+                >
+                  기한 다시 확인
+                </Button>
+              </div>
+            ) : null}
             {subscription.status === "TRIAL" &&
               !promotion &&
               !subscription.cancellationEffectiveAt &&

@@ -1930,6 +1930,31 @@ describe("출시 유료 프로모션 카드", () => {
     }
   });
 
+  it("앱에서 프로모션을 확인하지 못하면 결제 기한을 말없이 빼지 않고 다시 확인하게 한다", async () => {
+    window.__SAIRO_APP__ = { platform: "ios" };
+    try {
+      prePayment(true);
+      billingState.subscription = {
+        ...billingState.subscription,
+        currentPeriodEnd: "2099-03-01T00:00:00+09:00",
+      };
+      server.use(
+        http.get("/api/subscriptions/launch-paid-promotion", () => HttpResponse.error(), {
+          once: true,
+        }),
+      );
+      show();
+      const retry = await screen.findByRole("button", { name: "기한 다시 확인" });
+      expect(screen.getByText("결제 기한을 확인하지 못했습니다.")).not.toBeNull();
+      expect(screen.queryByText(/기한까지 결제되지 않으면/)).toBeNull();
+      await userEvent.setup().click(retry);
+      expect(await screen.findByText(/기한까지 결제되지 않으면 구독이 종료됩니다/)).not.toBeNull();
+      expect(screen.queryByText("결제 기한을 확인하지 못했습니다.")).toBeNull();
+    } finally {
+      delete window.__SAIRO_APP__;
+    }
+  });
+
   it.each([false, true])(
     "갱신 동의가 유효하지 않아도 발행된 청구서는 현재 구매 동의에 따라 별도 확인한다 (%s)",
     async (hasValidConsent) => {
