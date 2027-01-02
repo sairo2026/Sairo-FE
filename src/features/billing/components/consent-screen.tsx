@@ -19,7 +19,7 @@ import { formatKrw, formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/fo
 import { submitPurchaseConsent } from "../api/billing.api";
 import {
   billingKeys,
-  isUpcoming,
+  firstBillingOf,
   useConsentPreview,
   useOfficeName,
   useSubscription,
@@ -89,9 +89,10 @@ function ConsentForm({
   const isOtherOffice = useIsOtherOffice(subscription);
   const officeName = useOfficeName();
   // 서버는 이미 지난 첫 결제 시각도 그대로 준다. 지난 시각을 예정으로 보이지 않는다.
-  const firstBillingAt = isUpcoming(preview.firstBillingScheduledAt)
-    ? preview.firstBillingScheduledAt
-    : null;
+  const firstBillingAt = firstBillingOf(
+    preview.firstBillingScheduledAt,
+    isOtherOffice ? undefined : subscription?.status,
+  );
   const [autoCharge, setAutoCharge] = useState(false);
   const [cancelRefund, setCancelRefund] = useState(false);
   const [checkError, setCheckError] = useState<string>();
