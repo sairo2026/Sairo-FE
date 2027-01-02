@@ -2803,7 +2803,6 @@ describe("구독 흐름 보완", () => {
     ["확인 중", "VERIFYING", /보낸 결제의 결과를 확인하고 있습니다/, true],
     ["결제 완료 기록", "PAID", /앞선 청구 기록이 있으니 결제 내역을 먼저 확인/, false],
     ["실패 기록", "FAILED", /앞선 청구 기록이 있으니 결제 내역을 먼저 확인/, false],
-    ["보내지 않은 청구서", "UNBILLED", /앞선 청구 기록이 있으니 결제 내역을 먼저 확인/, false],
   ])(
     "결제 전이라도 청구 기록이 있으면 청구가 시작되지 않았다고 하지 않는다 (%s)",
     async (_, invoiceStatus, copy, locked) => {
@@ -2969,6 +2968,8 @@ describe("구독 흐름 보완", () => {
       expect(await screen.findByText(/새로 읽은 구독에는 해지 예약이 없습니다/)).not.toBeNull();
       expect(screen.queryByText(/해지가 예약됐습니다/)).toBeNull();
       expect(screen.getByRole("button", { name: "해지 예약" })).not.toBeNull();
+      // 안내가 다시 확인하라고 하므로 그 단추도 남아 있어야 한다.
+      expect(screen.getByRole("button", { name: "구독 현황 다시 확인" })).not.toBeNull();
     },
     30_000,
   );
@@ -3005,6 +3006,44 @@ describe("구독 흐름 보완", () => {
     await reread({ ...reserved, status: "ENDED", cancellationEffectiveAt: null });
     expect(await screen.findByText(/구독이 종료됐습니다\. 종료 후/)).not.toBeNull();
     expect(screen.queryByText(/해지가 예약됐습니다|해지 예약이 없습니다/)).toBeNull();
+
+    // 다른 탭에서 새로 구독했다. 앞선 해지의 안내로 새 구독을 해지하라고 권하지 않는다.
+    await reread(active);
+    expect(await screen.findByRole("button", { name: "해지 예약" })).not.toBeNull();
+    expect(
+      screen.queryByText(/구독이 종료됐습니다|해지가 예약됐습니다|해지 예약이 없습니다/),
+    ).toBeNull();
+  });
+
+  it.each([
+    ["다른 조회가 결제를 알리지 않으면", false],
+    ["출시 프로모션이 결제 완료를 알리면", true],
+  ])("보내지 않은 청구서만 있을 때 %s 청구 안내가 그에 맞는다", async (_, paid) => {
+    billingState.subscription = buildSubscription({
+      status: "PRE_PAYMENT",
+      ...READY,
+      latestInvoice: { invoiceId: 9, status: "UNBILLED" },
+    });
+    if (paid) {
+      openMockPaidPromotion(Date.now(), {
+        contract: PROMOTION_CONTRACT,
+        paidAtMs: Date.now() - 86_400_000,
+      });
+    }
+    const user = userEvent.setup();
+    show();
+    expect(
+      await screen.findByText(
+        paid ? /앞선 청구 기록이 있으니 결제 내역을 먼저 확인/ : /실제 청구가 시작된 것이 아닙니다/,
+      ),
+    ).not.toBeNull();
+    // 청구서가 남은 재승인 사무소의 해지 창은 본문과 다르게 결제 완료를 단정하지 않는다.
+    await user.click(
+      screen.getByRole("button", { name: paid ? "구독 해지" : "결제하지 않고 해지" }),
+    );
+    expect((await screen.findByRole("dialog")).textContent).not.toContain(
+      "결제 완료 기록이 확인됐습니다",
+    );
   });
 
   it("예약을 취소한 뒤 다른 탭에서 다시 예약하면 예약이 취소됐다는 안내를 거둔다", async () => {
@@ -3244,7 +3283,7 @@ describe("구독 흐름 보완", () => {
     const dialog = await screen.findByRole("dialog", { name: "구독 해지를 예약하시겠습니까?" });
     billingState.subscription = { ...billingState.subscription, status: "PAST_DUE_GRACE" };
     await user.click(within(dialog).getByRole("button", { name: "해지 예약" }));
-    expect(await screen.findByText(/이용 기간이 이미 끝나 구독이 종료됐습니다/)).not.toBeNull();
+    expect(await screen.findByText(/구독이 종료됐습니다\. 종료 후 30일 동안/)).not.toBeNull();
     expect(screen.queryByText(/해지가 예약됐습니다/)).toBeNull();
   });
 

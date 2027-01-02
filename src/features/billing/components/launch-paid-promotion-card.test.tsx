@@ -1833,7 +1833,7 @@ describe("첫 결제 실패 안내", () => {
     const user = userEvent.setup();
     prePayment(true);
     openMockPaidPromotion();
-    show();
+    const { queryClient } = show();
     await confirmPlan(user, "프로");
     const card = await promotionCard();
     await user.click(
@@ -1841,7 +1841,10 @@ describe("첫 결제 실패 안내", () => {
     );
     await user.click(within(card).getByRole("button", { name: "결제 조건 동의 기록" }));
     const pay = await within(card).findByRole("button", { name: /결제하기$/ });
+    // 동의 뒤의 재조회가 모두 끝난 다음 누른다. 아래에서 붙잡는 것이 결제 카드의 직접 조회여야 한다.
+    await waitFor(() => expect(queryClient.isFetching() + queryClient.isMutating()).toBe(0));
     const gate = Promise.withResolvers<void>();
+    const promotionGate = Promise.withResolvers<void>();
     let phase: "before" | "failing" | "after" = "before";
     const held = vi.fn();
     const answered = vi.fn();
@@ -1855,10 +1858,17 @@ describe("첫 결제 실패 안내", () => {
         answered();
         return HttpResponse.json(before);
       }),
+      // 프로모션을 다시 읽는 중이라 결제 카드가 아직 화면에 남아 있다.
+      http.get("/api/subscriptions/launch-paid-promotion", async () => {
+        if (phase === "failing") await promotionGate.promise;
+        return undefined;
+      }),
     );
     // 카드 확인 조회를 보낸 뒤 응답을 기다리는 사이 해지한다.
+    expect(held).not.toHaveBeenCalled();
     await user.click(pay);
     await waitFor(() => expect(held).toHaveBeenCalledTimes(1));
+    expect(queryClient.isFetching({ queryKey: billingKeys.subscription })).toBe(0);
     phase = "failing";
     await user.click(screen.getByRole("button", { name: "결제하지 않고 해지" }));
     await user.click(
@@ -1872,6 +1882,7 @@ describe("첫 결제 실패 안내", () => {
       ),
     ).not.toBeNull();
 
+    expect(within(card).getByRole("button", { name: /결제하기$/ })).not.toBeNull();
     gate.resolve();
     await waitFor(() => expect(answered).toHaveBeenCalledTimes(1));
     await act(async () => {
@@ -1882,6 +1893,7 @@ describe("첫 결제 실패 안내", () => {
     expect(screen.queryByRole("button", { name: "결제하지 않고 해지" })).toBeNull();
 
     phase = "after";
+    promotionGate.resolve();
     await user.click(await screen.findByRole("button", { name: "구독 현황 다시 확인" }));
     expect(await screen.findByText(/구독이 종료됐습니다\. 종료 후 30일/)).not.toBeNull();
   }, 30_000);

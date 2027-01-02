@@ -720,7 +720,14 @@ function SubscriptionActions({
   // 처리된 해지나 예약 취소. 안내 문구는 저장하지 않고 마지막으로 읽은 구독에서 계산해, 다른 곳에서 상태가 바뀌어도 어긋나지 않게 한다.
   // reads는 처리되기 전까지 구독을 읽은 횟수다. 이보다 늘었으면 어느 단추로 다시 읽었든 처리 뒤에 읽은 구독이다.
   const [sent, setSent] = useState<
-    | { action: "cancel"; mode: CancelMode; reads: number; isReading: boolean }
+    | {
+        action: "cancel";
+        mode: CancelMode;
+        reads: number;
+        isReading: boolean;
+        /** 구독이 종료된 것을 이미 읽었는지. */
+        hasEnded: boolean;
+      }
     | { action: "withdraw"; reads: number }
     | null
   >(null);
@@ -837,15 +844,19 @@ function SubscriptionActions({
         ? "checking"
         : "unknown"
       : null;
+  if (sent?.action === "cancel" && sent.hasEnded !== (status === "ENDED")) {
+    // 종료된 것을 읽은 뒤 다시 종료가 아니면 다른 곳에서 새로 구독한 것이다. 앞선 해지의 안내로 새 구독을 해지하라고 권하지 않는다.
+    setSent(sent.hasEnded ? null : { ...sent, hasEnded: true });
+  }
+  const isNotReserved =
+    sent?.action === "cancel" && hasRead && !reservedAt && status !== "ENDED" && !sent.hasEnded;
   const notice = sent === null || cancelCheck !== null ? undefined : sentNotice();
   function sentNotice() {
     if (sent?.action === "withdraw") {
       // 다시 읽은 구독이 예약됐거나 종료됐으면 예약이 취소됐다는 안내가 지금 상태와 맞지 않는다.
       return hasRead && (reservedAt || status === "ENDED") ? undefined : COPY.cancelWithdrawDone;
     }
-    if (status === "ENDED") {
-      return sent?.mode === "reserve" ? COPY.cancelEndedInstead : COPY.cancelImmediateDone;
-    }
+    if (status === "ENDED") return COPY.cancelImmediateDone;
     if (!reservedAt) return COPY.cancelNotReserved;
     return sent?.mode === "immediate"
       ? COPY.cancelReservedInstead(formatSeoulDateTime(reservedAt))
@@ -864,7 +875,13 @@ function SubscriptionActions({
       // 해지 방식은 서버가 정한다. 열어 둔 사이 이용 기간이 갱신됐을 수 있으므로 화면의 예상이 아니라 처리 뒤 새로 읽은 구독을 따른다.
       setDialog(null);
       setError(undefined);
-      setSent({ action: "cancel", mode: shownMode, reads: countReads(), isReading: true });
+      setSent({
+        action: "cancel",
+        mode: shownMode,
+        reads: countReads(),
+        isReading: true,
+        hasEnded: false,
+      });
       await confirmCancel();
       void refreshRelated();
     },
@@ -1111,7 +1128,7 @@ function SubscriptionActions({
             {status === "ENDED" ? "다시 구독하기" : "지금 재결제"}
           </Button>
         ) : null}
-        {cancelCheck === "unknown" ? (
+        {cancelCheck === "unknown" || isNotReserved ? (
           <Button variant="outlined" onClick={() => void confirmCancel()}>
             구독 현황 다시 확인
           </Button>
