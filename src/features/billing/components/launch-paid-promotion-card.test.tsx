@@ -1548,9 +1548,11 @@ describe("출시 유료 프로모션 카드", () => {
       show();
       const card = within(await promotionCard());
       expect(card.getByText("무료 종료일")).not.toBeNull();
-      expect(card.queryByText(/마지막으로 확인한 내용입니다/)).toBeNull();
+      expect(card.queryByText(/마지막으로 확인한 것입니다/)).toBeNull();
       await act(() => vi.advanceTimersByTimeAsync(10_100));
-      expect(await card.findByText(/마지막으로 확인한 내용입니다/)).not.toBeNull();
+      expect(await card.findByText(/마지막으로 확인한 것입니다/)).not.toBeNull();
+      // 기한과 동의하지 않을 때의 결과는 남긴다.
+      expect(card.getByText(/전 ?까지 전환 동의를 기록해 주세요\./)).not.toBeNull();
       expect(card.getByText("무료 종료일")).not.toBeNull();
       expect(card.getByText("정상 월 이용료")).not.toBeNull();
       expect(card.queryByRole("button", { name: "정상 요금 전환 동의 기록" })).toBeNull();
@@ -1558,6 +1560,52 @@ describe("출시 유료 프로모션 카드", () => {
       vi.useRealTimers();
     }
   });
+
+  it.each([
+    ["전환 동의 전에 PC 시각이 빨라 이용 기간이 지난 것처럼 보여도", "open"],
+    ["무료 기간이 끝났는데 프로모션을 읽지 못해도", "unread"],
+    ["전환 동의를 기록한 뒤 구독을 다시 읽지 못해도", "consented"],
+  ])(
+    "%s 이용이 계속된다거나 자동결제가 없다고 단정하지 않는다",
+    async (_, situation) => {
+      const user = userEvent.setup();
+      prePayment(true);
+      openMockPaidPromotion();
+      show();
+      await confirmPlan(user, "프로");
+      await within(await promotionCard()).findByRole("button", { name: "결제 조건 동의 기록" });
+      cleanup();
+      setMockPaidPromotion({ paidAtMs: Date.now() - 100 * DAY_MS });
+      billingState.subscription = {
+        ...billingState.subscription,
+        status: "ACTIVE",
+        nextChargeAt: null,
+        currentPeriodEnd: new Date(Date.now() - 5 * 60_000).toISOString(),
+      };
+      if (situation === "unread") {
+        server.use(
+          http.get("/api/subscriptions/launch-paid-promotion", () => HttpResponse.error()),
+        );
+      }
+      show();
+      const neutral = /현재 확인된 다음 결제일이 없습니다/;
+      expect(await screen.findByText(neutral, {}, { timeout: 15_000 })).not.toBeNull();
+      if (situation !== "unread") {
+        const card = within(await promotionCard());
+        const submit = await card.findByRole("button", { name: "정상 요금 전환 동의 기록" });
+        expect(card.getByText(/동의가 없으면 예정된 자동결제는 진행되지 않습니다/)).not.toBeNull();
+        if (situation === "consented") {
+          server.use(http.get("/api/subscriptions/current", () => HttpResponse.error()));
+          await user.click(card.getByRole("checkbox", { name: /정상 요금 전환일/ }));
+          await user.click(submit);
+          expect(await card.findByText("정상 요금 전환 동의가 기록되었습니다.")).not.toBeNull();
+          expect(screen.getByText(neutral)).not.toBeNull();
+        }
+      }
+      expect(screen.queryByText(/이용은 계속|자동 ?결제가 없습니다/)).toBeNull();
+    },
+    30_000,
+  );
 
   it("전환 동의 기간인데 서버가 동의를 받지 않으면 동의를 기록하라고 안내하지 않는다", async () => {
     const user = userEvent.setup();

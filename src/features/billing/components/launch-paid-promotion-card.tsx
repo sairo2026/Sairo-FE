@@ -1325,11 +1325,14 @@ function BenefitPeriod({ data }: { data: LaunchPaidPromotion }) {
 }
 
 function RenewalConsentNotice({
+  isChecking,
   data,
   schedule,
   outstanding,
   nextCharge,
 }: {
+  /** 동의 상태를 다시 확인하는 중이면 기한 안내만 남기고 동의는 받지 않는다. */
+  isChecking: boolean;
   nextCharge: NextCharge;
   outstanding: boolean;
   data: LaunchPaidPromotion;
@@ -1376,7 +1379,7 @@ function RenewalConsentNotice({
         {formatSeoulDateTime(schedule.renewalConsentExpiresAt)} 전까지 전환 동의를 기록해 주세요.
         동의가 없으면 예정된 자동결제는 진행되지 않습니다.
       </FormNotice>
-      {data.reconsentRequired ? (
+      {data.reconsentRequired && !isChecking ? (
         data.cardReady ? (
           <ConsentStep key={data.consent?.statementHash} data={data} kind="renewal" />
         ) : (
@@ -1581,8 +1584,8 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
         {checkingRenewal ? (
           <div className="flex flex-col items-start gap-3">
             <p role="status" className="text-body text-ink">
-              정상 요금 전환 동의 상태를 다시 확인하고 있습니다. 아래 기간과 요금은 마지막으로
-              확인한 내용입니다.
+              정상 요금 전환 동의 상태를 다시 확인하고 있습니다. 아래 내용은 마지막으로 확인한
+              것입니다.
             </p>
             <Button
               variant="outlined"
@@ -1597,8 +1600,9 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
         {state === "PAID_PERIOD" || state === "FREE_PERIOD" || state === "NORMAL_BILLING" ? (
           <BenefitPeriod data={data} />
         ) : null}
-        {!checkingRenewal && schedule && state !== "NOT_AVAILABLE" ? (
+        {schedule && state !== "NOT_AVAILABLE" ? (
           <RenewalConsentNotice
+            isChecking={Boolean(checkingRenewal)}
             data={data}
             schedule={schedule}
             outstanding={outstanding}
