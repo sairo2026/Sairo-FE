@@ -1110,7 +1110,7 @@ if ((baseline_status == 0)) && [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
 fi
 if ((baseline_status == 0)) && [[ "${E2E_IMPORT_PARTS:-0}" == 1 ]]; then
   [[ -s "$E2E_JOURNEY_WORLD" && -s "$E2E_PARTS_XLS" ]] || exit 1
-  parts_expected=$((3 + E2E_IMPORT_PARTS_XLS))
+  parts_expected=$((4 + E2E_IMPORT_PARTS_XLS))
   run_browser_specs e2e-real/migration-parts.spec.ts || status=$?
   jq -e --argjson want "$parts_expected" '.stats.expected == $want and .stats.unexpected == 0 and .stats.flaky == 0 and .stats.skipped == 0 and ([.. | objects | .stdout[]?.text? | strings | select(startswith("SAIRO-EVIDENCE PARTS "))] | length == $want)' "$private_dir/playwright.json" >/dev/null || exit 1
 fi

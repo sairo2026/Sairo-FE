@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./support/test";
@@ -383,6 +384,76 @@ test("한도에 가까운 CSV는 올라가고 1바이트라도 넘으면 보내�
       "SAIRO-EVIDENCE PARTS limit " +
         JSON.stringify({ bytes, parts: first.partCount, files: last.createdFiles, rows }),
     );
+  } finally {
+    await context.close();
+  }
+});
+
+test("같은 원본은 확인 없이 두 번 접수하지 않는다", async ({ browser, request }) => {
+  test.setTimeout(900_000);
+  const world = await ensureWorld(browser, request);
+  const { context, page } = await loginAs(browser, world.b.owner.email);
+  try {
+    await ensureSubprocessingConsent(page, browser, request, "Pdup", (_step, status) => {
+      expect(status).toBeLessThan(400);
+    });
+    const limits = await readLimits(page);
+    const sessionId = await openSession(page, limits);
+    const { buffer } = sample("csv");
+    const sha256 = createHash("sha256").update(buffer).digest("hex");
+    const uploads = async () =>
+      (await pageApi<{ uploads: Progress[] }>(page, "GET", `/api/import-sessions/${sessionId}`))
+        .body.uploads;
+    const start = (extra: Record<string, unknown> = {}) =>
+      pageApi<{ uploadId?: number; code?: string; existingUploadId?: number }>(
+        page,
+        "POST",
+        "/api/import-uploads",
+        {
+          fileName: "합성.csv",
+          size: buffer.length,
+          sha256,
+          targetType: "CUSTOMER",
+          sessionId,
+          ...extra,
+        },
+        { "Idempotency-Key": randomUUID() },
+      );
+
+    // 동시에 두 번 접수해도 올리기는 하나다.
+    const both = await Promise.all([start(), start()]);
+    expect(both.map(({ status }) => status)).toEqual([201, 201]);
+    expect(both[0]?.body.uploadId).toBe(both[1]?.body.uploadId);
+    const uploadId = both[0]?.body.uploadId;
+
+    // 이름만 바꾼 같은 파일 둘을 한 번에 고르면 첫째는 이어 올리고 둘째는 묻는다.
+    await page.goto(`/import/sessions/${sessionId}`);
+    await page.getByLabel("더할 자료").selectOption({ label: "고객" });
+    await page.locator("#import-session-file").setInputFiles([
+      { name: "합성.csv", buffer, mimeType: mime.csv },
+      { name: "합성 (1).csv", buffer, mimeType: mime.csv },
+    ]);
+    await page.getByRole("button", { name: "파일 2개 올리기", exact: true }).click();
+    await expect(page.getByText(/같은 파일이면/)).toBeVisible({ timeout: 120_000 });
+    expect((await uploads()).map((item) => item.uploadId)).toEqual([uploadId]);
+
+    // 확인 없이 접수하면 서버도 거절한다.
+    const refused = await start();
+    expect([refused.status, refused.body.code, refused.body.existingUploadId]).toEqual([
+      409,
+      "IMPORT_UPLOAD_ALREADY_EXISTS",
+      uploadId,
+    ]);
+    await expect
+      .poll(async () => (await uploads())[0]?.status, { timeout: 120_000 })
+      .toBe("COMPLETED");
+    const files = (await readSession(page, sessionId)).files.length;
+    expect(files).toBe((await uploads())[0]?.createdFiles);
+
+    // 사용자가 그대로 올리겠다고 하면 새 올리기로 접수한다.
+    await page.getByRole("button", { name: "합성 (1).csv 그대로 올리기" }).click();
+    await expect.poll(async () => (await uploads()).length, { timeout: 120_000 }).toBe(2);
+    console.log("SAIRO-EVIDENCE PARTS duplicate " + JSON.stringify({ files, refused: 409 }));
   } finally {
     await context.close();
   }
