@@ -260,3 +260,121 @@ test("모바일 폭에서 등록한 고객과 매물이 PC 폭에서도 같은 �
     await desktop.context.close();
   }
 });
+
+test("사무소가 만든 카테고리와 입력 항목은 소속공인중개사 화면에 반영되고, 보관해도 적어 둔 값은 남는다", async ({
+  browser,
+}) => {
+  type Categories = { items: { categoryId: number; name: string; active: boolean }[] };
+  const category = `합성 창고 ${RUN}`;
+  const field = `층고 ${RUN}`;
+  const name = `합성 카테고리 매물 ${RUN}`;
+  const owner = await loginAs(browser, world.a.owner.email);
+  const page = owner.page;
+  const categoryOption = (target: Page) =>
+    target
+      .getByRole("combobox", { name: "건물 카테고리" })
+      .locator("option", { hasText: category });
+  try {
+    await page.goto("/properties/categories");
+    await page.getByLabel("새 카테고리 이름").fill(category);
+    await page.getByRole("button", { name: "카테고리 만들기" }).click();
+    await expect(page.getByText("카테고리를 만들었습니다.")).toBeVisible();
+    await page.getByRole("button", { name: category, exact: true }).click();
+    await page.getByLabel("새 입력 항목 이름").fill(field);
+    await page.getByLabel("입력 항목 형식").selectOption("NUMBER");
+    await page.getByRole("button", { name: "입력 항목 추가" }).click();
+    await expect(page.getByText("입력 항목을 추가했습니다.")).toBeVisible();
+
+    const list = await pageApi<Categories>(page, "GET", "/api/property-categories");
+    const categoryId = list.body.items.find((item) => item.name === category)?.categoryId;
+    expect(categoryId).toBeTruthy();
+
+    await page.goto("/properties/new");
+    await page.getByLabel(/^매물명/).fill(name);
+    await page.getByRole("combobox", { name: "건물 카테고리" }).selectOption({ label: category });
+    await page.getByLabel("매물 주소").fill(`서울특별시 종로구 창고로 ${Date.now() % 1_000_000}`);
+    await page.getByLabel("담당자").selectOption({ label: world.a.owner.name });
+    await page.getByLabel(field).fill("7.5");
+    await page.getByRole("button", { name: "활성 등록" }).click();
+    await expect(page).toHaveURL(/\/properties\/\d+$/, { timeout: 20_000 });
+    const propertyPath = new URL(page.url()).pathname;
+    await page.getByText(`카테고리 전용 정보 · ${category}`).click();
+    await expect(page.getByText(field, { exact: true })).toBeVisible();
+    await expect(page.getByText("7.5", { exact: true })).toBeVisible();
+
+    await test.step("소속공인중개사의 등록 화면에 나오고, 중개보조원은 카테고리를 읽거나 바꿀 수 없다", async () => {
+      const staff = await loginAs(browser, worker.email);
+      try {
+        await staff.page.goto("/properties/new");
+        await expect(categoryOption(staff.page)).toHaveCount(1);
+        await staff.page
+          .getByRole("combobox", { name: "건물 카테고리" })
+          .selectOption({ label: category });
+        await expect(staff.page.getByLabel(field)).toBeVisible();
+      } finally {
+        await staff.context.close();
+      }
+      const deputy = await loginAs(browser, world.deputy.email);
+      try {
+        const categories = "/api/property-categories";
+        const path = `${categories}/${categoryId}`;
+        expect((await pageApi(deputy.page, "GET", categories)).status).toBe(403);
+        expect(
+          (await pageApi(deputy.page, "POST", categories, { name: `보조원 ${RUN}` })).status,
+        ).toBe(403);
+        expect((await pageApi(deputy.page, "PATCH", path, { active: false })).status).toBe(403);
+      } finally {
+        await deputy.context.close();
+      }
+    });
+
+    await test.step("다른 사무소에는 보이지 않고 바꿀 수도 없다", async () => {
+      const other = await loginAs(browser, world.b.owner.email);
+      try {
+        const visible = await pageApi<Categories>(other.page, "GET", "/api/property-categories");
+        expect(visible.status).toBe(200);
+        expect(visible.body.items.map((item) => item.name)).not.toContain(category);
+        const path = `/api/property-categories/${categoryId}`;
+        expect((await pageApi(other.page, "GET", `${path}/fields`)).status).toBe(404);
+        expect((await pageApi(other.page, "PATCH", path, { active: false })).status).toBe(404);
+      } finally {
+        await other.context.close();
+      }
+    });
+
+    await test.step("보관과 비활성화 뒤에는 새 등록에서 빠지고 기존 매물의 값은 남는다", async () => {
+      await page.goto("/properties/categories");
+      await page.getByRole("button", { name: category, exact: true }).click();
+      await page
+        .getByRole("listitem")
+        .filter({ hasText: field })
+        .getByRole("button", { name: "보관", exact: true })
+        .click();
+      await expect(page.getByText("입력 항목을 보관했습니다.")).toBeVisible();
+      await page
+        .getByRole("listitem")
+        .filter({ has: page.getByRole("button", { name: category, exact: true }) })
+        .getByRole("button", { name: "비활성화" })
+        .click();
+      await expect(page.getByText("카테고리를 비활성화했습니다.")).toBeVisible();
+
+      await page.goto("/properties/new");
+      await expect(
+        page
+          .getByRole("combobox", { name: "건물 카테고리" })
+          .locator("option", { hasText: "아파트" }),
+      ).toHaveCount(1);
+      await expect(categoryOption(page)).toHaveCount(0);
+
+      await page.goto(propertyPath);
+      await page.getByText(`카테고리 전용 정보 · ${category}`).click();
+      await expect(page.getByText(field, { exact: true })).toBeVisible();
+      await expect(page.getByText("7.5", { exact: true })).toBeVisible();
+    });
+    console.log(
+      "SAIRO-EVIDENCE custom category and field stored, agent form, assistant and other office denied, archived value kept",
+    );
+  } finally {
+    await owner.context.close();
+  }
+});
