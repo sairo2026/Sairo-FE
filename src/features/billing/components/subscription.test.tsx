@@ -3007,14 +3007,14 @@ describe("구독 흐름 보완", () => {
 
   it.each([
     ["정상 요금 계약", "PAYMENT_VERIFYING", /보낸 결제의 결과를 확인하고 있습니다/, true],
-    ["정상 요금 계약", "ALREADY_PAID", /앞선 청구 기록이 있으니 결제 내역을 먼저 확인/, false],
+    ["정상 요금 계약", "ALREADY_PAID", /결제 완료 기록이 확인됐습니다.*다시 결제하지 말고/, false],
     ["출시 프로모션", "PAYMENT_VERIFYING", /보낸 결제의 결과를 확인하고 있습니다/, true],
-    ["출시 프로모션", "PAID_PERIOD", /앞선 청구 기록이 있으니 결제 내역을 먼저 확인/, false],
+    ["출시 프로모션", "PAID_PERIOD", /결제 완료 기록이 확인됐습니다.*다시 결제하지 말고/, false],
     ["요금제별 출시 프로모션", "PAYMENT_VERIFYING", /보낸 결제의 결과를 확인하고 있습니다/, true],
     [
       "요금제별 출시 프로모션",
       "PAID_PERIOD",
-      /앞선 청구 기록이 있으니 결제 내역을 먼저 확인/,
+      /결제 완료 기록이 확인됐습니다.*다시 결제하지 말고/,
       false,
     ],
   ])(
@@ -3072,6 +3072,9 @@ describe("구독 흐름 보완", () => {
       }
       expect(await screen.findByText(copy)).not.toBeNull();
       expect(screen.queryByText(/실제 청구가 시작된 것이 아닙니다/)).toBeNull();
+      expect(
+        screen.queryByText(/구독이 아직 시작되지 않았습니다|기한까지 결제하지 않으면/),
+      ).toBeNull();
       expect(screen.queryByRole("button", { name: "결제하지 않고 해지" })).toBeNull();
       await waitFor(() => expect(reads.mock.calls.length).toBeGreaterThan(before));
       await user.click(screen.getByRole("button", { name: "구독 해지" }));

@@ -126,7 +126,8 @@ function endsImmediatelyNow(subscription: SubscriptionCurrent): boolean {
  * 결제 전 사무소에 청구가 있었는지. 결제 전이어도 보낸 결제를 확인하는 중이거나 앞선 청구 기록이 남아 있을 수 있어, 청구 기록이 없을
  * 때만 청구되지 않았다고 안내한다.
  */
-type PrePaymentCharge = "none" | "checking" | "recorded";
+/** paid는 다른 조회가 결제 완료를 알렸지만 구독에는 아직 청구 기록이 없는 상태다. */
+type PrePaymentCharge = "none" | "checking" | "recorded" | "paid";
 function prePaymentChargeOf(
   subscription: SubscriptionCurrent,
   isUnresolved: boolean,
@@ -138,7 +139,7 @@ function prePaymentChargeOf(
   }
   const invoice = subscription.latestInvoice;
   const isUnbilled = !invoice || invoice.status === "UNBILLED";
-  return isUnbilled && elsewhere === "none" ? "none" : "recorded";
+  return isUnbilled ? elsewhere : "recorded";
 }
 
 const PAID_PROMOTION_STATES = ["PAID_PERIOD", "FREE_PERIOD", "NORMAL_BILLING"];
@@ -378,7 +379,9 @@ function StatusBody({
             기존 무료 이용내역을 확인한 뒤 다음 단계를 안내해 드립니다.{" "}
             {prePaymentCharge === "checking"
               ? "보낸 결제의 결과를 확인하고 있습니다. 승인됐을 수 있으니 확인이 끝날 때까지 다시 결제하지 마세요."
-              : "자동 카드 청구는 진행되지 않습니다."}
+              : prePaymentCharge === "paid"
+                ? COPY.paidNotReflected
+                : "자동 카드 청구는 진행되지 않습니다."}
           </p>
           <TextLink href="/billing/promotion-periods">무료 이용내역 확인</TextLink>
         </div>
@@ -393,7 +396,9 @@ function StatusBody({
               ? "보낸 결제의 결과를 확인하고 있습니다. 승인됐을 수 있으니 확인이 끝날 때까지 다시 결제하지 마세요."
               : prePaymentCharge === "recorded"
                 ? "앞선 청구 기록이 있으니 결제 내역을 먼저 확인해 주세요. 유료 구독을 원하면 현재 요금과 결제 조건을 확인하고 새로 동의해 주세요."
-                : "카드 자동 청구는 시작되지 않았습니다. 유료 구독을 원하면 현재 요금과 결제 조건을 확인하고 새로 동의해 주세요."}
+                : prePaymentCharge === "paid"
+                  ? COPY.paidNotReflected
+                  : "카드 자동 청구는 시작되지 않았습니다. 유료 구독을 원하면 현재 요금과 결제 조건을 확인하고 새로 동의해 주세요."}
           </p>
           {chargeAmount === null ? null : (
             <p>
@@ -415,7 +420,9 @@ function StatusBody({
             ? "보낸 결제의 결과를 확인하고 있습니다. 승인됐을 수 있으니 확인이 끝날 때까지 다시 결제하지 마세요."
             : prePaymentCharge === "recorded"
               ? "구독이 아직 시작되지 않았습니다. 앞선 청구 기록이 있으니 결제 내역을 먼저 확인해 주세요."
-              : "결제 준비 중입니다. 실제 청구가 시작된 것이 아닙니다."}{" "}
+              : prePaymentCharge === "paid"
+                ? COPY.paidNotReflected
+                : "결제 준비 중입니다. 실제 청구가 시작된 것이 아닙니다."}{" "}
           구독이 시작되기 전에는 업무 화면을 사용할 수 없습니다. 대표는 요금과 결제 조건을 확인하고
           직원을 초대하거나 참여 요청을 검토할 수 있습니다.
         </p>
@@ -444,7 +451,8 @@ function StatusBody({
               : []),
           ]}
         />
-        {subscription.currentPeriodEnd && prePaymentCharge !== "checking" ? (
+        {subscription.currentPeriodEnd &&
+        (prePaymentCharge === "none" || prePaymentCharge === "recorded") ? (
           <MutedNote>기한까지 결제하지 않으면 구독이 종료됩니다.</MutedNote>
         ) : null}
         {promotionEligible ? (
@@ -1448,18 +1456,18 @@ function SubscriptionView({
         ? "checking"
         : firstPaidStatus?.reason === "ALREADY_PAID" ||
             PAID_PROMOTION_STATES.includes(promotionState ?? "")
-          ? "recorded"
+          ? "paid"
           : "none";
   const invoiceInFlight = isPaymentInFlight(subscription);
   useEffect(() => {
     if (chargeElsewhere === "none" || invoiceInFlight) return;
     const reread = () => {
-      void statusClient.invalidateQueries({ queryKey: billingKeys.subscription });
-      void statusClient.invalidateQueries({ queryKey: flatRateContractKey });
-      void statusClient.invalidateQueries({
-        queryKey: launchPaidPromotionKeys.status(null),
-        exact: true,
-      });
+      // 응답이 느려도 진행 중인 조회를 버리고 새로 시작하지 않는다.
+      const options = { cancelRefetch: false };
+      void statusClient.invalidateQueries({ queryKey: billingKeys.subscription }, options);
+      void statusClient.invalidateQueries({ queryKey: flatRateContractKey }, options);
+      const promotionKey = launchPaidPromotionKeys.status(null);
+      void statusClient.invalidateQueries({ queryKey: promotionKey, exact: true }, options);
     };
     reread();
     // 확인 중인 결제는 구독에 나타날 때까지 되풀이해 읽는다. 승인이 취소됐다 다시 승인된 사무소에는 결제 기록이 계속 남으므로 한 번만 읽는다.
