@@ -1,3 +1,5 @@
+import { ApiError } from "@/shared/api/client";
+import { retryWhenBusy } from "@/shared/api/retry-when-busy";
 import {
   isSessionPrincipalPending,
   readTabPrincipalEpoch,
@@ -19,6 +21,10 @@ export class FileCheckError extends Error {
     super("IMPORT_FILE_CHECK_FAILED");
   }
 }
+
+// 서버는 미리보기를 한 번에 정해진 수만 계산한다. 자리가 없다고 하면 알려 준 시간만큼 기다려 이어서 확인한다.
+const readPreview = (request: Parameters<typeof fetchImportPreview>[0]) =>
+  retryWhenBusy("member", () => fetchImportPreview(request));
 
 // 이전에 저장한 연결과 일괄 적용한 연결도 개별 화면과 같은 기준으로 다시 확인한다.
 // 여러 파일의 미리보기를 동시에 요청하지 않고, 행 원문은 확인 창이나 캐시에 남기지 않는다.
@@ -68,7 +74,7 @@ export async function checkSessionFiles(
         (required && !Object.values(state.selection).includes(required))
       )
         throw fail("필수 연결을 확인할 수 없습니다. 파일별 열 연결을 확인하세요.");
-      const first = await fetchImportPreview({ batchId, page: 0, size: 25 });
+      const first = await readPreview({ batchId, page: 0, size: 25 });
       check();
       const preview =
         targetType === "PROPERTY"
@@ -77,7 +83,7 @@ export async function checkSessionFiles(
               suggestion.sourceColumns.map((c) => c.name),
               async (page, size) => {
                 check();
-                const part = await fetchImportPreview({ batchId, page, size });
+                const part = await readPreview({ batchId, page, size });
                 check();
                 return part;
               },
@@ -141,6 +147,11 @@ export async function checkSessionFiles(
         "열";
     } catch (error) {
       if (error instanceof FileCheckError) throw error;
+      check();
+      if (error instanceof ApiError && error.isRateLimited)
+        throw fail(
+          "서버가 다른 파일을 확인하고 있어 실행하지 않았습니다. 잠시 뒤 다시 실행해 주세요. 파일과 열 연결은 그대로 있습니다.",
+        );
       throw fail(
         "열 연결 또는 미리보기를 확인하지 못해 실행하지 않았습니다. 권한과 파일 상태를 다시 확인하세요.",
       );

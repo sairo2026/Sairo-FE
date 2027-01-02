@@ -827,6 +827,33 @@ describe("확인한 파일 목록과 버전 보내기", () => {
       expect(sent).toHaveLength(0);
     },
   );
+  it("미리보기 자리가 없으면 알려 준 시간만큼 기다려 이어서 확인하고, 오래 걸리면 다시 실행하라고 안내한다", async () => {
+    const session = addMockSession();
+    addMockSessionFile(session, { fileName: "고객.csv" }, true);
+    const sent = record("execute");
+    let seconds = 1;
+    let reads = 0;
+    server.use(
+      http.get("/api/import-batches/:batchId/preview", () => {
+        reads += 1;
+        return seconds > 1 || reads === 1 ? mockErrors.rateLimited(seconds) : undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    open();
+    await user.click(await screen.findByRole("button", { name: "차례대로 실행" }));
+    await screen.findByRole("dialog", undefined, { timeout: 4_000 });
+    expect(reads).toBe(2);
+    cleanup();
+
+    seconds = 300;
+    open();
+    await user.click(await screen.findByRole("button", { name: "차례대로 실행" }));
+    await screen.findByText(/서버가 다른 파일을 확인하고 있어 실행하지 않았습니다/);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(reads).toBe(3);
+    expect(sent).toHaveLength(0);
+  });
   it("미리보기 도중 같은 사무소 계정을 다시 확인하면 실행하지 않는다", async () => {
     const session = addMockSession();
     addMockSessionFile(session, { fileName: "보류.csv" }, true);
