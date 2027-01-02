@@ -122,8 +122,9 @@ export function mappingWarning(data: MappingSuggestionWire, state: MappingState,
         .filter((other) => other !== name && state.selection[other] === targetFor(title, name))
         .map((other) => `${other} 열이 이미 ${name} 항목에 연결되어 있습니다.`),
     );
+    const other = lost.includes("연락처") ? "보조 연락처 같은 다른" : "다른";
     const guide = taken.length
-      ? ` ${taken.join(" ")} 그 열을 보조 연락처 같은 다른 항목으로 바꾸거나 제외한 뒤 연결하세요.`
+      ? ` ${taken.join(" ")} 그 열을 ${other} 항목으로 바꾸거나 제외한 뒤 연결하세요.`
       : "";
     return `${lost.join(", ")} 열을 해당 항목에 연결하세요.${guide} 원본 번호와 연락처를 추가 정보로만 보존하면 중복 확인이나 검색에 사용할 수 없습니다.`;
   }

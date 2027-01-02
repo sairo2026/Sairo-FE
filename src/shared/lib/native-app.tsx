@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore, type ReactNode } from "react";
+import { isNativeAppAgent } from "./native-app-agent";
 
 declare global {
   interface Window {
@@ -13,9 +14,7 @@ const subscribe = () => () => {};
 
 function nativeShell() {
   // 원점과 권한은 서버와 셸에서 별도로 확인한다. 초기 문서 표식이 누락돼도 앱 UA를 인식한다.
-  return (
-    window.__SAIRO_APP__ !== undefined || /(?:^|\s)SairoApp\//i.test(window.navigator.userAgent)
-  );
+  return window.__SAIRO_APP__ !== undefined || isNativeAppAgent(window.navigator.userAgent);
 }
 
 /** 서버 렌더와 첫 수화 동안에는 구매 조작을 만들지 않는다. */

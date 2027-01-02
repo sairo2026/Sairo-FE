@@ -7,6 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi, onTestFinished } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
+import type { SubscriptionCurrent } from "../api/wire";
 import {
   billingState,
   buildSubscription,
@@ -1694,13 +1695,14 @@ describe("출시 유료 프로모션 카드", () => {
     const current = must(await readLaunchPaidPromotion(null));
     const schedule = must(current.schedule);
     const startsAt = Date.now() - 2 * DAY_MS;
-    const normal = (reconsentRequired: boolean) =>
+    const normal = (reconsentRequired: boolean, cardReady = true) =>
       server.use(
         http.get("/api/subscriptions/launch-paid-promotion", () =>
           HttpResponse.json({
             ...current,
             state: "NORMAL_BILLING",
             reconsentRequired,
+            cardReady,
             schedule: {
               ...schedule,
               freePeriodEndsAt: new Date(startsAt).toISOString(),
@@ -1713,11 +1715,13 @@ describe("출시 유료 프로모션 카드", () => {
         ),
       );
     const button = { name: "결제 조건 동의 기록" };
-    const open = async (periodEnd: number) => {
+    const open = async (periodEnd: number, extra: Partial<SubscriptionCurrent> = {}) => {
       billingState.subscription = {
         ...billingState.subscription,
         status: "ACTIVE",
         currentPeriodEnd: new Date(periodEnd).toISOString(),
+        cancellationEffectiveAt: null,
+        ...extra,
       };
       show();
       return within(await promotionCard());
@@ -1736,6 +1740,28 @@ describe("출시 유료 프로모션 카드", () => {
     expect(await card.findByText("정상 요금 결제 시작")).not.toBeNull();
     expect(card.queryByRole("button", button)).toBeNull();
     expect(card.queryByText(/유효한 정상 요금 전환 동의가 없어/)).toBeNull();
+    cleanup();
+
+    // 해지를 예약했거나 새 동의를 받을 수 없는 미납이면 소용없는 동의를 요청하지 않는다.
+    const readiness = billingState.subscription.readiness;
+    for (const extra of [
+      { cancellationEffectiveAt: new Date(startsAt + 30 * DAY_MS).toISOString() },
+      {
+        status: "PAST_DUE_GRACE",
+        readiness: { ...readiness, retryBlockedReason: "BILLING_DAY_CHANGED" },
+      },
+    ]) {
+      normal(true);
+      card = await open(startsAt + 30 * DAY_MS, extra);
+      expect(await card.findByText("출시 프로모션 기간이 끝났습니다.")).not.toBeNull();
+      expect(card.queryByRole("button", button)).toBeNull();
+      expect(card.queryByText(/다시 동의가 필요합니다/)).toBeNull();
+      cleanup();
+    }
+    normal(true, false);
+    card = await open(startsAt + 30 * DAY_MS, { readiness });
+    expect(await card.findByRole("link", { name: "결제 카드 등록" })).not.toBeNull();
+    expect(card.queryByRole("button", button)).toBeNull();
     cleanup();
 
     // 아직 정상 요금을 내지 않았으면 지금 동의해도 지난 전환 동의를 대신하지 못한다.

@@ -25,11 +25,14 @@ import type { LegalCompanyInfo } from "@/shared/legal/use-legal-values";
 type PublicPricingProps = {
   initialCompanyInfo?: LegalCompanyInfo;
   initialOffer?: PublicLaunchOffer;
+  /** 서버가 요청에서 사이로 앱을 알아봤는지. */
+  openedInApp?: boolean;
 };
 
 /** 앱 안에서는 새 구독을 팔지 않는다. 주소로 직접 열어도 금액과 가입 단추 대신 이용 중인 구독 안내만 보인다. */
-export function PublicPricingScreen(props: PublicPricingProps) {
-  return useIsNativeApp() ? (
+export function PublicPricingScreen({ openedInApp = false, ...props }: PublicPricingProps) {
+  const isNativeApp = useIsNativeApp();
+  return openedInApp || isNativeApp ? (
     <AppPricingNotice initialCompanyInfo={props.initialCompanyInfo} />
   ) : (
     <PricingContent {...props} />

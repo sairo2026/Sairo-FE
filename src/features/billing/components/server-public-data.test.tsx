@@ -12,6 +12,11 @@ import { PricingSummaryServer } from "./pricing-summary.server";
 import { PublicBusinessFooterServer } from "./public-business-footer.server";
 import { PublicPricingScreenServer } from "./public-pricing-screen.server";
 
+const request = vi.hoisted(() => ({ userAgent: "Mozilla/5.0" }));
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ "user-agent": request.userAgent }),
+}));
+
 function stubFetch(handler: (url: string) => Response | Promise<Response>) {
   const fetchMock = vi.fn((url: string) => Promise.resolve(handler(url)));
   vi.stubGlobal("fetch", fetchMock);
@@ -40,6 +45,7 @@ async function renderFirstHtml(element: Promise<React.ReactElement>): Promise<st
 }
 
 afterEach(() => {
+  request.userAgent = "Mozilla/5.0";
   vi.unstubAllGlobals();
 });
 
@@ -102,6 +108,19 @@ describe("첫 HTML에 담기는 공개 정보", () => {
     }
     const call = fetchMock.mock.calls.find(([url]) => url.endsWith("/api/public/launch-offer"));
     expect((call as unknown as [string, RequestInit])[1].cache).toBe("no-store");
+  });
+
+  it("앱이 연 요금 페이지는 처음 HTML부터 금액과 가입 단추 없이 구독 안내만 담는다", async () => {
+    stubFetch((url) =>
+      url.endsWith("/api/public/launch-offer")
+        ? Response.json(MOCK_LAUNCH_OFFER)
+        : backendResponse(url),
+    );
+    request.userAgent = "Mozilla/5.0 (Linux; Android 15; wv) SairoApp/1.0.0 (android; shell/1)";
+    const html = await renderFirstHtml(PublicPricingScreenServer());
+    expect(html).toContain("앱에서는 새 구독을 신청할 수 없습니다.");
+    expect(html).not.toContain("39,000원");
+    expect(html).not.toContain('href="/signup"');
   });
 
   it("요금 페이지 본문의 문의 안내도 푸터 없이 서버 응답 HTML에 문의 이메일이 들어 있다", async () => {

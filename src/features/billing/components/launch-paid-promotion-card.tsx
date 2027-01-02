@@ -73,6 +73,7 @@ import {
   promotionUnavailableCopy,
 } from "../model/launch-paid-promotion-copy";
 import { promotionBoundaryDelay } from "../model/promotion-boundary";
+import { isNewConsentClosed, retryBlockedReasonOf } from "../model/retry-blocked";
 import { amountWithSplitText, resolveAmountSplit, serverSplitOf } from "../model/amount-breakdown";
 import {
   promotionDate,
@@ -873,7 +874,10 @@ function ConsentStep({
         {kind === "renewal"
           ? "아래 결제일, 전환 전후 금액, 등록된 결제수단과 해지 조건을 확인해 주세요. 동의는 정상 요금 전환에 적용되며 이 화면에서 즉시 청구되지 않습니다."
           : kind === "reconsent"
-            ? "이전 결제 동의를 더 이상 쓸 수 없어 다음 정상 요금 결제 전에 다시 동의가 필요합니다. 동의만으로는 결제되지 않습니다."
+            ? "이전 결제 동의를 더 이상 쓸 수 없어 다음 정상 요금 결제 전에 다시 동의가 필요합니다. 동의만으로는 결제되지 않습니다." +
+              (data.state === "NORMAL_BILLING"
+                ? " 이미 정상 요금을 이용 중이면 전환 동의는 따로 하지 않아도 됩니다."
+                : "")
             : "아래 결제 조건에 동의를 기록합니다. 동의만으로는 결제되지 않고, 다음 단계에서 첫 결제를 직접 승인해야 결제됩니다."}
       </p>
       <p className="text-caption text-ink-2">
@@ -1301,7 +1305,11 @@ function BenefitPeriod({
         ? "출시 프로모션 무료 기간입니다. 무료 기간에는 청구되지 않습니다."
         : schedule?.renewalConsentRecorded === false && !hasPaidNormalPeriod(data, subscription)
           ? "출시 프로모션 무료 기간이 끝났습니다."
-          : "출시 프로모션 기간이 끝나 정상 요금으로 매월 결제됩니다.";
+          : subscription.status !== "ACTIVE" ||
+              subscription.cancellationEffectiveAt ||
+              data.reconsentRequired
+            ? "출시 프로모션 기간이 끝났습니다."
+            : "출시 프로모션 기간이 끝나 정상 요금으로 매월 결제됩니다.";
   return (
     <div className="flex flex-col gap-4">
       <p className="text-body text-ink">{lead}</p>
@@ -1525,9 +1533,12 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
     (state === "CARD_REQUIRED" ||
       state === "READY_FOR_CONSENT" ||
       state === "READY_FOR_FIRST_PAYMENT");
+  // 해지를 예약했거나, 미납 뒤 서버가 새 동의를 받을 수 없다고 알렸으면 동의해도 다음 결제로 이어지지 않는다.
   const reconsent =
     data.reconsentRequired &&
     !renewalPending &&
+    !subscription.cancellationEffectiveAt &&
+    !isNewConsentClosed(retryBlockedReasonOf(subscription)) &&
     (state === "PAID_PERIOD" || state === "FREE_PERIOD" || state === "NORMAL_BILLING");
 
   if (!purchase) {
@@ -1558,7 +1569,7 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
                 nextCharge={nextCharge}
               />
             )}
-          {paidNormal && data.reconsentRequired && (
+          {paidNormal && reconsent && (
             <FormNotice>
               현재 유효한 결제 동의가 없어 다음 자동결제가 진행되지 않을 수 있습니다.
             </FormNotice>
@@ -1692,7 +1703,19 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
           />
         ) : null}
         {!checkingRenewal && reconsent ? (
-          <ConsentStep key={data.consent?.statementHash} data={data} kind="reconsent" />
+          data.cardReady ? (
+            <ConsentStep key={data.consent?.statementHash} data={data} kind="reconsent" />
+          ) : (
+            <div className="flex flex-col items-start gap-3">
+              <p role="status" className="text-caption text-ink-2">
+                다음 정상 요금 결제 전에 카드 등록과 결제 동의가 필요합니다. 카드를 먼저 등록해
+                주세요.
+              </p>
+              <SecondaryLink href="/billing/card" size="sm">
+                결제 카드 등록
+              </SecondaryLink>
+            </div>
+          )
         ) : null}
         {data.schedule && PRE_PAYMENT_STATES.includes(state) && contract ? (
           <ScheduleView schedule={data.schedule} monthly={contract.monthlyAmountWon} />
