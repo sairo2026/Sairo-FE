@@ -563,6 +563,7 @@ start_backend() {
   export SAIRO_BOOTSTRAP_OPERATOR_EMAIL=bootstrap@launch-e2e.example.invalid
   export SAIRO_BOOTSTRAP_OPERATOR_INVITATION_FILE="$E2E_BOOTSTRAP_INVITATION_FILE"
   export SAIRO_BILLING_CHARGING_STARTED=false
+  export SAIRO_DEMAND_CONDITION_END_ENABLED=true
   if [[ "${E2E_STANDARD_RETURN:-0}" == 1 ]]; then
     export SAIRO_EXPORT_STANDARD_WORKBOOKS_ENABLED=true
     if [[ "${E2E_EXTENDED_RETURN:-0}" == 1 ]]; then
@@ -1105,6 +1106,10 @@ if ((baseline_status == 0)) && [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
   run_browser_specs e2e-real/ops-legal-withdrawal-originals.spec.ts || status=$?
   # 합성 방문·알림을 넣고 지우므로 업무 여정의 맨 끝에 돌린다.
   run_browser_specs e2e-real/home-visit-limit.spec.ts || status=$?
+fi
+if ((baseline_status == 0)); then
+  run_browser_specs e2e-real/demand-end.spec.ts || status=$?
+  jq -e '.stats.expected == 1 and .stats.unexpected == 0 and .stats.flaky == 0 and .stats.skipped == 0 and ([.. | objects | .stdout[]?.text? | strings | select(startswith("SAIRO-EVIDENCE DEMAND-END "))] | length == 3)' "$private_dir/playwright.json" >/dev/null || exit 1
 fi
 if ((baseline_status == 0)) && [[ "${E2E_IMPORT_PARTS:-0}" == 1 ]]; then
   [[ -s "$E2E_JOURNEY_WORLD" && -s "$E2E_PARTS_XLS" ]] || exit 1
