@@ -1,6 +1,10 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  readTabPrincipalEpoch,
+  readConfirmedSessionPrincipal,
+} from "@/shared/session/session-principal";
 import { ApiError } from "@/shared/api/client";
 import {
   fetchSubprocessingEvents,
@@ -44,30 +48,52 @@ export function useSubprocessingEvents(isEnabled: boolean) {
   });
 }
 
-function useApplyChange() {
+function useConsentChange<T>(mutationFn: (value: T) => Promise<SubprocessingChange>) {
   const queryClient = useQueryClient();
-  return async (change: SubprocessingChange) => {
-    // 먼저 보낸 상태 조회가 늦게 도착해 방금 기록한 동의·철회를 옛 상태로 덮지 않게 한다.
-    await queryClient.cancelQueries({ queryKey: subprocessingKeys.status });
-    queryClient.setQueryData(subprocessingKeys.status, change.status);
-    await queryClient.invalidateQueries({ queryKey: subprocessingKeys.events });
-  };
+  const currentStatus = () =>
+    queryClient.getQueryCache().find({ queryKey: subprocessingKeys.status, exact: true });
+  return useMutation({
+    mutationFn,
+    onMutate: () => {
+      const original = currentStatus();
+      const epoch = readTabPrincipalEpoch("member");
+      const principal = readConfirmedSessionPrincipal("member");
+      // 화면이 바뀌면 새 사무소의 조회를 취소하거나 이전 사무소 상태를 캐시에 쓰지 않는다.
+      return () => {
+        if (!original || currentStatus() !== original || readTabPrincipalEpoch("member") !== epoch)
+          return "changed";
+        const now = readConfirmedSessionPrincipal("member");
+        if (principal && !now) return "checking";
+        if (principal && (principal.userId !== now?.userId || principal.officeId !== now?.officeId))
+          return "changed";
+        return "same";
+      };
+    },
+    onSuccess: async (change, _value, check) => {
+      if (!check) return;
+      const refreshIfChecking = async () => {
+        // 같은 조회·세대에서 주체만 재확인 중이면 POST 본문을 쓰지 않고 현재 세션으로 두 상태를 다시 읽는다.
+        await queryClient.invalidateQueries({ queryKey: ["subprocessing-consent"] });
+      };
+      const before = check();
+      if (before === "changed") return;
+      if (before === "checking") return refreshIfChecking();
+      await queryClient.cancelQueries({ queryKey: subprocessingKeys.status, exact: true });
+      const after = check();
+      if (after === "changed") return;
+      if (after === "checking") return refreshIfChecking();
+      queryClient.setQueryData(subprocessingKeys.status, change.status);
+      await queryClient.invalidateQueries({ queryKey: subprocessingKeys.events });
+    },
+  });
 }
 
 export function useRecordConsent() {
-  const apply = useApplyChange();
-  return useMutation({
-    mutationFn: (request: ConsentRequest) => recordSubprocessingConsent(request),
-    onSuccess: apply,
-  });
+  return useConsentChange<ConsentRequest>((request) => recordSubprocessingConsent(request));
 }
 
 export function useWithdrawConsent() {
-  const apply = useApplyChange();
-  return useMutation({
-    mutationFn: (purposeCodes: string[]) => withdrawSubprocessingConsent(purposeCodes),
-    onSuccess: apply,
-  });
+  return useConsentChange<string[]>((purposeCodes) => withdrawSubprocessingConsent(purposeCodes));
 }
 
 /** 상태를 다시 받는다. 버전 충돌이나 기능 닫힘 뒤에 화면을 서버 값에 맞춘다. */

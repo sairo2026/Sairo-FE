@@ -2,6 +2,8 @@ import { z } from "zod";
 import { apiFetch } from "@/shared/api/client";
 
 const BASE_PATH = "/api/offices/current/subprocessing-consent";
+// 이전 서버는 view를 무시하므로 두 경우 모두 화면에서 사용하는 필드만 해석한다.
+const DISPLAY_PATH = `${BASE_PATH}?view=display`;
 
 export const PURPOSE_STATES = [
   "NOT_CONSENTED",
@@ -87,7 +89,7 @@ export type ConsentRequest = {
 };
 
 export function fetchSubprocessingStatus() {
-  return apiFetch(BASE_PATH, { schema: SubprocessingStatusSchema, cache: "no-store" });
+  return apiFetch(DISPLAY_PATH, { schema: SubprocessingStatusSchema, cache: "no-store" });
 }
 
 const UploadSubprocessingStatusSchema = SubprocessingStatusSchema.pick({
@@ -97,7 +99,7 @@ const UploadSubprocessingStatusSchema = SubprocessingStatusSchema.pick({
 }).extend({ restricted: z.boolean() });
 
 export function fetchUploadSubprocessingStatus(signal?: AbortSignal) {
-  return apiFetch(BASE_PATH, {
+  return apiFetch(`${BASE_PATH}?view=access`, {
     schema: UploadSubprocessingStatusSchema,
     cache: "no-store",
     timeoutMs: 5000,
@@ -107,11 +109,11 @@ export function fetchUploadSubprocessingStatus(signal?: AbortSignal) {
 }
 
 export function recordSubprocessingConsent(request: ConsentRequest) {
-  return apiFetch(BASE_PATH, { method: "POST", body: request, schema: ChangeSchema });
+  return apiFetch(DISPLAY_PATH, { method: "POST", body: request, schema: ChangeSchema });
 }
 
 export function withdrawSubprocessingConsent(purposeCodes: string[]) {
-  return apiFetch(`${BASE_PATH}/withdrawals`, {
+  return apiFetch(`${BASE_PATH}/withdrawals?view=display`, {
     method: "POST",
     body: { purposeCodes },
     schema: ChangeSchema,
@@ -119,5 +121,5 @@ export function withdrawSubprocessingConsent(purposeCodes: string[]) {
 }
 
 export function fetchSubprocessingEvents() {
-  return apiFetch(`${BASE_PATH}/events`, { schema: EventsSchema, cache: "no-store" });
+  return apiFetch(`${BASE_PATH}/events?view=display`, { schema: EventsSchema, cache: "no-store" });
 }
