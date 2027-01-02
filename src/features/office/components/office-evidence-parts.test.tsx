@@ -12,10 +12,7 @@ import {
 import { renderOffice } from "@/shared/testing/office-render";
 import { OfficeEvidenceScreen } from "./office-evidence-screen";
 
-const uploadDocumentParts = vi.hoisted(() => {
-  vi.stubEnv("NEXT_PUBLIC_DOCUMENT_PARTS_ENABLED", "true");
-  return vi.fn();
-});
+const uploadDocumentParts = vi.hoisted(() => vi.fn());
 vi.mock("@/shared/api/upload-document-parts", () => ({ uploadDocumentParts }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
@@ -35,7 +32,6 @@ afterEach(() => {
 });
 afterAll(() => {
   stopServer();
-  vi.unstubAllEnvs();
 });
 
 const LABELS = ["중개사무소 개설등록증", "중개사무소 사업자등록증", "공인중개사 자격증"];

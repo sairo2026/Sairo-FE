@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/shared/api/client";
 import { describeOfficeError, describeRemaining, fieldErrorMap } from "./messages";
 import {
@@ -81,6 +81,9 @@ describe("사무소 등록 검증", () => {
     });
   });
 });
+
+// 나눠 올리기를 끈 배포의 한도다.
+vi.hoisted(() => vi.stubEnv("NEXT_PUBLIC_DOCUMENT_PARTS_ENABLED", "false"));
 
 describe("증빙 검증", () => {
   it("이미지와 PDF만 4MB 이하로 받는다", () => {

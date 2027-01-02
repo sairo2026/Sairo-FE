@@ -11,6 +11,7 @@ import { LegalNoticeBox } from "@/shared/legal-notices/legal-notice-box";
 import { LEGAL_NOTICE_MODE } from "@/shared/legal-notices/mode";
 import { OFFICE_REGISTER_NOTICE } from "@/shared/legal-notices/notices";
 import { useLegalNoticeGate } from "@/shared/legal-notices/use-legal-notice-gate";
+import { retryWhenBusy } from "@/shared/api/retry-when-busy";
 import { uploadDocumentParts } from "@/shared/api/upload-document-parts";
 import { cn } from "@/shared/lib/cn";
 import { submitEvidence } from "../api/office.api";
@@ -177,7 +178,8 @@ export function OfficeEvidenceScreen({
     mutationFn: async (form: FormData) => {
       if (registrationId === null) throw new Error("신청 번호가 없습니다.");
       await appendEvidence(form, registrationId, entityType, files);
-      return submitEvidence(registrationId, form);
+      const submitForm = () => submitEvidence(registrationId, form);
+      return form.has("uploadId") ? retryWhenBusy("member", submitForm) : submitForm();
     },
     onSuccess: async () => {
       await refresh();

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { uploadDocumentParts } from "./upload-document-parts";
 
 const session = vi.hoisted(() => ({ epoch: 0 }));
@@ -92,6 +92,34 @@ describe("서류 나눠 올리기", () => {
     );
     await expect(uploadDocumentParts(root, [file])).rejects.toMatchObject({ status: 409 });
     expect(sentParts()).toEqual(["0"]);
+  });
+
+  it("자리가 없다는 429는 알려 준 시간 뒤 같은 조각을 다시 보내고, 시간이 없는 429는 멈춘다", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => void vi.useRealTimers());
+    const { file, started } = setup(PART + 1);
+    const busy = (seconds?: number) =>
+      Response.json(
+        { code: "RATE_LIMITED", message: "", traceId: "t", retryAfterSeconds: seconds },
+        { status: 429 },
+      );
+    let refusals = 2;
+    request.mockImplementation(async (_, init) => {
+      if (init?.method === "POST") return started();
+      return refusals-- > 0 ? busy(2) : empty();
+    });
+    const done = uploadDocumentParts(root, [file]);
+    await vi.waitFor(() => expect(sentParts()).toEqual(["0"]));
+    await vi.advanceTimersByTimeAsync(1_900);
+    expect(sentParts()).toEqual(["0"]);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await expect(done).resolves.toEqual([7]);
+    expect(sentParts()).toEqual(["0", "0", "0", "1"]);
+
+    request.mockClear();
+    request.mockImplementation(async () => busy());
+    await expect(uploadDocumentParts(root, [file])).rejects.toMatchObject({ status: 429 });
+    expect(request).toHaveBeenCalledTimes(1);
   });
 
   it.each([

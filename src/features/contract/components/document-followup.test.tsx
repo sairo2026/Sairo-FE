@@ -21,6 +21,8 @@ import { validateDocumentFile } from "../model/document";
 import { DocumentScreen } from "./document-screen";
 import { FollowupScreen } from "./followup-screen";
 
+// 나눠 올리기를 끈 배포의 한도도 그대로 지킨다. 켠 배포는 document-parts.test.tsx에서 본다.
+vi.hoisted(() => vi.stubEnv("NEXT_PUBLIC_DOCUMENT_PARTS_ENABLED", "false"));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   usePathname: () => "/contracts/9101/documents",

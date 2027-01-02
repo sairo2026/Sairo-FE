@@ -16,16 +16,15 @@ describe("업로드 파일 크기 한도", () => {
     expect(UPLOAD_MAX_LABEL).toBe("4MB");
   });
 
-  it("파일을 올리는 모든 화면이 같은 한도를 쓴다", () => {
-    for (const limit of [
-      IMPORT_MAX_FILE_BYTES,
-      DOCUMENT_MAX_BYTES,
-      EVIDENCE_MAX_BYTES,
-      PHOTO_MAX_BYTES,
-      ATTACHMENT_MAX_BYTES,
-      OPS_ATTACHMENT_MAX_BYTES,
-    ]) {
-      expect(limit).toBe(UPLOAD_MAX_BYTES);
-    }
+  it("나눠 보내지 않는 화면은 요청 하나의 한도를 쓴다", () => {
+    expect(IMPORT_MAX_FILE_BYTES).toBe(UPLOAD_MAX_BYTES);
+    expect(PHOTO_MAX_BYTES).toBe(UPLOAD_MAX_BYTES);
+  });
+
+  it("나눠 보내는 서류, 증빙, 문의 첨부는 서버와 같은 한도를 쓴다", () => {
+    expect(DOCUMENT_MAX_BYTES).toBe(20_971_520);
+    expect(EVIDENCE_MAX_BYTES).toBe(10_485_760);
+    expect(ATTACHMENT_MAX_BYTES).toBe(20_971_520);
+    expect(OPS_ATTACHMENT_MAX_BYTES).toBe(20_971_520);
   });
 });

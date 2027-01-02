@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { sendInquiryFile } from "@/shared/api/send-inquiry-file";
 import {
   EnterpriseLeadCreateResponseSchema,
   EnterpriseLeadStatusResponseSchema,
@@ -84,13 +85,14 @@ export function uploadInquiryAttachment(request: {
   file: File;
   messageId?: number;
 }) {
-  const form = new FormData();
-  form.append("file", request.file);
-  if (request.messageId !== undefined) form.append("messageId", String(request.messageId));
-  return apiFetch(`/api/support-inquiries/${request.inquiryId}/attachments`, {
-    method: "POST",
-    body: form,
-    schema: SupportInquiryAttachmentResponseSchema,
+  const path = `/api/support-inquiries/${request.inquiryId}`;
+  return sendInquiryFile(path, request.file, "member", (form) => {
+    if (request.messageId !== undefined) form.append("messageId", String(request.messageId));
+    return apiFetch(`${path}/attachments`, {
+      method: "POST",
+      body: form,
+      schema: SupportInquiryAttachmentResponseSchema,
+    });
   });
 }
 

@@ -10,10 +10,7 @@ import { recordRequests, stopRecordingRequests } from "@/shared/testing/legal-no
 import { renderOffice } from "@/shared/testing/office-render";
 import { DocumentScreen } from "./document-screen";
 
-const uploadDocumentParts = vi.hoisted(() => {
-  vi.stubEnv("NEXT_PUBLIC_DOCUMENT_PARTS_ENABLED", "true");
-  return vi.fn();
-});
+const uploadDocumentParts = vi.hoisted(() => vi.fn());
 vi.mock("@/shared/api/upload-document-parts", () => ({ uploadDocumentParts }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
@@ -35,7 +32,6 @@ afterEach(() => {
 });
 afterAll(() => {
   stopServer();
-  vi.unstubAllEnvs();
 });
 
 async function submit(size: number) {

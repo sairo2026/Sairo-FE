@@ -4,6 +4,7 @@ import { useCustomerIntake } from "@/shared/components/feedback/launch-availabil
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { retryWhenBusy } from "@/shared/api/retry-when-busy";
 import { uploadDocumentParts } from "@/shared/api/upload-document-parts";
 import { UPLOAD_MAX_BYTES } from "@/shared/lib/upload-limit";
 import type { ContractDetailResponse } from "@/lib/api/contracts/contract.schema";
@@ -80,9 +81,11 @@ function UploadDialog({
           : file;
       if (source === undefined) throw new Error("업로드 번호가 없습니다.");
       const form = toDocumentForm(values, source, detail.currentRevisionId, target === null);
-      return target
-        ? uploadDocumentRevision(detail.contractId, target.documentId, form)
-        : uploadDocument(detail.contractId, form);
+      const submitForm = () =>
+        target
+          ? uploadDocumentRevision(detail.contractId, target.documentId, form)
+          : uploadDocument(detail.contractId, form);
+      return source === file ? submitForm() : retryWhenBusy("member", submitForm);
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: contractKeys.all });

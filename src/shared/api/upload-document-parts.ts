@@ -1,7 +1,10 @@
 import { z } from "zod";
 import { ApiContractError, ApiError, ApiNetworkError, apiFetch } from "@/shared/api/client";
 import { UPLOAD_MAX_BYTES } from "@/shared/lib/upload-limit";
+import { retryWhenBusy } from "@/shared/api/retry-when-busy";
 import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
+
+type Scope = Parameters<typeof readTabPrincipalEpoch>[0];
 
 const UploadSchema = z.object({
   uploadId: z.number().int().positive(),
@@ -36,17 +39,26 @@ function isTransient(error: unknown): boolean {
  * 요청 하나에 담을 수 없는 서류들을 조각으로 보내고 제출에 쓸 번호를 같은 순서로 돌려준다. 같은 사람이 같은 파일을 다시 보내면 서버가
  * 받은 조각을 알려 주므로 빠진 조각만 보낸다. 제출하지 않은 조각은 서버가 기한 뒤에 지운다.
  */
-export async function uploadDocumentParts(path: string, files: File[]): Promise<number[]> {
-  const epoch = readTabPrincipalEpoch("member");
+export async function uploadDocumentParts(
+  path: string,
+  files: File[],
+  scope: Scope = "member",
+): Promise<number[]> {
+  const epoch = readTabPrincipalEpoch(scope);
   const checkSession = () => {
-    if (readTabPrincipalEpoch("member") !== epoch) throw new ApiNetworkError("aborted");
+    if (readTabPrincipalEpoch(scope) !== epoch) throw new ApiNetworkError("aborted");
   };
   const ids: number[] = [];
-  for (const file of files) ids.push(await uploadOne(path, file, checkSession));
+  for (const file of files) ids.push(await uploadOne(path, file, scope, checkSession));
   return ids;
 }
 
-async function uploadOne(path: string, file: File, checkSession: () => void): Promise<number> {
+async function uploadOne(
+  path: string,
+  file: File,
+  scope: Scope,
+  checkSession: () => void,
+): Promise<number> {
   const sha256 = await checksum(file);
   checkSession();
   const upload = await apiFetch(path, {
@@ -76,11 +88,11 @@ async function uploadOne(path: string, file: File, checkSession: () => void): Pr
       });
     };
     try {
-      await send();
+      await retryWhenBusy(scope, send);
     } catch (error) {
       // 같은 조각을 다시 보내도 서버는 한 번만 저장한다.
       if (!isTransient(error)) throw error;
-      await send();
+      await retryWhenBusy(scope, send);
     }
   }
   checkSession();
