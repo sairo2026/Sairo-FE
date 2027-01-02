@@ -60,7 +60,7 @@ export E2E_BOOTSTRAP_INVITATION_FILE="$private_dir/invitation.txt"
 export E2E_OPERATOR_STATE="$private_dir/operator.json"
 # 개인정보 동의 시험과 대규모 성능 측정은 launch-trial이 만든 0원 격리 사무소(journey world)를 이어 쓴다.
 # 이 파일이 없으면 ensureWorld가 결제 시험용 유료 사무소를 새로 만들어 무과금 점검이 깨진다.
-if [[ "${E2E_IMPORT_PARTS:-0}" == 1 || "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 || "${E2E_PRIVACY_CONSENT:-0}" == 1 \
+if [[ 1 == 1 || "${E2E_IMPORT_PARTS:-0}" == 1 || "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 || "${E2E_PRIVACY_CONSENT:-0}" == 1 \
   || "${E2E_PRIVACY_RESTRICTION:-0}" == 1 || "${E2E_BROWSER_SCALE:-0}" == 1 \
   || "${E2E_MANUAL_SCREENSHOTS:-0}" == 1 || "${E2E_VERIFY_MIGRATION_PRESERVE:-0}" == 1 ]]; then
   export E2E_JOURNEY_WORLD="$private_dir/journey-world.json"
