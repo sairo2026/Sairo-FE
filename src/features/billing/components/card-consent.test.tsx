@@ -951,28 +951,28 @@ describe("카드 등록 결과", () => {
   });
 
   it.each([
-    ["이용 중", "ACTIVE", null],
-    ["미납", "PAST_DUE_GRACE", null],
-    ["결제 전", "PRE_PAYMENT", "구독·결제 화면에서 직접 결제할 때"],
-    ["종료된", "ENDED", "구독·결제 화면에서 직접 결제할 때"],
+    // 월말에 시작한 구독은 2월 28일 다음에 3월 31일로 돌아간다. 미리보기의 3월 28일을 결제일로 보이지 않는다.
+    ["이용 중", "ACTIVE", "2027-02-28T00:00:00+09:00", null, null, "2027-02-28"],
+    ["해지를 예약한", "ACTIVE", null, "2027-02-28T00:00:00+09:00", null, undefined],
+    ["다음 결제가 정해지지 않은", "ACTIVE", null, null, null, undefined],
+    ["미납", "PAST_DUE_GRACE", "2027-02-28T00:00:00+09:00", null, null, undefined],
+    ["종료된", "ENDED", null, null, null, undefined],
+    ["결제 전", "PRE_PAYMENT", null, null, "구독·결제 화면에서 확인", "2027-03-28"],
+    ["인증이 중단된", "SUSPENDED", null, null, "구독·결제 화면에서 확인", "2027-03-28"],
   ])(
-    "%s 구독의 지난 첫 결제 시각은 예정으로 보이지 않고 별도 안내도 약속하지 않는다",
-    async (_, status, firstPayment) => {
+    "%s 구독의 구매 동의 화면은 확인되지 않은 결제일을 예정으로 보이지 않는다",
+    async (_, status, nextChargeAt, cancellationEffectiveAt, firstPayment, nextPayment) => {
       // 서버는 첫 결제가 끝난 뒤에도 체험이 끝난 시각을 그대로 준다.
-      const subscription = buildSubscription({
-        status,
-        currentPeriodEnd: "2027-01-31T00:00:00+09:00",
-      });
+      const subscription = buildSubscription({ status, nextChargeAt, cancellationEffectiveAt });
       server.use(
         http.get("/api/subscriptions/current", () => HttpResponse.json(subscription)),
-        // 매월 31일에 결제하는 구독은 2월에만 말일로 당겨진다. 다음 결제일을 매월 결제일로 적으면 28일이 된다.
         http.get("/api/subscriptions/purchase-consent/preview", () =>
           HttpResponse.json({
             ...buildConsentPreview(null),
             firstBillingScheduledAt: "2026-12-31T00:00:00+09:00",
-            periodStart: "2027-01-31T00:00:00+09:00",
-            periodEnd: "2027-02-28T00:00:00+09:00",
-            nextChargeAt: "2027-02-28T00:00:00+09:00",
+            periodStart: "2027-02-28T00:00:00+09:00",
+            periodEnd: "2027-03-28T00:00:00+09:00",
+            nextChargeAt: "2027-03-28T00:00:00+09:00",
           }),
         ),
       );
@@ -980,18 +980,31 @@ describe("카드 등록 결과", () => {
       await screen.findByRole("button", { name: "동의하고 확인 완료" });
       const value = (label: string) => screen.queryByText(label)?.nextElementSibling?.textContent;
       expect(value("첫 결제") ?? null).toBe(firstPayment);
-      // 이용 중이면 지금 이용 기간이 끝나는 날 먼저 결제된다.
-      expect(value("다음 결제")).toBe(status === "ACTIVE" ? "2027-01-31" : "2027-02-28");
-      expect(value("그다음 결제")).toBe(status === "ACTIVE" ? "2027-02-28" : undefined);
-      expect(document.body.textContent).not.toMatch(/별도 안내|2026-12-31/);
+      expect(value("다음 결제")).toBe(nextPayment);
+      expect(document.body.textContent).not.toMatch(/별도 안내|직접 결제할 때|2026-12-31/);
       expect(document.body.textContent).toContain("이후 매월 자동 결제");
       expect(document.body.textContent).not.toMatch(/매월 \d+일 자동 결제/);
     },
   );
 
+  it("결제 중인 구독이 카드를 바꾸면 이전 동의로 결제 준비가 끝났다고 단정하지 않는다", async () => {
+    billingState.subscription = buildSubscription({
+      status: "ACTIVE",
+      readiness: { hasBillingKey: true, hasValidConsent: true },
+    });
+    renderOffice(
+      <CardResultScreen authKey="auth-ok" customerKey="customer-key-0001" version="1.0" />,
+      { role: "OWNER" },
+    );
+    expect(
+      await screen.findByText(/다시 동의가 필요한지는 구독·결제 화면에서 확인/),
+    ).not.toBeNull();
+    expect(screen.queryByText(/결제 준비가 완료/)).toBeNull();
+  });
+
   it.each([
     ["TRIAL", /첫 결제 예정일은 .+결제 전에 금액과 조건을 다시 안내하고/],
-    ["ACTIVE", /이후 결제는 기존 결제 동의와 구독 조건에 따라 진행됩니다/],
+    ["ACTIVE", /다음 결제일과 다시 동의가 필요한지는 구독·결제 화면에서 확인해 주세요/],
   ])(
     "체험이 끝난 시각이 지났을 때 카드 등록 안내를 구독 상태에 맞춘다 (%s)",
     async (status, copy) => {

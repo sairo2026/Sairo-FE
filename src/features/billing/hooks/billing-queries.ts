@@ -214,23 +214,19 @@ export function isUpcoming(at: string | null | undefined): at is string {
 
 /**
  * 첫 결제 예정 시각. 서버는 첫 결제가 끝난 뒤에도 이 시각을 그대로 주므로 지난 시각은 예정으로 보이지 않는다. 무료 체험 중에는 아직
- * 첫 결제 전이므로 PC 시각과 관계없이 보인다.
+ * 첫 결제 전이므로 PC 시각과 관계없이 보이고, 첫 결제를 마친 구독에서는 보이지 않는다.
  */
 export function firstBillingOf(
   at: string | null | undefined,
   status: string | undefined,
 ): string | null {
-  return at && (status === "TRIAL" || isUpcoming(at)) ? at : null;
+  if (!at || hasStartedPaying(status)) return null;
+  return status === "TRIAL" || isUpcoming(at) ? at : null;
 }
 
-/** 첫 결제를 마치고 이어지는 구독인지. 이런 구독에 결제 시작 전 안내를 다시 약속하지 않는다. */
+/** 첫 결제를 마친 구독인지. 인증 중단(SUSPENDED)은 첫 결제 전에도 될 수 있어 넣지 않는다. */
 export function hasStartedPaying(status: string | undefined): boolean {
-  return (
-    status === "ACTIVE" ||
-    status === "PAST_DUE_GRACE" ||
-    status === "PAST_DUE_RESTRICTED" ||
-    status === "SUSPENDED"
-  );
+  return status === "ACTIVE" || status === "PAST_DUE_GRACE" || status === "PAST_DUE_RESTRICTED";
 }
 
 /**

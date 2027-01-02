@@ -93,13 +93,18 @@ function ConsentForm({
   const current = isOtherOffice ? undefined : subscription;
   const status = current?.status;
   const firstBillingAt = firstBillingOf(preview.firstBillingScheduledAt, status);
-  // 이용 중 구독의 미리보기는 지금 이용 기간이 끝난 뒤의 한 달이다. 그 한 달의 결제일은 시작일이고, nextChargeAt은 그다음 결제일이다.
-  const isNextPeriod =
+  const hasStarted = hasStartedPaying(status);
+  // 미리보기의 nextChargeAt은 동의할 한 달이 끝나는 날이라 결제를 시작한 구독의 다음 결제일이 아니다. 서버가 준 다음 결제일이 그 한 달의 시작일과 같을 때만 보인다.
+  const isNextCharge =
     status === "ACTIVE" &&
     !current?.cancellationEffectiveAt &&
-    Boolean(current?.currentPeriodEnd) &&
-    new Date(current?.currentPeriodEnd as string).getTime() ===
-      new Date(preview.periodStart).getTime();
+    Boolean(current?.nextChargeAt) &&
+    new Date(current?.nextChargeAt as string).getTime() === new Date(preview.periodStart).getTime();
+  const nextChargeAt = isNextCharge
+    ? preview.periodStart
+    : hasStarted || status === "ENDED"
+      ? null
+      : preview.nextChargeAt;
   const [autoCharge, setAutoCharge] = useState(false);
   const [cancelRefund, setCancelRefund] = useState(false);
   const [checkError, setCheckError] = useState<string>();
@@ -199,24 +204,17 @@ function ConsentForm({
               label: "이용 기간",
               value: `${formatSeoulDate(preview.periodStart)} ~ ${formatSeoulDate(preview.periodEnd)}`,
             },
-            ...(hasStartedPaying(status) && !firstBillingAt
+            ...(hasStarted || status === "ENDED"
               ? []
               : [
                   {
                     label: "첫 결제",
                     value: firstBillingAt
                       ? formatSeoulDateTime(firstBillingAt)
-                      : status === "PRE_PAYMENT" || status === "ENDED"
-                        ? "구독·결제 화면에서 직접 결제할 때"
-                        : "첫 결제 예정일 확인 필요",
+                      : "구독·결제 화면에서 확인",
                   },
                 ]),
-            ...(isNextPeriod
-              ? [
-                  { label: "다음 결제", value: formatSeoulDate(preview.periodStart) },
-                  { label: "그다음 결제", value: formatSeoulDate(preview.nextChargeAt) },
-                ]
-              : [{ label: "다음 결제", value: formatSeoulDate(preview.nextChargeAt) }]),
+            ...(nextChargeAt ? [{ label: "다음 결제", value: formatSeoulDate(nextChargeAt) }] : []),
             { label: "가격 버전", value: preview.priceVersion },
             {
               label: "결제수단",
