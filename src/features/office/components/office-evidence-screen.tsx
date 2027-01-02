@@ -11,7 +11,7 @@ import { LegalNoticeBox } from "@/shared/legal-notices/legal-notice-box";
 import { LEGAL_NOTICE_MODE } from "@/shared/legal-notices/mode";
 import { OFFICE_REGISTER_NOTICE } from "@/shared/legal-notices/notices";
 import { useLegalNoticeGate } from "@/shared/legal-notices/use-legal-notice-gate";
-import { retryWhenBusy } from "@/shared/api/retry-when-busy";
+import { submitUploadedParts } from "@/shared/api/submit-uploaded-parts";
 import { uploadDocumentParts } from "@/shared/api/upload-document-parts";
 import { cn } from "@/shared/lib/cn";
 import { submitEvidence } from "../api/office.api";
@@ -40,13 +40,16 @@ function formatSize(bytes: number): string {
 
 class SameEvidenceError extends Error {}
 
-/** 한 요청에 담을 수 없으면 모든 증빙을 나눠 보낸 뒤 번호로 제출한다. 서버는 파일과 번호를 섞어 받지 않는다. */
+/**
+ * 한 요청에 담을 수 없으면 모든 증빙을 나눠 보낸 뒤 번호로 제출한다. 서버는 파일과 번호를 섞어 받지 않는다. 나눠 보낸 올리기의
+ * 주소를 돌려준다.
+ */
 async function appendEvidence(
   form: FormData,
   registrationId: number,
   entityType: EntityType,
   files: Partial<Record<EvidenceType, File>>,
-) {
+): Promise<string[]> {
   const selected = requiredEvidenceTypes(entityType).flatMap(({ type }) => {
     const file = files[type];
     return file ? [{ type, file }] : [];
@@ -54,15 +57,17 @@ async function appendEvidence(
   for (const { type } of selected) form.append("evidenceType", type);
   if (!exceedsEvidenceRequest(files)) {
     for (const { file } of selected) form.append("file", file);
-    return;
+    return [];
   }
+  const base = `/api/office-registrations/${registrationId}/evidence-uploads`;
   const uploadIds = await uploadDocumentParts(
-    `/api/office-registrations/${registrationId}/evidence-uploads`,
+    base,
     selected.map(({ file }) => file),
   );
   // 내용이 같은 파일은 서버가 같은 번호로 돌려준다.
   if (new Set(uploadIds).size !== uploadIds.length) throw new SameEvidenceError();
   for (const id of uploadIds) form.append("uploadId", String(id));
+  return uploadIds.map((id) => `${base}/${id}`);
 }
 
 function FolderUploadIcon() {
@@ -177,9 +182,9 @@ export function OfficeEvidenceScreen({
   const mutation = useMutation({
     mutationFn: async (form: FormData) => {
       if (registrationId === null) throw new Error("신청 번호가 없습니다.");
-      await appendEvidence(form, registrationId, entityType, files);
+      const uploads = await appendEvidence(form, registrationId, entityType, files);
       const submitForm = () => submitEvidence(registrationId, form);
-      return form.has("uploadId") ? retryWhenBusy("member", submitForm) : submitForm();
+      return uploads.length > 0 ? submitUploadedParts("member", uploads, submitForm) : submitForm();
     },
     onSuccess: async () => {
       await refresh();

@@ -4,7 +4,7 @@ import { useCustomerIntake } from "@/shared/components/feedback/launch-availabil
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { retryWhenBusy } from "@/shared/api/retry-when-busy";
+import { submitUploadedParts } from "@/shared/api/submit-uploaded-parts";
 import { uploadDocumentParts } from "@/shared/api/upload-document-parts";
 import { UPLOAD_MAX_BYTES } from "@/shared/lib/upload-limit";
 import type { ContractDetailResponse } from "@/lib/api/contracts/contract.schema";
@@ -71,21 +71,18 @@ function UploadDialog({
       if (!file || detail.currentRevisionId === null || detail.currentRevisionId === undefined) {
         throw new Error("업로드할 수 없는 상태입니다.");
       }
+      const base = `/api/contracts/${detail.contractId}/document-uploads`;
       const source =
-        file.size > UPLOAD_MAX_BYTES
-          ? (
-              await uploadDocumentParts(`/api/contracts/${detail.contractId}/document-uploads`, [
-                file,
-              ])
-            )[0]
-          : file;
+        file.size > UPLOAD_MAX_BYTES ? (await uploadDocumentParts(base, [file]))[0] : file;
       if (source === undefined) throw new Error("업로드 번호가 없습니다.");
       const form = toDocumentForm(values, source, detail.currentRevisionId, target === null);
       const submitForm = () =>
         target
           ? uploadDocumentRevision(detail.contractId, target.documentId, form)
           : uploadDocument(detail.contractId, form);
-      return source === file ? submitForm() : retryWhenBusy("member", submitForm);
+      return source === file
+        ? submitForm()
+        : submitUploadedParts("member", [`${base}/${source}`], submitForm);
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: contractKeys.all });
