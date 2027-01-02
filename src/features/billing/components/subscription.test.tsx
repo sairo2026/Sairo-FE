@@ -717,6 +717,29 @@ describe("구독 현황", () => {
     expect(screen.queryByRole("heading", { name: "출시 기념 혜택" })).toBeNull();
   });
 
+  it.each([
+    ["지난", "2026-02-09T14:30:00+09:00", "2026-02-09 14:30", true],
+    ["남은", "2099-02-09T14:30:00+09:00", "2099-02-09 14:30", false],
+  ])("%s 0원 갱신 시각을 서버가 준 대로 보인다", async (_, nextFreeRenewalAt, text, isDue) => {
+    server.use(
+      http.get("/api/billing/promotion-periods/current", () =>
+        HttpResponse.json({
+          campaignName: "출시 프로모션",
+          campaignCode: "LAUNCH",
+          startsAt: "2026-01-09T14:30:00+09:00",
+          freeEndsAt: "2099-06-09T14:30:00+09:00",
+          nextFreeRenewalAt,
+          conversionStatus: "CONFIRMATION_REQUIRED",
+          potentialPaidAmount: 59000,
+        }),
+      ),
+    );
+    show();
+    const label = await screen.findByText("다음 0원 갱신");
+    expect(label.nextElementSibling?.textContent).toBe(text);
+    expect(screen.queryByText(/갱신을 처리하는 중일 수 있습니다/) !== null).toBe(isDue);
+  });
+
   it("무료 프로모션은 카드 청구 예정으로 표시하지 않는다", async () => {
     server.use(
       http.get("/api/billing/promotion-periods/current", () =>

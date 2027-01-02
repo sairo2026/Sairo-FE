@@ -19,6 +19,7 @@ import {
   useSubscription,
 } from "../hooks/billing-queries";
 import { isPaymentResultUnknown } from "../model/launch-paid-promotion-copy";
+import { FREE_RENEWAL_DUE } from "../model/messages";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { PageSkeleton } from "@/shared/components/feedback/skeleton";
 import { Card } from "@/shared/components/ui/card";
@@ -145,11 +146,12 @@ export function PromotionPeriodsScreen() {
                 <div>
                   <dt className="text-ink-2">다음 무료 갱신</dt>
                   <dd>
-                    {isUpcoming(promotion.nextFreeRenewalAt)
+                    {promotion.nextFreeRenewalAt
                       ? formatSeoulDateTime(promotion.nextFreeRenewalAt)
-                      : promotion.nextFreeRenewalAt
-                        ? "확인 중"
-                        : "없음"}
+                      : "없음"}
+                    {promotion.nextFreeRenewalAt && !isUpcoming(promotion.nextFreeRenewalAt) ? (
+                      <p className="text-caption text-ink-2">{FREE_RENEWAL_DUE}</p>
+                    ) : null}
                   </dd>
                 </div>
                 <div>

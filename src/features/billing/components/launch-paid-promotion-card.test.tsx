@@ -1514,6 +1514,51 @@ describe("출시 유료 프로모션 카드", () => {
     }
   });
 
+  it("전환 동의 시작을 지나 다시 읽지 못하면 동의는 받지 않고 마지막으로 확인한 기간과 요금을 남긴다", async () => {
+    const user = userEvent.setup();
+    prePayment(true);
+    openMockPaidPromotion();
+    show();
+    await confirmPlan(user, "프로");
+    await within(await promotionCard()).findByRole("button", { name: "결제 조건 동의 기록" });
+    cleanup();
+    setMockPaidPromotion({ paidAtMs: Date.now() - 100 * DAY_MS });
+    billingState.subscription = { ...billingState.subscription, status: "ACTIVE" };
+    const current = must(await readLaunchPaidPromotion(null));
+    const schedule = must(current.schedule);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const start = Date.now() + 10_000;
+    try {
+      server.use(
+        http.get("/api/subscriptions/launch-paid-promotion", () =>
+          Date.now() >= start
+            ? HttpResponse.error()
+            : HttpResponse.json({
+                ...current,
+                state: "FREE_PERIOD",
+                reconsentRequired: false,
+                schedule: {
+                  ...schedule,
+                  renewalConsentOpensAt: new Date(start).toISOString(),
+                  renewalConsentExpiresAt: new Date(start + DAY_MS).toISOString(),
+                },
+              }),
+        ),
+      );
+      show();
+      const card = within(await promotionCard());
+      expect(card.getByText("무료 종료일")).not.toBeNull();
+      expect(card.queryByText(/마지막으로 확인한 내용입니다/)).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(10_100));
+      expect(await card.findByText(/마지막으로 확인한 내용입니다/)).not.toBeNull();
+      expect(card.getByText("무료 종료일")).not.toBeNull();
+      expect(card.getByText("정상 월 이용료")).not.toBeNull();
+      expect(card.queryByRole("button", { name: "정상 요금 전환 동의 기록" })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("전환 동의 기간인데 서버가 동의를 받지 않으면 동의를 기록하라고 안내하지 않는다", async () => {
     const user = userEvent.setup();
     prePayment(true);
@@ -1659,6 +1704,9 @@ describe("출시 유료 프로모션 카드", () => {
       show();
       const card = within(await promotionCard());
       await card.findByText(badge);
+      expect(card.queryByText(/결제일이 됐다면 결제를 처리하는 중일 수 있습니다/) !== null).toBe(
+        status === "ACTIVE",
+      );
       expect(card.queryByText(/다음 결제 예정|다음 결제가 예정되어/)).toBeNull();
       expect(card.queryByText(/예정된 자동결제는 진행되지 않습니다/)).toBeNull();
     },

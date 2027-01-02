@@ -1581,7 +1581,8 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
         {checkingRenewal ? (
           <div className="flex flex-col items-start gap-3">
             <p role="status" className="text-body text-ink">
-              정상 요금 전환 동의 상태를 다시 확인하고 있습니다.
+              정상 요금 전환 동의 상태를 다시 확인하고 있습니다. 아래 기간과 요금은 마지막으로
+              확인한 내용입니다.
             </p>
             <Button
               variant="outlined"
@@ -1592,7 +1593,8 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
               전환 동의 상태 다시 확인
             </Button>
           </div>
-        ) : state === "PAID_PERIOD" || state === "FREE_PERIOD" || state === "NORMAL_BILLING" ? (
+        ) : null}
+        {state === "PAID_PERIOD" || state === "FREE_PERIOD" || state === "NORMAL_BILLING" ? (
           <BenefitPeriod data={data} />
         ) : null}
         {!checkingRenewal && schedule && state !== "NOT_AVAILABLE" ? (
