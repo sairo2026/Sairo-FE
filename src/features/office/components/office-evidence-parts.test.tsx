@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
+import { HttpResponse, http } from "msw";
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { resetMockOfficeState } from "@/mocks/handlers/office";
+import { errorResponse } from "@/mocks/error-responses";
 import { server, startMockServer } from "@/mocks/server";
 import {
   confirmLegalNotice,
@@ -13,9 +15,10 @@ import { renderOffice } from "@/shared/testing/office-render";
 import { OfficeEvidenceScreen } from "./office-evidence-screen";
 
 const uploadDocumentParts = vi.hoisted(() => vi.fn());
+const replace = vi.hoisted(() => vi.fn());
 vi.mock("@/shared/api/upload-document-parts", () => ({ uploadDocumentParts }));
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), replace }),
   usePathname: () => "/office/register/evidence",
 }));
 
@@ -69,6 +72,28 @@ describe("큰 사무소 증빙", () => {
       "REPRESENTATIVE_QUALIFICATION",
     ]);
     expect(fields?.file).toBeUndefined();
+  });
+
+  it("제출 응답을 놓쳐도 세 증빙이 모두 저장됐으면 심사 상태로 넘어간다", async () => {
+    uploadDocumentParts.mockResolvedValue([11, 12, 13]);
+    const checked: string[] = [];
+    let submitted = 0;
+    server.use(
+      http.post("/api/office-registrations/31/evidence", () => {
+        submitted += 1;
+        return submitted === 1
+          ? HttpResponse.error()
+          : errorResponse(409, "INVALID_TRANSITION", "이미 제출했습니다.");
+      }),
+      http.get("/api/office-registrations/31/evidence-uploads/:uploadId", ({ params }) => {
+        checked.push(String(params.uploadId));
+        return HttpResponse.json({ status: "COMPLETED" });
+      }),
+    );
+    await submit(10 * 1024 * 1024);
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/office/review"));
+    expect(submitted).toBe(2);
+    expect(checked).toEqual(["11", "12", "13"]);
   });
 
   it("한 요청에 담기면 나누지 않는다", async () => {

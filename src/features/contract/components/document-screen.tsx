@@ -61,6 +61,8 @@ function UploadDialog({
     documentType: target?.documentType ?? "",
   });
   const [file, setFile] = useState<File | null>(null);
+  // 실패한 뒤 목록을 다시 읽어도 창을 연 때의 판에만 올린다. 이미 저장된 서류를 또 올리면 서버가 충돌로 막는다.
+  const [revisionId] = useState(detail.currentRevisionId);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string>();
   const set = <K extends keyof DocumentFormValues>(key: K, value: DocumentFormValues[K]) =>
@@ -68,14 +70,14 @@ function UploadDialog({
 
   const mutation = useMutation({
     mutationFn: async () => {
-      if (!file || detail.currentRevisionId === null || detail.currentRevisionId === undefined) {
+      if (!file || revisionId === null || revisionId === undefined) {
         throw new Error("업로드할 수 없는 상태입니다.");
       }
       const base = `/api/contracts/${detail.contractId}/document-uploads`;
       const source =
         file.size > UPLOAD_MAX_BYTES ? (await uploadDocumentParts(base, [file]))[0] : file;
       if (source === undefined) throw new Error("업로드 번호가 없습니다.");
-      const form = toDocumentForm(values, source, detail.currentRevisionId, target === null);
+      const form = toDocumentForm(values, source, revisionId, target === null);
       const submitForm = () =>
         target
           ? uploadDocumentRevision(detail.contractId, target.documentId, form)
@@ -84,14 +86,13 @@ function UploadDialog({
         ? submitForm()
         : submitUploadedParts("member", [`${base}/${source}`], submitForm);
     },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: contractKeys.all });
-      onClose();
-    },
+    onSuccess: onClose,
     onError: (error) => {
       setErrors((current) => ({ ...current, ...fieldErrorMap(error) }));
       setFormError(describeContractError(error, "서류를 올리지 못했습니다."));
     },
+    // 응답을 받지 못했어도 저장됐을 수 있어 실패한 뒤에도 목록을 다시 읽는다.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: contractKeys.all }),
   });
 
   function submit() {

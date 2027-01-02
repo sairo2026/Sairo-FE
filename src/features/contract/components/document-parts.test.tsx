@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
+import { HttpResponse, http } from "msw";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { resetMockContractState } from "@/mocks/handlers/contract";
 import { resetMockContractExtraState } from "@/mocks/handlers/contract-extra";
+import { errorResponse } from "@/mocks/error-responses";
 import { server, startMockServer } from "@/mocks/server";
 import { ApiError } from "@/shared/api/client";
 import { recordRequests, stopRecordingRequests } from "@/shared/testing/legal-notice";
@@ -66,6 +68,25 @@ describe("큰 계약 서류", () => {
     const [fields] = await sent.fields();
     expect(fields?.uploadId).toEqual(["77"]);
     expect(fields?.file).toBeUndefined();
+  });
+
+  it("제출 응답을 놓쳐도 서버에 저장됐으면 실패로 알리지 않고 창을 닫는다", async () => {
+    uploadDocumentParts.mockResolvedValue([77]);
+    let submitted = 0;
+    server.use(
+      http.post("/api/contracts/9101/documents", () => {
+        submitted += 1;
+        return submitted === 1
+          ? HttpResponse.error()
+          : errorResponse(409, "INVALID_TRANSITION", "이미 제출했습니다.");
+      }),
+      http.get("/api/contracts/9101/document-uploads/77", () =>
+        HttpResponse.json({ uploadId: 77, status: "COMPLETED" }),
+      ),
+    );
+    await submit(5_000_000);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(submitted).toBe(2);
   });
 
   it("한 요청에 담기는 파일은 그대로 보낸다", async () => {

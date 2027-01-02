@@ -22,10 +22,6 @@ export class FileCheckError extends Error {
   }
 }
 
-// 서버는 미리보기를 한 번에 정해진 수만 계산한다. 자리가 없다고 하면 알려 준 시간만큼 기다려 이어서 확인한다.
-const readPreview = (request: Parameters<typeof fetchImportPreview>[0]) =>
-  retryWhenBusy("member", () => fetchImportPreview(request));
-
 // 이전에 저장한 연결과 일괄 적용한 연결도 개별 화면과 같은 기준으로 다시 확인한다.
 // 여러 파일의 미리보기를 동시에 요청하지 않고, 행 원문은 확인 창이나 캐시에 남기지 않는다.
 export async function checkSessionFiles(
@@ -33,6 +29,7 @@ export async function checkSessionFiles(
   officeId: number | undefined | null,
   sessionId: number,
   current: () => boolean,
+  onProgress: (fileNumber: number) => void = () => undefined,
 ) {
   const epoch = readTabPrincipalEpoch("member");
   const reports: Record<number, string> = {};
@@ -48,8 +45,15 @@ export async function checkSessionFiles(
         "계정이 변경되어 확인을 멈췄습니다. 현재 사무소에서 다시 확인하세요.",
       );
   };
-  for (const { batch, sourceSystem, selectedSheetName } of files) {
+  // 서버는 미리보기를 한 번에 정해진 수만 계산한다. 자리가 없다고 하면 알려 준 시간만큼 기다려 이어서 확인하고, 그사이 화면을 떠났으면 멈춘다.
+  const readPreview = (request: Parameters<typeof fetchImportPreview>[0]) =>
+    retryWhenBusy("member", async () => {
+      check();
+      return fetchImportPreview(request);
+    });
+  for (const [index, { batch, sourceSystem, selectedSheetName }] of files.entries()) {
     check();
+    onProgress(index + 1);
     const { batchId, targetType, fileName } = batch;
     const fail = (reason: string) => new FileCheckError(fileName + " · " + reason);
     try {

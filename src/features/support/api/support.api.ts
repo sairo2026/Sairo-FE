@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { INQUIRY_FILE_TIMEOUT_MS, sendInquiryFile } from "@/shared/api/send-inquiry-file";
+import { sendInquiryFile } from "@/shared/api/send-inquiry-file";
 import {
   EnterpriseLeadCreateResponseSchema,
   EnterpriseLeadStatusResponseSchema,
@@ -80,21 +80,13 @@ export function replyToInquiry(request: { inquiryId: number; content: string }) 
   });
 }
 
-export function uploadInquiryAttachment(request: {
-  inquiryId: number;
-  file: File;
-  messageId?: number;
-}) {
-  const path = `/api/support-inquiries/${request.inquiryId}`;
-  return sendInquiryFile(path, request.file, "member", (form) => {
-    if (request.messageId !== undefined) form.set("messageId", String(request.messageId));
-    return apiFetch(`${path}/attachments`, {
-      method: "POST",
-      body: form,
-      timeoutMs: INQUIRY_FILE_TIMEOUT_MS,
-      schema: SupportInquiryAttachmentResponseSchema,
-    });
-  });
+export function uploadInquiryAttachment(request: { inquiryId: number; file: File }) {
+  return sendInquiryFile(
+    `/api/support-inquiries/${request.inquiryId}`,
+    request.file,
+    "member",
+    SupportInquiryAttachmentResponseSchema,
+  );
 }
 
 export function attachmentDownloadPath(inquiryId: number, attachmentId: number): string {

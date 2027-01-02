@@ -577,12 +577,19 @@ function SessionBody({
     };
   }, []);
   const checkingFiles = useRef(false);
+  const [checkingNumber, setCheckingNumber] = useState(1);
   const preflight = useMutation({
     onSettled: () => {
       checkingFiles.current = false;
     },
     mutationFn: ({ targets }: { targets: ImportSessionFile[]; deferred: ImportSessionFile[] }) =>
-      checkSessionFiles(targets, context.officeId, session.sessionId, () => active.current),
+      checkSessionFiles(
+        targets,
+        context.officeId,
+        session.sessionId,
+        () => active.current,
+        setCheckingNumber,
+      ),
     onMutate: () => setFeedback(undefined),
     onSuccess: ({ reports, epoch, recovery, duplicates }, { targets, deferred }) => {
       if (
@@ -766,7 +773,10 @@ function SessionBody({
           ) : null}
           <div className="flex flex-wrap gap-3">
             {preflight.isPending ? (
-              <p role="status">파일별 열 연결과 미리보기를 확인하고 있습니다.</p>
+              <p role="status">
+                파일별 열 연결과 미리보기를 확인하고 있습니다({preflight.variables.targets.length}개
+                중 {checkingNumber}번째). 서버가 다른 파일을 처리하는 중이면 몇 분 걸릴 수 있습니다.
+              </p>
             ) : null}
             {running ? (
               <Button

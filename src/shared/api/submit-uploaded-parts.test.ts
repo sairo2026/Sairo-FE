@@ -88,6 +88,31 @@ describe("나눠 올린 파일의 마지막 제출", () => {
     });
   });
 
+  it("번호를 완료로 바꾸는 중이면 잠시 뒤 다시 읽어 성공으로 끝낸다", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    onTestFinished(() => void vi.useRealTimers());
+    states["32"] = "UPLOADING";
+    const submit = vi.fn().mockRejectedValueOnce(timeout()).mockRejectedValue(conflict());
+    const done = submitUploadedParts("member", paths, submit);
+    setTimeout(() => {
+      states["32"] = "COMPLETED";
+    }, 1_000);
+    await vi.advanceTimersByTimeAsync(5_000);
+    await expect(done).resolves.toBeUndefined();
+  });
+
+  it("두 번째 제출로도 결과를 알 수 없으면 거절이 아니라 처음 오류를 돌려준다", async () => {
+    for (const status of [401, 403, 429, 503]) {
+      const submit = vi
+        .fn()
+        .mockRejectedValueOnce(timeout())
+        .mockRejectedValue(new ApiError(status, { code: "UNUSED", message: "" }));
+      await expect(submitUploadedParts("member", paths, submit)).rejects.toMatchObject({
+        kind: "timeout",
+      });
+    }
+  });
+
   it("처음부터 거절됐거나 기다리는 사이 계정이 바뀌면 다시 제출하지 않는다", async () => {
     const rejected = vi.fn().mockRejectedValue(conflict());
     await expect(submitUploadedParts("member", paths, rejected)).rejects.toMatchObject({
