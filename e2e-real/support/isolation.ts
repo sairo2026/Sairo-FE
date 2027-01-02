@@ -1,6 +1,9 @@
 import type { BrowserContext } from "@playwright/test";
 import { API_ORIGIN, clockOffsetMs, FRONT_ORIGIN } from "./env";
 
+/** 웹을 끄고 다시 켜는 몇 초 동안만 연다. 이때 열린 화면의 조회는 시험 실패가 아니라 끊긴 연결로 화면에 돌려준다. */
+export const webRestart = { isOpen: false };
+
 export async function protectLocalContext(context: BrowserContext) {
   // BE가 고정한 사업 시각으로 도는 시험에서는 화면의 남은 시간·만료 판단이 BE 시각을 따르도록 브라우저 시각도 맞춘다.
   // 실제 시각이 고정 시각을 지나면 서버가 준 만료 시각이 브라우저에는 이미 지난 때로 보여 등록 화면이 막힌다.
@@ -38,6 +41,16 @@ export async function protectLocalContext(context: BrowserContext) {
       }
       await route.fulfill({ response });
     } catch (error) {
+      if (
+        webRestart.isOpen &&
+        request.method() === "GET" &&
+        url.origin === FRONT_ORIGIN &&
+        error instanceof Error &&
+        /ECONNRESET|ECONNREFUSED|socket hang up/.test(error.message)
+      ) {
+        await route.abort("connectionrefused").catch(() => undefined);
+        return;
+      }
       // A test can close its context while a page prefetch is still running.
       if (
         error instanceof Error &&

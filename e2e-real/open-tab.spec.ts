@@ -9,6 +9,7 @@ import {
   registerOffice,
   registerStubCard,
 } from "./support/office-setup";
+import { webRestart } from "./support/isolation";
 import { prepareOperator } from "./support/operator-setup";
 import { operatorStepUp, storedOperatorLogin, xsrfHeaders } from "./support/ops";
 import type { Browser } from "@playwright/test";
@@ -85,6 +86,7 @@ let swaps = 0;
 async function serve(web: Web) {
   swaps += 1;
   const order = join(process.env.E2E_SWAP_DIR!, String(swaps));
+  webRestart.isOpen = true;
   writeFileSync(order + ".want", web, { flag: "wx" });
   await expect
     .poll(
@@ -95,6 +97,9 @@ async function serve(web: Web) {
     .toBe("ready");
   const served = readFileSync(order + ".done", "utf8").trim();
   expect(served).toBe(web === "live" ? process.env.LIVE_WEB_REF : process.env.NEXT_WEB_REF);
+  // 이전 웹과 맺은 연결이 모두 끊길 때까지 잠깐 더 기다린 뒤 닫는다.
+  await new Promise((resolve) => setTimeout(resolve, 3_000));
+  webRestart.isOpen = false;
   note(`web swap ${swaps} ${web} ${served}`);
 }
 
