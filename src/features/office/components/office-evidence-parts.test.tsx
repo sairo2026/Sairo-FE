@@ -58,8 +58,11 @@ async function submit(size: number) {
 
 describe("큰 사무소 증빙", () => {
   it("합계가 한 요청을 넘으면 모두 나눠 보내고 종류와 번호를 같은 순서로 제출한다", async () => {
-    uploadDocumentParts.mockResolvedValue([11, 12, 13]);
+    let release: (ids: number[]) => void = () => {};
+    uploadDocumentParts.mockReturnValue(new Promise((resolve) => (release = resolve)));
     const { files, sent } = await submit(10 * 1024 * 1024);
+    expect(await screen.findByText(/끝날 때까지 이 화면을 닫지 마세요/)).not.toBeNull();
+    release([11, 12, 13]);
     await waitFor(() => expect(sent.count()).toBe(1));
     expect(uploadDocumentParts.mock.calls).toEqual([
       ["/api/office-registrations/31/evidence-uploads", files],

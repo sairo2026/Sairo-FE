@@ -338,6 +338,14 @@ export function OfficeEvidenceScreen({
               {reviewLink ? <TextLink href="/office/review">심사 상태 확인하기</TextLink> : null}
             </div>
           ) : null}
+          <div role="status" className="empty:absolute">
+            {mutation.isPending && exceedsEvidenceRequest(files) ? (
+              <FormNotice announce={false}>
+                큰 파일을 나눠 올리고 있습니다. 몇 분 걸릴 수 있으니 끝날 때까지 이 화면을 닫지
+                마세요.
+              </FormNotice>
+            ) : null}
+          </div>
         </div>
         <ButtonRow>
           <Button
