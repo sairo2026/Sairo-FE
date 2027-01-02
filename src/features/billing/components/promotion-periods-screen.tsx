@@ -20,6 +20,7 @@ import {
 } from "../hooks/billing-queries";
 import { isPaymentResultUnknown } from "../model/launch-paid-promotion-copy";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
+import { PageSkeleton } from "@/shared/components/feedback/skeleton";
 import { Card } from "@/shared/components/ui/card";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { formatKrw, formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/format";
@@ -87,6 +88,15 @@ export function PromotionPeriodsScreen() {
       <div className="flex flex-col gap-6">
         {header}
         <OtherOfficeNotice />
+      </div>
+    );
+  }
+  // 구독을 읽는 동안에는 어느 사무소의 자료인지 아직 모른다.
+  if (subscription.isLoading) {
+    return (
+      <div className="flex flex-col gap-6">
+        {header}
+        <PageSkeleton label="무료 이용내역을 불러오는 중입니다." />
       </div>
     );
   }

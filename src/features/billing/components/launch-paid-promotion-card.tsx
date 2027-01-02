@@ -96,6 +96,13 @@ function promotionDeadlines(data: LaunchPaidPromotion | null | undefined) {
     : [data?.policy?.applicationStartsAt, data?.policy?.applicationEndsAt];
 }
 
+const CHARGED_STATES: PromotionState[] = [
+  "PAYMENT_VERIFYING",
+  "PAID_PERIOD",
+  "FREE_PERIOD",
+  "NORMAL_BILLING",
+];
+
 /** 같은 조회를 여러 곳에서 봐도 한 함수를 쓴다. 나중에 등록한 쪽의 함수가 다음 재조회에 쓰이기 때문이다. */
 function promotionStatusQuery(plan: PromotionPlanCode | null) {
   return {
@@ -107,7 +114,8 @@ function promotionStatusQuery(plan: PromotionPlanCode | null) {
 
 /**
  * 프로모션 상태 중 가장 나중에 읽은 것. 이미 계약한 사무소에는 요금제별 조회도 실제 단계를 알려 주므로,
- * 다른 탭에서 시작한 결제가 기본 조회보다 여기에 먼저 나타날 수 있다. 새로 요청하지는 않는다.
+ * 다른 탭에서 시작한 결제가 기본 조회보다 여기에 먼저 나타날 수 있다. 새로 요청하지는 않는다. 늦게 도착한 예전 응답이 알려진 결제를
+ * 지우지 않도록, 요금제별 조회에서는 결제가 시작된 뒤의 단계만 쓴다.
  */
 export function useLatestPromotionState(
   base: LaunchPaidPromotion | null | undefined,
@@ -122,7 +130,7 @@ export function useLatestPromotionState(
   let state = base?.state ?? null;
   let readAt = baseReadAt;
   for (const { data, dataUpdatedAt } of plans) {
-    if (!data || data.state === "ELIGIBLE" || dataUpdatedAt <= readAt) continue;
+    if (!data || !CHARGED_STATES.includes(data.state) || dataUpdatedAt <= readAt) continue;
     state = data.state;
     readAt = dataUpdatedAt;
   }
