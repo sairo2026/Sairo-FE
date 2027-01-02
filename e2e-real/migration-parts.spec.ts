@@ -434,7 +434,7 @@ test("같은 원본은 확인 없이 두 번 접수하지 않는다", async ({ b
       { name: "합성 (1).csv", buffer, mimeType: mime.csv },
     ]);
     await page.getByRole("button", { name: "파일 2개 올리기", exact: true }).click();
-    await expect(page.getByText(/같은 파일이면/)).toBeVisible({ timeout: 120_000 });
+    await expect(page.getByText(/같은 파일일 수|같은 파일이면/)).toBeVisible({ timeout: 120_000 });
     expect((await uploads()).map((item) => item.uploadId)).toEqual([uploadId]);
 
     // 확인 없이 접수하면 서버도 거절한다.
