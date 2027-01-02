@@ -20,6 +20,7 @@ import { submitPurchaseConsent } from "../api/billing.api";
 import {
   billingKeys,
   firstBillingOf,
+  hasStartedPaying,
   useConsentPreview,
   useOfficeName,
   useSubscription,
@@ -89,10 +90,16 @@ function ConsentForm({
   const isOtherOffice = useIsOtherOffice(subscription);
   const officeName = useOfficeName();
   // 서버는 이미 지난 첫 결제 시각도 그대로 준다. 지난 시각을 예정으로 보이지 않는다.
-  const firstBillingAt = firstBillingOf(
-    preview.firstBillingScheduledAt,
-    isOtherOffice ? undefined : subscription?.status,
-  );
+  const current = isOtherOffice ? undefined : subscription;
+  const status = current?.status;
+  const firstBillingAt = firstBillingOf(preview.firstBillingScheduledAt, status);
+  // 이용 중 구독의 미리보기는 지금 이용 기간이 끝난 뒤의 한 달이다. 그 한 달의 결제일은 시작일이고, nextChargeAt은 그다음 결제일이다.
+  const isNextPeriod =
+    status === "ACTIVE" &&
+    !current?.cancellationEffectiveAt &&
+    Boolean(current?.currentPeriodEnd) &&
+    new Date(current?.currentPeriodEnd as string).getTime() ===
+      new Date(preview.periodStart).getTime();
   const [autoCharge, setAutoCharge] = useState(false);
   const [cancelRefund, setCancelRefund] = useState(false);
   const [checkError, setCheckError] = useState<string>();
@@ -192,13 +199,24 @@ function ConsentForm({
               label: "이용 기간",
               value: `${formatSeoulDate(preview.periodStart)} ~ ${formatSeoulDate(preview.periodEnd)}`,
             },
-            {
-              label: "첫 결제",
-              value: firstBillingAt
-                ? formatSeoulDateTime(firstBillingAt)
-                : "결제 시작 전 별도 안내",
-            },
-            { label: "다음 결제", value: formatSeoulDate(preview.nextChargeAt) },
+            ...(hasStartedPaying(status) && !firstBillingAt
+              ? []
+              : [
+                  {
+                    label: "첫 결제",
+                    value: firstBillingAt
+                      ? formatSeoulDateTime(firstBillingAt)
+                      : status === "PRE_PAYMENT" || status === "ENDED"
+                        ? "구독·결제 화면에서 직접 결제할 때"
+                        : "첫 결제 예정일 확인 필요",
+                  },
+                ]),
+            ...(isNextPeriod
+              ? [
+                  { label: "다음 결제", value: formatSeoulDate(preview.periodStart) },
+                  { label: "그다음 결제", value: formatSeoulDate(preview.nextChargeAt) },
+                ]
+              : [{ label: "다음 결제", value: formatSeoulDate(preview.nextChargeAt) }]),
             { label: "가격 버전", value: preview.priceVersion },
             {
               label: "결제수단",

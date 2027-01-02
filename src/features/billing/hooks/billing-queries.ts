@@ -223,6 +223,16 @@ export function firstBillingOf(
   return at && (status === "TRIAL" || isUpcoming(at)) ? at : null;
 }
 
+/** 첫 결제를 마치고 이어지는 구독인지. 이런 구독에 결제 시작 전 안내를 다시 약속하지 않는다. */
+export function hasStartedPaying(status: string | undefined): boolean {
+  return (
+    status === "ACTIVE" ||
+    status === "PAST_DUE_GRACE" ||
+    status === "PAST_DUE_RESTRICTED" ||
+    status === "SUSPENDED"
+  );
+}
+
 /**
  * 자동 재시도 시각. 실패한 청구서에 남은 지난 시각은 서버 작업을 기다리는 중이거나, 카드나 동의가 없어 재시도를 건너뛴 것이다. 둘을
  * 구분할 수 없어 두 경우를 함께 안내한다. 다른 상태에 남은 지난 시각은 보이지 않는다.

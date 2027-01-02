@@ -27,6 +27,7 @@ import { deleteBillingKey, openBillingKeySession, registerBillingKey } from "../
 import {
   billingKeys,
   firstBillingOf,
+  hasStartedPaying,
   useCardNotice,
   useSubscription,
 } from "../hooks/billing-queries";
@@ -214,7 +215,11 @@ function CardView({
         <>
           <Card title={card ? "다른 카드로 교체" : "카드 등록"}>
             <p className="mb-4 text-body text-ink">
-              {date ? COPY.regTopWithDate(date) : COPY.regTop}
+              {date
+                ? COPY.regTopWithDate(date)
+                : hasStartedPaying(subscription.status)
+                  ? COPY.regTopStarted
+                  : COPY.regTop}
             </p>
             <CardRegistrationNotice />
             {registrationClosed ? (

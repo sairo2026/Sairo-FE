@@ -1587,10 +1587,17 @@ describe("출시 유료 프로모션 카드", () => {
           http.get("/api/subscriptions/launch-paid-promotion", () => HttpResponse.error()),
         );
       }
-      show();
+      const { queryClient } = show();
+      // 조회 실패가 확정된 뒤에도 문구가 남는지 본다.
+      const failed = (key: readonly unknown[]) =>
+        waitFor(() => expect(queryClient.getQueryState(key)?.status).toBe("error"), {
+          timeout: 15_000,
+        });
       const neutral = /현재 확인된 다음 결제일이 없습니다/;
       expect(await screen.findByText(neutral, {}, { timeout: 15_000 })).not.toBeNull();
-      if (situation !== "unread") {
+      if (situation === "unread") {
+        await failed(launchPaidPromotionKeys.status(null));
+      } else {
         const card = within(await promotionCard());
         const submit = await card.findByRole("button", { name: "정상 요금 전환 동의 기록" });
         expect(card.getByText(/동의가 없으면 예정된 자동결제는 진행되지 않습니다/)).not.toBeNull();
@@ -1599,9 +1606,10 @@ describe("출시 유료 프로모션 카드", () => {
           await user.click(card.getByRole("checkbox", { name: /정상 요금 전환일/ }));
           await user.click(submit);
           expect(await card.findByText("정상 요금 전환 동의가 기록되었습니다.")).not.toBeNull();
-          expect(screen.getByText(neutral)).not.toBeNull();
+          await failed(billingKeys.subscription);
         }
       }
+      expect(screen.getByText(neutral)).not.toBeNull();
       expect(screen.queryByText(/이용은 계속|자동 ?결제가 없습니다/)).toBeNull();
     },
     30_000,
