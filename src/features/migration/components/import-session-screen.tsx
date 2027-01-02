@@ -66,7 +66,6 @@ import {
 } from "../model/contract-import";
 import {
   SESSION_ALREADY_RUNNING,
-  SESSION_MAX_FILES,
   SESSION_NOT_RUNNING,
   addClosedReason,
   changedFileReason,
@@ -702,6 +701,7 @@ function SessionBody({
     preflight.isPending ||
     importAll.isPending;
   const blocked = inputLocked || pending || unconfirmed;
+  const maxFiles = session.sessionMaxFiles;
   const ready = files.filter(isReady);
   const unlinked = files.filter(
     (file) => isEditable(file) && !file.sourceSystem && !isManaged(file),
@@ -741,9 +741,9 @@ function SessionBody({
   const overLimit = running
     ? []
     : [
-        ...(ready.length > SESSION_MAX_FILES ? [tooManyFiles(ready.length, "실행")] : []),
-        ...(retryable.length > SESSION_MAX_FILES
-          ? [tooManyFiles(retryable.length, "다시 시도")]
+        ...(ready.length > maxFiles ? [tooManyFiles(ready.length, "실행", maxFiles)] : []),
+        ...(retryable.length > maxFiles
+          ? [tooManyFiles(retryable.length, "다시 시도", maxFiles)]
           : []),
       ];
   const confirmingType = (type: string) =>
@@ -768,7 +768,8 @@ function SessionBody({
   const addedSince = confirming
     ? files.filter(({ batch }) => !confirming.known.includes(batch.batchId)).length
     : 0;
-  const closedReason = session.canAddFiles === false ? addClosedReason(files.length) : undefined;
+  const closedReason =
+    session.canAddFiles === false ? addClosedReason(files.length, maxFiles) : undefined;
   const nameOf = (batchId: number) =>
     files.find(({ batch }) => batch.batchId === batchId)?.batch.fileName ?? "파일";
 
@@ -951,7 +952,7 @@ function SessionBody({
             ) : (
               <Button
                 variant={unlinked.length > 0 ? "outlined" : "submit"}
-                disabled={blocked || busy || ready.length === 0 || ready.length > SESSION_MAX_FILES}
+                disabled={blocked || busy || ready.length === 0 || ready.length > maxFiles}
                 isLoading={preflight.isPending}
                 onClick={() => {
                   if (checkingFiles.current) return;
@@ -966,7 +967,7 @@ function SessionBody({
               <div className="grid gap-2">
                 <Button
                   variant="outlined"
-                  disabled={blocked || busy || priorFiles.length > SESSION_MAX_FILES}
+                  disabled={blocked || busy || priorFiles.length > maxFiles}
                   onClick={() => {
                     if (checkingFiles.current) return;
                     checkingFiles.current = true;
@@ -984,7 +985,7 @@ function SessionBody({
             {!running && retryable.length > 0 ? (
               <Button
                 variant="outlined"
-                disabled={blocked || busy || retryable.length > SESSION_MAX_FILES}
+                disabled={blocked || busy || retryable.length > maxFiles}
                 guardDoubleClick
                 isLoading={
                   actionMutation.isPending && actionMutation.variables?.action === "retry-failed"
@@ -1122,6 +1123,7 @@ function SessionBody({
       <SessionFileUploader
         sessionId={session.sessionId}
         fileCount={files.length}
+        maxFiles={maxFiles}
         uploads={serverUploads}
         limits={limits}
         contracts={acceptsContracts}

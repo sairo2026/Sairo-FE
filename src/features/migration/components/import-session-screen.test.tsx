@@ -159,6 +159,66 @@ describe("여러 파일 묶음", () => {
     expect(byName("미연결.csv")).toBe("UPLOADED");
   });
 
+  describe("파일을 나누어 주는 서버", () => {
+    /** 묶음 상세와 실행 응답을 두 개씩 준다. moved가 참이면 둘째 쪽을 읽기 전에 묶음이 바뀐다. */
+    function splitDetail(session: ReturnType<typeof addMockSession>, moved: () => boolean) {
+      const reads: (string | null)[] = [];
+      const pageOf = (after: number) => {
+        const detail = mockSessionDetail(session);
+        const rest = detail.files.filter(({ batch }) => batch.batchId > after);
+        const files = rest.slice(0, 2);
+        return {
+          ...detail,
+          sessionMaxFiles: 1_000,
+          files,
+          ...(rest.length > 2 ? { nextFileAfter: files[1]?.batch.batchId } : {}),
+        };
+      };
+      server.use(
+        http.get("/api/import-sessions/:sessionId", ({ request }) => {
+          const after = new URL(request.url).searchParams.get("fileAfter");
+          reads.push(after);
+          if (after !== null && moved()) session.updates += 1;
+          return HttpResponse.json(pageOf(Number(after ?? 0)));
+        }),
+      );
+      return reads;
+    }
+
+    it("모든 쪽을 읽은 뒤에 실행할 파일을 세고 서버가 알려 준 한도를 쓴다", async () => {
+      const session = addMockSession();
+      for (const index of [1, 2, 3, 4, 5])
+        addMockSessionFile(session, { fileName: `파일${index}.csv` }, true);
+      let once = true;
+      const reads = splitDetail(session, () => {
+        const first = once;
+        once = false;
+        return first;
+      });
+      const user = userEvent.setup();
+      open();
+      expect(await screen.findByText("파일5.csv")).not.toBeNull();
+      expect(reads[0]).toBeNull();
+      // 읽는 사이 바뀐 묶음은 섞지 않고 처음부터 다시 읽는다.
+      expect(reads.filter((after) => after === null)).toHaveLength(2);
+      await press(user, "차례대로 실행");
+      expect(
+        within(await screen.findByRole("dialog")).getByText(/파일 5개를 고객, 매물 순서로/),
+      ).not.toBeNull();
+    });
+
+    it("끝까지 읽지 못하면 일부만 보이거나 실행하게 두지 않는다", async () => {
+      const session = addMockSession();
+      for (const index of [1, 2, 3])
+        addMockSessionFile(session, { fileName: `파일${index}.csv` }, true);
+      splitDetail(session, () => true);
+      open();
+      expect(await screen.findByRole("button", { name: /다시/ })).not.toBeNull();
+      expect(screen.queryByText("파일1.csv")).toBeNull();
+      expect(screen.queryByRole("button", { name: "차례대로 실행" })).toBeNull();
+    });
+  });
+
   describe("전체 가져오기", () => {
     const CUSTOMER_FIELDS = {
       고객번호: "customerSourceId",
