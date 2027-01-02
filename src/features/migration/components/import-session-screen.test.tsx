@@ -2299,6 +2299,29 @@ describe("큰 파일", () => {
     expect(new Set(sent.map(({ key }) => key)).size).toBe(3);
   });
 
+  it("다른 직원이 같은 파일을 올리는 중이면 멈췄거나 이미 넣었다고 하지 않는다", async () => {
+    addMockSession();
+    server.use(
+      http.post("/api/import-uploads", () => {
+        const { uploadId } = addMockUpload({
+          fileName: "큰고객.csv",
+          size: 4_000_001,
+          status: "UPLOADING",
+        });
+        return errorResponse(409, "IMPORT_UPLOAD_ALREADY_EXISTS", "이미 올린 파일입니다.", {
+          existingUploadId: uploadId,
+        });
+      }),
+    );
+    const user = userEvent.setup();
+    open();
+    await pick(user, [large()]);
+    await press(user, "올리기");
+    expect(await screen.findByText(/다른 곳에서 지금 올리고 있습니다/)).not.toBeNull();
+    expect(screen.queryByText(/나누다가 멈췄습니다|이미 넣었습니다/)).toBeNull();
+    expect(screen.getByRole("button", { name: "큰고객.csv 그대로 올리기" })).not.toBeNull();
+  });
+
   it("화면을 연 뒤 다른 창이 같은 원본을 넣었으면 접수하기 전에 묻는다", async () => {
     addMockSession();
     let hidden = true;
