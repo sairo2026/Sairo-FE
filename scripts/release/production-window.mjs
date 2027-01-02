@@ -1,11 +1,11 @@
 /**
- * 운영 변경 허용 시간 판정. 한국시간 00:00:00 이상 07:00:00 미만에만 허용한다.
+ * 운영 변경 허용 시간 판정. 한국시간 00:00:00 이상 08:00:00 미만에만 허용한다.
  * 한국은 서머타임이 없어 UTC+9로 고정 계산하며 실행 환경의 시간대 설정에 영향받지 않는다.
  */
-export const WINDOW_END_HOUR = 7;
+export const WINDOW_END_HOUR = 8;
 export const MAX_CLOCK_SKEW_MS = 60_000;
 const MINUTE_MS = 60_000;
-/** 공용 배포 규칙의 FE 기준: 배포 10분, 관찰 15분, 복구 10분, 여유 10분. 늦어도 06:15에는 시작한다. */
+/** 공용 배포 규칙의 FE 기준: 배포 10분, 관찰 15분, 복구 10분, 여유 10분. 늦어도 07:15에는 시작한다. */
 export const START_REQUIRED_MS = (10 + 15 + 10 + 10) * MINUTE_MS;
 /** 빌드를 마치고 운영 주소가 바뀌기 직전에는 관찰, 복구, 여유 시간이 남아 있어야 한다. */
 export const SWITCH_REQUIRED_MS = (15 + 10 + 10) * MINUTE_MS;
@@ -45,7 +45,7 @@ export function decide(time, requiredMs = START_REQUIRED_MS) {
   if (!time.ok) return { allowed: false, reason: time.reason };
   const remaining = remainingInWindow(time.latestMs);
   if (remaining === 0 || remainingInWindow(time.earliestMs) === 0) {
-    return { allowed: false, reason: "운영 변경은 한국시간 00:00 이상 07:00 미만에만 합니다." };
+    return { allowed: false, reason: "운영 변경은 한국시간 00:00 이상 08:00 미만에만 합니다." };
   }
   if (remaining < requiredMs) {
     return { allowed: false, reason: "창이 닫히기 전에 확인하고 되돌릴 시간이 부족합니다." };

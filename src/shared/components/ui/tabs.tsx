@@ -12,11 +12,14 @@ export type TabsProps = {
   items: TabItem[];
   activeKey: string;
   onActiveKeyChange: (key: string) => void;
-  /** card는 카드 위 끝에 붙는 탭 줄이다. 탭 위 20px·아래 14px 여백을 두고 고르지 않은 탭은 보조 글자색으로 둔다. 좁은 화면에서도 탭 이름을 줄바꿈하지 않고 탭 줄을 가로로 넘긴다. */
+  /** card는 카드 위 끝에 붙는 탭 줄이다. 탭 위 20px·아래 14px 여백을 두고 고르지 않은 탭은 보조 글자색으로 둔다. */
   variant?: "default" | "card";
 };
 
-/** 좌우 방향키·Home·End로 이동하는 탭. 선택된 탭은 밑줄과 기본 색으로 표시한다. */
+/**
+ * 좌우 방향키·Home·End로 이동하는 탭. 선택된 탭은 밑줄과 기본 색으로 표시한다.
+ * 좁은 화면에서도 탭 이름을 줄바꿈하지 않고 탭 줄을 가로로 넘긴다.
+ */
 export function Tabs({
   label,
   items,
@@ -64,8 +67,8 @@ export function Tabs({
               onClick={() => onActiveKeyChange(item.key)}
               onKeyDown={(event) => handleKeyDown(event, item.key)}
               className={cn(
-                "min-w-0 break-keep border-b-2 text-center text-body font-semibold transition-colors disabled:cursor-not-allowed disabled:text-ink-3",
-                variant === "card" ? "shrink-0 whitespace-nowrap pb-3.5 pt-5" : "pb-3",
+                "shrink-0 whitespace-nowrap border-b-2 text-center text-body font-semibold transition-colors disabled:cursor-not-allowed disabled:text-ink-3",
+                variant === "card" ? "pb-3.5 pt-5" : "pb-3",
                 isActive
                   ? "border-primary text-primary"
                   : cn(

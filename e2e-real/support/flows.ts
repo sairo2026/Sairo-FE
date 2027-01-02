@@ -130,13 +130,31 @@ export async function answerLicenseQuestion(scope: Pick<Page, "getByRole" | "get
   await expect(scope.getByLabel("자격증 번호")).toHaveCount(0);
 }
 
-export async function loginViaUi(page: Page, email: string, expectedPath: RegExp = /\/home$/) {
+export async function loginViaUi(
+  page: Page,
+  email: string,
+  expectedPath: RegExp = /\/home$/,
+  password: string = PASSWORD,
+) {
   await page.goto("/login");
   await page.getByRole("link", { name: "이메일로 로그인하기" }).click();
   await page.getByLabel(/^이메일/).fill(email);
-  await page.getByLabel(/^비밀번호/).fill(PASSWORD);
+  await page.getByLabel(/^비밀번호/).fill(password);
   await page.getByRole("button", { name: "로그인하기", exact: true }).click();
   await expect(page).toHaveURL(expectedPath);
+}
+
+/** 서버가 401 STEP_UP_REQUIRED로 본인 확인 창을 띄우면 비밀번호로 통과한다. 뜨지 않으면 그대로 지나간다. */
+export async function passStepUpIfAsked(page: Page) {
+  const dialog = page.getByRole("dialog", { name: "본인 확인이 필요합니다" });
+  const asked = await dialog
+    .waitFor({ state: "visible", timeout: 5_000 })
+    .then(() => true)
+    .catch(() => false);
+  if (!asked) return false;
+  await dialog.getByLabel("비밀번호", { exact: true }).fill(PASSWORD);
+  await dialog.getByRole("button", { name: "확인", exact: true }).click();
+  return true;
 }
 
 export type ApiResult<T> = { status: number; body: T };

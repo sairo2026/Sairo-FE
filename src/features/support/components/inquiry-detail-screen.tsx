@@ -29,6 +29,7 @@ import {
   SCAN_STATUS,
   categoryLabel,
 } from "../model/labels";
+import { INQUIRY_FILE_MAX_LABEL } from "@/shared/lib/upload-limit";
 import { SUPPORT_COPY as COPY, describeSupportError } from "../model/messages";
 import { toCustomerView } from "../model/public-view";
 
@@ -82,15 +83,17 @@ function Attachments({ detail }: { detail: SupportInquiryResponse }) {
 
   const mutation = useMutation({
     mutationFn: uploadInquiryAttachment,
-    onSuccess: async () => {
+    onSuccess: () => {
       setError(undefined);
       setMessage(COPY.attachmentDone);
-      await queryClient.invalidateQueries({ queryKey: supportKeys.inquiry(detail.inquiryId) });
     },
     onError: (caught) => {
       setMessage(undefined);
       setError(describeSupportError(caught, "파일을 올리지 못했습니다."));
     },
+    // 응답을 받지 못했어도 저장됐을 수 있어 실패한 뒤에도 목록을 다시 읽는다.
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: supportKeys.inquiry(detail.inquiryId) }),
   });
 
   function choose(file: File | undefined) {
@@ -143,7 +146,7 @@ function Attachments({ detail }: { detail: SupportInquiryResponse }) {
         )}
         <FileField
           id="inquiry-attachment"
-          label={`${COPY.attachmentAdd} (PDF, JPG, PNG · 4MB · 최대 10개)`}
+          label={`${COPY.attachmentAdd} (PDF, JPG, PNG · ${INQUIRY_FILE_MAX_LABEL} · 최대 10개)`}
           accept={ATTACHMENT_EXTENSIONS.join(",")}
           disabled={mutation.isPending}
           file={null}

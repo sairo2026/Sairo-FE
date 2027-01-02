@@ -1,5 +1,9 @@
 import { countCodePoints } from "@/shared/lib/format";
-import { UPLOAD_MAX_BYTES } from "@/shared/lib/upload-limit";
+import {
+  DOCUMENT_PARTS_ENABLED,
+  UPLOAD_MAX_BYTES,
+  UPLOAD_MAX_LABEL,
+} from "@/shared/lib/upload-limit";
 import { hasFinalConsonant, objectParticle, topicParticle } from "@/shared/lib/korean";
 
 export { hasFinalConsonant, objectParticle, topicParticle };
@@ -11,8 +15,12 @@ export type FieldErrors<K extends string> = Partial<Record<K, string>>;
 import { isContactNumber } from "@/shared/lib/format";
 import { EVIDENCE_NOTICE_COPY } from "./legal-copy";
 
-export const EVIDENCE_MAX_BYTES = UPLOAD_MAX_BYTES;
-/** 증빙은 한 요청에 모든 파일을 함께 보내므로 파일 한 장이 아니라 합계가 운영 요청 본문 한도를 넘지 않아야 한다. */
+export const EVIDENCE_MAX_BYTES = DOCUMENT_PARTS_ENABLED ? 10 * 1024 * 1024 : UPLOAD_MAX_BYTES;
+const EVIDENCE_MAX_LABEL = DOCUMENT_PARTS_ENABLED ? "10MB" : UPLOAD_MAX_LABEL;
+export const EVIDENCE_LIMIT_COPY = DOCUMENT_PARTS_ENABLED
+  ? "PDF, JPG, PNG 파일을 한 장당 최대 10MB까지 올릴 수 있습니다."
+  : "PDF, JPG, PNG 파일을 한 장당 최대 4MB, 모두 합해 4MB까지 올릴 수 있습니다.";
+/** 나눠 보내지 않는 증빙은 한 요청에 모든 파일을 함께 보내므로 파일 한 장이 아니라 합계가 운영 요청 본문 한도를 넘지 않아야 한다. */
 export const EVIDENCE_TOTAL_MAX_BYTES = UPLOAD_MAX_BYTES;
 export const EVIDENCE_TOTAL_ERROR =
   "선택한 파일을 모두 합해 4MB 이하여야 합니다. 파일 크기를 줄여 다시 선택해 주세요.";
@@ -117,16 +125,24 @@ export function validateEvidenceFile(file: File): string | null {
   const typeOk =
     EVIDENCE_MIME_PATTERN.test(file.type) || EVIDENCE_EXTENSION_PATTERN.test(file.name);
   if (!typeOk) return EVIDENCE_NOTICE_COPY.errors.format;
-  if (file.size > EVIDENCE_MAX_BYTES) return "파일은 한 장당 4MB 이하여야 합니다.";
+  if (file.size > EVIDENCE_MAX_BYTES)
+    return `파일은 한 장당 ${EVIDENCE_MAX_LABEL} 이하여야 합니다.`;
   if (file.size === 0) return "비어 있는 파일입니다.";
   return null;
+}
+
+/** 한 요청에 모두 담을 수 없는 증빙인지 본다. */
+export function exceedsEvidenceRequest(
+  files: Partial<Record<EvidenceType, File | undefined>>,
+): boolean {
+  const total = Object.values(files).reduce((sum, file) => sum + (file?.size ?? 0), 0);
+  return total > EVIDENCE_TOTAL_MAX_BYTES;
 }
 
 export function evidenceTotalProblem(
   files: Partial<Record<EvidenceType, File | undefined>>,
 ): string | null {
-  const total = Object.values(files).reduce((sum, file) => sum + (file?.size ?? 0), 0);
-  return total > EVIDENCE_TOTAL_MAX_BYTES ? EVIDENCE_TOTAL_ERROR : null;
+  return !DOCUMENT_PARTS_ENABLED && exceedsEvidenceRequest(files) ? EVIDENCE_TOTAL_ERROR : null;
 }
 
 export function requiredEvidenceTypes(entityType: EntityType) {

@@ -3,33 +3,49 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { MembershipStatusResponseSchema } from "@/lib/api/contracts/office.schema";
+import type { TaskWithScope } from "@/lib/api/contracts/work-sharing.schema";
 import { listCustomerSlice } from "@/features/customer/api/customer.api";
 import { customerKeys } from "@/features/customer/hooks/customer-queries";
 import { usePropertySlice } from "@/features/property/hooks/property-queries";
 import { apiFetch } from "@/shared/api/client";
+import { isApiStatus } from "@/shared/lib/api-messages";
 import {
   HOME_CALENDAR_VISIT_PAGE,
   getHomeCalendar,
+  getHomeOverview,
   getHomeSummary,
+  getTask,
   listNotifications,
   listTasks,
+  listTaskSlice,
 } from "../api/home.api";
-import type { NotificationListParams, TaskListParams } from "../api/home.api";
+import type { NotificationListParams, TaskListParams, TaskSliceParams } from "../api/home.api";
 
 export const homeKeys = {
   all: ["home"] as const,
   summary: ["home", "summary"] as const,
+  overviews: ["home", "overview"] as const,
+  overview: (mine: boolean) => ["home", "overview", mine] as const,
   calendar: (date: string) => ["home", "calendar", date] as const,
   myMembership: ["home", "my-membership"] as const,
   /** 모든 업무 목록 조회의 공통 접두어. 어떤 조건의 목록이든 한 번에 다시 받는다. */
   taskLists: ["home", "tasks"] as const,
+  task: (taskId: number) => ["home", "tasks", "detail", taskId] as const,
   tasks: (params: TaskListParams) => ["home", "tasks", params] as const,
+  taskSlice: (params: TaskSliceParams) => ["home", "tasks", "slice", params] as const,
   notifications: (params: NotificationListParams) => ["home", "notifications", params] as const,
   unreadNotificationCount: ["home", "notifications", "unread-count"] as const,
 };
 
 export function useHomeSummary() {
   return useQuery({ queryKey: homeKeys.summary, queryFn: getHomeSummary });
+}
+
+export function useHomeOverview(mine: boolean) {
+  return useQuery({
+    queryKey: homeKeys.overview(mine),
+    queryFn: ({ signal }) => getHomeOverview(mine, signal),
+  });
 }
 
 /** 쪽 사이 변화로 첫 쪽부터 다시 받는 횟수의 상한. 계속 바뀌는 날에 무한히 다시 받지 않는다. */
@@ -128,6 +144,44 @@ export function useTasks(params: TaskListParams, enabled = true) {
   return useQuery({
     queryKey: homeKeys.tasks(params),
     queryFn: ({ signal }) => listTasks(params, signal),
+    enabled,
+  });
+}
+
+/** 업무 한 건을 목록과 같은 모양으로 받는다. 없거나 볼 수 없는 업무(404)는 빈 목록이다. */
+export function useTaskDetail(taskId: number, enabled: boolean) {
+  return useQuery({
+    queryKey: homeKeys.task(taskId),
+    queryFn: async ({ signal }) => {
+      try {
+        return { items: [await getTask(taskId, signal)] };
+      } catch (error) {
+        if (isApiStatus(error, 404)) return { items: [] };
+        throw error;
+      }
+    },
+    enabled,
+  });
+}
+
+type TaskListPage = {
+  items: TaskWithScope[];
+  /** 전체 건수. 상세 조건으로 거른 목록에는 오지 않는다. */
+  totalElements?: number;
+  hasNext?: boolean;
+  nextCursor?: string | null;
+};
+
+/** 업무 목록 한 쪽. slice를 주면 상세 조건 목록을, 없으면 기존 목록을 부른다. */
+export function useTaskList(
+  params: TaskListParams,
+  slice: TaskSliceParams | null,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: slice ? homeKeys.taskSlice(slice) : homeKeys.tasks(params),
+    queryFn: ({ signal }): Promise<TaskListPage> =>
+      slice ? listTaskSlice(slice, signal) : listTasks(params, signal),
     enabled,
   });
 }

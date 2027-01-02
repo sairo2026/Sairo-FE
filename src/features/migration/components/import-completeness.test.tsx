@@ -463,7 +463,11 @@ describe("모의 서버가 BE 계산대로 만든 판정과 열별 건수", () =
     expect(await mockPreservationBody()).toMatchObject({ completeness: "INCOMPLETE_UNPROCESSED" });
     open();
     expect(await screen.findByText("일부 확인 필요")).not.toBeNull();
-    expect(screen.getByText(UNMIGRATED_NOTICE)).not.toBeNull();
+    expect(
+      screen.getByText(
+        "아직 가져오지 않은 정보가 남아 있어 전체 가져오기가 끝난 것이 아닙니다. '남은 줄 이어서 처리'로 이어서 가져올 수 있습니다.",
+      ),
+    ).not.toBeNull();
     expect(columnLine("성명")).toBe(
       `${NAME_LINE} — 값이 있는 60행 중 55행 보존, 5행은 아직 보존되지 않음`,
     );
@@ -475,7 +479,11 @@ describe("모의 서버가 BE 계산대로 만든 판정과 열별 건수", () =
     expect(await mockPreservationBody()).toMatchObject({ completeness: "INCOMPLETE_FAILED_ROWS" });
     open();
     expect(await screen.findByText("일부 확인 필요")).not.toBeNull();
-    expect(screen.getByText(UNMIGRATED_NOTICE)).not.toBeNull();
+    expect(
+      screen.getByText(
+        UNMIGRATED_NOTICE.replace("실패한 줄만 다시 처리", "실패한 줄과 남은 줄 처리"),
+      ),
+    ).not.toBeNull();
     expect(screen.queryByText(/완료\(중복/)).toBeNull();
     expect(columnLine("성명")).toBe(
       `${NAME_LINE} — 값이 있는 60행 중 50행 보존, 10행은 아직 보존되지 않음`,

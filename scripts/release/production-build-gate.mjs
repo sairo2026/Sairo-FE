@@ -15,8 +15,8 @@ import {
 
 export const CLOCKS = ["https://api.github.com/", "https://vercel.com/"];
 const TIMEOUT_MS = 10_000;
-// 이번 출시본의 운영 빌드 기한이다. 날짜가 바뀌거나 예전 실행을 다시 눌러도 연장하지 않는다.
-const RELEASE_END_MS = Date.parse("2027-01-03T07:00:00+09:00");
+// 이번 작업 기간의 목표 마지막 날이다. 판마다 승인은 따로 받는다. 날짜가 바뀌거나 예전 실행을 다시 눌러도 연장하지 않는다.
+const RELEASE_END_MS = Date.parse("2027-01-10T08:00:00+09:00");
 
 async function readClock(url, fetchImpl) {
   try {

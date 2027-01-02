@@ -1,3 +1,5 @@
+import { readTabPrincipalEpoch } from "../session/session-principal";
+import type { SessionScope } from "../session/session-broadcast";
 import { sendFormUpload, type UploadProgress } from "./form-upload";
 import { API_ERROR_CODES, ApiErrorBodySchema } from "@/lib/api/contracts/errors";
 import type { ZodType } from "zod";
@@ -63,10 +65,10 @@ export async function ensureCsrfToken(): Promise<string | null> {
 }
 
 export function createRequestId(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  return `req-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  // randomUUID는 https에서만 쓸 수 있다. 멱등 키로도 쓰이므로 그 밖에서도 추측할 수 없는 난수로 만든다.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return `req-${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
 
 type QueryValue = string | number | boolean | readonly string[] | null | undefined;
@@ -227,12 +229,14 @@ async function sendOnce<T>(
   path: string,
   options: ApiFetchOptions<T>,
   requestId: string,
-  retried: { stepUp: boolean; recovery: boolean },
+  retried: { stepUp: boolean; recovery: boolean; scope: SessionScope; epoch: number },
 ): Promise<unknown> {
   const { body, headers, signal, method, timeoutMs, idempotencyKey, skipAuthEvents, skipStepUp } =
     options;
   const isMutating = method !== undefined && !SAFE_METHODS.has(method.toUpperCase());
+  const { scope, epoch } = retried;
   const csrfToken = isMutating ? await ensureCsrfToken() : null;
+  if (readTabPrincipalEpoch(scope) !== epoch) throw new ApiNetworkError("aborted", requestId);
 
   const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
   const isBlob = typeof Blob !== "undefined" && body instanceof Blob;
@@ -284,9 +288,11 @@ async function sendOnce<T>(
       requestId,
     );
 
+    // 이전 세션의 오류로 새 사용자에게 재인증을 요구하거나 요청을 다시 보내지 않는다.
+    if (readTabPrincipalEpoch(scope) !== epoch) throw error;
     const stepUpHandler = getStepUpHandler();
     if (error.isStepUpRequired && !skipStepUp && !retried.stepUp && stepUpHandler) {
-      if (await stepUpHandler()) {
+      if ((await stepUpHandler(scope)) && readTabPrincipalEpoch(scope) === epoch) {
         return sendOnce(path, options, requestId, { ...retried, stepUp: true });
       }
       throw error;
@@ -298,17 +304,19 @@ async function sendOnce<T>(
       !retried.recovery &&
       path.startsWith("/api/ops/") &&
       recoverSession &&
-      (await recoverSession())
+      (await recoverSession()) &&
+      readTabPrincipalEpoch(scope) === epoch
     ) {
       return sendOnce(path, options, requestId, { ...retried, recovery: true });
     }
-    if (!skipAuthEvents) {
-      if (error.isSessionExpired) emitApiAuthEvent({ type: "session-expired", error });
-      else if (error.isReconsentRequired) emitApiAuthEvent({ type: "reconsent-required", error });
+    if (!skipAuthEvents && readTabPrincipalEpoch(scope) === epoch) {
+      if (error.isSessionExpired) emitApiAuthEvent({ type: "session-expired", error, scope });
+      else if (error.isReconsentRequired)
+        emitApiAuthEvent({ type: "reconsent-required", error, scope });
       else if (error.isOfficeWriteRestricted)
-        emitApiAuthEvent({ type: "office-restricted", error });
+        emitApiAuthEvent({ type: "office-restricted", error, scope });
       else if (error.isSubprocessingConsentRequired)
-        emitApiAuthEvent({ type: "consent-required", error });
+        emitApiAuthEvent({ type: "consent-required", error, scope });
     }
     throw error;
   }
@@ -364,13 +372,26 @@ export async function apiFetch<T = unknown>(
       : { ...DEFAULT_RETRY, ...options.retry };
   const requestId = createRequestId();
 
+  const scope = path.startsWith("/api/ops/") ? "operator" : "member";
+  const epoch = readTabPrincipalEpoch(scope);
   let data: unknown;
   for (let attempt = 0; ; attempt += 1) {
     try {
-      data = await sendOnce(path, options, requestId, { stepUp: false, recovery: false });
+      data = await sendOnce(path, options, requestId, {
+        stepUp: false,
+        recovery: false,
+        scope,
+        epoch,
+      });
       break;
     } catch (error) {
-      if (retry === null || attempt >= retry.attempts || !isRetryable(error, retry)) throw error;
+      if (
+        readTabPrincipalEpoch(scope) !== epoch ||
+        retry === null ||
+        attempt >= retry.attempts ||
+        !isRetryable(error, retry)
+      )
+        throw error;
       await wait(retry.baseDelayMs * 2 ** attempt);
     }
   }

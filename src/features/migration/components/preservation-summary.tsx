@@ -4,7 +4,7 @@ import { FormNotice } from "@/shared/components/feedback/form-frame";
 import type { ExcludeReasonCode, Preservation } from "../api/wire";
 import { targetFieldLabel } from "../model/labels";
 import { EXCLUDE_REASON_LABEL } from "../model/mapping-model";
-import { IMPORT_COPY } from "../model/messages";
+import { IMPORT_COPY, retryRowsLabel } from "../model/messages";
 
 export const DISPOSITION_LABEL: Record<string, string> = {
   MAPPED: "항목에 연결",
@@ -152,11 +152,13 @@ export function PreservationSummary({
   preservation,
   completeness,
   counts,
+  isContract = false,
   mode,
 }: {
   preservation: (Preservation & { skippedRows?: number | null }) | null | undefined;
   completeness: string | null | undefined;
   counts?: Counts | null;
+  isContract?: boolean;
   mode: "preview" | "result";
 }) {
   const columns = preservation?.columns ?? [];
@@ -174,8 +176,10 @@ export function PreservationSummary({
           <FormNotice>{IMPORT_COPY.legacyUnverified}</FormNotice>
         ) : unmigrated ? (
           <FormNotice>
-            아직 가져오지 않은 정보가 남아 있어 전체 가져오기가 끝난 것이 아닙니다. 실패한 줄은
-            아래에서 고친 뒤 &apos;실패한 줄만 다시 처리&apos;로 이어서 가져올 수 있습니다.
+            아직 가져오지 않은 정보가 남아 있어 전체 가져오기가 끝난 것이 아닙니다.{" "}
+            {counts?.failed === 0
+              ? `'${retryRowsLabel(counts)}'로 이어서 가져올 수 있습니다.`
+              : `실패한 줄은 아래에서 고친 뒤 '${retryRowsLabel(counts)}'로 이어서 가져올 수 있습니다.`}
           </FormNotice>
         ) : notPreserved > 0 ? (
           <FormNotice>
@@ -201,8 +205,8 @@ export function PreservationSummary({
       {columns.length > 0 ? (
         <>
           <p className="text-caption text-ink-2">
-            원본 열별 가져오기 현황입니다. 추가 정보로 보존한 열은 원본 열 이름과 함께 고객·매물
-            상세의 메모에서 볼 수 있습니다.
+            원본 열별 가져오기 현황입니다. 추가 정보로 보존한 열은 원본 열 이름과 함께{" "}
+            {isContract ? "계약" : "고객·매물"} 상세의 메모에서 볼 수 있습니다.
           </p>
           <ul className="flex flex-col gap-1 text-caption text-ink">
             {columns.map((column) => {

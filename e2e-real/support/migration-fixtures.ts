@@ -81,6 +81,7 @@ export type XlsxCustomer = {
 /**
  * 구글 시트·엑셀이 내보내는 xlsx: 공유 문자열, 안내 시트가 앞에 있는 두 시트 통합 문서.
  * 휴대폰 열의 마지막 줄은 앞자리 0이 사라진 숫자 칸(엑셀이 숫자로 저장한 010 번호)이다.
+ * 참고 열의 첫 줄은 수식 칸이다. 식이 아니라 계산된 값이 저장되어야 한다.
  * '손님표기' 열은 서버가 알아보지 못하므로 직접 고객명에 연결해야 한다.
  */
 export function googleSheetsXlsx(tag: string): { xlsx: Buffer; rows: XlsxCustomer[] } {
@@ -115,7 +116,13 @@ export function googleSheetsXlsx(tag: string): { xlsx: Buffer; rows: XlsxCustome
   );
   const data: XlsxCell[][] = [
     [...XLSX_HEADERS],
-    ...rows.map((r, index) => [r.sourceId, r.name, phones[index] ?? null, r.email || null, r.note]),
+    ...rows.map((r, index) => [
+      r.sourceId,
+      r.name,
+      phones[index] ?? null,
+      r.email || null,
+      index === 0 ? { formula: '"구글 시트 "&"참고 가"', value: r.note } : r.note,
+    ]),
   ];
   const xlsx = buildXlsx([
     {

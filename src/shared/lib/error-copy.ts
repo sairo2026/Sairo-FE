@@ -77,6 +77,8 @@ export const ERROR_CODE_COPY: Record<string, string> = {
 
   // 403
   FORBIDDEN: "이 작업을 할 권한이 없습니다. 사무소 대표에게 권한을 문의해 주세요.",
+  RECORD_SCOPE_RESTRICTED:
+    "지금은 사무소가 정한 업무 범위에서 쓸 수 없는 기능입니다. 대표에게 확인해 주세요.",
   STEP_UP_ACCOUNT_MISMATCH:
     "현재 로그인한 계정과 다른 카카오 계정입니다. 로그인한 계정과 같은 카카오 계정으로 다시 확인해 주세요.",
   SYSTEM_CATEGORY_IMMUTABLE: "기본 카테고리는 수정하거나 사용 중지할 수 없습니다.",
@@ -151,6 +153,7 @@ export const ERROR_CODE_COPY: Record<string, string> = {
     "매매 계약은 종료 처리를 할 수 없습니다. 계약 유형과 현재 상태를 확인해 주세요.",
   CONTRACT_ACTION_NOT_ALLOWED:
     "이 계약에서는 할 수 없는 처리입니다. 계약 유형과 현재 상태를 확인해 주세요.",
+  TASK_ALREADY_CLAIMED: "다른 구성원이 먼저 맡은 업무입니다.",
   VERSION_CONFLICT: "다른 곳에서 먼저 수정되었습니다. 새로 고친 뒤 다시 시도해 주세요.",
   PAYMENT_VERIFYING: "직전 결제 결과를 확인하는 중입니다. 확인이 끝난 뒤 다시 시도해 주세요.",
   BILLING_AMOUNT_UNSUPPORTED: "이 금액은 자동결제로 청구할 수 없습니다. 청구 금액을 확인해 주세요.",
@@ -261,7 +264,7 @@ export const ERROR_CODE_COPY: Record<string, string> = {
   APPROVER_APPROVAL_ALREADY_LINKED: "이 출입승인은 이미 다른 승인자 프로필에 연결되어 있습니다.",
 
   // 413
-  FILE_TOO_LARGE: "파일이 너무 큽니다. 4MB 이하의 파일로 올려 주세요.",
+  FILE_TOO_LARGE: "파일이 너무 큽니다. 화면에 안내된 크기 이하의 파일로 올려 주세요.",
 
   // 422
   CANDIDATE_NOT_ALLOWED:
@@ -279,8 +282,7 @@ export const ERROR_CODE_COPY: Record<string, string> = {
     "신청한 시간이 승인자 조건이나 고객이 가능한 시간과 맞지 않습니다. 시간을 다시 선택해 주세요.",
   ATTACHMENT_TYPE_NOT_ALLOWED:
     "PDF, JPG, PNG 파일만 첨부할 수 있습니다. 파일 형식을 확인해 주세요.",
-  ATTACHMENT_TOO_LARGE:
-    "첨부 파일은 파일당 4MB 이하여야 합니다. 파일 크기를 줄여 다시 올려 주세요.",
+  ATTACHMENT_TOO_LARGE: "첨부 파일이 너무 큽니다. 화면에 안내된 크기 이하로 줄여 다시 올려 주세요.",
   ATTACHMENT_LIMIT_EXCEEDED:
     "첨부 파일은 문의당 10개까지 올릴 수 있습니다. 개수를 줄여 다시 올려 주세요.",
   PREFERRED_BROKER_LIMIT_EXCEEDED:
@@ -340,6 +342,10 @@ export const FIELD_ERROR_OVERRIDES: Record<string, string> = {
     "사업자등록번호 형식이 올바르지 않습니다. 숫자 10자리를 입력해 주세요. 하이픈(-)은 넣어도 됩니다.",
   "businessNumber.INVALID_VALUE":
     "존재하지 않는 사업자등록번호로 보입니다. 번호를 다시 확인해 주세요.",
+  "phone.INVALID_FORMAT":
+    "연락처 형식이 올바르지 않습니다. 휴대전화는 010처럼 앞의 0까지 입력해 주세요.",
+  "secondaryPhone.INVALID_FORMAT":
+    "연락처 형식이 올바르지 않습니다. 휴대전화는 010처럼 앞의 0까지 입력해 주세요.",
   "receiverEmail.INVALID_FORMAT": "이메일 주소 형식이 올바르지 않습니다. 다시 확인해 주세요.",
   "representativePhone.INVALID_FORMAT":
     "연락처 형식이 올바르지 않습니다. 010-0000-0000 형식으로 입력해 주세요.",
@@ -438,6 +444,10 @@ export function describeApiError(
     return withReference(describeServerError(error), error);
   }
   if (error.code === "RATE_LIMITED") {
+    // 요청이 많아서가 아니라 동의를 저장하지 못한 것이다. 아무것도 저장되지 않아 다시 누르면 된다.
+    if (error.reason === "CONSENT_NOT_SAVED") {
+      return describeRateLimit(error.retryAfterSeconds, "저장하지 못했습니다.");
+    }
     return describeRateLimit(error.retryAfterSeconds, "요청이 너무 많습니다.");
   }
   if (error.code === "LOGIN_LOCKED") {

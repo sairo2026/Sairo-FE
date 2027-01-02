@@ -80,6 +80,18 @@ function CheckIcon() {
   );
 }
 
+/** 앱 안에서는 새 구독을 팔지 않으므로 요금 안내로 가는 연결만 뺀다. */
+function FaqLink({ href, label }: { href: string; label: string }) {
+  const link = (
+    <p className="mt-3">
+      <Link href={href} className="font-semibold text-primary underline clickable-link">
+        {label}
+      </Link>
+    </p>
+  );
+  return href === "/pricing" ? <BrowserOnly>{link}</BrowserOnly> : link;
+}
+
 export type LandingPageProps = {
   pricing: ReactNode;
   footer: ReactNode;
@@ -102,16 +114,23 @@ export function LandingPage({ pricing, footer }: LandingPageProps) {
           </Link>
           <nav aria-label="첫 화면 메뉴" className="hidden md:block">
             <ul className="flex items-center gap-3 text-caption font-semibold text-ink-2">
-              {LANDING_SECTIONS.map((section) => (
-                <li key={section.id}>
-                  <a
-                    href={`#${section.id}`}
-                    className="inline-flex min-h-10 items-center hover:text-primary"
-                  >
-                    {section.label}
-                  </a>
-                </li>
-              ))}
+              {LANDING_SECTIONS.map((section) => {
+                const item = (
+                  <li key={section.id}>
+                    <a
+                      href={`#${section.id}`}
+                      className="inline-flex min-h-10 items-center hover:text-primary"
+                    >
+                      {section.label}
+                    </a>
+                  </li>
+                );
+                return section.id === "pricing" ? (
+                  <BrowserOnly key={section.id}>{item}</BrowserOnly>
+                ) : (
+                  item
+                );
+              })}
             </ul>
           </nav>
           <div className="flex items-center gap-2">
@@ -146,10 +165,10 @@ export function LandingPage({ pricing, footer }: LandingPageProps) {
                 <EntryLink href={ENTRY_LINKS.signup.href} tone="primary">
                   가입하고 시작하기
                 </EntryLink>
-                <EntryLink href={ENTRY_LINKS.pricing.href} tone="outlined">
-                  {ENTRY_LINKS.pricing.label}
-                </EntryLink>
                 <BrowserOnly>
+                  <EntryLink href={ENTRY_LINKS.pricing.href} tone="outlined">
+                    {ENTRY_LINKS.pricing.label}
+                  </EntryLink>
                   <EntryLink href="/install" tone="ghost">
                     PC에 설치해 사용하기
                   </EntryLink>
@@ -250,15 +269,21 @@ export function LandingPage({ pricing, footer }: LandingPageProps) {
           </div>
         </section>
 
-        <section id="pricing" aria-labelledby="pricing-title" className={cn(SECTION, "bg-surface")}>
-          <div className={CONTAINER}>
-            <h2 id="pricing-title" className={SECTION_TITLE}>
-              {PRICING_SECTION_COPY.title}
-            </h2>
-            <p className={SECTION_LEAD}>{PRICING_SECTION_COPY.body}</p>
-            <div className="mt-8">{pricing}</div>
-          </div>
-        </section>
+        <BrowserOnly>
+          <section
+            id="pricing"
+            aria-labelledby="pricing-title"
+            className={cn(SECTION, "bg-surface")}
+          >
+            <div className={CONTAINER}>
+              <h2 id="pricing-title" className={SECTION_TITLE}>
+                {PRICING_SECTION_COPY.title}
+              </h2>
+              <p className={SECTION_LEAD}>{PRICING_SECTION_COPY.body}</p>
+              <div className="mt-8">{pricing}</div>
+            </div>
+          </section>
+        </BrowserOnly>
 
         <section id="faq" aria-labelledby="faq-title" className={SECTION}>
           <div className="mx-auto w-full max-w-3xl px-4 sm:px-6 lg:px-8">
@@ -288,16 +313,7 @@ export function LandingPage({ pricing, footer }: LandingPageProps) {
                   </summary>
                   <div className="border-t border-line py-4 text-body text-ink-2">
                     <p>{item.answer}</p>
-                    {item.link ? (
-                      <p className="mt-3">
-                        <Link
-                          href={item.link.href}
-                          className="font-semibold text-primary underline clickable-link"
-                        >
-                          {item.link.label}
-                        </Link>
-                      </p>
-                    ) : null}
+                    {item.link ? <FaqLink {...item.link} /> : null}
                   </div>
                 </details>
               ))}

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { BLOCK_MINUTES, blocksToDrafts } from "./customer-times";
 import { previousCustomerToken, safeReusableBlocks } from "./reuse-link";
 
 const TOKEN = "abcdefghijklmnop.qrstuvwxyz";
@@ -46,12 +47,18 @@ describe("previousCustomerToken", () => {
 });
 
 describe("safeReusableBlocks", () => {
-  it("keeps exact half-hour ranges and never expands a five-minute range", () => {
-    expect(
+  it("keeps half-hour and five-minute ranges exactly without widening them", () => {
+    const drafts = blocksToDrafts(
       safeReusableBlocks([
         { startsAt: "2026-12-01T10:00:00+09:00", endsAt: "2026-12-01T11:00:00+09:00" },
         { startsAt: "2026-12-02T10:05:00+09:00", endsAt: "2026-12-02T10:35:00+09:00" },
+        { startsAt: "2026-12-03T20:00:00+09:00", endsAt: "2026-12-04T10:00:00+09:00" },
       ]),
-    ).toEqual({ "2026-12-01": [600, 630] });
+      BLOCK_MINUTES,
+    );
+    expect(drafts.map((draft) => `${draft.date} ${draft.start}~${draft.end}`)).toEqual([
+      "2026-12-01 10:00~11:00",
+      "2026-12-02 10:05~10:35",
+    ]);
   });
 });

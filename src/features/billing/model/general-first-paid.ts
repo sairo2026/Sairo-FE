@@ -10,7 +10,7 @@ export interface FirstPaidGuide {
   canRecheck?: boolean;
 }
 
-const NOT_CHARGED = "지금 결제되는 금액은 없습니다.";
+const NOT_CHARGED = "이 단계에서 새로 결제되는 금액은 없습니다.";
 const SUPPORT = { href: "/support", label: "고객지원에 문의하기" };
 
 /**

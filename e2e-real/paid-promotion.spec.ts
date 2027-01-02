@@ -10,7 +10,7 @@ import {
   type Request as PageRequest,
 } from "@playwright/test";
 import { API_ORIGIN, FRONT_ORIGIN } from "./support/env";
-import { loginViaUi, openPublicPage, pageApi } from "./support/flows";
+import { loginViaUi, openPublicPage, pageApi, passStepUpIfAsked } from "./support/flows";
 import { approveRegistration, registerOffice, registerStubCard } from "./support/office-setup";
 import { prepareOperator } from "./support/operator-setup";
 import { operatorStepUp, storedOperatorLogin, xsrfHeaders } from "./support/ops";
@@ -291,6 +291,67 @@ async function checkRegularPurchase(browser: Browser, page: Page) {
   console.log("SAIRO-EVIDENCE regular subscription active after stub approval");
 }
 
+/** 결제 결과를 모르는 채 해지한 뒤 승인이 확인되는 순서. 구독은 되살아나지 않고 전액 환불이 한 번만 접수돼야 한다. */
+async function checkLateApproval(page: Page, dir: string) {
+  const current = async () => {
+    const result = await pageApi<{ status: string }>(page, "GET", "/api/subscriptions/current");
+    expect(result.status).toBe(200);
+    return result.body;
+  };
+  const state = () =>
+    sqlValue(
+      "SELECT i.id || ':' || i.status || ':' || a.result FROM billing_invoice i JOIN billing_charge_attempt a ON a.invoice_id = i.id ORDER BY i.id DESC LIMIT 1",
+    ) ?? "";
+  const [invoiceId = "", invoiceStatus, attempt] = state().split(":");
+  console.log(
+    `SAIRO-EVIDENCE renewal without an answer: ${(await current()).status} ${invoiceStatus} ${attempt}`,
+  );
+  expect(attempt).toBe("VERIFYING");
+  await expect(page.getByRole("button", { name: "지금 재결제", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "구독 해지", exact: true }).click();
+  // 이용 기간이 지난 것처럼 보이면 바로 끝날지 예약될지는 서버가 정하므로 단추는 "해지"다.
+  const cancelDialog = page.getByRole("dialog", { name: "구독을 해지하시겠습니까?" });
+  await expect(cancelDialog.getByRole("button", { name: "지금 해지", exact: true })).toHaveCount(0);
+  await cancelDialog.getByRole("button", { name: "해지", exact: true }).click({ timeout: 15_000 });
+  await passStepUpIfAsked(page);
+  await expect.poll(async () => (await current()).status).toBe("ENDED");
+  console.log(
+    `SAIRO-EVIDENCE cancelled while the answer is missing: ${state().slice(invoiceId.length + 1)}`,
+  );
+
+  writeFileSync(join(dir, "cancelled"), "", { flag: "wx" });
+  await expect
+    .poll(
+      () =>
+        existsSync(join(dir, "failed"))
+          ? "failed"
+          : existsSync(join(dir, "verified"))
+            ? "ready"
+            : "pending",
+      { timeout: 25_000 },
+    )
+    .toBe("ready");
+  expect(state()).toBe(`${invoiceId}:PAID:SUCCESS`);
+  await page.goto("/billing");
+  await expect(page.getByRole("link", { name: "환불 신청 내역" })).toBeVisible();
+  expect((await current()).status).toBe("ENDED");
+  await expect(page.getByText("구독 중", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "지금 재결제", exact: true })).toHaveCount(0);
+
+  await page.goto(`/billing/invoices/${invoiceId}`);
+  await expect(page.getByText("성공", { exact: true }).first()).toBeVisible();
+  await page.goto("/billing/refunds");
+  // 위쪽 환불 안내표에도 "승인 지연"이 든 행이 있어 접수 목록의 표에서만 찾는다.
+  const row = page
+    .getByRole("table", { name: "환불 신청 내역", exact: true })
+    .getByRole("row")
+    .filter({ hasText: "승인 지연" });
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText("접수");
+  await expect(row).toContainText(testPlan().regularText);
+  console.log("SAIRO-EVIDENCE late approval: ended subscription kept, one full refund received");
+}
+
 async function verifyRenewal(browser: Browser, email: string) {
   const dir = process.env.E2E_CYCLE_DIR;
   if (
@@ -350,6 +411,14 @@ async function verifyRenewal(browser: Browser, email: string) {
     await early.context.close();
   }
   const late = await advance("renew", "declined");
+  if (process.env.E2E_LATE_APPROVAL === "1") {
+    try {
+      await checkLateApproval(late.page, dir);
+    } finally {
+      await late.context.close();
+    }
+    return;
+  }
   try {
     const { page } = late;
     const amount = testPlan().monthly;
@@ -426,6 +495,114 @@ async function verifyRenewal(browser: Browser, email: string) {
   }
 }
 
+/**
+ * 첫 결제 뒤의 해지 예약과 예약 취소, 환불 신청 접수. 승인 취소는 운영자 검토 뒤의 일이라 여기서는 일으키지 않는다.
+ * 결제한 기간과 혜택, 청구서는 그대로여야 한다.
+ */
+async function checkCancelAndRefundRequest(page: Page) {
+  const subscription = async () => {
+    const result = await pageApi<Record<string, unknown>>(
+      page,
+      "GET",
+      "/api/subscriptions/current",
+    );
+    expect(result.status).toBe(200);
+    return result.body;
+  };
+  const ledger = () =>
+    sqlValue(
+      "SELECT (SELECT string_agg(status || ':' || amount, ',' ORDER BY id) FROM billing_invoice) || '|' || (SELECT count(*) FROM billing_charge_attempt) || '|' || (SELECT string_agg(to_jsonb(b)::text, ',') FROM billing_launch_paid_promotion_benefit b)",
+    );
+  const before = await subscription();
+  const ledgerBefore = ledger();
+  expect(before.cancellationEffectiveAt ?? null).toBeNull();
+
+  await page.goto("/billing");
+  await page.getByRole("button", { name: "해지 예약", exact: true }).click();
+  const cancelDialog = page.getByRole("dialog", { name: "구독 해지를 예약하시겠습니까?" });
+  await expect(cancelDialog).toContainText("그 전까지는 지금처럼 이용하실 수 있고");
+  // 안내가 보이지 않으면 요청이 거절된 것, 다시 로그인하게 된 것, 안내만 사라진 것을 구별해 남긴다.
+  const answers: number[] = [];
+  const onCancel = (r: Response) => {
+    if (new URL(r.url()).pathname === "/api/subscriptions/cancel") answers.push(r.status());
+  };
+  page.on("response", onCancel);
+  await cancelDialog.getByRole("button", { name: "해지 예약", exact: true }).click();
+  const asked = await passStepUpIfAsked(page);
+  try {
+    await expect(page.getByText(/해지가 예약됐습니다\.\s+종료 예정/)).toBeVisible();
+  } catch (error) {
+    const shown = {
+      answers,
+      asked,
+      path: new URL(page.url()).pathname,
+      dialogs: await page.getByRole("dialog").count(),
+      alerts: (await page.getByRole("alert").allInnerTexts()).map((text) => text.slice(0, 120)),
+      notes: (await page.getByRole("status").allInnerTexts()).map((text) => text.slice(0, 120)),
+      reserved: await page.getByText(/해지가 예약되어/).count(),
+    };
+    console.log("SAIRO-EVIDENCE cancellation notice missing " + JSON.stringify(shown));
+    throw error;
+  } finally {
+    page.off("response", onCancel);
+  }
+  const reserved = await subscription();
+  expect(reserved).toMatchObject({ status: "ACTIVE", currentPeriodEnd: before.currentPeriodEnd });
+  expect(new Date(String(reserved.cancellationEffectiveAt)).getTime()).toBe(
+    new Date(String(before.currentPeriodEnd)).getTime(),
+  );
+  await page.reload();
+  await expect(page.getByText(/다음 결제는 진행되지 않습니다/).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "해지 예약", exact: true })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "해지 예약 취소", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "해지 예약을 취소하시겠습니까?" })
+    .getByRole("button", { name: "예약 취소", exact: true })
+    .click();
+  await passStepUpIfAsked(page);
+  await expect(page.getByText("해지 예약이 취소됐습니다.")).toBeVisible();
+  const kept = await subscription();
+  expect(kept).toMatchObject({ status: "ACTIVE", currentPeriodEnd: before.currentPeriodEnd });
+  expect(kept.cancellationEffectiveAt ?? null).toBeNull();
+  expect(
+    sqlValue("SELECT count(*) || '/' || count(revoked_at) FROM subscription_cancellation"),
+  ).toBe("1/1");
+  expect(ledger()).toBe(ledgerBefore);
+  console.log("SAIRO-EVIDENCE cancellation reserved and withdrawn, period and ledger unchanged");
+
+  const invoiceId = sqlValue("SELECT id FROM billing_invoice");
+  const submitRefund = async () => {
+    await page.goto(`/billing/invoices/${invoiceId}`);
+    await page.getByRole("button", { name: "환불 신청", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "환불 신청" });
+    await dialog.getByLabel("환불 사유").selectOption("LEGAL_WITHDRAWAL");
+    const answer = page.waitForResponse(
+      (r) =>
+        new URL(r.url()).pathname === "/api/refund-requests" && r.request().method() === "POST",
+    );
+    await dialog.getByRole("button", { name: "환불 신청", exact: true }).click();
+    const response = await answer;
+    expect(response.ok(), `refund request ${response.status()}`).toBe(true);
+    await expect(dialog).toContainText("환불 요청을 접수했습니다");
+    return ((await response.json()) as { refundId: number }).refundId;
+  };
+  const refundId = await submitRefund();
+  expect(await submitRefund()).toBe(refundId);
+  expect(
+    sqlValue(
+      "SELECT count(*) || ':' || min(status) || ':' || count(pg_refund_id) FROM refund_request",
+    ),
+  ).toBe("1:RECEIVED:0");
+  expect(ledger()).toBe(ledgerBefore);
+  await page.goto("/billing/refunds");
+  const row = page.getByRole("row").filter({
+    has: page.getByRole("link", { name: `환불 ${refundId}`, exact: true }),
+  });
+  await expect(row).toContainText("접수");
+  console.log("SAIRO-EVIDENCE refund request received once, no cancellation sent to the gateway");
+}
+
 if (process.env.E2E_PAID_MONTHS) {
   test("격리 유료 계약과 두 동의, 첫 승인 후 원장과 확정 일정 재조회", async ({
     browser,
@@ -480,6 +657,40 @@ if (process.env.E2E_PAID_MONTHS) {
       });
       await expect(card).toContainText(`첫 결제 50% 할인, 이어서 ${months}개월 무료`);
       const radio = card.getByRole("radio", { name: new RegExp("^" + plan.name) });
+      // 결제 전 화면은 접근 상태를 15초마다 다시 읽는다. 열어 두기만 한 화면이 가려지거나 초점이 풀리면 안 된다.
+      const reread = () =>
+        page.waitForResponse((r) => new URL(r.url()).pathname === "/api/auth/context", {
+          timeout: 25_000,
+        });
+      // 처음 열 때의 조회들이 끝난 뒤부터 본다.
+      await reread();
+      await page.waitForTimeout(1_000);
+      await radio.focus();
+      await page.evaluate(() => {
+        const seen = { covered: 0, lost: [] as string[] };
+        Object.assign(window, { __screenHold: seen });
+        const focused = document.activeElement;
+        new MutationObserver(() => {
+          if (document.querySelector('dialog[aria-label="계정 확인 중"]')) seen.covered += 1;
+          const now = document.activeElement;
+          if (now !== focused) seen.lost.push(focused?.isConnected ? "disabled" : "removed");
+        }).observe(document.body, { childList: true, subtree: true, attributes: true });
+      });
+      await reread();
+      await reread();
+      await page.waitForTimeout(1_000);
+      const held = await page.evaluate(
+        () =>
+          (window as unknown as { __screenHold: { covered: number; lost: string[] } }).__screenHold,
+      );
+      console.log(
+        "SAIRO-EVIDENCE unpaid screen covered " + held.covered + ", focus lost " + held.lost.length,
+        held.lost.slice(0, 3).join(),
+      );
+      expect(held.covered).toBe(0);
+      expect(held.lost).toHaveLength(0);
+      await expect(radio).toBeFocused();
+      console.log("SAIRO-EVIDENCE unpaid screen stays open while access is reread");
       // 고른 뒤 조건이 보이지 않으면 클릭이 먹지 않은 것, 카드가 새로 그려진 것, 조건 조회 실패를 구별해 남긴다.
       const reads: string[] = [];
       const onRead = (r: Response) => {
@@ -600,6 +811,8 @@ if (process.env.E2E_PAID_MONTHS) {
       if (process.env.E2E_VERIFY_RENEWAL === "1") {
         await page.close();
         await verifyRenewal(browser, office.owner.email);
+      } else {
+        await checkCancelAndRefundRequest(page);
       }
       console.log(
         `SAIRO-EVIDENCE one stub approval, confirmed ${months}-month benefit, no renewal consent`,

@@ -1,3 +1,5 @@
+import { WebPurchaseOnly } from "@/shared/lib/native-app";
+import { SubscriptionScreen } from "@/features/billing/components/subscription-screen";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { OfficeAccessShell } from "@/features/auth/components/office-access-gate";
@@ -9,7 +11,9 @@ export default function Page() {
   return (
     <OfficeAccessShell activeKey="billing">
       <Suspense>
-        <ConsentRoute />
+        <WebPurchaseOnly fallback={<SubscriptionScreen />}>
+          <ConsentRoute />
+        </WebPurchaseOnly>
       </Suspense>
     </OfficeAccessShell>
   );

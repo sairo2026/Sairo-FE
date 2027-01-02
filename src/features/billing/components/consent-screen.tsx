@@ -26,7 +26,7 @@ import {
   useSubscription,
 } from "../hooks/billing-queries";
 import { serverSplitOf } from "../model/amount-breakdown";
-import { PLAN_LABEL } from "../model/labels";
+import { MEMBER_BAND_LABEL } from "../model/labels";
 import { cardLabel } from "../model/card-issuer";
 import { CONSENT_COPY, consentSummaryLine } from "../model/legal-copy";
 import { COPY, describeBillingError } from "../model/messages";
@@ -195,7 +195,7 @@ function ConsentForm({
           items={[
             {
               label: "상품",
-              value: `사이로 월 구독 (${PLAN_LABEL[preview.plan] ?? preview.plan})`,
+              value: `사이로 월 구독 (${MEMBER_BAND_LABEL[preview.plan] ?? preview.plan})`,
             },
             { label: "이용 인원", value: `${preview.memberCount}명` },
             {

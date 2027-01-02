@@ -57,7 +57,9 @@ class RenewalFixture {
           advance(dir, "window", due.minusSeconds(7 * 86400L));
           await(dir, "renew", deadline);
           offset.set(due.plusSeconds(30).toEpochMilli() - System.currentTimeMillis());
-          stub.respondWith(PaymentGateway.PaymentStatus.FAILED);
+          boolean late = "1".equals(System.getenv("E2E_LATE_APPROVAL"));
+          stub.respondWith(late
+              ? PaymentGateway.PaymentStatus.VERIFYING : PaymentGateway.PaymentStatus.FAILED);
           try {
             jobs.runRenewals(clock.instant());
           } finally {
@@ -66,6 +68,18 @@ class RenewalFixture {
           if (stub.charges().size() != 2) throw new IllegalStateException("Expected one renewal");
           verifyCommands(stub, jdbc, 2);
           advance(dir, "declined", due.plusSeconds(60));
+          if (late) {
+            // The customer cancels while the answer is missing. Only then does the provider report an approval.
+            await(dir, "cancelled", deadline);
+            stub.resolve(stub.charges().getLast().orderId(), PaymentGateway.PaymentStatus.SUCCEEDED);
+            offset.addAndGet(TimeUnit.MINUTES.toMillis(10));
+            jobs.runReconciliation();
+            jobs.runReconciliation();
+            verifyCommands(stub, jdbc, 2);
+            if (!stub.cancels().isEmpty()) throw new IllegalStateException("Refund needs a reviewer");
+            Files.createFile(dir.resolve("verified"));
+            return;
+          }
           await(dir, "replayed", deadline);
           verifyCommands(stub, jdbc, 3);
           Files.createFile(dir.resolve("verified"));

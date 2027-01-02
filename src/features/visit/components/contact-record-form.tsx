@@ -61,7 +61,7 @@ const METHOD_OPTIONS = CONTACT_METHODS.map((value) => ({
 }));
 
 /** 날짜와 시각 입력 두 칸을 한 묶음으로 읽히게 하고 오류는 묶음 아래 한 곳에 보인다. */
-function DateTimeGroup({
+export function DateTimeGroup({
   legend,
   hint,
   error,

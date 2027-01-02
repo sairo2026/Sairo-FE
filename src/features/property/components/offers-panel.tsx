@@ -188,12 +188,14 @@ function DealTypePanel({
   dealType,
   offers,
   isArchived,
+  canEdit,
   allowPremium,
 }: {
   propertyId: number;
   dealType: DealType;
   offers: Offer[];
   isArchived: boolean;
+  canEdit: boolean;
   allowPremium: boolean;
 }) {
   const queryClient = useQueryClient();
@@ -263,7 +265,7 @@ function DealTypePanel({
               </span>
             ) : null}
           </div>
-          {isEditing ? (
+          {isEditing && canEdit ? (
             <PriceForm
               dealType={dealType}
               allowPremium={allowPremium}
@@ -275,7 +277,7 @@ function DealTypePanel({
               onCancel={() => setIsEditing(false)}
             />
           ) : null}
-          {!isArchived && !isEditing ? (
+          {!isArchived && canEdit && !isEditing ? (
             <div className="flex flex-wrap gap-2">
               <Button variant="outlined" size="sm" onClick={() => setIsEditing(true)}>
                 가격 수정
@@ -296,7 +298,7 @@ function DealTypePanel({
             </div>
           ) : null}
         </div>
-      ) : isArchived ? (
+      ) : isArchived || !canEdit ? (
         <p className="text-body text-ink-2">등록된 {DEAL_TYPE_LABEL[dealType]} 제안이 없습니다.</p>
       ) : (
         <div className="flex flex-col gap-3 rounded-card-flat border border-dashed border-line p-5">
@@ -341,10 +343,12 @@ export function OffersPanel({
   propertyId,
   categoryName,
   isArchived,
+  canEdit = true,
 }: {
   propertyId: number;
   categoryName: string;
   isArchived: boolean;
+  canEdit?: boolean;
 }) {
   const query = usePropertyOffers(propertyId);
   const [dealType, setDealType] = useState<DealType>("MONTHLY");
@@ -370,6 +374,7 @@ export function OffersPanel({
             dealType={dealType}
             offers={data.items.filter((offer) => offer.dealType === dealType)}
             isArchived={isArchived}
+            canEdit={canEdit}
             allowPremium={categoryName === SALE_PREMIUM_CATEGORY_NAME}
           />
         </div>

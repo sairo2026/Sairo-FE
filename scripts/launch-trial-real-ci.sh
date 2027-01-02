@@ -18,6 +18,35 @@ printf 'FE commit: %s\nFE tree: %s\nBE commit: %s\nBE tree: %s\n' \
   "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')" \
   "$LAUNCH_BE_REF" "$(git -C "$backend_path" rev-parse 'HEAD^{tree}')"
 
+# 동의 전 상태부터 대조하는 시험과 실제로 동의를 기록하는 시험은 격리 DB를 공유할 수 없다.
+if [[ ( "${E2E_PRIVACY_CONSENT:-0}" == 1 || "${E2E_PRIVACY_RESTRICTION:-0}" == 1 ) && ( "${E2E_IMPORT_PARTS:-0}" == 1 || "${E2E_VERIFY_MIGRATION_PRESERVE:-0}" == 1 || "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ) ]]; then
+  echo 'Use a separate disposable office for the initial consent scenario.' >&2
+  exit 1
+fi
+# 서버 소스가 지원하는 계약은 누락된 응답을 구버전 응답으로 간주하지 않는다.
+export E2E_OPS_CONSENT=0 E2E_CONSENT_VIEWS=0 E2E_WORK_FEATURES=0
+domain="$backend_path/src/main/java/com/sairo/be/domain"
+if [[ -f "$domain/ops/controller/OpsConsentController.java" ]]; then
+  export E2E_OPS_CONSENT=1
+fi
+if [[ -f "$domain/legal/controller/OfficeSubprocessingConsentController.java" ]] && grep -q 'enum StatusView' "$domain/legal/controller/OfficeSubprocessingConsentController.java"; then
+  export E2E_CONSENT_VIEWS=1
+fi
+# 업무 단건 조회와 삭제 전 안내는 기능 목록을 주는 서버부터 있다.
+if [[ -f "$domain/task/controller/WorkFeatureController.java" ]]; then
+  export E2E_WORK_FEATURES=1
+fi
+# 운영 기준본과 새 스키마에 맞춘 복귀판(30082f9b)의 구계약만 명시한다. 새 서버가 이전 정책으로 돌아가도 기대치를 같이 바꾸지 않는다.
+case "$LAUNCH_BE_REF" in
+  c5d3b4d84199eb1ed2e3afc37f32a50d40fecb22|bf9c6783e2e18ba5ef289673babe8ef5fbc8fcb1|30082f9bab58b272c01697667643c7981133b06f)
+    export E2E_UNLIMITED_MONTH=0 E2E_IMPORT_LIMIT_FIELD=0 E2E_IMPORT_GRANTS=0 E2E_AGENT_IMPORT_DEFAULT=0
+    png_allowlist=0
+    ;;
+  *)
+    export E2E_UNLIMITED_MONTH=1 E2E_IMPORT_LIMIT_FIELD=1 E2E_IMPORT_GRANTS=1 E2E_AGENT_IMPORT_DEFAULT=1
+    png_allowlist=1
+    ;;
+esac
 private_dir=$(mktemp -d "$RUNNER_TEMP/sairo-launch.XXXXXXXX")
 export E2E_PORT=3000 E2E_API_ORIGIN=http://127.0.0.1:8080
 # 동의 제한 정책 시험은 동의 시험과 같은 BE에서 함께 돌리지 않는다. 동의 시험이 필수 동의를 철회한 사무소로 고객을 만들기 때문이다.
@@ -31,7 +60,7 @@ export E2E_BOOTSTRAP_INVITATION_FILE="$private_dir/invitation.txt"
 export E2E_OPERATOR_STATE="$private_dir/operator.json"
 # 개인정보 동의 시험과 대규모 성능 측정은 launch-trial이 만든 0원 격리 사무소(journey world)를 이어 쓴다.
 # 이 파일이 없으면 ensureWorld가 결제 시험용 유료 사무소를 새로 만들어 무과금 점검이 깨진다.
-if [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 || "${E2E_PRIVACY_CONSENT:-0}" == 1 \
+if [[ "${E2E_IMPORT_PARTS:-0}" == 1 || "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 || "${E2E_PRIVACY_CONSENT:-0}" == 1 \
   || "${E2E_PRIVACY_RESTRICTION:-0}" == 1 || "${E2E_BROWSER_SCALE:-0}" == 1 \
   || "${E2E_MANUAL_SCREENSHOTS:-0}" == 1 || "${E2E_VERIFY_MIGRATION_PRESERVE:-0}" == 1 ]]; then
   export E2E_JOURNEY_WORLD="$private_dir/journey-world.json"
@@ -255,10 +284,14 @@ fi
 
 # 합성 사진은 러너 전용 임시 디렉터리에만 둔다. 운영 저장소·서명 URL에는 접근하지 않는다.
 if [[ "${E2E_VERIFY_PHOTO_PARTS:-0}" == 1 ]]; then
-  [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 && "${NEXT_PUBLIC_PROPERTY_PHOTO_PARTS_ENABLED:-}" == true ]]
+  # 서류 나눠 올리기는 공개 배포에서 꺼져 있으므로 따로 고른 실행에서만 서버와 웹을 함께 켠다.
+  document_parts=false
+  [[ "${E2E_VERIFY_DOCUMENT_PARTS:-0}" == 1 ]] && document_parts=true
+  [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 && "${NEXT_PUBLIC_PROPERTY_PHOTO_PARTS_ENABLED:-}" == true \
+    && "${NEXT_PUBLIC_DOCUMENT_PARTS_ENABLED:-}" == "$document_parts" ]]
   export E2E_PHOTO_DIR="$private_dir/photos"
   mkdir "$E2E_PHOTO_DIR"
-  python3 - "$E2E_PHOTO_DIR" <<'PY'
+  python3 - "$E2E_PHOTO_DIR" "$png_allowlist" <<'PY'
 import hashlib, pathlib, struct, sys, zlib
 
 def chunk(tag, data):
@@ -266,17 +299,31 @@ def chunk(tag, data):
 
 root = pathlib.Path(sys.argv[1])
 for size in (4_000_001, 10 * 1024 * 1024):
-    # Most bytes are uncompressed RGB scanlines. A private ancillary chunk fills the exact boundary.
-    width = 2048
-    height = (size - 2048) // (1 + width * 3)
-    row = b"\x00" + b"\x1a\x77\xa6" * width
-    header = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
-    tail = chunk(b"IDAT", zlib.compress(row * height, 0)) + chunk(b"IEND", b"")
-    # The smaller input has a removable text chunk. The 10 MiB image must survive byte for byte.
-    metadata = chunk(b"tEXt", b"Comment\x00Synthetic") if size == 4_000_001 else b""
-    filler = chunk(b"saIr", bytes(size - len(header + metadata + tail) - 12))
-    original = header + metadata + filler + tail
-    stored = header + filler + tail
+    # 10 MiB는 사설 메타데이터 없이 정상 IDAT를 나누어 정확한 크기를 맞춘다.
+    # 4,000,001바이트에만 텍스트와 미등록 부가 청크를 넣어 두 세대의 제거 규칙을 확인한다.
+    for width in range(2048, 2176):
+        height = (size - 2048) // (1 + width * 3)
+        row = b"\x00" + b"\x1a\x77\xa6" * width
+        header = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+        compressed = zlib.compress(row * height, 0)
+        end = chunk(b"IEND", b"")
+        space = size - len(header + compressed + end)
+        if size == 4_000_001:
+            metadata = chunk(b"tEXt", b"Comment\x00Synthetic")
+            filler = chunk(b"saIr", bytes(space - len(metadata) - 24))
+            tail = chunk(b"IDAT", compressed) + end
+            original = header + metadata + filler + tail
+            stored = header + (b"" if sys.argv[2] == "1" else filler) + tail
+            break
+        if space > 0 and space % 12 == 0:
+            parts = space // 12
+            piece = len(compressed) // parts
+            tail = b"".join(chunk(b"IDAT", compressed[i*piece:(i+1)*piece if i+1 < parts else None]) for i in range(parts))
+            original = stored = header + tail + end
+            break
+    else:
+        raise RuntimeError("PNG fixture boundary unavailable")
+    assert zlib.decompress(compressed) == row * height
     assert len(original) == size
     (root / f"{size}.png").write_bytes(original)
     (root / f"{size}.expected").write_text(f"{len(stored)} {hashlib.sha256(stored).hexdigest()}")
@@ -338,6 +385,70 @@ class LaunchPhotoObservation implements ResponseBodyAdvice<Object> {
 JAVA
 fi
 
+# 일회용 로컬 저장소에서 권한 확인을 통과한 완료 응답의 합성 ZIP만 검사한다.
+if [[ "${E2E_STANDARD_RETURN:-0}" == 1 ]]; then
+  [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 && -f "$domain/migration/service/StandardReimportBooks.java" ]]
+  export E2E_RETURN_DIR="$private_dir/return"
+  mkdir "$E2E_RETURN_DIR"
+  cat >"$backend_path/src/test/java/com/sairo/be/e2e/LaunchReturnObservation.java" <<'JAVA'
+package com.sairo.be.e2e;
+
+import com.sairo.be.domain.migration.controller.ExportController;
+import com.sairo.be.domain.migration.dto.response.ExportResultResponse;
+import com.sairo.be.global.port.ObjectStorage;
+import com.sairo.be.global.port.stub.InMemoryObjectStorage;
+import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import org.springframework.context.annotation.Profile;
+import org.springframework.core.MethodParameter;
+import org.springframework.http.MediaType;
+import org.springframework.http.converter.HttpMessageConverter;
+import org.springframework.http.server.ServerHttpRequest;
+import org.springframework.http.server.ServerHttpResponse;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyAdvice;
+
+@Profile("local & local-e2e & !prod & !migrate")
+@RestControllerAdvice(assignableTypes = ExportController.class)
+class LaunchReturnObservation implements ResponseBodyAdvice<Object> {
+  private final ObjectStorage storage;
+
+  LaunchReturnObservation(ObjectStorage storage) {
+    if (!(storage instanceof InMemoryObjectStorage)) throw new IllegalStateException("Expected local storage");
+    this.storage = storage;
+  }
+
+  @Override
+  public boolean supports(MethodParameter type, Class<? extends HttpMessageConverter<?>> converter) {
+    return type.getParameterType() == ExportResultResponse.class;
+  }
+
+  @Override
+  public Object beforeBodyWrite(Object body, MethodParameter type, MediaType media,
+      Class<? extends HttpMessageConverter<?>> converter, ServerHttpRequest request, ServerHttpResponse response) {
+    if (body instanceof ExportResultResponse result && "COMPLETED".equals(result.status())) {
+      URI stub = URI.create(result.downloadUrl());
+      if (!"storage.stub.invalid".equals(stub.getHost()) || !stub.getPath().startsWith("/exports/")) {
+        throw new IllegalStateException("Expected disposable storage");
+      }
+      Path file = Path.of(System.getenv("E2E_RETURN_DIR"), result.exportId() + ".zip");
+      byte[] bytes = storage.find(stub.getPath().substring(1)).orElseThrow();
+      try {
+        Files.write(file, bytes, StandardOpenOption.CREATE_NEW);
+      } catch (java.nio.file.FileAlreadyExistsException e) {
+        // Subsequent polls must not replace the first observed file.
+      } catch (java.io.IOException e) {
+        throw new IllegalStateException("Synthetic ZIP observation failed", e);
+      }
+    }
+    return body;
+  }
+}
+JAVA
+fi
+
 # Start the packaged application with the browser fixtures in a separate loader path. The full
 # Gradle test runtime contains unrelated Spring configurations and must stay out of the process.
 cat >"$private_dir/fixtures.init.gradle" <<'GRADLE'
@@ -357,6 +468,7 @@ gradle.projectsEvaluated {
                 include 'com/sairo/be/e2e/RenewalFixture$MovingClock.class'
             }
             include 'com/sairo/be/e2e/LaunchPhotoObservation.class'
+            include 'com/sairo/be/e2e/LaunchReturnObservation.class'
         }
         from(backend.sourceSets.test.output.resourcesDir) {
             include 'application-local-e2e.properties'
@@ -398,6 +510,37 @@ fi
 
 mapfile -t boot_jars < <(find "$backend_path/build/libs" -maxdepth 1 -type f -name '*.jar' ! -name '*-plain.jar')
 [[ "${#boot_jars[@]}" == 1 ]]
+if [[ "${E2E_IMPORT_PARTS:-0}" == 1 ]]; then
+  # 격리 BE가 사용하는 POI를 그대로 써서 합성 XLS를 만든다. 파일은 검사가 끝나면 폐기된다.
+  export E2E_PARTS_XLS="$private_dir/example.xls"
+  unzip -q "${boot_jars[0]}" 'BOOT-INF/lib/*.jar' -d "$private_dir"
+  cat >"$private_dir/WriteSample.java" <<'JAVA'
+import java.io.FileOutputStream;
+import org.apache.poi.hssf.usermodel.HSSFWorkbook;
+class WriteSample {
+  public static void main(String[] args) throws Exception {
+    try (var book = new HSSFWorkbook(); var out = new FileOutputStream(args[0])) {
+      var first = book.createSheet("다른자료");
+      first.createRow(0).createCell(0).setCellValue("고객명");
+      first.createRow(1).createCell(0).setCellValue("제외");
+      var sheet = book.createSheet("고객");
+      var head = sheet.createRow(0);
+      head.createCell(0).setCellValue("고객번호");
+      head.createCell(1).setCellValue("고객명");
+      head.createCell(2).setCellValue("고객메모");
+      for (int n=1;n<=10001;n++) {
+        var row = sheet.createRow(n);
+        row.createCell(0).setCellValue("000" + n);
+        row.createCell(1).setCellValue("합성" + n);
+        row.createCell(2).setCellValue(n + "x".repeat(416));
+      }
+      book.write(out);
+    }
+  }
+}
+JAVA
+  java -cp "$private_dir/BOOT-INF/lib/*" "$private_dir/WriteSample.java" "$E2E_PARTS_XLS"
+fi
 run_path="$backend_path" run_jar="${boot_jars[0]}" run_fixtures="$E2E_RUNTIME_DIR" run_bootstrap=true
 if [[ "${E2E_VERIFY_SERVER_SWAP:-0}" == 1 ]]; then
   mapfile -t live_jars < <(find "$LIVE_BE_PATH/build/libs" -maxdepth 1 -type f -name '*.jar' ! -name '*-plain.jar')
@@ -420,6 +563,18 @@ start_backend() {
   export SAIRO_BOOTSTRAP_OPERATOR_EMAIL=bootstrap@launch-e2e.example.invalid
   export SAIRO_BOOTSTRAP_OPERATOR_INVITATION_FILE="$E2E_BOOTSTRAP_INVITATION_FILE"
   export SAIRO_BILLING_CHARGING_STARTED=false
+  if [[ "${E2E_STANDARD_RETURN:-0}" == 1 ]]; then
+    export SAIRO_EXPORT_STANDARD_WORKBOOKS_ENABLED=true
+    if [[ "${E2E_EXTENDED_RETURN:-0}" == 1 ]]; then
+      export SAIRO_MIGRATION_NEW_FIELDS_ENABLED=true
+    fi
+  fi
+  if [[ "${E2E_IMPORT_PARTS:-0}" == 1 ]]; then
+    export SAIRO_MIGRATION_SESSIONS_ENABLED=true SAIRO_IMPORT_LARGE_UPLOAD_ENABLED=true SAIRO_IMPORT_XLS_CHUNKS_ENABLED=true
+  fi
+  if [[ "${E2E_VERIFY_DOCUMENT_PARTS:-0}" == 1 ]]; then
+    export SAIRO_DOCUMENT_PART_UPLOAD_ENABLED=true
+  fi
   if [[ -n "${E2E_PAID_MONTHS:-}" ]]; then
     # Synthetic public identifier for the stub's readiness check only. No SDK calls.
     export TOSS_CLIENT_KEY=test_ck_synthetic_stub_only
@@ -503,6 +658,53 @@ sql() {
   docker exec -i "$E2E_DB_CONTAINER" psql -X -qAt -v ON_ERROR_STOP=1 \
     -U "$POSTGRES_USER" -d "$E2E_DB_NAME" "$@"
 }
+
+# V124의 링크 4개 행은 설치 시각에 생성된다. 일회용 DB에서만 같은 시차를 적용해
+# 12월 회귀 시계로 읽을 수 있게 한다. 고지 본문과 버전, 해시, 다른 정책은 바꾸지 않는다.
+# 맞추지 않으면 시행 중인 필수 동의가 없어 비회원 링크의 저장이 모두 500이 된다. 운영은 실제 시계라 해당하지 않는다.
+align_guest_terms=${E2E_PRIVACY_RESTRICTION:-0}
+if [[ "$wall_clock_fixture" == 0 ]] \
+  && [[ "$(sql -Atc "SELECT count(*) FROM flyway_schema_history WHERE version = '124' AND success")" == 1 ]]; then
+  align_guest_terms=1
+fi
+if [[ "$align_guest_terms" == 1 ]]; then
+  [[ "$E2E_DB_CONTAINER" == sairo-launch-postgres && "$E2E_DB_NAME" == sairo_launch_e2e ]]
+  [[ "$wall_clock_fixture" == 0 && "$E2E_CLOCK_OFFSET_MS" =~ ^-?[0-9]+$ ]]
+  sql -v delta_ms="$E2E_CLOCK_OFFSET_MS" <<'SQL'
+BEGIN;
+CREATE TEMP TABLE fixture_clock ON COMMIT DROP AS
+  SELECT CURRENT_TIMESTAMP + (:'delta_ms')::bigint * interval '1 millisecond' AS trial_time;
+DO $fixture$
+DECLARE
+  available integer;
+  changed integer;
+BEGIN
+  IF current_database() <> 'sairo_launch_e2e'
+      OR EXISTS (SELECT FROM office)
+      OR NOT EXISTS (SELECT FROM flyway_schema_history WHERE version = '124' AND success) THEN
+    RAISE EXCEPTION 'Disposable empty migrated trial DB expected';
+  END IF;
+  SELECT count(*) INTO available FROM terms_catalog
+    WHERE (terms_code,terms_version) IN (
+      ('GUEST_LINK_NOTICE_APPROVER','1.1'), ('GUEST_LINK_NOTICE_CUSTOMER','1.1'),
+      ('GUEST_LINK_CONSENT_CUSTOMER','1.0'), ('GUEST_LINK_CONSENT_APPROVER','1.0'))
+      AND effective_at <= (SELECT trial_time FROM fixture_clock);
+  RAISE NOTICE 'Guest link catalog in force before fixture clock alignment: %/4',available;
+  IF available = 0 THEN
+    UPDATE terms_catalog SET effective_at = effective_at + ((SELECT trial_time FROM fixture_clock) - CURRENT_TIMESTAMP)
+    WHERE (terms_code, terms_version) IN (
+      ('GUEST_LINK_NOTICE_APPROVER','1.1'), ('GUEST_LINK_NOTICE_CUSTOMER','1.1'),
+      ('GUEST_LINK_CONSENT_CUSTOMER','1.0'), ('GUEST_LINK_CONSENT_APPROVER','1.0'))
+      AND effective_at BETWEEN CURRENT_TIMESTAMP - interval '30 minutes' AND CURRENT_TIMESTAMP;
+    GET DIAGNOSTICS changed = ROW_COUNT;
+    IF changed <> 4 THEN RAISE EXCEPTION 'Incomplete disposable guest fixture'; END IF;
+  ELSIF available <> 4 THEN
+    RAISE EXCEPTION 'Mixed guest catalog versions';
+  END IF;
+END $fixture$;
+COMMIT;
+SQL
+fi
 
 # Seed only the approved test catalog and campaigns. The browser exercises the real API
 # to create users, offices, quotes, and entitlements against this migrated database.
@@ -608,7 +810,8 @@ run_browser_specs() {
       | gsub("[A-Za-z0-9_-]{24,}"; "[redacted]")
       | gsub("[0-9]{6,}"; "[redacted]");
     def brief: (.message // "") | clean | split("\n")
-      | map(select(test("^\\s*(Locator:|- waiting for|[A-Za-z]*Error:)")) | .[0:200]) | .[0:3];
+      | map(select(test("^\\s*(Locator:|- waiting for|- element (is|was) |[A-Za-z]*Error:)")) | .[0:200])
+      | reduce .[] as $line ([]; if index([$line]) then . else . + [$line] end) | .[0:4];
     {
     passed: .stats.expected, failed: .stats.unexpected, flaky: .stats.flaky, skipped: .stats.skipped,
     stages: [.. | objects | .stdout[]?.text? | strings | select(startswith("SAIRO-EVIDENCE ")) | clean],
@@ -766,6 +969,22 @@ if [[ -n "${E2E_PAID_MONTHS:-}" ]]; then
   run_browser_specs e2e-real/paid-promotion.spec.ts
   jq -e '.stats | .expected == 1 and .unexpected == 0 and .flaky == 0 and .skipped == 0' \
     "$private_dir/playwright.json" >/dev/null
+  if [[ "${E2E_LATE_APPROVAL:-0}" == 1 ]]; then
+    [[ "$(sql -c "SELECT
+      (SELECT count(*) FROM billing_invoice) = 2 AND
+      (SELECT count(*) FROM billing_charge_attempt) = 2 AND
+      NOT EXISTS (SELECT FROM billing_charge_attempt WHERE pg_environment IS DISTINCT FROM 'TEST') AND
+      (SELECT count(*) FROM billing_invoice i JOIN billing_charge_attempt a ON a.invoice_id=i.id
+        WHERE i.status='PAID' AND a.result='SUCCESS') = 2 AND
+      (SELECT count(*) FROM refund_request) = 1 AND
+      EXISTS (SELECT FROM refund_request r JOIN billing_invoice i ON i.id=r.invoice_id
+        WHERE r.status='RECEIVED' AND r.reason_code='LATE_APPROVAL' AND r.pg_refund_id IS NULL
+          AND r.refund_amount=$monthly_won AND i.amount=$monthly_won) AND
+      EXISTS (SELECT FROM subscription WHERE status='ENDED');")" == t ]]
+    [[ -f "$E2E_CYCLE_DIR/verified" && ! -f "$E2E_CYCLE_DIR/failed" ]]
+    echo 'Late approval after cancellation reconciled: subscription stays ended, one full refund request received.'
+    exit 0
+  fi
   if [[ "${E2E_VERIFY_RENEWAL:-0}" == 1 ]]; then
     [[ "$(sql -c "SELECT
       (SELECT count(*) FROM billing_invoice) = 2 AND
@@ -858,20 +1077,45 @@ fi
 if ((baseline_status == 0)) && [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
   [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
   run_browser_specs e2e-real/journeys-work.spec.ts e2e-real/journeys-roles.spec.ts \
-    e2e-real/property-slice.spec.ts || status=$?
+    e2e-real/property-slice.spec.ts e2e-real/record-lifecycle.spec.ts \
+    e2e-real/daily-handoffs.spec.ts e2e-real/save-safety.spec.ts \
+    e2e-real/visit-links.spec.ts e2e-real/installed-app.spec.ts || status=$?
+  if [[ "$E2E_AGENT_IMPORT_DEFAULT" == 1 ]]; then
+    jq -e '[.. | objects | .stdout[]?.text? | strings | select(startswith("SAIRO-EVIDENCE STAFF three uploads,"))] | length == 1' \
+      "$private_dir/playwright.json" >/dev/null || { echo 'Missing isolated staff verification.' >&2; exit 1; }
+  fi
   if [[ "${E2E_VERIFY_PHOTO_PARTS:-0}" == 1 ]]; then
     jq -e '[.. | objects | .stdout[]?.text? | strings | select(startswith("SAIRO-EVIDENCE PHOTO-PARTS "))] | length == 1' \
       "$private_dir/playwright.json" >/dev/null || { echo 'Missing isolated photo verification.' >&2; exit 1; }
+    document_evidence='DOCUMENT-LIMIT refused'
+    [[ "${E2E_VERIFY_DOCUMENT_PARTS:-0}" == 1 ]] && document_evidence='DOCUMENT-PARTS parts=3'
+    jq -e --arg line "SAIRO-EVIDENCE $document_evidence" \
+      '[.. | objects | .stdout[]?.text? | strings | select(startswith($line))] | length == 1' \
+      "$private_dir/playwright.json" >/dev/null || { echo 'Missing isolated document verification.' >&2; exit 1; }
+  fi
+  if [[ "${E2E_STANDARD_RETURN:-0}" == 1 ]]; then
+    jq -e '[.. | objects | .stdout[]?.text? | strings | select(startswith("SAIRO-EVIDENCE RETURN "))] | length == 1' \
+      "$private_dir/playwright.json" >/dev/null || { echo 'Missing isolated return verification.' >&2; exit 1; }
+  fi
+  if [[ "${E2E_EXTENDED_RETURN:-0}" == 1 ]]; then
+    [[ -s "$E2E_RETURN_DIR/parts.json" ]]
+    E2E_RETURN_ROUNDTRIP=1 E2E_VERIFY_MIGRATION_PRESERVE=1 run_browser_specs e2e-real/migration-flow.spec.ts -g '회수본 V2 빈 사무소'
+    jq -e '.stats.expected == 1 and .stats.unexpected == 0 and .stats.flaky == 0 and .stats.skipped == 0' "$private_dir/playwright.json" >/dev/null
   fi
   run_browser_specs e2e-real/ops-legal-withdrawal-originals.spec.ts || status=$?
   # 합성 방문·알림을 넣고 지우므로 업무 여정의 맨 끝에 돌린다.
   run_browser_specs e2e-real/home-visit-limit.spec.ts || status=$?
 fi
+if ((baseline_status == 0)) && [[ "${E2E_IMPORT_PARTS:-0}" == 1 ]]; then
+  [[ -s "$E2E_JOURNEY_WORLD" && -s "$E2E_PARTS_XLS" ]] || exit 1
+  run_browser_specs e2e-real/migration-parts.spec.ts || status=$?
+  jq -e '.stats.expected == 3 and .stats.unexpected == 0 and .stats.flaky == 0 and .stats.skipped == 0 and ([.. | objects | .stdout[]?.text? | strings | select(startswith("SAIRO-EVIDENCE PARTS "))] | length == 3)' "$private_dir/playwright.json" >/dev/null || exit 1
+fi
 # 미연결 열 보존 시험은 합성 매물 1건만 넣고 확인한다. 동의 철회 시험보다 먼저 돌려 동의 상태가 유지되게 한다.
 if ((baseline_status == 0)) && [[ "${E2E_VERIFY_MIGRATION_PRESERVE:-0}" == 1 ]]; then
   [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
   run_browser_specs e2e-real/migration-preserve.spec.ts || status=$?
-    # 사무소 B의 이전 실행은 기본 3회이며 재업로드용 100열 파일 시험을 선택하면 2회를 더 쓴다.
+    # 사무소 B의 이전 실행은 표준 두 시트를 포함해 기본 6회이며 재업로드용 100열 파일 시험을 선택하면 2회를 더 쓴다.
   run_browser_specs e2e-real/migration-flow.spec.ts || status=$?
 fi
 # 동의 시험은 철회 상태가 다른 시험으로 새지 않도록 맨 마지막에 돌린다.

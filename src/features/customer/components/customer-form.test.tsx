@@ -5,12 +5,17 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { mockErrors } from "@/mocks/error-responses";
+import { MOCK_ACTIVE_CONTEXT, resetMockAuthState, setMockAuthContext } from "@/mocks/handlers/auth";
 import {
   buildMockCustomer,
   getMockCustomerState,
   resetMockCustomerState,
   setMockCustomerState,
 } from "@/mocks/handlers/customer";
+import {
+  resetMockSubprocessing,
+  setMockSubprocessing,
+} from "@/mocks/handlers/subprocessing-consent";
 import { server, startMockServer } from "@/mocks/server";
 import { createQueryClient } from "@/shared/api/query-client";
 import { ToastProvider } from "@/shared/components/ui/toast";
@@ -35,6 +40,8 @@ afterEach(() => {
   cleanup();
   server.resetHandlers();
   resetMockCustomerState();
+  resetMockSubprocessing();
+  resetMockAuthState();
   navigation.push.mockClear();
 });
 
@@ -45,7 +52,7 @@ type User = ReturnType<typeof userEvent.setup>;
 async function fillRequired(user: User, name = "신규고객") {
   await screen.findByRole("option", { name: "이중개" });
   await user.type(screen.getByLabelText(/^이름/), name);
-  await user.selectOptions(screen.getByLabelText(/담당자/), "2");
+  await user.selectOptions(await screen.findByLabelText(/담당자/), "2");
   await user.type(screen.getByLabelText(/수집 경로/), "전화 문의");
   await user.selectOptions(screen.getByLabelText(/처리 근거/), "CONSENT");
   await user.type(screen.getByLabelText(/수집 목적/), "매물 상담");
@@ -53,6 +60,60 @@ async function fillRequired(user: User, name = "신규고객") {
 }
 
 describe("고객 등록", () => {
+  it("필수 재위탁 동의가 없으면 대표에게 적기 전에 동의 화면을 알려 준다", async () => {
+    setMockAuthContext({ ...MOCK_ACTIVE_CONTEXT, role: "OWNER" });
+    setMockSubprocessing({ enabled: true, restrictionActive: true });
+    renderOffice(<CustomerCreateScreen />, { role: "OWNER" });
+    expect(await screen.findByText(/고객 정보를 적기 전에 동의 여부를 먼저/)).not.toBeNull();
+    expect(screen.getByRole("link", { name: "동의 화면으로" }).getAttribute("href")).toBe(
+      "/privacy/subprocessing",
+    );
+  });
+
+  it("재위탁 동의 상태를 확인하지 못하면 안내를 보이지 않고 등록은 막지 않는다", async () => {
+    let reads = 0;
+    server.use(
+      http.get("/api/offices/current/subprocessing-consent", () => {
+        reads += 1;
+        return mockErrors.forbidden();
+      }),
+    );
+    renderOffice(<CustomerCreateScreen />, { role: "OWNER" });
+    await waitFor(() => expect(reads).toBe(1));
+    await screen.findByRole("option", { name: "이중개" });
+    expect(screen.queryByText(/고객 정보를 적기 전에/)).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "등록" }).disabled).toBe(false);
+  });
+
+  it("필수 재위탁 동의가 없으면 직원에게는 대표가 동의해야 한다고만 알린다", async () => {
+    setMockAuthContext({ ...MOCK_ACTIVE_CONTEXT, role: "AGENT" });
+    setMockSubprocessing({ enabled: true, restrictionActive: true });
+    renderOffice(<CustomerCreateScreen />, { role: "AGENT" });
+    expect(await screen.findByText("대표가 동의해야 합니다")).not.toBeNull();
+    expect(screen.queryByRole("link", { name: "동의 화면으로" })).toBeNull();
+  });
+
+  it.each([
+    ["서버가 저장을 막지 않으면", { enabled: true, restrictionActive: false }],
+    ["기능이 꺼져 있으면", { enabled: false, restrictionActive: true }],
+    [
+      "동의 기준 문서가 아직 게시되지 않았으면",
+      { enabled: true, open: false, restrictionActive: true },
+    ],
+  ])("%s 재위탁 동의 안내를 보이지 않는다", async (_when, consent) => {
+    setMockAuthContext({ ...MOCK_ACTIVE_CONTEXT, role: "OWNER" });
+    setMockSubprocessing(consent);
+    let reads = 0;
+    server.events.on("response:mocked", ({ request }) => {
+      if (new URL(request.url).pathname.endsWith("/subprocessing-consent")) reads += 1;
+    });
+    renderOffice(<CustomerCreateScreen />, { role: "OWNER" });
+    await waitFor(() => expect(reads).toBe(1));
+    await screen.findByRole("option", { name: "이중개" });
+    expect(screen.queryByText(/고객 정보를 적기 전에/)).toBeNull();
+    server.events.removeAllListeners();
+  });
+
   it("수집 목적과 처리 근거와 민감정보 금지 안내를 보여준다", async () => {
     renderOffice(<CustomerCreateScreen />, { role: "AGENT" });
     expect(

@@ -1,4 +1,5 @@
 import { http, HttpResponse } from "msw";
+import type { TaskSliceParams } from "@/features/home/api/home.api";
 import type { HomeSummary } from "@/features/home/api/wire";
 import type {
   HomeSummaryResponse,
@@ -8,12 +9,18 @@ import type {
 } from "@/lib/api/contracts/work.schema";
 import { isPageSize } from "@/lib/api/contracts/pagination";
 import { errorResponse, mockErrors } from "../error-responses";
+import { getMockCustomerState, setMockCustomerState } from "./customer";
+import { mockForwardSlice } from "../slice-cursor";
 import { getMockOfficeState } from "./office";
 import { getMockPropertyState } from "./property";
+import { hasMockWorkFeature } from "./work-features";
 
 const NOW = "2026-11-10T09:00:00+09:00";
 
-export type MockTask = TaskListResponse["items"][number];
+export type MockTask = TaskListResponse["items"][number] & {
+  taskKind?: string | null;
+  importance?: string | null;
+};
 export type MockNotification = NotificationListResponse["items"][number];
 export type MockWorkRole = "OWNER" | "AGENT" | "DEPUTY";
 type StatusCount = HomeSummaryResponse["coordinationStatusCounts"][number];
@@ -35,6 +42,9 @@ export type MockTaskAssignment = {
   originId: number | null;
 };
 
+/** 맡을 사람을 구하려고 올린 업무. claimedBy가 없으면 아직 아무도 맡지 않았다. */
+export type MockOpenTask = { openedBy: number; claimedBy: number | null; openedAt: string };
+
 export type WorkMockState = {
   callerRole: MockWorkRole;
   callerMembershipId: number;
@@ -42,6 +52,7 @@ export type WorkMockState = {
   /** 공유 업무의 참여자 번호. 업무 번호가 있고 참여자가 한 명이라도 있으면 공유 업무다. */
   taskShares: Record<number, number[]>;
   taskAssignments: Record<number, MockTaskAssignment>;
+  openTasks: Record<number, MockOpenTask>;
   notifications: MockNotification[];
   todayVisits: HomeSummaryResponse["todayScheduledVisits"];
   followupTasks: HomeSummary["openFollowupTasks"];
@@ -139,6 +150,7 @@ function initialState(): WorkMockState {
     tasks: [buildMockTask({ taskId: 6001, title: "방문 안내 문자 확인", dueDate: todayKst() })],
     taskShares: {},
     taskAssignments: {},
+    openTasks: {},
     notifications: [
       buildMockNotification({ notificationId: 9001 }),
       buildMockNotification({
@@ -239,6 +251,19 @@ export function addMockContractTasks(contract: {
   if (contract.maturityDate) add("CONTRACT_MATURITY", "임대 만기 · ", contract.maturityDate);
 }
 
+/** 고객 상세는 관련 업무를 함께 돌려주므로 고객을 고른 업무를 그 고객에도 이어 둔다. */
+function linkTaskToCustomer(customerId: number | null | undefined, task: MockTask): void {
+  if (!customerId) return;
+  const { taskId, title, dueDate } = task;
+  setMockCustomerState({
+    customers: getMockCustomerState().customers.map((customer) =>
+      customer.customerId === customerId
+        ? { ...customer, tasks: [...customer.tasks, { taskId, title, dueDate, status: "TODO" }] }
+        : customer,
+    ),
+  });
+}
+
 export function resetMockWorkState(): void {
   state = initialState();
 }
@@ -325,6 +350,25 @@ function scopeFields(task: MockTask) {
   };
 }
 
+/** 올린 뒤에 공유하거나 다른 길로 담당자를 바꾸면 백엔드처럼 더는 올린 업무가 아니다. */
+export function currentMockOpenTask(task: MockTask): MockOpenTask | null {
+  const open = state.openTasks[task.taskId];
+  if (!open || (state.taskShares[task.taskId] ?? []).length > 0) return null;
+  return task.assigneeMembershipId === (open.claimedBy ?? open.openedBy) ? open : null;
+}
+
+function openTaskField(task: MockTask) {
+  const open = currentMockOpenTask(task);
+  if (!open) return null;
+  return {
+    state: open.claimedBy === null ? "WAITING" : "CLAIMED",
+    openedByMembershipId: open.openedBy,
+    openedByName: mockMemberName(open.openedBy, "이전 구성원"),
+    claimedByMembershipId: open.claimedBy,
+    claimedByName: open.claimedBy === null ? null : mockMemberName(open.claimedBy, "이전 구성원"),
+  };
+}
+
 /** 담당이 바뀌면 배정 이력을 남긴다. */
 export function recordMockAssignment(
   taskId: number,
@@ -336,14 +380,44 @@ export function recordMockAssignment(
   state.taskAssignments = { ...state.taskAssignments, [taskId]: { ...assignment, originId } };
 }
 
+export function visibleMockTasks(): MockTask[] {
+  return visibleTasks();
+}
+
 function visibleTasks(): MockTask[] {
   if (state.callerRole !== "DEPUTY") return state.tasks;
   // 백엔드처럼 중개보조원에게는 계약 자동 업무를 보여주지 않는다(TaskRepository excludeContract).
   return state.tasks.filter(
     (task) =>
       task.assigneeMembershipId === state.callerMembershipId &&
-      task.sourceType !== "CONTRACT_BALANCE" &&
-      task.sourceType !== "CONTRACT_MATURITY",
+      !task.sourceType.startsWith("CONTRACT_"),
+  );
+}
+
+/** 업무 목록과 상세 조건 목록이 같은 뜻으로 쓰는 조건. */
+function matchingTasks(criteria: {
+  status?: string;
+  assigneeMembershipId?: number;
+  q?: string;
+  view?: string;
+  participantMembershipId?: number;
+}) {
+  const { status, assigneeMembershipId: assignee, q, view } = criteria;
+  const participant = criteria.participantMembershipId;
+  return (
+    visibleTasks()
+      .filter((task) => !status || status.split(",").includes(task.status))
+      .filter((task) => assignee === undefined || task.assigneeMembershipId === assignee)
+      .filter((task) => !q || `${task.title}\n${task.memo ?? ""}`.includes(q))
+      .map((task) => ({ ...task, ...scopeFields(task), openTask: openTaskField(task) }))
+      .filter((task) => view === undefined || task.scope === view)
+      // 백엔드처럼 참여자 조건은 공유 업무에서만 쓴다.
+      .filter(
+        (task) =>
+          view !== "SHARED" ||
+          participant === undefined ||
+          (state.taskShares[task.taskId] ?? []).includes(participant),
+      )
   );
 }
 
@@ -544,20 +618,42 @@ export const workHandlers = [
     ) {
       return mockErrors.forbidden();
     }
-    const rows = visibleTasks()
-      .filter((task) => (status ? status.split(",").includes(task.status) : true))
-      .filter((task) => (assignee ? String(task.assigneeMembershipId) === assignee : true))
-      .filter((task) => keyword === "" || `${task.title}\n${task.memo ?? ""}`.includes(keyword))
-      .map((task) => ({ ...task, ...scopeFields(task) }))
-      .filter((task) => view === null || task.scope === view)
-      // 백엔드처럼 참여자 조건은 공유 업무에서만 쓴다.
-      .filter(
-        (task) =>
-          view !== "SHARED" ||
-          participant === null ||
-          (state.taskShares[task.taskId] ?? []).includes(Number(participant)),
-      );
+    const rows = matchingTasks({
+      status: status ?? undefined,
+      assigneeMembershipId: assignee ? Number(assignee) : undefined,
+      q: keyword,
+      view: view ?? undefined,
+      participantMembershipId: participant === null ? undefined : Number(participant),
+    });
     return HttpResponse.json(paged(rows, url));
+  }),
+
+  http.post("/api/tasks/slice", async ({ request }) => {
+    const { criteria, sort, cursor, size } = (await request.json()) as TaskSliceParams;
+    const isOther = (id: number | undefined) => id !== undefined && id !== state.callerMembershipId;
+    if (
+      state.callerRole === "DEPUTY" &&
+      (isOther(criteria.assigneeMembershipId) || isOther(criteria.participantMembershipId))
+    ) {
+      return mockErrors.forbidden();
+    }
+    const byImportance = sort === "importance,desc";
+    if (byImportance && (!hasMockWorkFeature("taskImportance") || criteria.status !== "TODO")) {
+      return mockErrors.validation([{ field: "sort", message: "허용되지 않은 순서입니다." }]);
+    }
+    const rank = (task: MockTask) =>
+      byImportance ? ["HIGH", "NORMAL", "LOW"].indexOf(task.importance ?? "NORMAL") : 0;
+    const direction = sort === "dueDate,desc" ? -1 : 1;
+    const rows = matchingTasks(criteria)
+      .filter((task) => !criteria.sourceType || task.sourceType === criteria.sourceType)
+      .filter((task) => !criteria.dueFrom || task.dueDate >= criteria.dueFrom)
+      .filter((task) => !criteria.dueTo || task.dueDate <= criteria.dueTo)
+      .sort(
+        (a, b) =>
+          rank(a) - rank(b) ||
+          direction * (a.dueDate.localeCompare(b.dueDate) || a.taskId - b.taskId),
+      );
+    return mockForwardSlice(rows, cursor, size);
   }),
 
   http.post("/api/tasks", async ({ request }) => {
@@ -570,6 +666,8 @@ export const workHandlers = [
       "relatedCustomerId",
       "relatedPropertyId",
       "memo",
+      ...(hasMockWorkFeature("contactDetails") ? ["taskKind"] : []),
+      ...(hasMockWorkFeature("taskImportance") ? ["importance"] : []),
     ];
     const extra = Object.keys(body).find((key) => !allowedKeys.includes(key));
     if (extra)
@@ -591,6 +689,8 @@ export const workHandlers = [
       dueDate: body.dueDate ?? todayKst(),
       dueTime: body.dueTime ?? null,
       memo: body.memo ?? null,
+      ...(body.taskKind ? { taskKind: body.taskKind } : {}),
+      ...(hasMockWorkFeature("taskImportance") ? { importance: body.importance ?? "NORMAL" } : {}),
     });
     state.tasks = [...state.tasks, created];
     // 백엔드는 다른 사람에게 맡긴 업무만 배정 이력을 남긴다.
@@ -602,7 +702,15 @@ export const workHandlers = [
         toId: created.assigneeMembershipId,
       });
     }
+    linkTaskToCustomer(body.relatedCustomerId, created);
     return HttpResponse.json({ ...created, sourceId: null }, { status: 201 });
+  }),
+
+  http.get("/api/tasks/:taskId", ({ params }) => {
+    // 번호가 아닌 하위 주소는 다른 처리기에 맡긴다.
+    if (!/^\d+$/.test(String(params.taskId))) return undefined;
+    const task = visibleTasks().find((item) => String(item.taskId) === params.taskId);
+    return task ? HttpResponse.json(task) : mockErrors.notFound();
   }),
 
   http.patch("/api/tasks/:taskId", async ({ request, params }) => {
@@ -613,9 +721,14 @@ export const workHandlers = [
     if ("error" in lookup) return lookup.error;
     const found = lookup.found;
     const body = (await request.json()) as Partial<MockTask>;
+    if ("importance" in body && !hasMockWorkFeature("taskImportance")) {
+      return mockErrors.validation([{ field: "importance", message: "허용되지 않은 필드입니다." }]);
+    }
     // 백엔드 TaskService는 자동 업무 제한을 버전 비교보다 먼저 본다.
     if (found.sourceType !== "MANUAL") {
-      const allowed = Object.keys(body).every((key) => key === "memo" || key === "status");
+      const allowed = Object.keys(body).every((key) =>
+        ["memo", "status", "importance"].includes(key),
+      );
       if (!allowed || body.status === "CANCELLED") {
         return errorResponse(403, "AUTO_TASK_IMMUTABLE", "자동 생성 업무는 고칠 수 없습니다.");
       }

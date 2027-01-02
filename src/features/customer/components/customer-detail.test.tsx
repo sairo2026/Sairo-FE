@@ -343,10 +343,26 @@ describe("고객 보관·삭제·복원", () => {
       ],
     });
     const user = userEvent.setup();
+    let allow!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      allow = resolve;
+    });
+    server.use(
+      http.get("/api/work/features", async () => {
+        await pending;
+        return HttpResponse.json({ recordScope: false, myRecordScope: "ALL" });
+      }),
+    );
     renderOffice(<CustomerDetailScreen customerId={301} />, { role: "AGENT" });
-    expect(await screen.findByText("보관됨")).not.toBeNull();
+    try {
+      expect(await screen.findByText("보관됨")).not.toBeNull();
+      expect(screen.queryByRole("button", { name: "복원" })).toBeNull();
+    } finally {
+      allow();
+    }
+    const restore = await screen.findByRole("button", { name: "복원" });
     expect(screen.queryByRole("link", { name: "수정" })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "복원" }));
+    await user.click(restore);
     expect(await screen.findByText("고객을 복원했습니다.")).not.toBeNull();
   });
 
@@ -482,6 +498,25 @@ describe("관련 매물", () => {
 });
 
 describe("희망조건", () => {
+  it("보관한 고객에게는 추천하지 않는 이유를 알리고 후보를 묻지 않는다", async () => {
+    const state = getMockCustomerState();
+    setMockCustomerState({
+      customers: state.customers.map((item) =>
+        item.customerId === 301
+          ? { ...item, status: "ARCHIVED", deletedAt: "2026-11-01T09:00:00+09:00" }
+          : item,
+      ),
+    });
+    const asked = vi.fn();
+    server.use(http.get(/\/(candidate|matching)-properties/, asked));
+    const user = userEvent.setup();
+    renderOffice(<CustomerDetailScreen customerId={301} />, { role: "AGENT" });
+    await openTab(user, "희망조건");
+    expect(await screen.findByText(/보관한 고객에게는 매물을 추천하지 않습니다/)).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "후보 매물 보기" })).toBeNull();
+    expect(asked).not.toHaveBeenCalled();
+  });
+
   it("등록된 희망조건을 범위로 보여주고 후보 매물에 보증하지 않는다는 문구를 함께 보여준다", async () => {
     const user = userEvent.setup();
     renderOffice(<CustomerDetailScreen customerId={301} />, { role: "AGENT" });
@@ -492,6 +527,67 @@ describe("희망조건", () => {
     await user.click(screen.getByRole("button", { name: "후보 매물 보기" }));
     expect(await screen.findByText(/적합성을 보증하지 않습니다/)).not.toBeNull();
     expect(screen.getByRole("link", { name: "국민대 앞 아파트" })).not.toBeNull();
+  });
+
+  it("후보 매물에서 고객과 매물을 채운 방문 조율과 업무를 바로 만든다", async () => {
+    const bodies: unknown[] = [];
+    server.use(
+      // 새 업무의 기본 담당자는 내 소속 정보에서 온다.
+      http.get("/api/memberships/me", () =>
+        HttpResponse.json({
+          membershipId: 1,
+          officeId: 12,
+          officeName: "사이로 공인중개사사무소",
+          role: "OWNER",
+          status: "APPROVED",
+          requestSource: "REQUEST",
+          createdAt: "2026-11-10T09:00:00+09:00",
+          updatedAt: "2026-11-10T09:00:00+09:00",
+          version: 1,
+        }),
+      ),
+      http.post("/api/tasks", async ({ request }) => {
+        bodies.push(await request.clone().json());
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CustomerDetailScreen customerId={301} />, { role: "OWNER" });
+    await openTab(user, "희망조건");
+    await user.click(screen.getByRole("button", { name: "후보 매물 보기" }));
+    const link = await screen.findByRole("link", { name: "국민대 앞 아파트" });
+    const propertyId = Number(link.getAttribute("href")?.split("/").pop());
+    const row = link.closest("li");
+    if (!row) throw new Error("후보 매물 행이 없습니다.");
+    expect(within(row).getByRole("link", { name: "방문 조율 만들기" }).getAttribute("href")).toBe(
+      `/coordinations/new?customerId=301&propertyId=${propertyId}`,
+    );
+    await user.click(within(row).getByRole("button", { name: "업무 만들기" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText(/^할 일 제목/), "매물 안내 전화");
+    await waitFor(() =>
+      expect((within(dialog).getByLabelText(/담당자/) as HTMLSelectElement).value).not.toBe(""),
+    );
+    await user.click(within(dialog).getByRole("button", { name: "업무 생성" }));
+    expect(await screen.findByText(/업무를 만들었습니다/)).not.toBeNull();
+    expect(bodies).toEqual([
+      expect.objectContaining({
+        title: "매물 안내 전화",
+        assigneeMembershipId: 1,
+        relatedCustomerId: 301,
+        relatedPropertyId: propertyId,
+      }),
+    ]);
+  });
+
+  it("읽기 전용이면 후보 매물에서 조율과 업무를 만들 수 없다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<CustomerDetailScreen customerId={301} />, { role: "OWNER", isReadOnly: true });
+    await openTab(user, "희망조건");
+    await user.click(screen.getByRole("button", { name: "후보 매물 보기" }));
+    expect(await screen.findByRole("link", { name: "국민대 앞 아파트" })).not.toBeNull();
+    expect(screen.queryByRole("link", { name: "방문 조율 만들기" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "업무 만들기" })).toBeNull();
   });
 
   it("하한이 상한보다 크면 저장하지 않고 항목에 오류를 보여준다", async () => {

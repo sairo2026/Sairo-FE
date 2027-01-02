@@ -1,13 +1,19 @@
 "use client";
 
+import { EditHistory } from "@/shared/components/edit-history";
+import { WorkHistory } from "@/shared/components/work-history";
 import { WorkShares } from "@/shared/components/work-shares";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { PhotoPreview } from "./photo-preview";
+import { PropertyVisibilityNote } from "./property-visibility-note";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
-import type { PropertyDetailResponse } from "@/lib/api/contracts/property.schema";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
+import {
+  RecordNameLink,
+  RecordPermissionNotice,
+} from "@/shared/components/feedback/record-permission";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { DetailList, MutedNote } from "@/shared/components/feedback/page-parts";
 import { Badge } from "@/shared/components/ui/badge";
@@ -22,8 +28,20 @@ import {
   formatSeoulDate,
   formatSeoulDateTime,
 } from "@/shared/lib/format";
+import {
+  confirmRemoval,
+  EFFECT_CHANGED_COPY,
+  isEffectStale,
+  useDeletionEffect,
+} from "@/shared/deletion-effect/deletion-effect";
+import {
+  DeletionEffectPending,
+  DeletionEffectSummary,
+} from "@/shared/deletion-effect/deletion-effect-summary";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { useRecordPermission } from "@/shared/session/record-permission";
 import { archiveProperty, restoreProperty } from "../api/property.api";
+import type { PropertyDetail } from "../api/property.api";
 import {
   ArchiveCompletedModal,
   PropertyArchiveGuide,
@@ -33,6 +51,7 @@ import {
 import { CONTRACT_STATUS_LABEL } from "@/features/contract/model/labels";
 import { CoordinationStatusBadge } from "@/features/visit/components/coordination-status-badge";
 import { isCoordinationStatus, statusLabel } from "@/features/visit/model/labels";
+import { useCanFindMatchingCustomers } from "../hooks/matching-customers";
 import { propertyKeys, usePropertyDetail } from "../hooks/property-queries";
 import { dealTypeLabel, daysUntil } from "../model/format";
 import {
@@ -46,7 +65,10 @@ import {
   toneOf,
 } from "../model/labels";
 import { describePropertyError } from "../model/messages";
+import { MatchingCustomersPanel } from "./matching-customers-panel";
 import { OffersPanel } from "./offers-panel";
+import { RelatedCustomerContact } from "./related-customer-contact";
+import { SameBuildingNav } from "./same-building-nav";
 
 const RELATED_ROW_CLASS =
   "flex min-h-8 items-center justify-between gap-3 rounded-control py-4 clickable-row";
@@ -77,7 +99,7 @@ function customValueText(type: string, value: unknown): string {
 }
 
 /** 계약 전에 확인해 둘 항목. 점유 상태가 미확인이거나 면적이 비어 있으면 센다. */
-function unconfirmedOf(property: PropertyDetailResponse) {
+function unconfirmedOf(property: PropertyDetail) {
   const missingAreas = [
     property.exclusiveAreaSqm,
     property.commonAreaSqm,
@@ -99,7 +121,17 @@ function unconfirmedOf(property: PropertyDetailResponse) {
 
 const GROUP_TITLE_CLASS = "text-body font-bold text-ink";
 
-function BasicInfo({ property }: { property: PropertyDetailResponse }) {
+/** 면적 숫자를 어디서 가져왔는지. 서버가 알려 주지 않으면 적지 않는다. */
+function describeAreaSource(property: PropertyDetail): string | null {
+  if (property.areaSource === "MANUAL") return "직접 입력한 면적입니다.";
+  if (property.areaSource !== "OFFICIAL") return null;
+  return property.areaSourceDate
+    ? `건축물대장에서 가져온 면적입니다. 대장 기준일 ${formatSeoulDate(property.areaSourceDate)}`
+    : "건축물대장에서 가져온 면적입니다.";
+}
+
+function BasicInfo({ property }: { property: PropertyDetail }) {
+  const areaSource = describeAreaSource(property);
   const days = daysUntil(property.leaseEndDate, new Date());
   const unconfirmed = unconfirmedOf(property);
   return (
@@ -123,6 +155,9 @@ function BasicInfo({ property }: { property: PropertyDetailResponse }) {
                 ? [property.address, property.addressDetail].filter(Boolean).join(" ")
                 : null,
             },
+            ...(property.buildingName === undefined
+              ? []
+              : [{ label: "건물명", value: property.buildingName }]),
             { label: "카테고리", value: property.categoryName },
             { label: "담당자", value: property.managingMemberName },
             {
@@ -154,6 +189,7 @@ function BasicInfo({ property }: { property: PropertyDetailResponse }) {
       </section>
       <section className="flex min-w-0 flex-col gap-4 border-t border-line pt-6">
         <h3 className={GROUP_TITLE_CLASS}>면적</h3>
+        {areaSource ? <MutedNote>{areaSource}</MutedNote> : null}
         <DetailList
           layout="four"
           items={[
@@ -229,7 +265,8 @@ function BasicInfo({ property }: { property: PropertyDetailResponse }) {
   );
 }
 
-function RelationPanel({ property }: { property: PropertyDetailResponse }) {
+function RelationPanel({ property }: { property: PropertyDetail }) {
+  const unlinkedVisits = property.unlinkedVisits ?? [];
   return (
     <div className="flex flex-col gap-6">
       <section className="flex flex-col gap-3">
@@ -248,16 +285,12 @@ function RelationPanel({ property }: { property: PropertyDetailResponse }) {
                 <Badge tone={item.role === "OWNER" ? "green" : "teal"}>
                   {OWNER_OCCUPANT_ROLE_LABEL[item.role]}
                 </Badge>
-                <Link
-                  href={`/customers/${item.customerId}`}
-                  className="font-semibold text-primary hover:underline"
-                >
-                  {item.customerName}
-                </Link>
+                <RecordNameLink name={item.customerName} href={`/customers/${item.customerId}`} />
                 <span className="text-caption text-ink-2">
                   {formatSeoulDate(item.startDate)} ~{" "}
                   {item.endDate ? formatSeoulDate(item.endDate) : "현재"}
                 </span>
+                <RelatedCustomerContact customerId={item.customerId} name={item.customerName} />
               </li>
             ))}
           </ul>
@@ -288,7 +321,7 @@ function RelationPanel({ property }: { property: PropertyDetailResponse }) {
       </section>
       <section className="flex flex-col gap-3">
         <h3 className="text-body font-semibold text-ink">방문 이력</h3>
-        {property.visits.length === 0 ? (
+        {property.visits.length + unlinkedVisits.length === 0 ? (
           <MutedNote>기록된 방문이 없습니다.</MutedNote>
         ) : (
           <ul className="flex flex-col gap-2">
@@ -303,6 +336,21 @@ function RelationPanel({ property }: { property: PropertyDetailResponse }) {
                     : "일정 미확정"}
                 </Link>{" "}
                 · {visit.customerName} · {labelOf(VISIT_RESULT_LABEL, visit.result)}
+                {visit.directlyRecorded ? " · 직접 기록" : ""}
+              </li>
+            ))}
+            {unlinkedVisits.map((visit) => (
+              <li key={visit.scheduleItemId} className="text-body text-ink">
+                <Link
+                  href={`/coordinations/${visit.coordinationId}`}
+                  className="font-semibold text-primary hover:underline"
+                >
+                  {visit.scheduledStartAt
+                    ? formatSeoulDateTime(visit.scheduledStartAt)
+                    : "일정 미확정"}
+                </Link>{" "}
+                · 고객 미지정 · {labelOf(VISIT_RESULT_LABEL, visit.result)}
+                {visit.directlyRecorded ? " · 직접 기록" : ""}
               </li>
             ))}
           </ul>
@@ -333,12 +381,12 @@ function RelationPanel({ property }: { property: PropertyDetailResponse }) {
   );
 }
 
-function PhotosPanel({ property }: { property: PropertyDetailResponse }) {
+function PhotosPanel({ property, canEdit }: { property: PropertyDetail; canEdit: boolean }) {
   if (property.photos.length === 0) {
     return (
       <div className="flex flex-col gap-2">
         <MutedNote>등록된 사진이 없습니다.</MutedNote>
-        {property.deletedAt ? null : (
+        {property.deletedAt || !canEdit ? null : (
           <Link
             href={`/properties/${property.propertyId}/edit`}
             className="w-fit text-caption font-semibold text-primary hover:underline"
@@ -369,13 +417,7 @@ function PhotosPanel({ property }: { property: PropertyDetailResponse }) {
   );
 }
 
-function ArchiveDialog({
-  property,
-  onClose,
-}: {
-  property: PropertyDetailResponse;
-  onClose: () => void;
-}) {
+function ArchiveDialog({ property, onClose }: { property: PropertyDetail; onClose: () => void }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [error, setError] = useState<string>();
@@ -383,11 +425,23 @@ function ArchiveDialog({
     coordinations: property.activeCoordinations,
     contracts: property.contracts.filter((contract) => contract.contractStatus === "SIGNED"),
   };
-  const isBlocked = blockers.coordinations.length > 0 || blockers.contracts.length > 0;
+  const removal = useDeletionEffect("properties", property.propertyId);
+  const { effect } = removal;
+  const hasBlockers = blockers.coordinations.length > 0 || blockers.contracts.length > 0;
+  const isBlocked = hasBlockers || !removal.canSend;
+  const isDeletion = effect?.effect === "DELETE";
   const mutation = useMutation({
-    mutationFn: () => archiveProperty(property),
+    mutationFn: async () => {
+      const result = await archiveProperty({ ...property, expectedEffect: removal.expected });
+      return removal.isSupported ? confirmRemoval("properties", property.propertyId) : result;
+    },
     onError: async (caught) => {
       await queryClient.invalidateQueries({ queryKey: propertyKeys.detail(property.propertyId) });
+      if (removal.isSupported && isEffectStale(caught)) {
+        setError(EFFECT_CHANGED_COPY);
+        await removal.recheck();
+        return;
+      }
       setError(describePropertyError(caught, "매물을 보관하지 못했습니다. 다시 시도해 주세요."));
     },
   });
@@ -395,7 +449,11 @@ function ArchiveDialog({
     // 완전히 삭제된 임시저장 매물의 상세를 다시 불러오면 404 화면이 안내 위에 뜨므로 확인 뒤에 정리한다.
     return (
       <ArchiveCompletedModal
-        title={archiveCompletionTitle([mutation.data])}
+        title={
+          mutation.data === "deleted"
+            ? "매물을 영구 삭제했습니다."
+            : archiveCompletionTitle([mutation.data])
+        }
         onConfirm={() => {
           queryClient.removeQueries({ queryKey: propertyKeys.detail(property.propertyId) });
           void queryClient.invalidateQueries({ queryKey: propertyKeys.all });
@@ -410,7 +468,7 @@ function ArchiveDialog({
     <Modal
       size="notice"
       isOpen
-      title="매물 보관"
+      title={isDeletion ? "매물 영구 삭제" : "매물 보관"}
       onClose={onClose}
       footer={
         <>
@@ -425,13 +483,17 @@ function ArchiveDialog({
               mutation.mutate();
             }}
           >
-            보관
+            {isDeletion ? "영구 삭제" : "보관"}
           </Button>
         </>
       }
     >
       <div className="flex flex-col gap-3">
-        {isBlocked ? (
+        {effect ? <DeletionEffectSummary effect={effect} /> : null}
+        {removal.status !== "off" && removal.status !== "ready" ? (
+          <DeletionEffectPending status={removal.status} onRecheck={() => void removal.recheck()} />
+        ) : null}
+        {hasBlockers ? (
           <>
             <p>진행 중인 방문 조율이나 계약을 정리하기 전에는 보관할 수 없습니다.</p>
             <ul className="flex list-disc flex-col gap-1 pl-5">
@@ -452,8 +514,10 @@ function ArchiveDialog({
               다른 사무소의 예정된 확정 방문이 있어도 보관할 수 없습니다.
             </p>
           </>
-        ) : (
-          <PropertyArchiveGuide draftCount={property.registrationStage === "DRAFT" ? 1 : 0} />
+        ) : isBlocked || isDeletion ? null : (
+          <PropertyArchiveGuide
+            draftCount={!effect && property.registrationStage === "DRAFT" ? 1 : 0}
+          />
         )}
         {error ? <FormAlert>{error}</FormAlert> : null}
       </div>
@@ -461,14 +525,22 @@ function ArchiveDialog({
   );
 }
 
-function DetailBody({ property }: { property: PropertyDetailResponse }) {
+function DetailBody({ property }: { property: PropertyDetail }) {
   const queryClient = useQueryClient();
   const { isReadOnly } = useOfficeAccess();
-  const [tab, setTab] = useState("info");
+  const [selectedTab, setTab] = useState("info");
+  const canFindCustomers = useCanFindMatchingCustomers();
+  // 찾기를 더 제공하지 않게 되면 빈 탭에 남지 않고 기본 정보로 돌아간다.
+  const tab = selectedTab === "matching" && !canFindCustomers ? "info" : selectedTab;
   const [isArchiveOpen, setIsArchiveOpen] = useState(false);
   const [notice, setNotice] = useState<string>();
   const [error, setError] = useState<string>();
   const isArchived = Boolean(property.deletedAt);
+  const permission = useRecordPermission(
+    "PROPERTY",
+    property.propertyId,
+    property.managingMembershipId,
+  );
   const isDraft = property.registrationStage === "DRAFT";
   const unconfirmed = unconfirmedOf(property);
   const linkClass =
@@ -520,26 +592,37 @@ function DetailBody({ property }: { property: PropertyDetailResponse }) {
             목록
           </Link>
           {isArchived ? (
-            <Button
-              isLoading={restoreMutation.isPending}
-              disabled={isReadOnly}
-              onClick={() => restoreMutation.mutate()}
-            >
-              복원
-            </Button>
+            permission.canManage ? (
+              <Button
+                isLoading={restoreMutation.isPending}
+                disabled={isReadOnly}
+                onClick={() => restoreMutation.mutate()}
+              >
+                복원
+              </Button>
+            ) : null
           ) : (
             <>
-              <MoreMenu
-                triggerClassName={`${linkClass} w-10 justify-center px-0 font-bold`}
-                isArchiveDisabled={isReadOnly}
-                onArchive={() => setIsArchiveOpen(true)}
-              />
-              <Link href={`/properties/${property.propertyId}/edit`} className={linkClass}>
-                수정
-              </Link>
-              <Link href={`/contracts/new?propertyId=${property.propertyId}`} className={linkClass}>
-                계약 등록
-              </Link>
+              {permission.canManage ? (
+                <MoreMenu
+                  triggerClassName={`${linkClass} w-10 justify-center px-0 font-bold`}
+                  isArchiveDisabled={isReadOnly}
+                  onArchive={() => setIsArchiveOpen(true)}
+                />
+              ) : null}
+              {permission.canEdit ? (
+                <>
+                  <Link href={`/properties/${property.propertyId}/edit`} className={linkClass}>
+                    수정
+                  </Link>
+                  <Link
+                    href={`/contracts/new?propertyId=${property.propertyId}`}
+                    className={linkClass}
+                  >
+                    계약 등록
+                  </Link>
+                </>
+              ) : null}
               {!isDraft ? (
                 <Link
                   href={`/coordinations/new?propertyId=${property.propertyId}`}
@@ -552,14 +635,25 @@ function DetailBody({ property }: { property: PropertyDetailResponse }) {
           )}
         </div>
       </header>
+      <RecordPermissionNotice permission={permission} />
+      <PropertyVisibilityNote />
       {notice ? <FormNotice>{notice}</FormNotice> : null}
       {error ? <FormAlert>{error}</FormAlert> : null}
       {isArchived ? (
         <FormNotice>보관된 매물입니다. 수정하려면 먼저 복원해 주세요.</FormNotice>
       ) : null}
-      {!isArchived && !isDraft ? (
-        <WorkShares targetType="PROPERTY" targetId={property.propertyId} />
+      {!isArchived && property.address?.trim() ? (
+        <SameBuildingNav propertyId={property.propertyId} address={property.address} />
       ) : null}
+      {!isArchived && !isDraft ? (
+        <WorkShares
+          targetType="PROPERTY"
+          targetId={property.propertyId}
+          disabled={!permission.canManage}
+        />
+      ) : null}
+      {!isDraft ? <WorkHistory targetType="PROPERTY" targetId={property.propertyId} /> : null}
+      <EditHistory targetType="PROPERTY" targetId={property.propertyId} />
       {isDraft && !isArchived ? (
         <p className="text-caption text-ink-2">
           활성 등록을 마치면 방문 조율을 시작할 수 있습니다.
@@ -588,6 +682,7 @@ function DetailBody({ property }: { property: PropertyDetailResponse }) {
                     propertyId={property.propertyId}
                     categoryName={property.categoryName}
                     isArchived={isArchived}
+                    canEdit={permission.canEdit}
                   />
                 ),
               },
@@ -596,7 +691,20 @@ function DetailBody({ property }: { property: PropertyDetailResponse }) {
                 label: "소유·점유·이력",
                 panel: <RelationPanel property={property} />,
               },
-              { key: "photos", label: "사진", panel: <PhotosPanel property={property} /> },
+              {
+                key: "photos",
+                label: "사진",
+                panel: <PhotosPanel property={property} canEdit={permission.canEdit} />,
+              },
+              ...(canFindCustomers
+                ? [
+                    {
+                      key: "matching",
+                      label: "맞는 고객",
+                      panel: <MatchingCustomersPanel propertyId={property.propertyId} />,
+                    },
+                  ]
+                : []),
             ]}
           />
         </section>
@@ -673,12 +781,14 @@ function DetailBody({ property }: { property: PropertyDetailResponse }) {
                 <p className="text-caption text-ink">
                   {unconfirmed.subject}가 미확인입니다. 계약 등록 전에 확인해 채워 두세요.
                 </p>
-                <Link
-                  href={`/properties/${property.propertyId}/edit`}
-                  className="inline-flex h-8 w-fit items-center text-caption font-semibold text-primary hover:underline"
-                >
-                  수정해서 채우기
-                </Link>
+                {permission.canEdit ? (
+                  <Link
+                    href={`/properties/${property.propertyId}/edit`}
+                    className="inline-flex h-8 w-fit items-center text-caption font-semibold text-primary hover:underline"
+                  >
+                    수정해서 채우기
+                  </Link>
+                ) : null}
               </section>
             ) : null}
           </div>

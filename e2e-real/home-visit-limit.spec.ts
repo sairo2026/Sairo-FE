@@ -41,6 +41,13 @@ type CalendarBody = {
   }>;
   visitTotal?: number;
 };
+type OverviewBody = {
+  today: {
+    items: Array<{ kind: string; id: number; parentId?: number | null; title?: string | null }>;
+    hasMore: boolean;
+  };
+  recontact?: { items: Array<{ id: number }> } | null;
+};
 type NotificationBody = { totalElements: number };
 
 let world: JourneyWorld;
@@ -278,6 +285,23 @@ test("홈 오늘 방문 20건 상한과 캘린더 20건씩 받기가 실서버�
       expect((await get(page, path)).status, path).toBe(expected);
     }
 
+    // 홈 한눈에 보기가 켜진 서버에서는 화면이 새 홈을 연다. 꺼진 서버에서는 기존 홈을 그대로 확인한다.
+    const features = await get<{ homeOverview?: boolean }>(page, "/api/work/features");
+    const isOverview = features.status === 200 && features.body.homeOverview === true;
+    const overview = isOverview ? await get<OverviewBody>(page, "/api/home/overview") : null;
+    if (overview) {
+      expect(overview.status).toBe(200);
+      const todayVisitIds = overview.body.today.items
+        .filter((item) => item.kind === "VISIT")
+        .map((item) => item.id);
+      expect(overview.body.today.items, "한눈에 보기는 앞 20건만 준다").toHaveLength(PAGE);
+      expect(overview.body.today.hasMore, "나머지가 더 있음을 알린다").toBe(true);
+      expect(todayVisitIds.length, "오늘 방문이 한눈에 보기에 온다").toBeGreaterThan(0);
+      expect(todayVisitIds, "홈 요약과 같은 순서의 앞부분이다").toEqual(
+        homeAllIds.slice(0, todayVisitIds.length),
+      );
+    }
+
     // 화면: 홈 건수 카드는 전체 건수, 목록은 20건, 캘린더는 더 보기로 끝까지 이어 받는다.
     const homeRequests: string[] = [];
     const calendarRequests: string[] = [];
@@ -301,28 +325,54 @@ test("홈 오늘 방문 20건 상한과 캘린더 20건씩 받기가 실서버�
       const firstPage = calendarResponse(null);
       await page.goto("/home");
       await firstPage;
-      await expect(page.getByRole("link", { name: `오늘 방문 목록 ${homeTotal}건` })).toBeVisible();
-      await expect(
-        page.getByRole("link", {
-          name: `오늘 방문 전체 ${homeTotal.toLocaleString("ko-KR")}건은 캘린더에서 보기`,
-        }),
-      ).toBeVisible();
-      const work = page.getByRole("region", { name: "오늘 업무 리스트" });
-      const homeLinks = work.locator('li a[href^="/coordinations/"]');
-      await expect(homeLinks).toHaveCount(PAGE);
-      // 홈 목록은 실제 BE 상한 응답의 앞 20건과 같은 순서·주소·고객·조율 링크다.
-      const homeHrefs = await homeLinks.evaluateAll((links) =>
-        links.map((link) => link.getAttribute("href")),
-      );
-      const homeTexts = await homeLinks.allInnerTexts();
-      home20.body.todayScheduledVisits.forEach((visit, index) => {
-        expect(homeHrefs[index], `홈 ${index + 1}번째 방문 링크`).toBe(
-          `/coordinations/${visit.coordinationId}`,
+      const totalCard = page.getByRole("link", { name: `오늘 방문 목록 ${homeTotal}건` });
+      if (overview) {
+        const today = page.getByRole("region", { name: "오늘 일정과 업무" });
+        const recontact = new Set(overview.body.recontact?.items.map((item) => item.id));
+        const expected = overview.body.today.items.filter(
+          (item) => item.kind !== "TASK" || !recontact.has(item.id),
         );
-        expect(homeTexts[index], `홈 ${index + 1}번째 방문`).toContain(visit.propertyAddress);
-        expect(homeTexts[index], `홈 ${index + 1}번째 방문`).toContain(visit.customerName);
-      });
-      expect(homeRequests).toContain(`?todayVisitLimit=${PAGE}`);
+        await expect(today.getByRole("listitem")).toHaveCount(expected.length);
+        await expect(today.getByText("더 있음", { exact: true })).toBeVisible();
+        await expect(today.getByRole("link", { name: "캘린더에서 오늘 보기" })).toBeVisible();
+        const visitHrefs = await today
+          .locator('li a[href^="/coordinations/"]')
+          .evaluateAll((links) => links.map((link) => link.getAttribute("href")));
+        expect(visitHrefs).toEqual(
+          expected
+            .filter((item) => item.kind === "VISIT")
+            .map((item) => `/coordinations/${item.parentId}`),
+        );
+        // 전체 건수는 현황을 펼칠 때만 기존 홈 요약으로 받는다.
+        await expect(totalCard).toHaveCount(0);
+        expect(homeRequests).not.toContain(`?todayVisitLimit=${PAGE}`);
+        await page.getByRole("button", { name: "방문·계약 현황 보기" }).click();
+        await expect(totalCard).toBeVisible();
+        expect(homeRequests).toContain(`?todayVisitLimit=${PAGE}`);
+      } else {
+        await expect(totalCard).toBeVisible();
+        await expect(
+          page.getByRole("link", {
+            name: `오늘 방문 전체 ${homeTotal.toLocaleString("ko-KR")}건은 캘린더에서 보기`,
+          }),
+        ).toBeVisible();
+        const work = page.getByRole("region", { name: "오늘 업무 리스트" });
+        const homeLinks = work.locator('li a[href^="/coordinations/"]');
+        await expect(homeLinks).toHaveCount(PAGE);
+        // 홈 목록은 실제 BE 상한 응답의 앞 20건과 같은 순서·주소·고객·조율 링크다.
+        const homeHrefs = await homeLinks.evaluateAll((links) =>
+          links.map((link) => link.getAttribute("href")),
+        );
+        const homeTexts = await homeLinks.allInnerTexts();
+        home20.body.todayScheduledVisits.forEach((visit, index) => {
+          expect(homeHrefs[index], `홈 ${index + 1}번째 방문 링크`).toBe(
+            `/coordinations/${visit.coordinationId}`,
+          );
+          expect(homeTexts[index], `홈 ${index + 1}번째 방문`).toContain(visit.propertyAddress);
+          expect(homeTexts[index], `홈 ${index + 1}번째 방문`).toContain(visit.customerName);
+        });
+        expect(homeRequests).toContain(`?todayVisitLimit=${PAGE}`);
+      }
 
       const calendar = page.getByRole("region", { name: "캘린더" });
       const visitLinks = calendar.locator('li a[href^="/coordinations/"]');
@@ -381,6 +431,7 @@ test("홈 오늘 방문 20건 상한과 캘린더 20건씩 받기가 실서버�
     expect(seoulToday(), "시험 중 서울 자정이 지났다. 다시 실행한다.").toBe(day);
     evidence("visits", {
       day,
+      home: isOverview ? "overview" : "classic",
       homeTotal,
       calendarTotal,
       calendarPages: pages.map((p) => p.length),

@@ -5,12 +5,20 @@ type Labeled = { label: string; tone: BadgeTone };
 
 export const IMPORT_MAX_FILE_BYTES = UPLOAD_MAX_BYTES;
 export const IMPORT_UPLOAD_RECEIPT_WINDOW_MS = 24 * 60 * 60 * 1000;
+export function extensionOf(name: string): string {
+  const dot = name.lastIndexOf(".");
+  return dot < 0 ? "" : name.slice(dot + 1).toLowerCase();
+}
+
 export const IMPORT_ACCEPTED_EXTENSIONS = [".xls", ".xlsx", ".csv"] as const;
 
 export const TARGET_TYPES: ReadonlyArray<{ value: string; label: string }> = [
   { value: "CUSTOMER", label: "고객" },
   { value: "PROPERTY", label: "매물" },
 ];
+
+/** 서버가 계약을 받을 때만 고를 수 있는 자료 종류. */
+export const CONTRACT_TARGET_TYPE = { value: "CONTRACT", label: "계약" } as const;
 
 export function targetTypeLabel(value: string): string {
   if (value === "CONTRACT") return "계약";
@@ -49,6 +57,20 @@ export const NOT_CANCELLED_REASONS: Record<string, string> = {
   LEGAL_RETENTION: "법정 보존 서류가 생긴 항목",
 };
 
+const CONTRACT_NOT_CANCELLED_REASONS: Record<string, string> = {
+  FOLLOW_UP_EDIT: "가져온 뒤 고쳤거나 보수, 잔금, 업무 등이 더해진 계약",
+  LEGAL_RETENTION: "서류가 등록된 계약",
+};
+
+/** 취소되지 않은 이유. 같은 값이라도 계약은 뜻이 달라 따로 적는다. */
+export function notCancelledReason(entityType: string, reason: string): string {
+  return (
+    (entityType === "CONTRACT" ? CONTRACT_NOT_CANCELLED_REASONS[reason] : undefined) ??
+    NOT_CANCELLED_REASONS[reason] ??
+    "가져온 뒤 바뀌어 취소할 수 없는 항목"
+  );
+}
+
 export const ENTITY_TYPE_LABEL: Record<string, string> = {
   CUSTOMER: "고객",
   PROPERTY: "매물",
@@ -77,6 +99,7 @@ export const EXPORT_STATUS: Record<string, Labeled> = {
   COMPLETED: { label: "완료", tone: "green" },
   FAILED: { label: "실패", tone: "red" },
   EXPIRED: { label: "만료", tone: "gray" },
+  CANCELLED: { label: "취소", tone: "gray" },
 };
 
 export const EXPORT_TABLES: ReadonlyArray<{ code: string; label: string }> = [
@@ -113,6 +136,33 @@ export const TARGET_FIELD_LABEL: Record<string, string> = {
   occupancyStatus: "점유상태",
   propertyDescription: "매물 설명",
   propertyMemo: "매물 메모",
+  propertyBuildingName: "건물명",
+  propertyDealType: "거래유형",
+  propertySalePrice: "매매가",
+  propertyDepositAmount: "보증금",
+  propertyMonthlyRentAmount: "월세",
+  propertyManagerName: "담당자",
+  contractSourceId: "원본 계약 번호",
+  contractPropertySourceId: "원본 매물 번호",
+  contractPropertyAddress: "매물 주소",
+  contractPropertyAddressDetail: "매물 상세주소",
+  contractDealType: "거래유형",
+  contractSignedDate: "체결일",
+  contractBalanceDueDate: "잔금일",
+  contractLeaseStartDate: "임대 시작일",
+  contractLeaseEndDate: "임대 만기일",
+  contractSalePrice: "매매가",
+  contractDepositAmount: "보증금",
+  contractMonthlyRentAmount: "월세",
+  contractEnded: "종료 여부",
+  contractEndedDate: "실제 종료일",
+  contractSellerName: "매도인·임대인 이름",
+  contractSellerPhone: "매도인·임대인 연락처",
+  contractSellerSourceId: "매도인·임대인 원본 고객 번호",
+  contractBuyerName: "매수인·임차인 이름",
+  contractBuyerPhone: "매수인·임차인 연락처",
+  contractBuyerSourceId: "매수인·임차인 원본 고객 번호",
+  contractMemo: "계약 메모",
 };
 
 export function targetFieldLabel(field: string): string {
@@ -161,3 +211,32 @@ export const ACTIVATION_STATUS_TEXT: Record<string, string> = {
   INVALID_REQUEST: "입력 내용을 확인해 주세요.",
   DUPLICATE_PROPERTY: "중복 후보를 매물 상세에서 확인해 주세요.",
 };
+
+export const ACTIVATION_UNDO_TEXT: Record<string, string> = {
+  ALREADY_DRAFT: "이미 임시저장 상태입니다.",
+  EDIT_NOT_ALLOWED: "담당자나 대표만 되돌릴 수 있습니다.",
+  NOT_ACTIVATED_HERE: "이 가져오기에서 활성 등록한 매물이 아닙니다.",
+  VERSION_CONFLICT: "그사이 내용이 바뀌었습니다. 최신 내용을 확인해 주세요.",
+  FOLLOW_UP_EDIT: "활성 등록한 뒤 고친 매물이라 되돌릴 수 없습니다.",
+  IN_USE: "방문이나 계약 등에 쓰고 있어 되돌릴 수 없습니다.",
+  RESOURCE_NOT_FOUND: "매물을 찾을 수 없습니다.",
+  PROPERTY_ARCHIVED: "보관된 매물입니다.",
+};
+
+/** 담당자를 바꿔 보내도 결과가 같은, 편집 권한이 없는 매물인지. */
+export function isActivationEditDenied(item: { status: string; reason?: string | null }): boolean {
+  return item.status === "MANAGER_UNAVAILABLE" && item.reason === "EDIT_NOT_ALLOWED";
+}
+
+export function activationResultText(item: {
+  status: string;
+  reason?: string | null;
+}): string | undefined {
+  return isActivationEditDenied(item)
+    ? "이 매물은 담당자나 대표가 활성화해야 합니다. 담당자에게 활성화하거나 매물을 공유해 달라고 요청해 주세요."
+    : ACTIVATION_STATUS_TEXT[item.status];
+}
+
+/** 목록의 MANAGER_UNAVAILABLE은 담당자 문제와 편집 권한을 나누지 않으므로, 직원에게는 둘 다 알린다. */
+export const STAFF_MANAGER_CHECK_TEXT =
+  "담당자를 확인해 주세요. 내가 담당하지 않는 매물은 담당자나 대표가 활성화해야 합니다.";

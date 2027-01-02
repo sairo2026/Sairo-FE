@@ -6,6 +6,7 @@ import { ApiError } from "@/shared/api/api-error";
 import { Button } from "@/shared/components/ui/button";
 import { Modal } from "@/shared/components/ui/modal";
 import { describeApiError, isLegalNoticeItemMismatch } from "@/shared/lib/error-copy";
+import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
 import { legalNoticeQueryKeys, resolveCatalogState, useLegalNoticeCatalog } from "./catalog";
 import {
   confirmExistingUserNotice,
@@ -61,8 +62,16 @@ export function RoleChangeNoticeDialog({
       if (!ready) throw new Error("legal notice catalog not ready");
       return confirmExistingUserNotice(toConfirmationInput(ready.item));
     },
-    onSuccess: () => onConfirmed(),
-    onError: (error) => {
+    // 응답을 기다리는 사이 로그인이 바뀌었으면 이전 계정의 확인으로 새 계정의 안내를 닫지 않는다.
+    onMutate: () => {
+      const epoch = readTabPrincipalEpoch("member");
+      return () => readTabPrincipalEpoch("member") === epoch;
+    },
+    onSuccess: (_result, _input, isSameSession) => {
+      if (isSameSession()) onConfirmed();
+    },
+    onError: (error, _input, isSameSession) => {
+      if (!isSameSession?.()) return;
       if (error instanceof ApiError && error.status === 400) {
         const notApplicable = error.fieldErrors?.some((item) => item.code === "NOT_APPLICABLE");
         if (notApplicable) {

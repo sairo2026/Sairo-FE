@@ -1,4 +1,5 @@
 "use client";
+import { useCanOfferWebPurchase } from "@/shared/lib/native-app";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
@@ -119,6 +120,7 @@ export function StartAgreementScreen() {
 type Notice = PriceChangeNoticeListResponse["items"][number];
 
 function NoticeCard({ notice }: { notice: Notice }) {
+  const purchase = useCanOfferWebPurchase();
   const queryClient = useQueryClient();
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string>();
@@ -170,12 +172,14 @@ function NoticeCard({ notice }: { notice: Notice }) {
       {error ? <FormAlert>{error}</FormAlert> : null}
       {canRespond ? (
         <div className="mt-4 flex flex-wrap gap-3">
-          <Link
-            href={`/billing/consent?noticeId=${notice.noticeId}`}
-            className="inline-flex h-12 items-center rounded-control bg-primary px-8 font-bold text-white hover:bg-primary-hover"
-          >
-            새 금액 확인하고 동의
-          </Link>
+          {purchase && (
+            <Link
+              href={`/billing/consent?noticeId=${notice.noticeId}`}
+              className="inline-flex h-12 items-center rounded-control bg-primary px-8 font-bold text-white hover:bg-primary-hover"
+            >
+              새 금액 확인하고 동의
+            </Link>
+          )}
           <Button variant="ghost" onClick={() => setConfirming(true)}>
             거절
           </Button>

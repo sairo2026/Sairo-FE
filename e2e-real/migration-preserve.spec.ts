@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./support/test";
 import { pageApi } from "./support/flows";
@@ -134,6 +135,22 @@ test("연결하지 않은 열은 추가 정보로 보존되고 결과·매물 �
       `P${STAMP.slice(-5)}`,
       (step, status) => evidence(`consent ${step}`, { status }),
     );
+    await page.goto("/import");
+    const simple = page.getByRole("link", { name: /고객·매물 간편 양식/ });
+    await expect(simple).toBeVisible();
+    const [blank] = await Promise.all([page.waitForEvent("download"), simple.click()]);
+    expect(blank.suggestedFilename()).toBe("SAIRO_고객_매물_간편.xlsx");
+    expect(
+      (await readFile(await blank.path())).equals(await readFile("public/import-simple.xlsx")),
+    ).toBe(true);
+    await expect(simple).toBeInViewport();
+    const downloaded = page.waitForEvent("download");
+    await page.getByRole("link", { name: /고객·매물 빈 양식/ }).click();
+    const file = await downloaded;
+    expect(file.suggestedFilename()).toBe("SAIRO_고객_매물_입력양식.xlsx");
+    const bytes = await readFile(await file.path());
+    expect(bytes.equals(await readFile("public/import-template.xlsx"))).toBe(true);
+    evidence("두 시트 입력 양식 다운로드", { sameBytes: true });
     const { batchId, table } = await uploadToMapping(page, `preserve-${STAMP}.csv`);
 
     // 보존 기능이 없는 서버라면 이 시험은 실패해야 한다(건너뛰지 않는다).

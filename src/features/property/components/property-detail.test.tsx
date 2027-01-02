@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, screen, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -12,6 +12,7 @@ import {
 } from "@/mocks/handlers/property";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
+import { customerKeys } from "@/features/customer/hooks/customer-queries";
 import { PropertyDetailScreen } from "./property-detail-screen";
 
 const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
@@ -55,6 +56,12 @@ describe("매물 상세", () => {
     expect(screen.getByText(/2027-03-31 · 계약/)).not.toBeNull();
   });
 
+  it("외부에 공개되지 않는다는 안내와 방문 링크로 보이는 정보를 함께 알린다", async () => {
+    renderOffice(<PropertyDetailScreen propertyId={501} />, { role: "OWNER" });
+    const note = await screen.findByText(/사무소 안에서 쓰며 외부에 공개되지 않습니다/);
+    expect(note.textContent).toContain("방문 링크를 받은 사람에게는");
+  });
+
   it("출입승인 화면으로 가는 링크를 보여준다", async () => {
     renderOffice(<PropertyDetailScreen propertyId={501} />, { role: "OWNER" });
     const link = await screen.findByRole("link", { name: "출입 승인" });
@@ -78,6 +85,17 @@ describe("매물 상세", () => {
     expect(screen.getByText("110.00㎡").parentElement?.textContent).toContain("약 33.28평");
     expect(screen.getByText("300.00㎡").parentElement?.textContent).toContain("약 90.75평");
     expect(screen.getByText("대지면적").nextElementSibling?.textContent).toBe("미확인");
+  });
+
+  it.each([
+    [{ areaSource: "OFFICIAL", areaSourceDate: "2026-12-01" }, /건축물대장에서 가져온.*2026/],
+    [{ areaSource: "MANUAL", areaSourceDate: null }, /직접 입력한 면적/],
+  ])("면적을 어디서 가져왔는지 알려 준다: %o", async (source, expected) => {
+    const [property] = getMockPropertyState().properties;
+    if (!property) throw new Error("모의 매물이 없습니다.");
+    Object.assign(property, source);
+    renderOffice(<PropertyDetailScreen propertyId={property.propertyId} />, { role: "OWNER" });
+    expect(await screen.findByText(expected)).not.toBeNull();
   });
 
   it("방문 조율 시작 링크는 매물을 지정해 조율 생성으로 보낸다", async () => {
@@ -174,6 +192,154 @@ describe("매물 상세", () => {
     );
     expect(screen.getByText(/이수요 · 방문 완료/)).not.toBeNull();
     expect(screen.getByText(/전세 · 체결/)).not.toBeNull();
+  });
+
+  describe("소유자·점유자 연락처", () => {
+    const owner = {
+      linkId: 1,
+      customerId: 303,
+      customerName: "박법인",
+      role: "OWNER" as const,
+      startDate: "2024-01-01",
+      endDate: null,
+    };
+
+    function countCustomerReads() {
+      const read = vi.fn();
+      server.use(
+        http.get("/api/customers/:customerId", ({ params }) => {
+          read(params.customerId);
+          return undefined;
+        }),
+      );
+      return read;
+    }
+
+    it("중개사가 누를 때만 고객 상세를 읽어 번호와 전화·복사 단추를 보여준다", async () => {
+      withProperty({ propertyId: 501, name: "연락처 매물", ownerOccupants: [owner] });
+      const read = countCustomerReads();
+      const user = userEvent.setup();
+      renderOffice(<PropertyDetailScreen propertyId={501} />, { role: "AGENT" });
+      await user.click(await screen.findByRole("tab", { name: "소유·점유·이력" }));
+      expect(read).not.toHaveBeenCalled();
+      await user.click(screen.getByRole("button", { name: "박법인님 연락처 보기" }));
+      expect(await screen.findByText("02-123-4567")).not.toBeNull();
+      expect(screen.getByRole("link", { name: "박법인님께 전화" }).getAttribute("href")).toBe(
+        "tel:021234567",
+      );
+      expect(screen.getByRole("button", { name: "박법인님 번호 복사" })).not.toBeNull();
+      expect(read).toHaveBeenCalledTimes(1);
+    });
+
+    it("중개보조원에게는 연락처 단추를 보이지 않는다", async () => {
+      withProperty({ propertyId: 501, name: "연락처 매물", ownerOccupants: [owner] });
+      const user = userEvent.setup();
+      renderOffice(<PropertyDetailScreen propertyId={501} />, { role: "DEPUTY" });
+      await user.click(await screen.findByRole("tab", { name: "소유·점유·이력" }));
+      expect(screen.getByRole("link", { name: "박법인" })).not.toBeNull();
+      expect(screen.queryByRole("button", { name: /연락처 보기/ })).toBeNull();
+    });
+
+    it("연락처를 읽지 못하면 알리고 다시 누르면 다시 읽는다", async () => {
+      withProperty({ propertyId: 501, name: "연락처 매물", ownerOccupants: [owner] });
+      server.use(
+        http.get("/api/customers/:customerId", () => mockErrors.forbidden(), { once: true }),
+      );
+      const user = userEvent.setup();
+      renderOffice(<PropertyDetailScreen propertyId={501} />, { role: "AGENT" });
+      await user.click(await screen.findByRole("tab", { name: "소유·점유·이력" }));
+      const button = screen.getByRole("button", { name: "박법인님 연락처 보기" });
+      await user.click(button);
+      expect(await screen.findByRole("alert")).not.toBeNull();
+      await user.click(button);
+      expect(await screen.findByText("02-123-4567")).not.toBeNull();
+    });
+
+    it.each([
+      { name: "권한을 잃으면 전에 받은 번호를 지운다", reply: mockErrors.forbidden, kept: false },
+      { name: "고객이 없어지면 전에 받은 번호를 지운다", reply: mockErrors.notFound, kept: false },
+      { name: "일시 오류면 전에 받은 번호를 남긴다", reply: mockErrors.server, kept: true },
+    ])("다시 읽을 때 $name", async ({ reply, kept }) => {
+      withProperty({ propertyId: 501, name: "연락처 매물", ownerOccupants: [owner] });
+      const user = userEvent.setup();
+      const { queryClient } = renderOffice(<PropertyDetailScreen propertyId={501} />, {
+        role: "AGENT",
+      });
+      await user.click(await screen.findByRole("tab", { name: "소유·점유·이력" }));
+      await user.click(screen.getByRole("button", { name: "박법인님 연락처 보기" }));
+      await screen.findByText("02-123-4567");
+      const asked = vi.fn();
+      server.use(
+        http.get("/api/customers/:customerId", () => {
+          asked();
+          return reply();
+        }),
+      );
+      await act(() => queryClient.invalidateQueries({ queryKey: customerKeys.detail(303) }));
+      expect(asked).toHaveBeenCalled();
+      await waitFor(() =>
+        expect(queryClient.getQueryState(customerKeys.detail(303))?.status).toBe(
+          kept ? "error" : undefined,
+        ),
+      );
+      expect(screen.queryByText("02-123-4567") !== null).toBe(kept);
+      expect(screen.queryByRole("link", { name: "박법인님께 전화" }) !== null).toBe(kept);
+      expect(screen.queryByRole("button", { name: "박법인님 연락처 보기" }) !== null).toBe(!kept);
+    });
+
+    it("권한을 잃은 뒤 다시 눌러 일시 오류가 나도 전에 받은 번호를 되살리지 않는다", async () => {
+      withProperty({ propertyId: 501, name: "연락처 매물", ownerOccupants: [owner] });
+      const user = userEvent.setup();
+      const { queryClient } = renderOffice(<PropertyDetailScreen propertyId={501} />, {
+        role: "AGENT",
+      });
+      await user.click(await screen.findByRole("tab", { name: "소유·점유·이력" }));
+      await user.click(screen.getByRole("button", { name: "박법인님 연락처 보기" }));
+      await screen.findByText("02-123-4567");
+      let reply = mockErrors.forbidden;
+      const asked = vi.fn();
+      server.use(
+        http.get("/api/customers/:customerId", () => {
+          asked();
+          return reply();
+        }),
+      );
+      await act(() => queryClient.invalidateQueries({ queryKey: customerKeys.detail(303) }));
+      const button = await screen.findByRole("button", { name: "박법인님 연락처 보기" });
+      expect(queryClient.getQueryData(customerKeys.detail(303))).toBeUndefined();
+      const before = asked.mock.calls.length;
+      reply = mockErrors.server;
+      await user.click(button);
+      await waitFor(() => expect(asked.mock.calls.length).toBeGreaterThan(before));
+      expect(await screen.findByRole("alert")).not.toBeNull();
+      expect(screen.queryByText("02-123-4567")).toBeNull();
+      expect(screen.queryByRole("link", { name: "박법인님께 전화" })).toBeNull();
+    });
+  });
+
+  it("고객을 연결하지 않은 방문도 방문 이력에 고객 미지정으로 보여준다", async () => {
+    withProperty({
+      propertyId: 501,
+      name: "이력 매물",
+      visits: [],
+      unlinkedVisits: [
+        {
+          scheduleItemId: 2,
+          coordinationId: 10,
+          scheduledStartAt: "2026-09-13T14:00:00+09:00",
+          result: "COMPLETED",
+          actualVisitedAt: "2026-09-13T14:00:00+09:00",
+          directlyRecorded: true,
+        },
+      ],
+    });
+    const user = userEvent.setup();
+    renderOffice(<PropertyDetailScreen propertyId={501} />, { role: "OWNER" });
+    await user.click(await screen.findByRole("tab", { name: "소유·점유·이력" }));
+    expect(screen.getByRole("link", { name: "2026-09-13 14:00" }).getAttribute("href")).toBe(
+      "/coordinations/10",
+    );
+    expect(screen.getByText(/고객 미지정 · 방문 완료 · 직접 기록/)).not.toBeNull();
   });
 });
 

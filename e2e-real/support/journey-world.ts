@@ -16,6 +16,7 @@ export type WorldOffice = { owner: Member; officeName: string; officeId: number 
 export type JourneyWorld = {
   a: WorldOffice;
   b: WorldOffice;
+  returnOffice?: WorldOffice;
   deputy: Member;
   /** AGENT in office A that the revocation and withdrawal journeys consume. */
   agent?: Member;

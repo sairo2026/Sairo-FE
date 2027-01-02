@@ -74,6 +74,26 @@ it.each([409, 503])("저장 실패 %i 시 자동 재전송하지 않는다", asy
   await expect(replaceShares(target, old, [])).rejects.toThrow();
   expect(count).toBe(1);
 });
+it("수정 허용을 주면 함께 보내고, 서버가 저장한 수정 허용이 다르면 확정으로 처리하지 않는다", async () => {
+  const bodies: unknown[] = [];
+  let saved = [8];
+  server.use(
+    http.put("/api/work/shares/PROPERTY/12", async ({ request }) => {
+      bodies.push(await request.json());
+      return HttpResponse.json({
+        ...target,
+        members: next.map((item) => ({ ...item, canEdit: saved.includes(item.membershipId) })),
+        editableMembershipIds: saved,
+      });
+    }),
+  );
+  await expect(replaceShares(target, old, [8], [8])).resolves.toHaveLength(1);
+  expect(bodies).toEqual([
+    { expectedMembershipIds: [5], membershipIds: [8], editableMembershipIds: [8] },
+  ]);
+  saved = [];
+  await expect(replaceShares(target, old, [8], [8])).rejects.toThrow();
+});
 it("저장 응답과 요청한 인원이 다르면 확정으로 처리하지 않는다", async () => {
   server.use(
     http.put("/api/work/shares/PROPERTY/12", () => HttpResponse.json({ ...target, members: old })),

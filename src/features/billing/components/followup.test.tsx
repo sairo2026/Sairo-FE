@@ -358,6 +358,28 @@ describe("인증 중단과 반환 안내", () => {
   it("중단되지 않았으면 정상 안내를 보여준다", async () => {
     renderOffice(<AuthSuspensionScreen />, { role: "OWNER" });
     expect(await screen.findByText("인증 중단으로 멈춘 구독이 없습니다.")).not.toBeNull();
+    // 이용 중인 대표는 사무소 인증 화면에 들어갈 수 없으므로 그 화면으로 안내하지 않는다.
+    expect(screen.queryAllByRole("link").map((link) => link.getAttribute("href"))).not.toContain(
+      "/office/verification",
+    );
+    expect(screen.queryByText(/사무소 인증 화면/)).toBeNull();
+  });
+
+  it("인증은 회수됐는데 구독이 중단되지 않았으면 회수 사실과 소명 화면을 알린다", async () => {
+    renderOffice(<AuthSuspensionScreen />, {
+      role: "OWNER",
+      context: { accessCondition: "AUTH_REVOKED" },
+    });
+    expect(await screen.findByText("사무소 인증이 회수되었습니다.")).not.toBeNull();
+    expect(screen.getByText(/소명 자료를 고객지원으로 제출해 주세요/)).not.toBeNull();
+    expect(screen.getByRole("link", { name: "회수 사유 보기" }).getAttribute("href")).toBe(
+      "/office/verification",
+    );
+    expect(screen.getByRole("link", { name: "고객지원 문의" }).getAttribute("href")).toBe(
+      "/support",
+    );
+    expect(screen.queryByText("인증 중단으로 멈춘 구독이 없습니다.")).toBeNull();
+    expect(screen.queryByText(/재인증 기한/)).toBeNull();
   });
 
   it("중단 상태이면 기한 경고와 재개 방법, 보존된 무료 기간을 보여준다", async () => {
@@ -374,6 +396,26 @@ describe("인증 중단과 반환 안내", () => {
     expect(screen.getByText("2026-12-31 09:00")).not.toBeNull();
     expect(screen.getByText("1일 1시간")).not.toBeNull();
     expect(screen.getByRole("link", { name: "환불 신청 내역" })).not.toBeNull();
+  });
+
+  it("앱 안에서는 재개 뒤 다시 구매하는 절차를 안내하지 않는다", async () => {
+    billingState.authSuspension = {
+      authSuspended: true,
+      suspendedAt: "2026-12-01T09:00:00+09:00",
+      reauthDeadlineAt: null,
+      trialRemainingSeconds: null,
+    };
+    renderOffice(<AuthSuspensionScreen />, { role: "OWNER" });
+    expect(await screen.findByText(/카드 등록과 구독 구매 동의로/)).not.toBeNull();
+    cleanup();
+    window.__SAIRO_APP__ = { platform: "ios" };
+    try {
+      renderOffice(<AuthSuspensionScreen />, { role: "OWNER" });
+      expect(await screen.findByText(/이용 상태는 구독 현황에서 확인합니다/)).not.toBeNull();
+      expect(screen.queryByText(/카드 등록과 구독 구매/)).toBeNull();
+    } finally {
+      delete window.__SAIRO_APP__;
+    }
   });
 
   it("고정 종료 방식이라 보존된 기간이 없으면 그 줄을 숨기고 조회 실패 시 다시 시도할 수 있다", async () => {

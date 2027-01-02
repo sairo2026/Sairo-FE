@@ -111,6 +111,31 @@ export const AssistantNoticeConfirmResponseSchema = z.object({
 });
 export type AssistantNoticeConfirmResponse = z.infer<typeof AssistantNoticeConfirmResponseSchema>;
 
+/** 직원이 다녀온 뒤 직접 남긴 방문. 승인과 동의는 서버가 확인하지 않아 두 값은 늘 false다. */
+export const DirectRecordSchema = z.object({
+  recordedByName: z.string().nullable().optional(),
+  recordedAt: z.iso.datetime({ offset: true }),
+  approverApprovalRecorded: z.boolean(),
+  customerConsentRecorded: z.boolean(),
+  customers: z.array(
+    z.object({
+      customerId: z.number(),
+      customerName: z.string(),
+      representative: z.boolean(),
+    }),
+  ),
+});
+
+/** 직접 기록한 시각과 겹치는 확정 방문. 볼 수 없는 방문이면 조율 번호와 매물 번호가 null이다. */
+export const VisitOverlapSchema = z.object({
+  kinds: z.array(z.string()),
+  propertyId: z.number().nullable().optional(),
+  startAt: z.iso.datetime({ offset: true }),
+  endAt: z.iso.datetime({ offset: true }),
+  coordinationId: z.number().nullable().optional(),
+});
+export type VisitOverlap = z.infer<typeof VisitOverlapSchema>;
+
 export const VisitCoordinationListResponseSchema = z.object({
   items: z.array(
     z.object({
@@ -205,6 +230,8 @@ export const VisitCoordinationDetailResponseSchema = z.object({
       propertyAddressDetail: z.string().nullable().optional(),
       /** 이 매물에 계약이 체결돼 닫혔는지. 서버가 아직 보내지 않으면 닫히지 않은 것으로 본다. */
       listingClosed: z.boolean().optional(),
+      /** 이번 조율에서 건너뛴 매물인지. 전화 조율 기능이 있는 서버만 보낸다. */
+      skipped: z.boolean().optional(),
     }),
   ),
   customerRespondedAt: z.iso.datetime({ offset: true }).nullable(),
@@ -280,6 +307,7 @@ export const VisitCoordinationDetailResponseSchema = z.object({
   updatedAt: z.iso.datetime({ offset: true }),
   version: z.number(),
   officeId: z.number(),
+  directRecord: DirectRecordSchema.nullable().optional(),
 });
 export type VisitCoordinationDetailResponse = z.infer<typeof VisitCoordinationDetailResponseSchema>;
 

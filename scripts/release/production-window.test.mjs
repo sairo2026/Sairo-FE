@@ -14,42 +14,42 @@ const at = (iso) => Date.parse(iso);
 const exact = (iso) => agreeOnTime(at(iso), [at(iso), at(iso)]);
 
 const SHORT = "창이 닫히기 전에 확인하고 되돌릴 시간이 부족합니다.";
-const CLOSED = "운영 변경은 한국시간 00:00 이상 07:00 미만에만 합니다.";
+const CLOSED = "운영 변경은 한국시간 00:00 이상 08:00 미만에만 합니다.";
 const OPEN = "허용 시간입니다.";
 
 describe("운영 변경 허용 시간", () => {
   it.each([
     ["23:59:59는 거절", "2026-12-29T23:59:59+09:00", CLOSED],
     ["00:00:00은 허용", "2026-12-30T00:00:00+09:00", OPEN],
-    ["06:15:00.000은 필요한 45분이 딱 남아 허용", "2026-12-30T06:15:00.000+09:00", OPEN],
-    ["06:15:00.001은 시간이 부족해 거절", "2026-12-30T06:15:00.001+09:00", SHORT],
-    ["06:59:59는 시간이 부족해 거절", "2026-12-30T06:59:59+09:00", SHORT],
-    ["07:00:00은 거절", "2026-12-30T07:00:00+09:00", CLOSED],
+    ["07:15:00.000은 필요한 45분이 딱 남아 허용", "2026-12-30T07:15:00.000+09:00", OPEN],
+    ["07:15:00.001은 시간이 부족해 거절", "2026-12-30T07:15:00.001+09:00", SHORT],
+    ["07:59:59는 시간이 부족해 거절", "2026-12-30T07:59:59+09:00", SHORT],
+    ["08:00:00은 거절", "2026-12-30T08:00:00+09:00", CLOSED],
     ["낮은 거절", "2026-12-30T16:09:43+09:00", CLOSED],
     ["해가 바뀌는 자정은 허용", "2027-01-01T00:00:00+09:00", OPEN],
     ["해가 바뀌기 직전은 거절", "2026-12-31T23:59:59+09:00", CLOSED],
     ["달이 바뀌는 자정은 허용", "2027-02-01T00:00:00+09:00", OPEN],
     ["UTC 전날 15:00은 한국 자정이라 허용", "2026-12-29T15:00:00Z", OPEN],
-    ["UTC 전날 22:00은 한국 07:00이라 거절", "2026-12-29T22:00:00Z", CLOSED],
+    ["UTC 전날 23:00은 한국 08:00이라 거절", "2026-12-29T23:00:00Z", CLOSED],
   ])("%s", (_, iso, reason) => {
     expect(decide(exact(iso))).toEqual({ allowed: reason === OPEN, reason });
   });
 
   it("빌드를 마친 뒤에는 관찰, 복구, 여유 35분이 남아 있어야 운영 주소를 바꾼다", () => {
     const after = (iso) => decide(exact(iso), SWITCH_REQUIRED_MS);
-    expect(after("2026-12-30T06:25:00.000+09:00").reason).toBe(OPEN);
-    expect(after("2026-12-30T06:25:00.001+09:00").reason).toBe(SHORT);
-    expect(after("2026-12-30T07:01:00+09:00").reason).toBe(CLOSED);
+    expect(after("2026-12-30T07:25:00.000+09:00").reason).toBe(OPEN);
+    expect(after("2026-12-30T07:25:00.001+09:00").reason).toBe(SHORT);
+    expect(after("2026-12-30T08:01:00+09:00").reason).toBe(CLOSED);
   });
 
   it("바깥 시계 하나라도 마감을 넘겼으면 거절한다", () => {
-    const deadline = at("2026-12-30T06:15:00+09:00");
+    const deadline = at("2026-12-30T07:15:00+09:00");
     expect(decide(agreeOnTime(deadline, [deadline, deadline + 1000])).reason).toBe(SHORT);
   });
 
-  it("07:00 1밀리초 전까지만 창 안이다", () => {
-    expect(remainingInWindow(at("2026-12-30T06:59:59.999+09:00"))).toBe(1);
-    expect(remainingInWindow(at("2026-12-30T07:00:00.000+09:00"))).toBe(0);
+  it("08:00 1밀리초 전까지만 창 안이다", () => {
+    expect(remainingInWindow(at("2026-12-30T07:59:59.999+09:00"))).toBe(1);
+    expect(remainingInWindow(at("2026-12-30T08:00:00.000+09:00"))).toBe(0);
   });
 
   it("시계 하나라도 창 밖을 가리키면 자정 직후라도 거절한다", () => {
@@ -86,9 +86,9 @@ describe("Vercel 운영 빌드 검사", () => {
         fetchImpl: clocks(at(iso)),
         now: () => at(iso),
       });
-    expect((await run("2026-12-30T06:14:00+09:00", false)).allowed).toBe(true);
-    expect((await run("2026-12-30T06:24:00+09:00", true)).allowed).toBe(true);
-    expect((await run("2026-12-30T07:01:00+09:00", true)).allowed).toBe(false);
+    expect((await run("2026-12-30T07:14:00+09:00", false)).allowed).toBe(true);
+    expect((await run("2026-12-30T07:24:00+09:00", true)).allowed).toBe(true);
+    expect((await run("2026-12-30T08:01:00+09:00", true)).allowed).toBe(false);
   });
 
   it.each([
@@ -239,26 +239,28 @@ describe("이번 출시본의 빌드 마감", () => {
     });
   }
   it.each([
-    ["2027-01-02T23:59:59+09:00", false, false],
-    ["2027-01-03T00:00:00+09:00", false, true],
-    ["2027-01-03T06:15:00+09:00", false, true],
-    ["2027-01-03T06:15:01+09:00", false, false],
-    ["2027-01-03T06:25:00+09:00", true, true],
-    ["2027-01-03T06:59:59+09:00", true, false],
-    ["2027-01-03T07:00:00+09:00", true, false],
-    ["2027-01-04T00:00:00+09:00", false, false],
-    ["2027-01-04T00:00:00+09:00", true, false],
+    ["2027-01-04T01:00:00+09:00", false, true],
+    ["2027-01-04T08:00:00+09:00", true, false],
+    ["2027-01-09T23:59:59+09:00", false, false],
+    ["2027-01-10T00:00:00+09:00", false, true],
+    ["2027-01-10T07:15:00+09:00", false, true],
+    ["2027-01-10T07:15:01+09:00", false, false],
+    ["2027-01-10T07:25:00+09:00", true, true],
+    ["2027-01-10T07:59:59+09:00", true, false],
+    ["2027-01-10T08:00:00+09:00", true, false],
+    ["2027-01-11T00:00:00+09:00", false, false],
+    ["2027-01-11T00:00:00+09:00", true, false],
     ["2027-02-01T01:00:00+09:00", true, false],
   ])("시각 %s 빌드 후 여부 %s 허용 여부 %s", async (iso, after, allowed) => {
     expect((await check(iso, after)).allowed).toBe(allowed);
   });
   it("운영 빌드 시작이 허용돼도 종료 뒤에는 자동 재시도와 수동 재실행을 거절한다", async () => {
-    expect((await check("2027-01-03T01:00:00+09:00")).allowed).toBe(true);
+    expect((await check("2027-01-10T01:00:00+09:00")).allowed).toBe(true);
     for (const after of [true, false, false])
-      expect((await check("2027-01-04T01:00:00+09:00", after)).allowed).toBe(false);
+      expect((await check("2027-01-11T01:00:00+09:00", after)).allowed).toBe(false);
   });
   it("시각 헤더가 남은 HTTP 오류와 실행 시계 예외도 거절한다", async () => {
-    const time = "2027-01-03T02:00:00+09:00";
+    const time = "2027-01-10T02:00:00+09:00";
     for (const status of [302, 429, 503])
       expect((await check(time, false, status)).allowed).toBe(false);
     expect(

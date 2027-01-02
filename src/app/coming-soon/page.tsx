@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { PublicBusinessFooterServer } from "@/features/billing/components/public-business-footer.server";
 import { BrandLogo } from "@/shared/components/ui/brand-logo";
+import { BrowserOnly } from "@/shared/lib/native-app";
 
 export const metadata: Metadata = {
   title: { absolute: "사이로" },
@@ -25,9 +26,11 @@ export default function ComingSoonPage() {
             </p>
           </div>
           <nav aria-label="공개 안내" className="flex flex-wrap items-center justify-center gap-3">
-            <Link href="/pricing" className={GUIDE_LINK_CLASS}>
-              요금 안내
-            </Link>
+            <BrowserOnly>
+              <Link href="/pricing" className={GUIDE_LINK_CLASS}>
+                요금 안내
+              </Link>
+            </BrowserOnly>
             <Link href="/legal" className={GUIDE_LINK_CLASS}>
               약관과 정책
             </Link>

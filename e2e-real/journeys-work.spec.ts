@@ -1,13 +1,15 @@
 import { expectCountBody } from "./support/count";
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
 import { readFileSync } from "node:fs";
 import type { Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
 import { publishConsentDocuments } from "./support/consent-docs";
 import { clockOffsetMs } from "./support/env";
-import { sqlExec } from "./support/tenancy-db";
+import { sqlExec, sqlRows } from "./support/tenancy-db";
 import { verifyPhotoParts } from "./support/photo-parts";
 import { PNG_BYTES } from "./support/files";
-import { pageApi, pickVisitCandidate, pickVisitCustomer } from "./support/flows";
+import { pageApi, pickVisitCandidate, pickVisitCustomer, PASSWORD } from "./support/flows";
 import { captureEvidence, ensureWorld, loginAs, type JourneyWorld } from "./support/journey-world";
 
 // 여정 10·28·29·33: 계약 초안·체결·상태 변경, 파일 올리기·내려받기와 다른 사무소 차단,
@@ -26,7 +28,15 @@ const PDF_BYTES = Buffer.from(
 );
 
 let world: JourneyWorld;
-const ids = { property: 0, customer: 0, contract: 0, coordination: 0, inquiry: 0, attachment: 0 };
+const ids = {
+  property: 0,
+  photo: 0,
+  customer: 0,
+  contract: 0,
+  coordination: 0,
+  inquiry: 0,
+  attachment: 0,
+};
 
 function responseFor(page: Page, method: string, path: RegExp | string) {
   return page.waitForResponse((r: Response) => {
@@ -124,6 +134,85 @@ test("여정 10 매물의 계약 초안을 만들고 체결 등록한 뒤 상태
     await expect(row).toContainText("체결");
     await captureEvidence(page, "j10-contract-list-signed.png");
 
+    if (
+      process.env.E2E_VERIFY_PHOTO_PARTS === "1" &&
+      process.env.E2E_VERIFY_DOCUMENT_PARTS !== "1"
+    ) {
+      await test.step("서류 나눠 올리기를 켜지 않은 배포는 4MB가 넘는 서류를 보내기 전에 막는다", async () => {
+        const sent: string[] = [];
+        const note = (request: { method(): string; url(): string }) => {
+          const { pathname } = new URL(request.url());
+          if (request.method() !== "GET" && pathname.startsWith(`/api/contracts/${ids.contract}/`))
+            sent.push(`${request.method()} ${pathname}`);
+        };
+        await page.goto(`/contracts/${ids.contract}/documents`);
+        await page.getByRole("button", { name: "+ 서류 올리기" }).click();
+        const upload = page.getByRole("dialog");
+        await upload.getByLabel("서류 종류").selectOption("SALES_CONTRACT");
+        await upload.locator("#document-file").setInputFiles({
+          name: `contract-${RUN}.pdf`,
+          mimeType: "application/pdf",
+          buffer: Buffer.concat([PDF_BYTES, Buffer.alloc(4_000_001 - PDF_BYTES.length, "%")]),
+        });
+        await upload.getByLabel("작성일").fill(yesterday);
+        await upload.getByLabel("교부일").fill(yesterday);
+        await upload
+          .getByLabel("주민등록번호 등 개인정보 포함 여부를 확인했습니다")
+          .check({ force: true });
+        page.on("request", note);
+        try {
+          await upload.getByRole("button", { name: "올리기", exact: true }).click();
+          await expect(upload.getByText("파일은 한 개에 4MB 이하여야 합니다.")).toBeVisible();
+        } finally {
+          page.off("request", note);
+        }
+        expect(sent).toEqual([]);
+        console.log("SAIRO-EVIDENCE DOCUMENT-LIMIT refused before sending");
+      });
+    }
+
+    if (process.env.E2E_VERIFY_DOCUMENT_PARTS === "1") {
+      await test.step("한 요청에 담을 수 없는 계약 서류를 나눠 올린다", async () => {
+        const size = 6 * 1024 * 1024 + 1;
+        const uploads = `/api/contracts/${ids.contract}/document-uploads`;
+        const parts: number[] = [];
+        const note = (response: Response) => {
+          const { pathname } = new URL(response.url());
+          if (response.request().method() === "PUT" && pathname.startsWith(`${uploads}/`))
+            parts.push(response.status());
+        };
+        await page.goto(`/contracts/${ids.contract}/documents`);
+        await page.getByRole("button", { name: "+ 서류 올리기" }).click();
+        const upload = page.getByRole("dialog");
+        await upload.getByLabel("서류 종류").selectOption("SALES_CONTRACT");
+        await upload.locator("#document-file").setInputFiles({
+          name: `contract-${RUN}.pdf`,
+          mimeType: "application/pdf",
+          buffer: Buffer.concat([PDF_BYTES, Buffer.alloc(size - PDF_BYTES.length, "%")]),
+        });
+        await upload.getByLabel("작성일").fill(yesterday);
+        await upload.getByLabel("교부일").fill(yesterday);
+        await upload
+          .getByLabel("주민등록번호 등 개인정보 포함 여부를 확인했습니다")
+          .check({ force: true });
+        page.on("response", note);
+        try {
+          const started = responseFor(page, "POST", uploads);
+          const submitted = responseFor(page, "POST", `/api/contracts/${ids.contract}/documents`);
+          await upload.getByRole("button", { name: "올리기", exact: true }).click();
+          expect((await started).status()).toBe(201);
+          // 서버는 조각을 이어 붙인 파일의 해시가 화면이 보낸 원본 해시와 같을 때만 201로 받는다.
+          expect((await submitted).status()).toBe(201);
+        } finally {
+          page.off("response", note);
+        }
+        expect(parts).toEqual([204, 204, 204]);
+        await expect(upload).toBeHidden();
+        await expect(page.getByText("문서 버전 1")).toBeVisible();
+        console.log("SAIRO-EVIDENCE DOCUMENT-PARTS parts=3 submitted=1");
+      });
+    }
+
     await page.goto(`/contracts/${ids.contract}`);
     await page.getByRole("button", { name: "상태 변경" }).first().click();
     const dialog = page.getByRole("dialog", { name: "계약 상태 변경" });
@@ -220,6 +309,7 @@ test("여정 28 파일을 올리고 같은 바이트로 내려받으며 다른 �
       expect(photo.status()).toBe(201);
       const body = (await photo.json()) as { photoId: number; objectKey: string; url: string };
       expect(body.objectKey).toMatch(new RegExp(`^properties/${ids.property}/.+\\.png$`));
+      ids.photo = body.photoId;
       const detail = await pageApi<{ photos?: { photoId: number }[] }>(
         page,
         "GET",
@@ -237,7 +327,8 @@ test("여정 28 파일을 올리고 같은 바이트로 내려받으며 다른 �
 
     await test.step("월 결산 CSV를 화면에서 내려받는다", async () => {
       if (clockOffsetMs() !== 0) {
-        // 서버는 사무소 생성 시각만 실제 시각으로 저장한다. 일회용 DB의 합성 사무소를 업무 시계에 맞춘다.
+        // 서버는 사무소 생성 시각을 실제 시각으로 저장한다. 업무 시계와 달이 다르면 생성 전 달로 거절하므로
+        // 일회용 DB의 합성 사무소만 업무 시계에 맞춘다.
         expect(process.env.E2E_DB_CONTAINER).toBe("sairo-launch-postgres");
         expect(process.env.E2E_DB_NAME).toBe("sairo_launch_e2e");
         expect(Number.isSafeInteger(world.a.officeId)).toBe(true);
@@ -249,9 +340,29 @@ test("여정 28 파일을 올리고 같은 바이트로 내려받으며 다른 �
         `${new URL(page.url()).origin}/api/settlements/2000-01`,
       );
       expect(early.status(), "사무소를 만들기 전 달은 계속 거절한다").toBe(400);
+      const reads: string[] = [];
+      const note = (response: Response) => {
+        const path = new URL(response.url()).pathname;
+        if (/^\/api\/(settlements|auth\/context)/.test(path))
+          reads.push(`${path} ${response.status()}`);
+      };
+      page.on("response", note);
       await page.goto("/settlements");
+      const button = page.getByRole("button", { name: "CSV 내려받기" });
+      try {
+        await expect(button).toBeVisible();
+      } catch (error) {
+        // 합성 사무소의 화면이라 안내 문구와 응답 상태만 남긴다.
+        const alerts = await page.locator("main [role=alert], main [role=status]").allInnerTexts();
+        console.log(
+          `SAIRO-EVIDENCE settlement path=${new URL(page.url()).pathname} reads=${reads.join(",")} notices=${alerts.join("|").slice(0, 300)}`,
+        );
+        throw error;
+      } finally {
+        page.off("response", note);
+      }
       const downloading = page.waitForEvent("download");
-      await page.getByRole("button", { name: "CSV 내려받기" }).click();
+      await button.click();
       const download = await downloading;
       const text = readFileSync(await download.path(), "utf-8");
       expect(text.split(/\r?\n/)[0]).toMatch(/^yearMonth,/);
@@ -340,6 +451,7 @@ test("여정 29 CSV 자료 가져오기를 실행하고 고객 표 내보내기�
       ).toBe(200);
       expect((await readConsent()).body.restricted).toBe(false);
     }
+    const received: { id: number; name: string; phone: string; memo: string }[] = [];
     let batchId = 0;
     await test.step("CSV를 올리고 매핑·미리보기·실행으로 고객 2명을 만든다", async () => {
       const digits = String(Date.now()).slice(-8);
@@ -433,7 +545,14 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)},
       expect(await readQuota()).toBe(quotaBefore);
 
       await expect(normalized).toContainText(memo);
-      await page.getByRole("button", { name: "가져오기 실행" }).click();
+      // 다른 탭의 새 미리보기만으로는 기존 탭의 열 연결을 승인하지 않는다.
+      const runImport = page.getByRole("button", { name: "가져오기 실행" });
+      await expect(runImport).toBeDisabled();
+      await page.getByRole("button", { name: "최신 매핑 불러오기" }).click();
+      await expect(mappingSelect).toHaveValue("customerMemo");
+      await expect(normalized).toContainText(memo);
+      await expect(runImport).toBeEnabled();
+      await runImport.click();
       const executed = responseFor(page, "POST", `${batchPath}/execute`);
       await confirm.getByRole("button", { name: "실행", exact: true }).click();
       const execution = await executed;
@@ -462,6 +581,12 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)},
         expect(found.status).toBe(200);
         const imported = found.body.items.find((item) => item.name === name);
         if (!imported) throw new Error("이전한 고객이 검색 결과에 없습니다.");
+        received.push({
+          id: imported.customerId,
+          name,
+          phone: "010" + (name === IMPORT_NAMES[0] ? digits : digits.slice(4) + digits.slice(0, 4)),
+          memo: name === IMPORT_NAMES[0] ? memo : "",
+        });
         if (name === IMPORT_NAMES[0]) {
           const customer = await pageApi<{ memo?: string }>(
             page,
@@ -490,17 +615,18 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)},
       expect(response.status()).toBe(201);
       const { exportId } = (await response.json()) as { exportId: number };
       await expect(page.getByText("내보내기가 완료되었습니다.")).toBeVisible({ timeout: 30_000 });
-      const link = page.getByRole("link", { name: "파일 내려받기" });
-      await expect(link).toHaveAttribute(
-        "href",
-        new RegExp(`exports/${world.b.officeId}/${exportId}-.+\\.zip`),
-      );
+      const button = page.getByRole("button", { name: "파일 내려받기" });
+      await expect(button).toBeVisible();
+      await expect(page.locator("a[href*='/exports/']")).toHaveCount(0);
       const status = await pageApi<{ status: string; downloadUrl: string }>(
         page,
         "GET",
         `/api/exports/${exportId}`,
       );
       expect(status.body.status).toBe("COMPLETED");
+      expect(new URL(status.body.downloadUrl).pathname).toMatch(
+        new RegExp("exports/" + world.b.officeId + "/" + exportId + "-.+[.]zip$"),
+      );
       await captureEvidence(page, "j29-export-completed.png");
       console.log(`J29 exportId=${exportId} downloadHost=${new URL(status.body.downloadUrl).host}`);
       const otherOffice = await loginAs(browser, world.a.owner.email);
@@ -511,20 +637,268 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)},
         expect(
           (await pageApi(otherOffice.page, "GET", `/api/import-batches/${batchId}`)).status,
         ).toBe(404);
-        for (const name of IMPORT_NAMES) {
-          const found = await pageApi<{ items: unknown[] }>(
+        // 검색어의 숫자는 전화번호와도 맞춰 본다. 숫자를 뺀 이름은 반드시 0건이어야 하고,
+        // 원래 이름으로 나온 고객은 번호가 우연히 맞은 A 자기 고객이어야 한다.
+        for (const name of [...IMPORT_NAMES, ...IMPORT_NAMES.map((item) => item.slice(0, -5))]) {
+          const found = await pageApi<{ items: { customerId: number }[] }>(
             otherOffice.page,
             "POST",
             "/api/customers/slice",
             { criteria: { keyword: name }, page: 0, size: 25 },
           );
           expect(found.status).toBe(200);
-          expect(found.body.items).toHaveLength(0);
+          const ids = found.body.items.map((item) => item.customerId);
+          if (!/\d/.test(name)) expect(ids).toEqual([]);
+          if (ids.length === 0) continue;
+          expect(ids.every(Number.isSafeInteger)).toBe(true);
+          const offices = sqlRows<{ office: number }>(
+            `SELECT DISTINCT office_id AS office FROM customer WHERE id IN (${ids.join(",")})`,
+          );
+          console.log(
+            `SAIRO-EVIDENCE J29 office A search -> ${ids.length} rows, offices=${JSON.stringify(offices)} own=${world.a.officeId}`,
+          );
+          expect(offices).toEqual([{ office: world.a.officeId }]);
+          for (const { id } of received) expect(ids).not.toContain(id);
         }
       } finally {
         await otherOffice.context.close();
       }
     });
+    if (process.env.E2E_STANDARD_RETURN === "1") {
+      await test.step("대표 전체 회수 ZIP과 화면의 표준 엑셀 집계를 대조한다", async () => {
+        const dir = process.env.E2E_RETURN_DIR;
+        if (!dir || process.env.RUNNER_ENVIRONMENT !== "github-hosted")
+          throw new Error("격리 경로가 없습니다.");
+        await expect(page.getByText("전체 회수본의 재반입 건수 확인")).toHaveCount(0);
+        const prop = { name: "회수매물" + RUN, address: "서울특별시 종로구 여정로 " + RUN };
+        await page.goto("/properties/new");
+        await page.getByLabel(/^매물명/).fill(prop.name);
+        await page
+          .getByRole("combobox", { name: "건물 카테고리" })
+          .selectOption({ label: "아파트" });
+        await page.getByLabel("매물 주소").fill(prop.address);
+        const expanded = process.env.E2E_EXTENDED_RETURN === "1";
+        let contractPropertyId: number | undefined;
+        await page
+          .getByLabel("담당자")
+          .selectOption({ label: expanded ? "회수 시험 담당" : world.b.owner.name });
+        if (expanded) {
+          await page.getByRole("button", { name: "매매", exact: true }).click();
+          await page.getByLabel(/^매매가/).fill("385000000");
+        }
+        const saved = responseFor(page, "POST", "/api/properties");
+        await page.getByRole("button", { name: "활성 등록" }).click();
+        expect((await saved).status()).toBe(201);
+        await expect(page).toHaveURL(/\/properties\/\d+$/);
+        const pid = Number(new URL(page.url()).pathname.split("/").at(-1));
+        await page.goto("/properties/" + pid + "/edit");
+        const photo = responseFor(page, "POST", "/api/properties/" + pid + "/photos");
+        await page
+          .getByLabel("사진 파일 선택")
+          .setInputFiles({ name: "sample.png", mimeType: "image/png", buffer: PNG_BYTES });
+        const uploaded = await photo;
+        expect(uploaded.status()).toBe(201);
+        const { photoId } = (await uploaded.json()) as { photoId: number };
+        if (process.env.E2E_EXTENDED_RETURN === "1") {
+          // 체결로 제안 상태가 바뀌어도 거래 조건이 있는 가용 매물이 따로 남아야 한다.
+          await page.goto("/properties/new");
+          await page.getByLabel(/^매물명/).fill("계약대조매물" + RUN);
+          await page
+            .getByRole("combobox", { name: "건물 카테고리" })
+            .selectOption({ label: "아파트" });
+          await page.getByLabel("매물 주소").fill("서울특별시 종로구 계약대조로 " + RUN);
+          await page.getByLabel("담당자").selectOption({ label: world.b.owner.name });
+          const createdProperty = responseFor(page, "POST", "/api/properties");
+          await page.getByRole("button", { name: "활성 등록" }).click();
+          expect((await createdProperty).status()).toBe(201);
+          await expect(page).toHaveURL(/\/properties\/\d+$/);
+          const linkedProperty = Number(new URL(page.url()).pathname.split("/").at(-1));
+          contractPropertyId = linkedProperty;
+          await page.goto(`/contracts/new?propertyId=${linkedProperty}`);
+          await page.getByLabel(/거래 유형/).selectOption("SALE");
+          await page.getByLabel(/담당자/).selectOption({ label: world.b.owner.name });
+          for (const [label, customer] of [
+            ["매도·임대인", IMPORT_NAMES[0]],
+            ["매수·임차인", IMPORT_NAMES[1]],
+          ] as const) {
+            await page.getByRole("combobox", { name: label + " 1 고객 연결" }).fill(customer);
+            await page
+              .getByRole("listbox", { name: "고객 후보" })
+              .getByRole("option")
+              .filter({ hasText: customer })
+              .click();
+            await expect(page.getByLabel(label + " 1 이름")).toHaveValue(customer);
+          }
+          await page.getByLabel("체결일", { exact: true }).fill(seoulParts(-86_400_000).date);
+          await page.getByLabel("매매가 (원)", { exact: true }).fill("450000000");
+          await page
+            .getByLabel("잔금 예정일", { exact: true })
+            .fill(seoulParts(30 * 86_400_000).date);
+          const signed = responseFor(page, "POST", `/api/properties/${linkedProperty}/contracts`);
+          await page.getByRole("button", { name: "체결 등록" }).click();
+          expect((await signed).status()).toBe(201);
+          await expect(page).toHaveURL(/\/contracts\/\d+$/);
+        }
+        await page.goto("/exports");
+        const auth = await pageApi(page, "POST", "/api/auth/step-up/password", {
+          password: PASSWORD,
+        });
+        expect(auth.status).toBeGreaterThanOrEqual(200);
+        expect(auth.status).toBeLessThan(300);
+        await page.getByRole("radio", { name: /전체 자료와 첨부/ }).check({ force: true });
+        const created = responseFor(page, "POST", "/api/exports");
+        await page.getByRole("button", { name: "내보내기 만들기" }).click();
+        const response = await created;
+        expect(response.status()).toBe(201);
+        const { exportId } = (await response.json()) as { exportId: number };
+        expect(Number.isSafeInteger(exportId) && exportId > 0).toBe(true);
+        const panel = page.getByText("전체 회수본의 재반입 건수 확인");
+        await expect(panel).toBeVisible({ timeout: 60_000 });
+        const other = await loginAs(browser, world.a.owner.email);
+        try {
+          expect((await pageApi(other.page, "GET", "/api/exports/" + exportId)).status).toBe(404);
+        } finally {
+          await other.context.close();
+        }
+        const urlPath = new RegExp(
+          "^/exports/" + world.b.officeId + "/" + exportId + "-[a-f0-9-]+[.]zip$",
+        );
+        let served = false;
+        let authorized = "";
+        // 임시 저장소는 주소를 재사용한다. 재조회가 성공한 한 건에만 로컬 표식을 더한다.
+        const localStatus = new URL("/api/exports/" + exportId, page.url());
+        if (!["localhost", "127.0.0.1"].includes(localStatus.hostname))
+          throw new Error("격리 원점 오류");
+        await page.route(
+          localStatus.href,
+          async (route) => {
+            const response = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
+            if (response.status() !== 200 || route.request().method() !== "GET") {
+              await route.fulfill({ response });
+              return;
+            }
+            const data = await response.json();
+            const stub = new URL(data.downloadUrl);
+            if (
+              data.exportId !== exportId ||
+              stub.origin !== "https://storage.stub.invalid" ||
+              !urlPath.test(stub.pathname)
+            ) {
+              await route.abort();
+              return;
+            }
+            stub.searchParams.set("rechecked", "yes");
+            authorized = stub.href;
+            await route.fulfill({ response, json: { ...data, downloadUrl: authorized } });
+          },
+          { times: 1 },
+        );
+        await page.route("https://storage.stub.invalid/**", async (route) => {
+          if (
+            served ||
+            route.request().url() !== authorized ||
+            !urlPath.test(new URL(route.request().url()).pathname) ||
+            route.request().method() !== "GET"
+          ) {
+            await route.abort();
+            return;
+          }
+          served = true;
+          await route.fulfill({
+            path: join(dir, exportId + ".zip"),
+            contentType: "application/zip",
+            headers: { "content-disposition": 'attachment; filename="return.zip"' },
+          });
+        });
+        const [download, fresh] = await Promise.all([
+          page.waitForEvent("download", { timeout: 30_000 }),
+          responseFor(page, "GET", "/api/exports/" + exportId),
+          page.getByRole("button", { name: "파일 내려받기" }).click(),
+        ]);
+        expect(fresh.status()).toBe(200);
+        expect(served && (await fresh.json()).downloadUrl === download.url()).toBe(true);
+        expect(
+          readFileSync(await download.path()).equals(readFileSync(join(dir, exportId + ".zip"))),
+        ).toBe(true);
+        console.log("SAIRO-EVIDENCE local ZIP download bytes verified");
+        const run = spawnSync("python3", ["scripts/check-standard-return.py", String(exportId)], {
+          input: JSON.stringify({
+            customers: received,
+            property: { ...prop, id: pid },
+            contractPropertyId,
+            photo: photoId,
+            png: PNG_BYTES.toString("base64"),
+          }),
+          encoding: "utf8",
+          timeout: 30_000,
+        });
+        if (run.status !== 0) {
+          const at = Array.from(
+            run.stderr.matchAll(/check-standard-return[.]py", line (\d+)/g),
+            (m) => m[1],
+          );
+          throw new Error("회수본 대사 실패, 검사 위치 " + at.join(","));
+        }
+        const metrics: unknown = JSON.parse(run.stdout);
+        if (
+          !Array.isArray(metrics) ||
+          metrics.length !== 5 ||
+          metrics.some((n) => !Number.isSafeInteger(n) || n < 0)
+        )
+          throw new Error("회수본 집계 오류");
+        const [customers, properties, volumes, attachments, missing] = metrics as [
+          number,
+          number,
+          number,
+          number,
+          number,
+        ];
+        await panel.click();
+        await page.getByLabel("집계 파일 선택").setInputFiles(join(dir, "manifest.json"));
+        if (process.env.E2E_EXTENDED_RETURN === "1") {
+          await expect(page.getByText(/고객 → 확장 매물 → 계약/)).toBeVisible();
+          await expect(page.getByText(/16열 매물을 먼저/)).toBeVisible();
+          await expect(page.getByText(/확장 매물 · [0-9,]+개 · 기록/)).toBeVisible();
+        } else {
+          await expect(
+            page.getByText("재반입용 엑셀 " + volumes.toLocaleString("ko-KR") + "개", {
+              exact: false,
+            }),
+          ).toBeVisible();
+        }
+        for (const [label, count] of [
+          ["고객", customers],
+          ["매물", properties],
+        ] as const) {
+          await expect(
+            page.getByText(label + " · 반입용 " + count.toLocaleString("ko-KR") + "건", {
+              exact: false,
+            }),
+          ).toBeVisible();
+        }
+        await expect(
+          page.getByText(
+            "첨부 포함 " +
+              attachments.toLocaleString("ko-KR") +
+              "건 · 누락 " +
+              missing.toLocaleString("ko-KR") +
+              "건",
+          ),
+        ).toBeVisible();
+        const recorded = JSON.parse(readFileSync(join(dir, "recorded.json"), "utf8")) as string[];
+        expect(recorded).toHaveLength(23);
+        const columns = page.getByText("열별 셀 기록 행 수", { exact: false });
+        await expect(columns).toHaveCount(2);
+        await columns.nth(0).click();
+        await columns.nth(1).click();
+        const results = page.locator("details").filter({ has: panel }).getByRole("listitem");
+        await expect(results).toHaveText(recorded);
+        console.log(
+          "SAIRO-EVIDENCE RETURN " +
+            JSON.stringify({ customers, properties, volumes, attachments, missing }),
+        );
+      });
+    }
   } finally {
     await context.close();
   }
@@ -646,6 +1020,8 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
     expect(more, `${list} ${path} ${keyword} 결과가 한 페이지를 넘음`).toBe(false);
     return items;
   }
+  let memberOfA = 0;
+  let propertyVersion = 0;
   const owner = await loginAs(browser, world.a.owner.email);
   try {
     await owner.page.goto("/customers/new");
@@ -710,6 +1086,22 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
       }
     }
 
+    const members = await pageApi<{ items: { membershipId: number; email?: string }[] }>(
+      owner.page,
+      "GET",
+      "/api/offices/current/memberships",
+    );
+    expect(members.status).toBe(200);
+    memberOfA = members.body.items[0]?.membershipId ?? 0;
+    expect(memberOfA).toBeGreaterThan(0);
+    const ownProperty = await pageApi<{ version: number }>(
+      owner.page,
+      "GET",
+      `/api/properties/${ids.property}`,
+    );
+    propertyVersion = ownProperty.body.version;
+    expect(propertyVersion).toBeGreaterThan(0);
+
     // 계약 당사자 검색: 화면은 이름을 주소(query)에 넣지 않고 POST 본문으로 보내고, A는 자기 계약을 찾는다.
     // 대상 계약은 앞선 여정에서 취소(CANCELLED)로 바뀌므로 상태 조건이 없는 전체 탭에서 찾는다.
     await owner.page.goto("/contracts?tab=all");
@@ -764,6 +1156,20 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
       }
       const name = screen.split("/")[1];
       await captureEvidence(page, `j33-b-opens-a-${name}.png`);
+    }
+    // 주소를 알아도 다른 사무소의 사진을 고치거나 지우지 못하고 구성원 정보도 볼 수 없다.
+    const photo = `/api/properties/${ids.property}/photos/${ids.photo}`;
+    expect(ids.photo).toBeGreaterThan(0);
+    for (const [method, path, body] of [
+      ["PATCH", photo, { description: "다른 사무소" }],
+      ["DELETE", photo, undefined],
+      ["GET", `/api/memberships/${memberOfA}`, undefined],
+    ] as const) {
+      // 지금 맞는 버전을 보내도 거절돼야 버전이 아니라 소속 때문에 막힌 것이다.
+      const refused = await pageApi(page, method, path, body, {
+        "If-Match": String(propertyVersion),
+      });
+      expect([403, 404], `${method} ${path} ${refused.status}`).toContain(refused.status);
     }
     for (const path of ["/properties", "/customers", "/contracts", "/coordinations"]) {
       await page.goto(path);
@@ -881,6 +1287,20 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
     console.log(`J33 ids=${JSON.stringify(ids)}`);
   } finally {
     await context.close();
+  }
+
+  const again = await loginAs(browser, world.a.owner.email);
+  try {
+    const kept = await pageApi<{ photos?: { photoId: number }[] }>(
+      again.page,
+      "GET",
+      `/api/properties/${ids.property}`,
+    );
+    expect(kept.status).toBe(200);
+    expect(JSON.stringify(kept.body)).toContain(`"photoId":${ids.photo}`);
+    console.log("SAIRO-EVIDENCE J33 office B could not change A photo or read A member");
+  } finally {
+    await again.context.close();
   }
 });
 

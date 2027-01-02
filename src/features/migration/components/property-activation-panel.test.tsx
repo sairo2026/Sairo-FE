@@ -59,8 +59,8 @@ function open() {
     role: "OWNER",
   });
 }
-function Options({ retry = false }: { retry?: boolean }) {
-  const state = useImportExecutionOptions(302, true, retry, true);
+function Options({ retry = false, recovery = false }: { retry?: boolean; recovery?: boolean }) {
+  const state = useImportExecutionOptions(302, true, retry, true, false, recovery);
   return (
     <>
       {state.options}
@@ -94,6 +94,48 @@ it("대표 기본값을 바꾸고 실행·재처리에는 담당자와 확인한
   await executeImport({ batchId: 302, version: 4, managingMembershipId: 2 });
   await retryFailedImport(302, 6, 2);
   expect(calls).toEqual(["execute/2/4", "retry-failed/2/6"]);
+});
+
+it("직원이 실행하면 담당자를 고르게 하지 않고 대표 또는 실행한 직원으로 정해진다고 알린다", async () => {
+  renderOffice(<Options />, { role: "AGENT", canImport: true });
+  expect(
+    await screen.findByText(/가져온 매물의 담당자는 대표 또는 실행한 직원으로 정해집니다/),
+  ).not.toBeNull();
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "실행 대상 미지정" })).toHaveProperty(
+      "disabled",
+      false,
+    ),
+  );
+  expect(screen.queryByLabelText("가져올 매물의 기본 담당자")).toBeNull();
+  expect(screen.queryByText(/대표 \(/)).toBeNull();
+});
+
+it("중개보조원이 실행하면 담당자는 대표로 정해진다고 알리고 고르게 하지 않는다", async () => {
+  renderOffice(<Options />, { role: "DEPUTY", canImport: true });
+  expect(await screen.findByText("가져온 매물의 담당자는 대표로 정해집니다.")).not.toBeNull();
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "실행 대상 미지정" })).toHaveProperty(
+      "disabled",
+      false,
+    ),
+  );
+  expect(screen.queryByLabelText("가져올 매물의 기본 담당자")).toBeNull();
+});
+
+it("처음 담당자를 유지하는 서버의 다시 처리에서는 고른 때만 담당자를 보낸다", async () => {
+  migrationState.sessions = true;
+  const user = userEvent.setup();
+  server.use(http.get(path, () => HttpResponse.json(data)));
+  renderOffice(<Options retry />, { role: "OWNER" });
+  const picker = await screen.findByLabelText("가져올 매물의 기본 담당자");
+  await waitFor(() => expect(picker).toHaveProperty("disabled", false));
+  expect(picker).toHaveProperty("value", "");
+  expect(screen.getByText("실행 대상 미지정")).not.toBeNull();
+  await user.selectOptions(picker, "2");
+  expect(screen.getByText("실행 대상 2")).not.toBeNull();
+  await user.selectOptions(picker, "");
+  expect(screen.getByText("실행 대상 미지정")).not.toBeNull();
 });
 
 it("현재 페이지의 초안만 미리 보고 기존 담당자·주소를 보내지 않으며 통과한 행만 확정한다", async () => {
@@ -145,6 +187,68 @@ it("현재 페이지의 초안만 미리 보고 기존 담당자·주소를 보�
     { confirm: true, items: [ready] },
   ]);
   expect(screen.queryByRole("checkbox", { name: "모의 상가" })).toBeNull();
+});
+
+it("편집 권한이 없는 매물은 담당자나 대표에게 요청하게 하고 선택에서 빼며 나머지는 그대로 등록한다", async () => {
+  const user = userEvent.setup();
+  const bodies: unknown[] = [];
+  server.use(
+    http.get(path, () => HttpResponse.json(data)),
+    http.post(path, async ({ request }) => {
+      const body = (await request.json()) as { confirm: boolean };
+      bodies.push(body);
+      return HttpResponse.json({
+        confirmed: body.confirm,
+        items: body.confirm
+          ? [{ propertyId: 11, status: "ACTIVATED", version: 5, reason: null }]
+          : [
+              { propertyId: 11, status: "READY", version: 4, reason: null },
+              {
+                propertyId: 12,
+                status: "MANAGER_UNAVAILABLE",
+                version: null,
+                reason: "EDIT_NOT_ALLOWED",
+              },
+            ],
+      });
+    }),
+  );
+  open();
+  await user.click(
+    await screen.findByRole("checkbox", { name: "이 페이지 임시저장 매물 전체 선택" }),
+  );
+  await user.type(screen.getByLabelText("모의 상가 주소"), "모의길 2");
+  await user.click(screen.getByRole("button", { name: "선택한 매물 미리보기" }));
+  expect(await screen.findByText(/담당자나 대표가 활성화해야 합니다/)).not.toBeNull();
+  expect(await screen.findByText(/담당자: 이중개/)).not.toBeNull();
+  expect(screen.queryByText("담당자 확인 필요")).toBeNull();
+  expect(screen.getByRole("checkbox", { name: "모의 점포" })).toHaveProperty("checked", false);
+  expect(screen.getByRole("checkbox", { name: "모의 상가" })).toHaveProperty("checked", true);
+  await user.click(screen.getByRole("button", { name: "확인한 1건 활성 등록" }));
+  await waitFor(() =>
+    expect(bodies.at(-1)).toEqual({
+      confirm: true,
+      items: [{ propertyId: 11, version: 4, address: "모의길 2", managingMembershipId: 1 }],
+    }),
+  );
+});
+
+it("이유를 주지 않는 이전 서버의 담당자 문제는 지금 문구 그대로 보인다", async () => {
+  const user = userEvent.setup();
+  server.use(
+    http.get(path, () => HttpResponse.json(data)),
+    http.post(path, () =>
+      HttpResponse.json({
+        confirmed: false,
+        items: [{ propertyId: 12, status: "MANAGER_UNAVAILABLE", version: null }],
+      }),
+    ),
+  );
+  open();
+  await user.click(await screen.findByRole("checkbox", { name: "모의 점포" }));
+  await user.click(screen.getByRole("button", { name: "선택한 매물 미리보기" }));
+  expect(await screen.findByText("담당자 확인 필요")).not.toBeNull();
+  expect(screen.getByRole("checkbox", { name: "모의 점포" })).toHaveProperty("checked", true);
 });
 
 it("404인 기존 서버에는 일괄 작업이나 자동 활성화 안내를 보이지 않는다", async () => {
@@ -242,4 +346,87 @@ it("미리보기를 다시 요청해 실패하면 이전 결과로 확정할 수
   await user.click(screen.getByRole("button", { name: "선택한 매물 미리보기" }));
   await screen.findByText(/미리보기를 확인하지 못했습니다/);
   expect(screen.queryByRole("button", { name: "확인한 1건 활성 등록" })).toBeNull();
+});
+
+it("회수본의 담당자는 기본 대표로 미리 고르지 않고 대표가 직접 선택해야 한다", async () => {
+  server.use(http.get(path, () => HttpResponse.json(data)));
+  const user = userEvent.setup();
+  renderOffice(<Options recovery />, { role: "OWNER" });
+  const picker = await screen.findByLabelText("가져올 매물의 기본 담당자");
+  await waitFor(() => expect(picker).toHaveProperty("disabled", false));
+  expect(picker).toHaveProperty("value", "");
+  expect(screen.getByText("실행 대상 미지정")).toHaveProperty("disabled", true);
+  await user.selectOptions(picker, "2");
+  expect(screen.getByText("실행 대상 2")).toHaveProperty("disabled", false);
+  await user.selectOptions(picker, "");
+  expect(screen.getByText("실행 대상 미지정")).toHaveProperty("disabled", true);
+  await user.selectOptions(picker, "1");
+  expect(screen.getByText("실행 대상 1")).toHaveProperty("disabled", false);
+});
+it("회수본 담당자 확인이 필요하면 직원에게 기본 담당 실행을 허용하지 않는다", async () => {
+  renderOffice(<Options recovery />, { role: "AGENT", canImport: true });
+  expect(await screen.findByText(/대표가 담당자를 직접 선택/)).not.toBeNull();
+  expect(screen.getByText("실행 대상 미지정")).toHaveProperty("disabled", true);
+  expect(screen.queryByLabelText("가져올 매물의 기본 담당자")).toBeNull();
+});
+
+it("서버가 되돌릴 수 있다고 답한 매물만 확인을 거쳐 임시저장으로 돌린다", async () => {
+  const user = userEvent.setup();
+  const active = { registrationStage: "ACTIVE", reason: null, address: "가상길 1" };
+  const items = [
+    { ...row, ...active, undoable: true },
+    { ...row, ...active, propertyId: 12, name: "모의 점포", undoable: true },
+    { ...row, ...active, propertyId: 13, name: "고친 매물", undoable: false },
+  ];
+  const sent: unknown[] = [];
+  server.use(
+    http.get(path, () =>
+      HttpResponse.json({ ...data, totalElements: 3, draftCount: 0, activeCount: 3, items }),
+    ),
+    http.post(`${path}/undo`, async ({ request }) => {
+      sent.push(await request.json());
+      return HttpResponse.json({
+        confirmed: true,
+        items: [
+          { propertyId: 11, status: "RESTORED", version: 5, reason: null },
+          { propertyId: 12, status: "IN_USE", version: 4, reason: null },
+        ],
+      });
+    }),
+  );
+  open();
+  await user.click(await screen.findByRole("checkbox", { name: "모의 상가 되돌리기" }));
+  await user.click(screen.getByRole("checkbox", { name: "모의 점포 되돌리기" }));
+  expect(screen.queryByRole("checkbox", { name: "고친 매물 되돌리기" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "선택한 2건 임시저장으로 되돌리기" }));
+  expect(sent).toEqual([]);
+  await user.click(screen.getByRole("button", { name: "되돌리기" }));
+  expect(await screen.findByText("1건을 임시저장으로 되돌렸습니다.")).not.toBeNull();
+  expect(screen.getByText(/모의 점포: 방문이나 계약/)).not.toBeNull();
+  expect(sent).toEqual([
+    {
+      confirm: true,
+      items: [
+        { propertyId: 11, version: 4 },
+        { propertyId: 12, version: 4 },
+      ],
+    },
+  ]);
+});
+
+it("되돌리기를 알리지 않는 서버에서는 되돌리기가 보이지 않는다", async () => {
+  server.use(
+    http.get(path, () =>
+      HttpResponse.json({
+        ...data,
+        totalElements: 1,
+        draftCount: 0,
+        activeCount: 1,
+        items: [{ ...existing, registrationStage: "ACTIVE", reason: null }],
+      }),
+    ),
+  );
+  open();
+  await screen.findByText("모의 점포");
+  expect(screen.queryByRole("region", { name: "활성 등록 되돌리기" })).toBeNull();
 });

@@ -1,21 +1,26 @@
 "use client";
+import { useCanOfferWebPurchase } from "@/shared/lib/native-app";
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useNeedsCardNotice } from "@/features/billing/hooks/billing-queries";
+import { QuickRecordsLink } from "@/features/quick-records/components/quick-records-link";
 import { SubprocessingBanner } from "@/features/subprocessing/components/subprocessing-banner";
 import { CoordinationStatusTiles } from "@/features/visit/components/coordination-status-tiles";
 import { ENDED_REQUEST_LABEL } from "@/features/visit/model/request-labels";
 import { coordinationListPath } from "@/features/visit/model/visit-routes";
+import { WorkCalendarLink } from "@/features/calendar/components/work-calendar-link";
 import { VISIT_REQUEST_NOTICES_HREF, taskContractHref } from "../model/labels";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/format";
+import { canUseImport } from "@/shared/session/import-access";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { useWorkFeature } from "@/shared/session/work-features";
 import type { HomeSummary } from "../api/wire";
-import { useHomeSummary, useIsEmptyOffice, useTasks } from "../hooks/home-queries";
+import { useHomeSummary, useIsEmptyOffice, useTaskDetail, useTasks } from "../hooks/home-queries";
 import { settleFocus } from "@/shared/lib/settle-focus";
 import { judgeTaskReload } from "../model/task-reload";
 import type { TaskReload } from "../model/task-reload";
@@ -97,8 +102,16 @@ function StatCard({
   );
 }
 
-function TaskOpener({ taskId, onClose }: { taskId: number; onClose: () => void }) {
-  const query = useTasks({ status: "TODO", page: 0, size: 100 });
+export function TaskOpener({ taskId, onClose }: { taskId: number; onClose: () => void }) {
+  // 한 건 조회가 없는 서버에서는 미완료 업무의 앞 100건에서 찾는다.
+  const detailStatus = useWorkFeature("taskDetail").status;
+  const hasDetail = detailStatus === "on";
+  const listQuery = useTasks(
+    { status: "TODO", page: 0, size: 100 },
+    detailStatus === "off" || detailStatus === "failed",
+  );
+  const detailQuery = useTaskDetail(taskId, hasDetail);
+  const query = hasDetail ? detailQuery : listQuery;
   // 처음 연 뒤에는 창이 업무를 직접 쥔다. 목록이 다시 받아져도 사용자 동작 없이 입력이 바뀌지 않는다.
   const [opened, setOpened] = useState<TaskItem | null>(null);
   const [gone, setGone] = useState(false);
@@ -124,7 +137,9 @@ function TaskOpener({ taskId, onClose }: { taskId: number; onClose: () => void }
   return (
     <TaskOpenerAlert>
       {gone
-        ? "이 업무가 삭제되었거나 더 이상 미완료 목록에 없어 창을 닫았습니다."
+        ? hasDetail
+          ? "이 업무가 삭제되었거나 더 이상 볼 수 없어 창을 닫았습니다."
+          : "이 업무가 삭제되었거나 더 이상 미완료 목록에 없어 창을 닫았습니다."
         : "업무 정보를 불러오지 못했습니다."}{" "}
       <button type="button" className="underline clickable-link" onClick={onClose}>
         닫기
@@ -156,12 +171,15 @@ function followupHref(contractId: number | undefined) {
 const FIRST_USE_LINK_CLASS =
   "group flex items-center justify-between gap-3 rounded-control border border-line px-4 py-3 font-semibold text-ink clickable-row";
 
-function FirstUseGuide({ isOwner, needsCard }: { isOwner: boolean; needsCard: boolean }) {
+export function FirstUseGuide({ needsCard }: { needsCard: boolean }) {
+  const purchase = useCanOfferWebPurchase();
+  const { role, canImport } = useOfficeAccess();
+  const showImport = canUseImport(role, canImport);
   const steps = [
     { href: "/properties/new", label: "매물 등록" },
     { href: "/customers/new", label: "고객 등록" },
-    ...(isOwner ? [{ href: "/import", label: "데이터 가져오기" }] : []),
-    ...(needsCard ? [{ href: "/billing/card-guide", label: "카드 등록 안내" }] : []),
+    ...(showImport ? [{ href: "/import", label: "데이터 가져오기" }] : []),
+    ...(purchase && needsCard ? [{ href: "/billing/card-guide", label: "카드 등록 안내" }] : []),
   ];
   return (
     <section
@@ -199,6 +217,116 @@ function FirstUseGuide({ isOwner, needsCard }: { isOwner: boolean; needsCard: bo
   );
 }
 
+/** 서버는 오늘 방문을 앞쪽 일부만 보낼 수 있다. 건수 카드는 잘리지 않은 전체 건수를 쓴다. */
+function todayVisitCount(summary: HomeSummary): number {
+  return summary.todayScheduledVisitCount ?? summary.todayScheduledVisits.length;
+}
+
+export function HomeStatCards({ summary }: { summary: HomeSummary }) {
+  const { role } = useOfficeAccess();
+  const isDeputy = role === "DEPUTY";
+  const todayVisitTotal = todayVisitCount(summary);
+  return (
+    <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+      <StatCard
+        href="/coordinations"
+        title="오늘 방문 목록"
+        icon="visit"
+        value={todayVisitTotal}
+        label="건"
+      />
+      <StatCard
+        href="/coordinations"
+        title="방문 조율 중"
+        icon="coordination"
+        value={summary.activeCoordinationCount}
+        label="건"
+      />
+      {isDeputy ? null : (
+        <StatCard
+          href="/contracts?tab=maturity"
+          title="계약 만기 D-90"
+          icon="contract"
+          value={summary.leaseExpiringWithin90DaysCount}
+          label="건"
+        />
+      )}
+    </div>
+  );
+}
+
+export function VisitRequestStatus({ summary }: { summary: HomeSummary }) {
+  return (
+    <section aria-labelledby="home-visit-requests" className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <h2 id="home-visit-requests" className="text-h3 font-semibold text-ink">
+          방문 신청 현황
+        </h2>
+        <Link
+          href={VISIT_REQUEST_NOTICES_HREF}
+          aria-label={`읽지 않은 방문 신청 알림 ${summary.unreadVisitRequestNoticeCount}건`}
+          className="inline-flex min-h-8 items-center rounded-control px-3 text-caption font-semibold text-primary hover:bg-primary-soft clickable-link"
+        >
+          읽지 않은 방문 신청 알림 {summary.unreadVisitRequestNoticeCount}건
+        </Link>
+      </div>
+      <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+        <StatCard
+          href={coordinationListPath()}
+          title="신청 대기"
+          hint="승인자가 아직 선택하지 않은 신청입니다."
+          value={summary.visitRequestSummary.pendingCount}
+          label="건"
+        />
+        <StatCard
+          href={coordinationListPath()}
+          title={ENDED_REQUEST_LABEL.REVALIDATION_FAILED}
+          hint="선택된 뒤 최신 조건과 일정 확인에 실패한 신청입니다."
+          value={summary.visitRequestSummary.revalidationFailedCount}
+          label="건"
+        />
+        <StatCard
+          href={coordinationListPath()}
+          title={ENDED_REQUEST_LABEL.TIME_CLOSED}
+          hint="같은 매물의 다른 신청이 확정되어 마감된 신청입니다."
+          value={summary.visitRequestSummary.timeClosedCount}
+          label="건"
+        />
+      </div>
+    </section>
+  );
+}
+
+export function FollowupTasks({ summary }: { summary: HomeSummary }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <h3 className="text-body font-semibold text-ink-2">임대 만기 90일 전 후속업무</h3>
+      {summary.openFollowupTasks.length === 0 ? (
+        <p className="text-caption text-muted">제출할 후속업무가 없습니다.</p>
+      ) : (
+        <ul aria-label="계약 후속업무" className="flex flex-col gap-2">
+          {summary.openFollowupTasks.map((task) => (
+            <li key={task.taskId}>
+              <Link
+                href={followupHref(task.contractId)}
+                className="group flex items-center justify-between gap-3 rounded-control border border-line px-4 py-3 clickable-row"
+              >
+                <span className="truncate-text font-semibold text-ink">{task.title}</span>
+                <span className="flex shrink-0 items-center gap-3 text-caption text-ink-2">
+                  {formatSeoulDate(task.dueDate)}
+                  <span aria-hidden="true" className="clickable-arrow">
+                    ›
+                  </span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function HomeBody({ summary }: { summary: HomeSummary }) {
   const { role, isReadOnly } = useOfficeAccess();
   const isDeputy = role === "DEPUTY";
@@ -212,8 +340,7 @@ function HomeBody({ summary }: { summary: HomeSummary }) {
   const [calendarKey, setCalendarKey] = useState(0);
   const overdue = summary.openTasks.filter((task) => task.overdue);
   const upcoming = summary.openTasks.filter((task) => !task.overdue);
-  // 서버는 오늘 방문을 앞쪽 일부만 보낼 수 있다. 건수 카드는 잘리지 않은 전체 건수를 쓴다.
-  const todayVisitTotal = summary.todayScheduledVisitCount ?? summary.todayScheduledVisits.length;
+  const todayVisitTotal = todayVisitCount(summary);
   const counts = new Map(summary.coordinationStatusCounts.map((item) => [item.status, item.count]));
 
   // 업무 창이 닫힌 뒤 눌렀던 줄이 없어졌으면(완료·삭제) 화면 영역으로 포커스를 옮긴다.
@@ -240,69 +367,9 @@ function HomeBody({ summary }: { summary: HomeSummary }) {
         />
       </div>
       <SubprocessingBanner />
-      <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-        <StatCard
-          href="/coordinations"
-          title="오늘 방문 목록"
-          icon="visit"
-          value={todayVisitTotal}
-          label="건"
-        />
-        <StatCard
-          href="/coordinations"
-          title="방문 조율 중"
-          icon="coordination"
-          value={summary.activeCoordinationCount}
-          label="건"
-        />
-        {isDeputy ? null : (
-          <StatCard
-            href="/contracts?tab=maturity"
-            title="계약 만기 D-90"
-            icon="contract"
-            value={summary.leaseExpiringWithin90DaysCount}
-            label="건"
-          />
-        )}
-      </div>
-      {isEmptyOffice ? <FirstUseGuide isOwner={isOwner} needsCard={needsCard} /> : null}
-      <section aria-labelledby="home-visit-requests" className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <h2 id="home-visit-requests" className="text-h3 font-semibold text-ink">
-            방문 신청 현황
-          </h2>
-          <Link
-            href={VISIT_REQUEST_NOTICES_HREF}
-            aria-label={`읽지 않은 방문 신청 알림 ${summary.unreadVisitRequestNoticeCount}건`}
-            className="inline-flex min-h-8 items-center rounded-control px-3 text-caption font-semibold text-primary hover:bg-primary-soft clickable-link"
-          >
-            읽지 않은 방문 신청 알림 {summary.unreadVisitRequestNoticeCount}건
-          </Link>
-        </div>
-        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          <StatCard
-            href={coordinationListPath()}
-            title="신청 대기"
-            hint="승인자가 아직 선택하지 않은 신청입니다."
-            value={summary.visitRequestSummary.pendingCount}
-            label="건"
-          />
-          <StatCard
-            href={coordinationListPath()}
-            title={ENDED_REQUEST_LABEL.REVALIDATION_FAILED}
-            hint="선택된 뒤 최신 조건과 일정 확인에 실패한 신청입니다."
-            value={summary.visitRequestSummary.revalidationFailedCount}
-            label="건"
-          />
-          <StatCard
-            href={coordinationListPath()}
-            title={ENDED_REQUEST_LABEL.TIME_CLOSED}
-            hint="같은 매물의 다른 신청이 확정되어 마감된 신청입니다."
-            value={summary.visitRequestSummary.timeClosedCount}
-            label="건"
-          />
-        </div>
-      </section>
+      <HomeStatCards summary={summary} />
+      {isEmptyOffice ? <FirstUseGuide needsCard={needsCard} /> : null}
+      <VisitRequestStatus summary={summary} />
       <div className="grid grid-cols-1 items-start gap-6 min-[1200px]:grid-cols-[minmax(0,6fr)_minmax(0,5fr)]">
         <section
           aria-labelledby="home-tasks"
@@ -414,33 +481,7 @@ function HomeBody({ summary }: { summary: HomeSummary }) {
               )}
             </div>
           </div>
-          {isDeputy ? null : (
-            <div className="flex flex-col gap-2">
-              <h3 className="text-body font-semibold text-ink-2">임대 만기 90일 전 후속업무</h3>
-              {summary.openFollowupTasks.length === 0 ? (
-                <p className="text-caption text-muted">제출할 후속업무가 없습니다.</p>
-              ) : (
-                <ul aria-label="계약 후속업무" className="flex flex-col gap-2">
-                  {summary.openFollowupTasks.map((task) => (
-                    <li key={task.taskId}>
-                      <Link
-                        href={followupHref(task.contractId)}
-                        className="group flex items-center justify-between gap-3 rounded-control border border-line px-4 py-3 clickable-row"
-                      >
-                        <span className="truncate-text font-semibold text-ink">{task.title}</span>
-                        <span className="flex shrink-0 items-center gap-3 text-caption text-ink-2">
-                          {formatSeoulDate(task.dueDate)}
-                          <span aria-hidden="true" className="clickable-arrow">
-                            ›
-                          </span>
-                        </span>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
+          {isDeputy ? null : <FollowupTasks summary={summary} />}
           <Link
             href="/tasks"
             className="flex h-10 items-center justify-between gap-3 rounded-control border border-line px-4 text-body font-semibold text-ink clickable-row"
@@ -448,6 +489,7 @@ function HomeBody({ summary }: { summary: HomeSummary }) {
             업무 전체 보기
             <span aria-hidden="true">›</span>
           </Link>
+          <QuickRecordsLink />
         </section>
         <div className="flex min-w-0 flex-col gap-4">
           <section
@@ -467,9 +509,12 @@ function HomeBody({ summary }: { summary: HomeSummary }) {
             aria-labelledby="home-calendar"
             className="min-w-0 rounded-card-flat border border-line bg-white p-3 sm:p-6"
           >
-            <h2 id="home-calendar" className="mb-4 text-h3 font-semibold text-ink">
-              캘린더
-            </h2>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <h2 id="home-calendar" className="text-h3 font-semibold text-ink">
+                캘린더
+              </h2>
+              <WorkCalendarLink />
+            </div>
             <MiniCalendar
               key={calendarKey}
               days={summary.calendarDays}

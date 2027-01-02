@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { readFileSync } from "node:fs";
 import type { Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
@@ -21,13 +23,15 @@ import {
   wideCsv,
 } from "./support/migration-fixtures";
 import { ensureSubprocessingConsent } from "./support/subprocessing-consent";
-import { parseCsv } from "./support/tabular-files";
+import workbook from "../src/features/migration/model/workbook.json";
+import { DB_CONTAINER, DB_NAME, sqlRows, sqlValue } from "./support/tenancy-db";
+import { buildXlsx, parseCsv } from "./support/tabular-files";
 
 /**
  * 자료 이전 전체 흐름을 실제 BE와 실제 화면으로 확인한다. 합성 자료만 쓰고 격리 사무소(B)에서만 돈다.
  * 올릴 수 있는 파일(구글 시트 CSV·xlsx·엑셀 CP949 CSV·제품 샘플), 올릴 수 없는 파일, 자동·직접 매핑, 미리보기, 실행,
  * 건수 대사, 실패한 줄 내려받기(응답 헤더·BOM·한글·행별 사유), 실패 줄 수정·재처리, 새로고침 뒤 조회, 고객·매물 상세 이동을 본다.
- * 사무소 B에서 3회 실행한다. 별도 재업로드 시험을 켜면 100열 파일과 수정본까지 총 5회다.
+ * 사무소 B에서 기존 3회와 표준 양식 3회, 간편 양식 2회를 실행한다. 재업로드 시험을 켜면 총 10회다.
  * E2E_VERIFY_MIGRATION_PRESERVE=1 로 명시했을 때만 돈다.
  */
 test.skip(
@@ -48,9 +52,12 @@ const EXTENSION_MESSAGE = "엑셀(XLS, XLSX) 또는 CSV 파일만 올릴 수 있
 const EMPTY_FILE_MESSAGE =
   "내용이 없는 파일입니다. 고객 또는 매물 자료가 들어 있는 파일을 올려 주세요.";
 const TOO_LARGE_MESSAGE =
-  "이 화면은 4MB 이하 파일만 올릴 수 있습니다. 큰 자료는 시트를 나누어 올리거나 이전 지원을 요청해 주세요.";
+  "이 화면은 4MB 이하 파일만 올릴 수 있습니다. 더 큰 파일은 줄을 나누어 여러 파일로 저장해 올리거나, 원본을 보관하고 이전 지원을 요청해 주세요.";
+const hasLimitField = process.env.E2E_IMPORT_LIMIT_FIELD === "1";
+const withoutMonthlyLimit = process.env.E2E_UNLIMITED_MONTH === "1";
+const afterRun = (before: number) => (withoutMonthlyLimit ? before : before - 1);
 const LIMIT_MESSAGE =
-  "파일의 행·열·시트 수나 내용 크기가 올릴 수 있는 범위를 넘었습니다. 파일당 50개 시트, 시트당 자료 1만 행과 100열, 칸당 32,767자 이내로 줄이거나 나누어 올려 주세요.";
+  "파일의 행·열·시트 수나 내용 크기가 올릴 수 있는 범위를 넘었습니다. 파일당 50개 시트, 시트당 자료 1만 행과 100열, 칸당 32,767자까지 가능합니다. 원본을 보관하고 이전 지원을 요청해 주세요.";
 const FAILED_ROWS_BUTTON = "실패한 줄 내려받기 (CSV)";
 const FAILED_ROWS_FILE = "failed-rows.csv";
 const SERVER_FAILED_ROWS_FILE = "이전_실패한_줄.csv";
@@ -85,7 +92,7 @@ function three<T>(items: T[]): [T, T, T] {
 }
 
 type UploadFile = { name: string; mimeType: string; buffer: Buffer };
-type Target = "CUSTOMER" | "PROPERTY";
+type Target = "CUSTOMER" | "PROPERTY" | "CONTRACT";
 type Issue = { code: string; message: string; fix: string; field: string | null };
 type ApiRow = {
   rowNumber: number;
@@ -116,12 +123,18 @@ const isUploadPost = (r: Response) =>
   r.request().method() === "POST" && new URL(r.url()).pathname === "/api/import-batches";
 
 async function readQuota(page: Page): Promise<number> {
-  const quota = await pageApi<{ remainingThisMonth: number; items: unknown[] }>(
-    page,
-    "GET",
-    "/api/import-batches",
-  );
+  const quota = await pageApi<{
+    remainingThisMonth: number;
+    monthlyLimitUnlimited?: boolean;
+    items: unknown[];
+  }>(page, "GET", "/api/import-batches");
   expect(quota.status).toBe(200);
+  if (withoutMonthlyLimit) {
+    expect(quota.body.monthlyLimitUnlimited).toBe(true);
+    expect(quota.body.remainingThisMonth, "이전 화면을 위한 호환값").toBe(1000);
+  } else {
+    expect(quota.body.monthlyLimitUnlimited ?? false).toBe(false);
+  }
   return quota.body.remainingThisMonth;
 }
 
@@ -187,6 +200,8 @@ async function uploadToMapping(page: Page, target: Target, file: UploadFile | st
 type StoredCustomer = {
   name?: string;
   phone?: string | null;
+  secondaryPhone?: string | null;
+  isCorporation?: boolean;
   email?: string | null;
   memo?: string | null;
 };
@@ -436,8 +451,21 @@ test("올릴 수 없는 파일: 확장자·빈 파일·용량은 보내기 전�
 }) => {
   const { context, page } = await loginAs(browser, world.b.owner.email);
   try {
-    const historyBefore = (await pageApi<{ items: unknown[] }>(page, "GET", "/api/import-batches"))
-      .body.items.length;
+    const history = await pageApi<{
+      items: unknown[];
+      sessions?: boolean;
+      largeUpload?: { maxBytes: number; extensions: string[] };
+    }>(page, "GET", "/api/import-batches");
+    expect(history.status).toBe(200);
+    const historyBefore = history.body.items.length;
+    const { sessions, largeUpload } = history.body;
+    const csvParts =
+      sessions === true &&
+      !!largeUpload &&
+      largeUpload.maxBytes >= 4_000_001 &&
+      largeUpload.extensions.some((ext) => ext.toLowerCase().replace(/^\./, "") === "csv");
+    expect(csvParts).toBe(process.env.E2E_IMPORT_PARTS === "1");
+    const quota = await readQuota(page);
 
     // 1) 화면이 보내기 전에 막는다: 요청이 한 건도 나가지 않아야 한다.
     const blocked: { label: string; file: UploadFile; message: string }[] = [
@@ -458,7 +486,9 @@ test("올릴 수 없는 파일: 확장자·빈 파일·용량은 보내기 전�
           mimeType: "text/csv",
           buffer: Buffer.alloc(4_000_001, "a"),
         },
-        message: TOO_LARGE_MESSAGE,
+        message: csvParts
+          ? "4MB가 넘는 파일은 여러 파일 묶음에서 올릴 수 있습니다. 아래에서 새 묶음을 만든 뒤 그 화면에서 선택해 주세요."
+          : TOO_LARGE_MESSAGE,
       },
     ];
     for (const item of blocked) {
@@ -472,6 +502,17 @@ test("올릴 수 없는 파일: 확장자·빈 파일·용량은 보내기 전�
       };
       page.on("request", onRequest);
       await chooseFile(page, "CUSTOMER", item.file);
+      if (withoutMonthlyLimit) {
+        await expect(page.getByText(/이번 달 직접 실행 [0-9,]+회 남음/)).toHaveCount(0);
+      } else {
+        await expect(
+          page
+            .getByText("이번 달 직접 실행 " + quota.toLocaleString("ko-KR") + "회 남음", {
+              exact: true,
+            })
+            .first(),
+        ).toBeVisible();
+      }
       await page.getByRole("button", { name: "올리고 매핑하러 가기" }).click();
       await expect(
         page.getByRole("alert").filter({ hasText: item.message }),
@@ -489,6 +530,7 @@ test("올릴 수 없는 파일: 확장자·빈 파일·용량은 보내기 전�
       file: UploadFile;
       code: string;
       message?: string;
+      limit?: string;
     }[] = [
       {
         label: "엑셀이 아니라 글자만 든 .xlsx",
@@ -540,19 +582,28 @@ test("올릴 수 없는 파일: 확장자·빈 파일·용량은 보내기 전�
         label: "자료 줄이 1만 행을 넘는 CSV",
         file: { name: "만행초과.csv", mimeType: "text/csv", buffer: bulkCsv(10_001, TAG) },
         code: "IMPORT_LIMIT_EXCEEDED",
-        message: LIMIT_MESSAGE,
+        limit: "rows",
+        message: hasLimitField
+          ? "시트 하나에 자료를 1만 줄까지 올릴 수 있습니다. 원본을 보관하고 이전 지원을 요청해 주세요."
+          : LIMIT_MESSAGE,
       },
       {
         label: "열이 100개를 넘는 CSV",
         file: { name: "백열초과.csv", mimeType: "text/csv", buffer: wideCsv(101) },
         code: "IMPORT_LIMIT_EXCEEDED",
-        message: LIMIT_MESSAGE,
+        limit: "columns",
+        message: hasLimitField
+          ? "열은 100개까지 올릴 수 있습니다. 필요 없는 열을 지운 뒤 다시 선택해 주세요."
+          : LIMIT_MESSAGE,
       },
       {
         label: "시트가 50개를 넘는 xlsx",
         file: { name: "시트오십초과.xlsx", mimeType: XLSX_MIME, buffer: manySheetsXlsx(51) },
         code: "IMPORT_LIMIT_EXCEEDED",
-        message: LIMIT_MESSAGE,
+        limit: "sheets",
+        message: hasLimitField
+          ? "시트는 50개까지 올릴 수 있습니다. 원본을 보관하고 이전 지원을 요청해 주세요."
+          : LIMIT_MESSAGE,
       },
       {
         label: "공백 줄뿐이라 읽을 자료가 없는 CSV",
@@ -563,7 +614,12 @@ test("올릴 수 없는 파일: 확장자·빈 파일·용량은 보내기 전�
     for (const item of rejected) {
       await chooseFile(page, "CUSTOMER", item.file);
       const response = await submitUpload(page);
-      const body = (await response.json()) as { code?: string };
+      const body = (await response.json()) as {
+        code?: string;
+        fieldErrors?: { field: string; code: string }[];
+      };
+      if (item.limit && hasLimitField)
+        expect(body.fieldErrors?.[0]).toMatchObject({ field: item.limit, code: "OUT_OF_RANGE" });
       evidence("서버 거절", { label: item.label, status: response.status(), code: body.code });
       expect(response.status(), `${item.label}: 응답 상태`).toBe(400);
       expect(body.code, `${item.label}: 오류 코드`).toBe(item.code);
@@ -729,7 +785,12 @@ test("구글 시트 CSV: 자동 매핑 → 실행 → 건수 대사 → 실패�
     // 실행과 진행 상태, 건수 대사.
     await executeAndWait(page, batchId);
     await expectCounts(page, batchId, { total: 6, succeeded: 3, failed: 3, skipped: 0 });
-    expect(await readQuota(page), "직접 실행은 이번 달 횟수를 1회 쓴다").toBe(quotaBefore - 1);
+    expect(
+      await readQuota(page),
+      withoutMonthlyLimit
+        ? "월 제한 해제 중 호환용 값은 차감하지 않는다"
+        : "직접 실행은 이번 달 횟수를 1회 쓴다",
+    ).toBe(afterRun(quotaBefore));
     const succeededRows = await readRows(page, batchId, "SUCCEEDED");
     expect(succeededRows.rows.map((r) => r.rowNumber).sort((a, b) => a - b)).toEqual([2, 6, 7]);
     for (const row of [first, fifth, sixth]) {
@@ -865,7 +926,7 @@ test("구글 시트 CSV: 자동 매핑 → 실행 → 건수 대사 → 실패�
     await item3.getByRole("button", { name: "고친 값 저장" }).click();
     await expect(item3.getByText("고침 저장됨")).toBeVisible();
     const item4 = failedItems(page).filter({ hasText: "파일 4행" });
-    await item4.getByLabel("연락처").fill(fixedPhone4);
+    await item4.getByLabel("연락처", { exact: true }).fill(fixedPhone4);
     await item4.getByRole("button", { name: "고친 값 저장" }).click();
     await expect(item4.getByText("고침 저장됨")).toBeVisible();
     const item5 = failedItems(page).filter({ hasText: "파일 5행" });
@@ -1145,7 +1206,7 @@ test("구글 시트·엑셀 xlsx: 시트 고르기 → 직접 매핑 → 앞자�
 
     await executeAndWait(page, batchId);
     await expectCounts(page, batchId, { total: 3, succeeded: 2, failed: 1, skipped: 0 });
-    expect(await readQuota(page)).toBe(quotaBefore - 1);
+    expect(await readQuota(page)).toBe(afterRun(quotaBefore));
     const [a, b, c] = three(rows);
     expect(await findCustomers(page, a.name)).toHaveLength(1);
     expect(await findCustomers(page, b.name)).toHaveLength(1);
@@ -1190,7 +1251,7 @@ test("구글 시트·엑셀 xlsx: 시트 고르기 → 직접 매핑 → 앞자�
     // 앞자리 0을 되살려 고치고 재처리하면 3건 모두 가져온다.
     const item = failedItems(page).filter({ hasText: `파일 ${c.fileRow}행` });
     const fixedPhone = "010-3200-2003";
-    await item.getByLabel("연락처").fill(fixedPhone);
+    await item.getByLabel("연락처", { exact: true }).fill(fixedPhone);
     await item.getByRole("button", { name: "고친 값 저장" }).click();
     await expect(item.getByText("고침 저장됨")).toBeVisible();
     await page.getByRole("button", { name: "실패한 줄만 다시 처리" }).click();
@@ -1204,7 +1265,7 @@ test("구글 시트·엑셀 xlsx: 시트 고르기 → 직접 매핑 → 앞자�
       email: c.email,
       memo: c.note,
     });
-    expect(await readQuota(page)).toBe(quotaBefore - 1);
+    expect(await readQuota(page)).toBe(afterRun(quotaBefore));
     await expect(page.getByRole("button", { name: FAILED_ROWS_BUTTON })).toHaveCount(0);
   } finally {
     await context.close();
@@ -1276,7 +1337,7 @@ test("제품 샘플 매물 CSV: 내려받은 파일 그대로 올려 자동 매�
 
     await executeAndWait(page, batchId);
     await expectCounts(page, batchId, { total: 3, succeeded: 3, failed: 0, skipped: 0 });
-    expect(await readQuota(page)).toBe(quotaBefore - 1);
+    expect(await readQuota(page)).toBe(afterRun(quotaBefore));
     await expect(page.getByRole("button", { name: FAILED_ROWS_BUTTON })).toHaveCount(0);
 
     // 성공한 줄마다 만들어진 매물이 있고, 상세로 이동하면 같은 이름이다.
@@ -1495,3 +1556,380 @@ test("기존 8열 매물 CSV: 면적 열이 늘기 전에 내려받은 샘플 �
     await context.close();
   }
 });
+
+function standardFixture(prefix: string, count: number): UploadFile {
+  const customers = Array.from({ length: 30 }, (_, i) => [
+    String(i + 1).padStart(5, "0"),
+    `${prefix}고객${i + 1}`,
+    null,
+    null,
+    null,
+    null,
+    "합성 메모",
+  ]);
+  const properties = Array.from({ length: count }, (_, i) => [
+    String(i + 1).padStart(5, "0"),
+    `${prefix}매물${i + 1}`,
+    `합성시험로 ${i + 1}`,
+  ]);
+  return {
+    name: "office.xlsx",
+    mimeType: XLSX_MIME,
+    buffer: buildXlsx([
+      { name: "고객", rows: [workbook.고객, ...customers] },
+      { name: "매물", rows: [workbook.매물, ...properties] },
+    ]),
+  };
+}
+
+async function openStandard(page: Page, target: Target, file: UploadFile, source: string) {
+  const { batchId, body } = await uploadToMapping(page, target, file);
+  const sheet = page.getByLabel("가져올 시트");
+  const expected = target === "PROPERTY" ? "매물" : "고객";
+  expect(body.selectedSheetName).toBe(expected);
+  expect((await readBatch(page, batchId)).selectedSheetName).toBe(expected);
+  await expect(sheet).toHaveValue(expected);
+  if (target === "PROPERTY") {
+    // 자동 선택이 맞아도 사용자가 다른 시트로 변경할 수 있다.
+    await sheet.selectOption("고객");
+    await expect(page.getByText(/현재 고객 시트가 선택되어 있습니다/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "매핑 확정하고 미리보기" })).toBeDisabled();
+    expect((await readBatch(page, batchId)).selectedSheetName).toBe("고객");
+    await sheet.selectOption("매물");
+    await expect(sheet).toHaveValue(expected);
+    expect((await readBatch(page, batchId)).selectedSheetName).toBe(expected);
+    await expect(page.getByText(/현재 고객 시트가 선택되어 있습니다/)).toHaveCount(0);
+    await expect(mappingSelect(page, "매물명")).toHaveValue("propertyName");
+    await expect(mappingSelect(page, "매물번호")).toHaveValue("propertySourceId");
+    await expect(mappingSelect(page, "기본주소")).toHaveValue("propertyAddress");
+  } else {
+    await expect(mappingSelect(page, "고객명")).toHaveValue("customerName");
+    await expect(mappingSelect(page, "고객번호")).toHaveValue("customerSourceId");
+  }
+  await confirmMapping(page, batchId, source);
+  return batchId;
+}
+
+async function checkActivation(page: Page, batchId: number, prefix: string, count: number) {
+  const office = world.b.officeId;
+  expect(DB_CONTAINER).toBe("sairo-launch-postgres");
+  expect(DB_NAME).toBe("sairo_launch_e2e");
+  if (!Number.isSafeInteger(office) || !/^[a-z]+$/.test(prefix))
+    throw new Error("합성 사무소 확인 실패");
+  const owner = Number(
+    sqlValue(
+      `SELECT id FROM office_membership WHERE office_id=${office} AND role='OWNER' AND status='APPROVED' ORDER BY id LIMIT 1`,
+    ),
+  );
+  expect(owner).toBeGreaterThan(0);
+  const activation = await pageApi<{
+    activeCount: number;
+    draftCount: number;
+    totalElements: number;
+    defaultManagingMembershipId: number;
+  }>(page, "GET", `/api/import-batches/${batchId}/property-activation?page=0&size=25`);
+  expect(activation.status).toBe(200);
+  expect(activation.body).toMatchObject({
+    activeCount: count,
+    draftCount: 0,
+    totalElements: count,
+    defaultManagingMembershipId: owner,
+  });
+  const key = prefix + "매물";
+  expect(
+    Number(
+      sqlValue(`SELECT count(DISTINCT name) FROM property WHERE office_id=${office} AND name LIKE '${key}%'
+    AND managing_membership_id=${owner} AND registration_stage='ACTIVE'
+    AND exclusive_area_sqm IS NULL AND common_area_sqm IS NULL AND supply_area_sqm IS NULL
+    AND land_area_sqm IS NULL AND gross_floor_area_sqm IS NULL`),
+    ),
+  ).toBe(count);
+  const visits = await pageApi<{ totalElements: number }>(
+    page,
+    "GET",
+    `/api/properties?searchScope=VISIT&registrationStage=ACTIVE&keyword=${encodeURIComponent(key)}&page=0&size=25`,
+  );
+  expect(visits.status).toBe(200);
+  expect(visits.body.totalElements).toBe(count);
+  evidence("T02 담당자·빈 면적 5종·활성·방문 후보 대사", { rows: count });
+}
+
+// 같은 합성 사무소에서 간편 2회, 기존 양식 3회 실행. 같은 출처 재반입은 중복 미리보기까지이며 새 행을 만들지 않는다.
+
+test("화면에서 받은 간편 양식 한 부를 고객·매물로 따로 가져오고 중복을 확인한다", async ({
+  browser,
+}) => {
+  const { context, page } = await loginAs(browser, world.b.owner.email);
+  const prefix = "simple" + TAG;
+  const source = "book-" + prefix;
+  try {
+    await page.goto("/import");
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("link", { name: /고객·매물 간편 양식/ }).click(),
+    ]);
+    const blank = readFileSync(await download.path());
+    expect(blank.equals(readFileSync("public/import-simple.xlsx"))).toBe(true);
+    const buffer = execFileSync("python3", ["scripts/fill-import-example.py", prefix], {
+      input: blank,
+    });
+    const file = { name: download.suggestedFilename(), mimeType: XLSX_MIME, buffer };
+    for (const target of ["CUSTOMER", "PROPERTY"] as const) {
+      const id = await openStandard(page, target, file, source);
+      expect(await summaryCount(page, "새로 만들 행")).toBe(30);
+      expect(await summaryCount(page, "오류 행")).toBe(0);
+      await executeAndWait(page, id);
+      await expectCounts(page, id, { total: 30, succeeded: 30, failed: 0, skipped: 0 });
+      expect(DB_CONTAINER).toBe("sairo-launch-postgres");
+      expect(DB_NAME).toBe("sairo_launch_e2e");
+      if (!Number.isSafeInteger(id) || !Number.isSafeInteger(world.b.officeId))
+        throw new Error("합성 배치 확인 실패");
+      const sourceCount = sqlValue(`SELECT count(DISTINCT source_id) FROM import_record_link
+        WHERE office_id=${world.b.officeId} AND batch_id=${id} AND source_type='${target}'
+        AND source_id ~ '^[0-9]{5}$' AND source_id BETWEEN '00001' AND '00030'`);
+      expect(Number(sourceCount)).toBe(30);
+      if (target === "CUSTOMER") {
+        const name = prefix + "고객30";
+        const customers = await findCustomers(page, name);
+        expect(customers).toHaveLength(1);
+        await expectStoredCustomer(page, must(customers[0], "고객").customerId, {
+          name,
+          phone: "010-3700-0030",
+          email: "",
+          memo: "합성 메모",
+        });
+        const stored = await pageApi<StoredCustomer>(
+          page,
+          "GET",
+          `/api/customers/${must(customers[0], "고객").customerId}`,
+        );
+        expect(stored.status).toBe(200);
+        expect(stored.body).toMatchObject({
+          secondaryPhone: "010-3800-0030",
+          isCorporation: false,
+        });
+      } else {
+        await checkActivation(page, id, prefix, 30);
+      }
+      await openStandard(page, target, file, source);
+      expect(await summaryCount(page, "중복 제외")).toBe(30);
+      await expect(page.getByRole("button", { name: "가져오기 실행" })).toBeDisabled();
+    }
+    evidence("간편 양식 내려받기와 같은 원본 재반입", {
+      customer: 30,
+      property: 30,
+      duplicates: 60,
+    });
+  } finally {
+    await context.close();
+  }
+});
+
+for (const count of [30, 3000]) {
+  test(`표준 두 시트 · T02 ${count}건의 내부 활성과 방문 후보를 대사한다`, async ({ browser }) => {
+    const { context, page } = await loginAs(browser, world.b.owner.email);
+    const prefix = (count === 30 ? "small" : "large") + TAG;
+    const file = standardFixture(prefix, count);
+    const source = "book-" + prefix;
+    try {
+      if (count === 30) {
+        const customer = await openStandard(page, "CUSTOMER", file, source);
+        expect(await summaryCount(page, "새로 만들 행")).toBe(30);
+        await executeAndWait(page, customer);
+        await expectCounts(page, customer, { total: 30, succeeded: 30, failed: 0, skipped: 0 });
+        await page.reload();
+        await expectCounts(page, customer, { total: 30, succeeded: 30, failed: 0, skipped: 0 });
+        expect(await findCustomers(page, prefix + "고객30")).toHaveLength(1);
+        evidence("T01 새로고침과 고객 검색 대사", { rows: 30 });
+      }
+      const batchId = await openStandard(page, "PROPERTY", file, source);
+      expect(await summaryCount(page, "새로 만들 행")).toBe(count);
+      await executeAndWait(page, batchId);
+      await expectCounts(page, batchId, { total: count, succeeded: count, failed: 0, skipped: 0 });
+      await checkActivation(page, batchId, prefix, count);
+      const before = await readQuota(page);
+      await openStandard(page, "PROPERTY", file, source);
+      expect(await summaryCount(page, "중복 제외")).toBe(count);
+      expect(await summaryCount(page, "새로 만들 행")).toBe(0);
+      await expect(page.getByRole("button", { name: "가져오기 실행" })).toBeDisabled();
+      expect(await readQuota(page)).toBe(before);
+      await checkActivation(page, batchId, prefix, count);
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+// 전체 ZIP 다운로드에서 대조한 파일만 사용한다. 이미 자료가 있는 원래 사무소로 재반입하지 않는다.
+if (process.env.E2E_EXTENDED_RETURN === "1" && process.env.E2E_RETURN_ROUNDTRIP === "1") {
+  test("회수본 V2 빈 사무소 재반입과 같은 출처 중복 대사", async ({ browser, request }) => {
+    const destination = must(world.returnOffice, "빈 사무소");
+    const office = destination.officeId;
+    expect(
+      Number.isSafeInteger(office) &&
+        office > 0 &&
+        office !== world.a.officeId &&
+        office !== world.b.officeId,
+    ).toBe(true);
+    expect(DB_CONTAINER).toBe("sairo-launch-postgres");
+    expect(DB_NAME).toBe("sairo_launch_e2e");
+    const directory = must(process.env.E2E_RETURN_DIR, "합성 회수본");
+    const parts = JSON.parse(readFileSync(join(directory, "parts.json"), "utf8")) as {
+      target: Target;
+      ids: string[];
+      versioned: boolean;
+    }[];
+    expect(parts.some((p) => p.target === "CUSTOMER")).toBe(true);
+    expect(parts.some((p) => p.target === "PROPERTY")).toBe(true);
+    expect(parts.some((p) => p.target === "CONTRACT")).toBe(true);
+    const { context, page } = await loginAs(browser, destination.owner.email);
+    const source = "return-" + TAG;
+    try {
+      const current = await pageApi<{ officeId: number }>(page, "GET", "/api/offices/current");
+      expect(current.status).toBe(200);
+      expect(current.body.officeId).toBe(office);
+      await ensureSubprocessingConsent(page, browser, request, `R${TAG}`, () => {});
+      for (const table of ["customer", "property", "import_record_link"])
+        expect(sqlValue(`SELECT count(*) FROM ${table} WHERE office_id=${office}`)).toBe("0");
+      for (const [n, part] of parts.entries()) {
+        expect(["CUSTOMER", "PROPERTY", "CONTRACT"]).toContain(part.target);
+        const file = {
+          name: `part-${n}.xlsx`,
+          mimeType: XLSX_MIME,
+          buffer: readFileSync(join(directory, `part-${n}.xlsx`)),
+        };
+        const open = async (legacy = false) => {
+          const input = legacy
+            ? {
+                ...file,
+                name: `legacy-${n}.xlsx`,
+                buffer: readFileSync(join(directory, `legacy-${n}.xlsx`)),
+              }
+            : file;
+          const { batchId } = await uploadToMapping(page, part.target, input);
+          const idColumn = {
+            CUSTOMER: ["고객번호", "customerSourceId"],
+            PROPERTY: ["매물번호", "propertySourceId"],
+            CONTRACT: ["계약번호", "contractSourceId"],
+          } as const;
+          const [idHeader, field] = idColumn[part.target];
+          const header = !legacy && part.versioned ? "회수V2" + idHeader : idHeader;
+          await expect(mappingSelect(page, header)).toHaveValue(field);
+          if (part.target === "PROPERTY") {
+            await expect(
+              page.getByRole("table", { name: "거래 조건으로 연결할 열" }),
+            ).toBeVisible();
+            await page.getByLabel("위 내용대로 거래 조건을 연결합니다").press("Space");
+            await page.getByLabel("위 내용대로 담당자를 연결합니다").press("Space");
+            await page.getByRole("button", { name: "고른 항목 연결" }).click();
+            await expect(mappingSelect(page, "거래유형")).toHaveValue("propertyDealType");
+            await expect(mappingSelect(page, "매매가(원)")).toHaveValue("propertySalePrice");
+            await expect(mappingSelect(page, "담당자")).toHaveValue("propertyManagerName");
+          }
+          if (part.target !== "CUSTOMER") {
+            const fill = page.getByRole("button", { name: "회수본의 미연결 열 채우기" });
+            if (await fill.isVisible()) await fill.click();
+          }
+          if (part.target === "PROPERTY") {
+            for (const [column, target] of Object.entries({
+              매물건물명: "propertyBuildingName",
+              "보증금(원)": "propertyDepositAmount",
+              "월세(원)": "propertyMonthlyRentAmount",
+            })) {
+              await expect(mappingSelect(page, column)).toHaveValue(target);
+            }
+          }
+          if (part.target === "CONTRACT") {
+            await expect(mappingSelect(page, "매물번호")).toHaveValue("contractPropertySourceId");
+            await expect(mappingSelect(page, "거래유형")).toHaveValue("contractDealType");
+          }
+          await confirmMapping(page, batchId, source);
+          return batchId;
+        };
+        const requireAssignment = async () => {
+          const manager = page.getByLabel("가져올 매물의 기본 담당자", { exact: true });
+          await expect(manager).toBeEnabled();
+          await expect(manager).toHaveValue("");
+          await expect(page.getByRole("button", { name: "가져오기 실행" })).toBeDisabled();
+          return manager;
+        };
+        const total = part.ids.length;
+        if (part.versioned && part.target !== "CUSTOMER") {
+          await open(true);
+          expect(await summaryCount(page, "오류 행")).toBe(0);
+          expect(await summaryCount(page, "새로 만들 행")).toBe(total);
+          if (part.target === "PROPERTY") await requireAssignment();
+          console.log(`SAIRO-EVIDENCE ROUNDTRIP legacy ${part.target} preview=${total}`);
+        }
+        const batch = await open();
+        expect(total).toBeGreaterThan(0);
+        expect(await summaryCount(page, "오류 행")).toBe(0);
+        expect(await summaryCount(page, "새로 만들 행")).toBe(total);
+        if (
+          part.target === "PROPERTY" &&
+          (part.versioned ||
+            (await page.getByLabel("가져올 매물의 기본 담당자", { exact: true }).inputValue()) ===
+              "")
+        ) {
+          const manager = await requireAssignment();
+          await manager.selectOption({ label: "회수 시험 담당" });
+          console.log("SAIRO-EVIDENCE ROUNDTRIP V2 required explicit assignment before execution");
+        }
+        await executeAndWait(page, batch);
+        await expectCounts(page, batch, { total, succeeded: total, failed: 0, skipped: 0 });
+        expect(Number.isSafeInteger(batch)).toBe(true);
+        const saved = sqlRows<{ source_id: string }>(
+          `SELECT source_id FROM import_record_link WHERE office_id=${office} AND batch_id=${batch} AND source_type='${part.target}'`,
+        );
+        expect(saved.map((x) => x.source_id).sort()).toEqual([...part.ids].sort());
+        await open();
+        expect(await summaryCount(page, "중복 제외")).toBe(total);
+        expect(await summaryCount(page, "새로 만들 행")).toBe(0);
+        await expect(page.getByRole("button", { name: "가져오기 실행" })).toBeDisabled();
+        console.log(
+          `SAIRO-EVIDENCE ROUNDTRIP ${part.target} rows=${total} links=${saved.length} duplicate=${total}`,
+        );
+      }
+      const links = JSON.parse(readFileSync(join(directory, "links.json"), "utf8")) as Record<
+        string,
+        string
+      >;
+      for (const key of ["offer", "signed", "seller", "buyer", "contract"]) {
+        expect(typeof links[key]).toBe("string");
+        expect(links[key]).toMatch(/^[1-9][0-9]{0,18}$/);
+      }
+      expect(links.seller).not.toBe(links.buyer);
+      expect(links.offer).not.toBe(links.signed);
+      expect(
+        sqlValue(`SELECT count(*) FROM property_offer o
+        JOIN property p ON p.id=o.property_id
+        JOIN import_record_link l ON l.target_entity_id=p.id AND l.office_id=p.office_id
+          AND l.source_type='PROPERTY' AND l.source_id='${links.offer}'
+        JOIN office_membership m ON m.id=p.managing_membership_id AND m.office_id=p.office_id
+        WHERE p.office_id=${office} AND o.deal_type='SALE' AND o.sale_price=385000000
+          AND m.status='APPROVED' AND m.role='AGENT'`),
+      ).toBe("1");
+      expect(
+        sqlValue(`SELECT count(DISTINCT u.id) FROM contract c
+        JOIN import_record_link cl ON cl.target_entity_id=c.id AND cl.office_id=c.office_id
+          AND cl.source_type='CONTRACT' AND cl.source_id='${links.contract}'
+        JOIN property p ON p.id=c.property_id AND p.office_id=c.office_id
+        JOIN import_record_link pl ON pl.target_entity_id=p.id AND pl.office_id=p.office_id
+          AND pl.source_type='PROPERTY' AND pl.source_id='${links.signed}'
+        JOIN contract_party a ON a.contract_id=c.id AND a.removed_at IS NULL
+        JOIN customer u ON u.id=a.customer_id AND u.office_id=c.office_id AND u.name=a.name
+        JOIN import_record_link ul ON ul.target_entity_id=u.id AND ul.office_id=c.office_id
+          AND ul.source_type='CUSTOMER'
+          AND ((a.side='SELLER_LANDLORD' AND ul.source_id='${links.seller}')
+            OR (a.side='BUYER_TENANT' AND ul.source_id='${links.buyer}'))
+        WHERE c.office_id=${office} AND c.contract_status='SIGNED' AND c.deal_type='SALE'
+          AND c.sale_price=450000000 AND p.name LIKE '계약대조매물%'`),
+      ).toBe("2");
+      console.log(
+        "SAIRO-EVIDENCE ROUNDTRIP offer price and assigned agent, signed property and distinct seller and buyer verified",
+      );
+    } finally {
+      await context.close();
+    }
+  });
+}

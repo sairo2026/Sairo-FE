@@ -2,14 +2,16 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ApiError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { FormNotice } from "@/shared/components/feedback/form-frame";
 
+import { Badge } from "@/shared/components/ui/badge";
 import { Button, ButtonLink } from "@/shared/components/ui/button";
-import { DataTable } from "@/shared/components/ui/data-table";
+import { readPageSize } from "@/shared/components/ui/data-table";
+import { ArrangedTable } from "@/shared/view-preferences/arranged-table";
 import type { PageSize } from "@/shared/components/ui/data-table";
 import { CreateLink } from "@/shared/components/ui/create-link";
 import { PageHeader } from "@/shared/components/ui/page-header";
@@ -25,11 +27,22 @@ import { describeVisitError } from "../model/messages";
 const LIST_CARD_CLASS =
   "flex min-w-0 flex-col gap-5 rounded-card-flat border border-line bg-white p-4 sm:p-6";
 
+/** 뒤로 가기로 되살리는 목록 상태 */
+export type CoordinationListState = { status: string; size: number; page: number };
+
+export const COORDINATION_LIST_DEFAULTS: CoordinationListState = { status: "", size: 25, page: 1 };
+
 export function CoordinationListScreen({
   initialStatus,
+  initialPage = 1,
+  initialSize = 25,
   customerId,
+  onStateChange,
 }: {
   initialStatus?: string;
+  initialPage?: number;
+  initialSize?: number;
+  onStateChange?: (state: CoordinationListState) => void;
   /** 고객 상세에서 들어오면 그 고객의 조율만 보여 준다. */
   customerId?: number;
 }) {
@@ -39,8 +52,9 @@ export function CoordinationListScreen({
   const [status, setStatus] = useState(
     initialStatus !== undefined && isCoordinationStatus(initialStatus) ? initialStatus : "",
   );
-  const [page, setPage] = useState(1);
-  const [size, setSize] = useState<PageSize>(25);
+  const [page, setPage] = useState(initialPage);
+  const [size, setSize] = useState<PageSize>(() => readPageSize(initialSize));
+  useEffect(() => onStateChange?.({ status, size, page }), [status, size, page, onStateChange]);
 
   const query = useCoordinationList({
     status: status === "" ? undefined : status,
@@ -103,6 +117,11 @@ export function CoordinationListScreen({
               <CreateLink href="/coordinations/new" isDisabled={isReadOnly} size="header">
                 조율 만들기
               </CreateLink>
+              {query.data?.directRecordEnabled === true && !isReadOnly ? (
+                <ButtonLink href="/coordinations/direct-record" variant="neutral" size="action">
+                  다녀온 방문 기록
+                </ButtonLink>
+              ) : null}
               <ButtonLink href="/granted-properties" variant="neutral" size="action">
                 허용받은 매물
               </ButtonLink>
@@ -170,7 +189,9 @@ export function CoordinationListScreen({
             )}
           </div>
           <div className={LIST_CARD_CLASS}>
-            <DataTable
+            <ArrangedTable
+              viewKey="coordinations.table"
+              fixedKeys={["customer"]}
               caption="방문 조율 목록"
               rows={rows}
               getRowId={(row) => String(row.coordinationId)}
@@ -203,19 +224,26 @@ export function CoordinationListScreen({
                   header: "고객",
                   widthClass: "w-[120px]",
                   render: (row) => (
-                    <Link
-                      href={`/coordinations/${row.coordinationId}`}
-                      className="font-bold text-ink hover:text-primary hover:underline"
-                    >
-                      {row.customerName || "고객 미지정"}
-                    </Link>
+                    <span className="flex flex-col items-start gap-1">
+                      <Link
+                        href={`/coordinations/${row.coordinationId}`}
+                        className="font-bold text-ink hover:text-primary hover:underline"
+                      >
+                        {row.customerName || "고객 미지정"}
+                      </Link>
+                      {row.directlyRecorded ? (
+                        <Badge tone="gray" statusGroup={null}>
+                          직접 기록
+                        </Badge>
+                      ) : null}
+                    </span>
                   ),
                 },
                 {
                   key: "candidates",
                   header: "후보 매물",
                   render: (row) => (
-                    <span className="flex flex-col">
+                    <span className="flex min-w-36 flex-col">
                       <span className="font-semibold">{row.candidatePropertyCount}개</span>
                       <span className="text-caption text-ink-2">
                         {row.candidateProperties.map((item) => item.propertyName).join(", ")}

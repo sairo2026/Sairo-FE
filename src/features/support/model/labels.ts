@@ -1,5 +1,5 @@
 import type { BadgeTone } from "@/shared/components/ui/badge";
-import { UPLOAD_MAX_BYTES } from "@/shared/lib/upload-limit";
+import { INQUIRY_FILE_MAX_BYTES } from "@/shared/lib/upload-limit";
 
 type Labeled = { label: string; tone: BadgeTone };
 
@@ -44,7 +44,7 @@ export const ENTERPRISE_STATUS: Record<string, Labeled> = {
 };
 
 export const ATTACHMENT_EXTENSIONS = [".pdf", ".jpg", ".jpeg", ".png"] as const;
-export const ATTACHMENT_MAX_BYTES = UPLOAD_MAX_BYTES;
+export const ATTACHMENT_MAX_BYTES = INQUIRY_FILE_MAX_BYTES;
 export const ATTACHMENT_MAX_COUNT = 10;
 export const INQUIRY_CONTENT_MAX = 2000;
 

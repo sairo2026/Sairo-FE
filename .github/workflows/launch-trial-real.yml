@@ -25,7 +25,7 @@ on:
       verify_paid_months:
         description: "기본 무과금 검사 후 별도 임시 DB에서 합성 PG와 유료 혜택을 검사할 무료 개월 수"
         type: choice
-        options: ["off", "1", "3", "regular", "renewal", "swap", "server"]
+        options: ["off", "1", "3", "regular", "renewal", "late", "swap", "server"]
         default: "off"
       return_be_ref:
         description: "server 시험에서 먼저 띄우고 되돌아갈 서버의 전체 커밋 SHA. 비우면 지금 운영 서버다."
@@ -36,8 +36,22 @@ on:
         required: false
         default: false
         type: boolean
+      verify_standard_return:
+        description: "격리된 전체 회수 ZIP의 표준 시트, 원본 집계와 화면을 대조한다. verify_work_journeys와 be_ref가 필요하다."
+        required: false
+        default: false
+        type: boolean
+      verify_extended_return:
+        description: "빈 격리 사무소에서 전체 회수본의 확장 매물·계약과 재반입 결과를 대조한다. 표준 회수본 검사가 필요하다."
+        type: boolean
+        default: false
       verify_photo_parts:
         description: "격리 사무소의 매물 사진을 최대 10MiB까지 분할 전송하고 원본·저장소·목록·DB를 대조한다. verify_work_journeys와 be_ref 지정이 필요하다."
+        required: false
+        default: false
+        type: boolean
+      verify_document_parts:
+        description: "verify_photo_parts에 계약 서류와 사무소 증빙 나눠 올리기까지 켠다. 끄면 공개 배포처럼 서류는 4MB까지만 받는지 본다."
         required: false
         default: false
         type: boolean
@@ -76,6 +90,11 @@ on:
         required: false
         default: false
         type: boolean
+      verify_import_parts:
+        description: "격리 BE에서 XLS·XLSX·CSV 원본 전송과 이어 올리기 및 분할 건수를 확인한다. 전체 BE SHA가 필요하다."
+        required: false
+        default: false
+        type: boolean
       verify_migration_preserve:
         description: "격리 BE의 합성 사무소에서 자료 이전의 미연결 열 보존(추가 정보)과 전체 흐름(파일 형식·잘못된 파일·매핑·실행·건수 대사·실패한 줄 내려받기·수정·재처리·새로고침·상세 이동)을 실제 화면으로 검증한다. 합성 자료만 쓴다. be_ref 지정이 필요하다."
         required: false
@@ -107,8 +126,12 @@ jobs:
       LAUNCH_BE_REF: ${{ inputs.be_ref || 'bf9c6783e2e18ba5ef289673babe8ef5fbc8fcb1' }}
       E2E_ROUTINE_OPS_WITHOUT_STEP_UP: ${{ inputs.routine_ops_without_step_up && '1' || '0' }}
       E2E_VERIFY_WORK_JOURNEYS: ${{ inputs.verify_work_journeys && '1' || '0' }}
+      E2E_EXTENDED_RETURN: ${{ inputs.verify_extended_return && '1' || '0' }}
+      E2E_STANDARD_RETURN: ${{ inputs.verify_standard_return && '1' || '0' }}
       E2E_VERIFY_PHOTO_PARTS: ${{ inputs.verify_photo_parts && '1' || '0' }}
+      E2E_VERIFY_DOCUMENT_PARTS: ${{ inputs.verify_photo_parts && inputs.verify_document_parts && '1' || '0' }}
       NEXT_PUBLIC_PROPERTY_PHOTO_PARTS_ENABLED: ${{ inputs.verify_photo_parts && inputs.verify_work_journeys && inputs.be_ref && 'true' || 'false' }}
+      NEXT_PUBLIC_DOCUMENT_PARTS_ENABLED: ${{ inputs.verify_photo_parts && inputs.verify_document_parts && inputs.verify_work_journeys && inputs.be_ref && 'true' || 'false' }}
       E2E_VERIFY_PUBLIC_ENTRY: ${{ inputs.verify_public_entry && '1' || '0' }}
       E2E_SPECIAL_ISSUANCE_PAUSED: ${{ inputs.special_issuance_paused && '1' || '0' }}
       E2E_PRIVACY_CONSENT: ${{ inputs.privacy_consent_flags && '1' || '0' }}
@@ -116,6 +139,7 @@ jobs:
       E2E_ENTERPRISE_LEAD_NOTICE: ${{ inputs.enterprise_lead_notice && '1' || '0' }}
       E2E_BROWSER_SCALE: ${{ inputs.browser_scale && '1' || '0' }}
       E2E_MANUAL_SCREENSHOTS: ${{ inputs.manual_screenshots && '1' || '0' }}
+      E2E_IMPORT_PARTS: ${{ inputs.verify_import_parts && '1' || '0' }}
       E2E_VERIFY_MIGRATION_PRESERVE: ${{ (inputs.verify_migration_preserve || inputs.verify_retry_csv) && '1' || '0' }}
       NEXT_PUBLIC_IMPORT_RETRY_CSV: ${{ inputs.verify_retry_csv && 'enabled' || 'disabled' }}
       E2E_BROWSER_SCALE_ROWS: ${{ inputs.browser_scale_rows || '200000' }}
@@ -145,6 +169,10 @@ jobs:
             echo "enterprise_lead_notice requires an explicit be_ref." >&2
             exit 1
           fi
+          if [[ "$E2E_IMPORT_PARTS" == 1 && -z "$INPUT_BE_REF" ]]; then
+            echo "verify_import_parts requires an explicit be_ref." >&2
+            exit 1
+          fi
           if [[ "$E2E_BROWSER_SCALE" == 1 ]]; then
             [[ -n "$INPUT_BE_REF" ]] || { echo "browser_scale requires an explicit be_ref." >&2; exit 1; }
             # 마지막 쪽·상한 안내 단언이 의미 있도록 3만 건 이상, 러너 용량을 넘지 않도록 300만 건 이하만 받는다.
@@ -159,8 +187,20 @@ jobs:
             echo "manual_screenshots requires an explicit be_ref." >&2
             exit 1
           fi
+          if [[ "$E2E_EXTENDED_RETURN" == 1 && "$E2E_STANDARD_RETURN" != 1 ]]; then
+            echo "verify_extended_return requires verify_standard_return." >&2
+            exit 1
+          fi
+          if [[ "$E2E_STANDARD_RETURN" == 1 && ( "$E2E_VERIFY_WORK_JOURNEYS" != 1 || -z "$INPUT_BE_REF" ) ]]; then
+            echo "verify_standard_return requires verify_work_journeys and an explicit be_ref." >&2
+            exit 1
+          fi
           if [[ "$E2E_VERIFY_PHOTO_PARTS" == 1 && ( "$E2E_VERIFY_WORK_JOURNEYS" != 1 || -z "$INPUT_BE_REF" ) ]]; then
             echo "verify_photo_parts requires verify_work_journeys and an explicit be_ref." >&2
+            exit 1
+          fi
+          if [[ "$INPUT_DOCUMENT_PARTS" == true && "$E2E_VERIFY_PHOTO_PARTS" != 1 ]]; then
+            echo "verify_document_parts requires verify_photo_parts." >&2
             exit 1
           fi
           if [[ "$E2E_VERIFY_PUBLIC_ENTRY" == 1 && -z "$INPUT_BE_REF" ]]; then
@@ -175,6 +215,7 @@ jobs:
         working-directory: .
         env:
           INPUT_BE_REF: ${{ inputs.be_ref }}
+          INPUT_DOCUMENT_PARTS: ${{ inputs.verify_document_parts }}
 
       - name: Check out pinned BE
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -266,6 +307,7 @@ jobs:
         env:
           E2E_VERIFY_WORK_JOURNEYS: "0"
           E2E_VERIFY_PHOTO_PARTS: "0"
+          E2E_VERIFY_DOCUMENT_PARTS: "0"
           E2E_VERIFY_PUBLIC_ENTRY: "0"
           E2E_SPECIAL_ISSUANCE_PAUSED: "0"
           E2E_PRIVACY_CONSENT: "0"
@@ -289,6 +331,11 @@ jobs:
             done
             exit 0
           fi
+          if [[ "$E2E_PAID_MONTHS" == late ]]; then
+            echo "Fresh synthetic ledger for an approval that arrives after cancellation"
+            E2E_VERIFY_RENEWAL=1 E2E_LATE_APPROVAL=1 E2E_PAID_MONTHS=1 E2E_PAID_PLAN=PRO bash scripts/launch-trial-real-ci.sh
+            exit 0
+          fi
           [[ "$E2E_PAID_MONTHS" == 1 || "$E2E_PAID_MONTHS" == 3 || "$E2E_PAID_MONTHS" == regular ]]
           set -euo pipefail
           for plan in PRO PERSONAL BUSINESS; do
@@ -296,8 +343,15 @@ jobs:
             E2E_PAID_PLAN="$plan" bash scripts/launch-trial-real-ci.sh
           done
 
-      - name: Upload verified synthetic download samples for Excel
+      - name: Require the verified retry CSV on the runner
         if: success() && inputs.verify_retry_csv
+        run: |
+          shopt -s nullglob
+          samples=(synthetic-retry/*.csv)
+          [[ ${#samples[@]} == 1 && -f "${samples[0]}" && ! -L "${samples[0]}" && -s "${samples[0]}" ]]
+
+      - name: Upload verified synthetic download samples for Excel
+        if: success() && inputs.verify_retry_csv && github.event.repository.private
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: synthetic-retry-csv

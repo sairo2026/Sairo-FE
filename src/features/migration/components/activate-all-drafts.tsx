@@ -2,6 +2,7 @@
 
 import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { propertyKeys } from "@/features/property/hooks/property-queries";
 import { ApiError } from "@/shared/api/api-error";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -10,19 +11,26 @@ import { WaitButton } from "@/shared/components/feedback/wait-button";
 import { Button } from "@/shared/components/ui/button";
 import { MemberSelectField } from "@/shared/components/ui/member-select-field";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
+import { useOfficeAccess } from "@/shared/session/office-access-context";
 import {
   subscribeLocalSessionChanges,
   subscribeSessionChanges,
   type SessionChange,
 } from "@/shared/session/session-broadcast";
 import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
+import { isImportForbidden, reportImportForbidden } from "../api/import-permission";
 import {
   activateProperties,
   activationKey,
   readActivation,
   type ActivationInput,
 } from "../api/property-activation.api";
-import { ACTIVATION_STATUS_TEXT } from "../model/labels";
+import {
+  ACTIVATION_STATUS_TEXT,
+  STAFF_MANAGER_CHECK_TEXT,
+  activationResultText,
+  isActivationEditDenied,
+} from "../model/labels";
 import { describeMigrationError } from "../model/messages";
 
 /** 서버가 한 번에 받는 최대 건수. 목록도 같은 크기로 읽는다. */
@@ -72,6 +80,7 @@ async function readTargets(
   batchId: number,
   signal: AbortSignal,
   assertActive: () => void,
+  managerCheckText: string | undefined,
   only?: ReadonlyMap<number, Outcome>,
 ): Promise<Omit<Plan, "epoch">> {
   const targets: Target[] = [];
@@ -101,7 +110,7 @@ async function readTargets(
         rest.push({
           ...item,
           status: "skipped",
-          reason: ACTIVATION_STATUS_TEXT.MANAGER_UNAVAILABLE,
+          reason: managerCheckText,
         });
       else targets.push({ ...item, version: row.version, needsManager });
     }
@@ -141,6 +150,9 @@ export function ActivateAllDrafts({
   isListFailed: boolean;
 }) {
   const client = useQueryClient();
+  const { role } = useOfficeAccess();
+  const managerCheckText =
+    role === "OWNER" ? ACTIVATION_STATUS_TEXT.MANAGER_UNAVAILABLE : STAFF_MANAGER_CHECK_TEXT;
   const key = activationKey(officeId, batchId);
   const [plan, setPlan] = useState<Plan>();
   // 쪽별 등록의 담당자와 따로 둔다. 함께 쓰면 확인한 뒤 바뀐 담당자가 남은 매물에 지정된다.
@@ -205,9 +217,15 @@ export function ActivateAllDrafts({
           ...(item.needsManager && managerId ? { managingMembershipId: managerId } : {}),
         }));
         const result = await activateProperties(batchId, items, true, signal);
-        const byId = new Map(result.items.map((item) => [item.propertyId, item.status]));
+        const byId = new Map(result.items.map((item) => [item.propertyId, item]));
         for (const item of chunk) {
-          const status = byId.get(item.propertyId);
+          const answer = byId.get(item.propertyId);
+          const status = answer?.status;
+          if (answer && isActivationEditDenied(answer)) {
+            // 다시 보내도 결과가 같으므로 다시 시도할 매물에 넣지 않는다.
+            outcomes.push({ ...item, status: "skipped", reason: activationResultText(answer) });
+            continue;
+          }
           outcomes.push(
             status === "ACTIVATED"
               ? { ...item, status: "done" }
@@ -225,6 +243,7 @@ export function ActivateAllDrafts({
         }
       } catch (caught) {
         assertSession();
+        if (isImportForbidden(caught)) reportImportForbidden();
         if (caught instanceof ApiError && caught.isRateLimited) {
           limited = caught;
           notice = "요청이 많아 남은 매물의 처리를 멈췄습니다. 잠시 뒤 이어서 시도해 주세요.";
@@ -259,7 +278,7 @@ export function ActivateAllDrafts({
         if (stop.current) throw new ReadingStopped();
       };
       if (request.kind === "scan") {
-        const found = await readTargets(batchId, controller.signal, assertActive);
+        const found = await readTargets(batchId, controller.signal, assertActive, managerCheckText);
         setPicked(undefined);
         setPlan({ epoch, ...found });
         return;
@@ -283,7 +302,13 @@ export function ActivateAllDrafts({
           .map((item) => [item.propertyId, item]),
       );
       // 다른 곳에서 바뀐 매물도 있으므로 최신 상태를 읽은 뒤 아직 임시저장인 매물만 보낸다.
-      const found = await readTargets(batchId, controller.signal, assertActive, again);
+      const found = await readTargets(
+        batchId,
+        controller.signal,
+        assertActive,
+        managerCheckText,
+        again,
+      );
       const sent = await send(
         found.targets,
         request.managerId,
@@ -516,7 +541,7 @@ function OutcomeList({ title, guide, items }: { title: string; guide: string; it
       <ul className="mt-2 flex list-disc flex-col gap-1 pl-5 text-caption">
         {items.slice(0, limit).map((item) => (
           <li key={item.propertyId}>
-            <TextLink href={`/properties/${item.propertyId}`}>{item.name}</TextLink>
+            <PropertyLink propertyId={item.propertyId}>{item.name}</PropertyLink>
             {item.reason ? ` · ${item.reason}` : null}
           </li>
         ))}
@@ -535,19 +560,45 @@ function OutcomeList({ title, guide, items }: { title: string; guide: string; it
   );
 }
 
-export function DraftManager({
-  label,
-  owner,
-  value,
-  disabled,
-  onChange,
-}: {
+type DraftManagerProps = {
   label: string;
   owner?: number | null;
   value?: number | null;
   disabled: boolean;
   onChange: (id: number) => void;
+};
+
+/** 매물 상세로 가는 링크. 매물 화면을 열 수 없는 중개보조원에게는 이름만 보인다. */
+export function PropertyLink({
+  propertyId,
+  children,
+}: {
+  propertyId: number;
+  children: ReactNode;
 }) {
+  const { role } = useOfficeAccess();
+  if (role === "DEPUTY") return <>{children}</>;
+  return <TextLink href={`/properties/${propertyId}`}>{children}</TextLink>;
+}
+
+/** 담당자가 없는 매물에 지정할 담당자. 중개보조원이 가져온 매물은 대표가 담당하므로 고르게 하지 않는다. */
+export function DraftManager({ label, owner, value, disabled, onChange }: DraftManagerProps) {
+  const { role } = useOfficeAccess();
+  if (role === "DEPUTY") {
+    return <p className="text-caption text-ink-2">담당자가 없는 매물은 대표가 담당합니다.</p>;
+  }
+  return (
+    <DraftManagerSelect
+      label={label}
+      owner={owner}
+      value={value}
+      disabled={disabled}
+      onChange={onChange}
+    />
+  );
+}
+
+function DraftManagerSelect({ label, owner, value, disabled, onChange }: DraftManagerProps) {
   const members = useAssignableMembers();
   return (
     <MemberSelectField
@@ -557,7 +608,8 @@ export function DraftManager({
       placeholder="담당자 선택"
       options={(members.data ?? []).map((m) => ({
         value: String(m.membershipId),
-        label: m.displayName + (owner === m.membershipId ? " · 대표 (기본)" : ""),
+        // 기본 담당자는 서버가 정한다. 직원이 보면 대표가 아니라 본인일 수 있어 역할을 적지 않는다.
+        label: m.displayName + (owner === m.membershipId ? " (기본)" : ""),
       }))}
       onValueChange={(id) => {
         if (id) onChange(Number(id));

@@ -1,3 +1,4 @@
+import { isImportStaff } from "@/shared/session/import-access";
 import type { OfficeRole } from "./access-policy";
 
 const ALL_ROLES: readonly OfficeRole[] = ["OWNER", "AGENT", "DEPUTY"];
@@ -155,6 +156,10 @@ export const OFFICE_MENU_CONFIG: readonly MenuSectionConfig[] = [
   },
 ];
 
+/** 개인 메뉴 설정을 저장하는 이름과 숨기거나 옮길 수 없는 메뉴. */
+export const MENU_VIEW_KEY = "menu";
+export const MENU_FIXED_KEYS: readonly string[] = ["home"];
+
 export type MenuTab = { key: string; label: string; href: string };
 export type MenuItem = { key: string; label: string; href: string; tabs?: MenuTab[] };
 
@@ -173,7 +178,8 @@ function visibleTabs(
 ): MenuTab[] {
   return (section.tabs ?? [])
     .filter(
-      (tab) => tab.roles.includes(role) || (role === "AGENT" && tab.key === "import" && canImport),
+      (tab) =>
+        tab.roles.includes(role) || (isImportStaff(role) && tab.key === "import" && canImport),
     )
     .filter((tab) => (canOpen ? canOpen(tab.href) : true))
     .map(({ key, label, href }) => ({ key, label, href }));
@@ -199,6 +205,19 @@ export function getOfficeMenu(role: OfficeRole, canOpen?: CanOpen, canImport = f
     items.push({ key: section.key, label: section.label, href: entry.href, tabs: openTabs });
   }
   return items;
+}
+
+/** 업무 범위를 좁힌 사무소의 직원에게 서버가 막는 메뉴. */
+const NARROWED_BLOCKED_TABS: readonly string[] = ["import", "exports", "settlements"];
+
+/** 업무 범위를 좁힌 사무소의 직원에게는 쓸 수 없는 탭과, 그래서 탭이 하나도 남지 않는 메뉴를 숨긴다. */
+export function hideNarrowedMenu(items: MenuItem[]): MenuItem[] {
+  return items.flatMap((item) => {
+    if (!item.tabs) return [item];
+    const tabs = item.tabs.filter((tab) => !NARROWED_BLOCKED_TABS.includes(tab.key));
+    const first = tabs[0];
+    return first ? [{ ...item, href: first.href, tabs }] : [];
+  });
 }
 
 export type ActiveMenu = { sectionKey: string; tabKey: string | null };

@@ -24,7 +24,11 @@ import {
   useBatchKey,
   useMappingSuggestion,
 } from "../hooks/migration-queries";
+import { CONTRACT_IMPORT_COPY } from "../model/contract-import";
+import { dealSuggestion, needsDealType } from "../model/deal-suggestion";
+import type { DealProposal } from "../model/deal-suggestion";
 import { IMPORT_COPY, describeMigrationError } from "../model/messages";
+import { DealSuggestionPanel } from "./deal-suggestion-panel";
 import {
   DEFAULT_EXCLUDE_REASON,
   EXCLUDE,
@@ -43,12 +47,21 @@ import {
   supportsExtraInfo,
   validateMapping,
 } from "../model/mapping-model";
+import { SessionRunningError } from "../api/import-sessions.api";
+import {
+  mappingWarning,
+  completeStandardMapping,
+  mappedRecoveryColumns,
+} from "../model/standard-mapping";
 import type { MappingProblems, MappingState, RowStatus } from "../model/mapping-model";
 
 type Props = {
+  onDraftChange: (blocked: boolean) => void;
   batchId: number;
   version: number;
   isLocked: boolean;
+  /** 매핑을 보내기 직전의 확인. 지금 저장하면 안 되면 오류를 던져 보내지 않게 한다. */
+  beforeSave?: () => Promise<void>;
 };
 
 /** 같은 배치에 같은 원본 시스템·열 연결을 저장하는지 비교하는 값이다. 열 순서와 상관없이 같으면 같다. */
@@ -94,6 +107,11 @@ function mappingKey(request: { batchId: number; body: MappingConfirmWire }): str
   return JSON.stringify([request.batchId, request.body.sourceSystem, mappings]);
 }
 
+/** 올린 직후나 시트를 바꾼 뒤(UPLOADED)의 연결은 서버의 추천이고, 그 뒤 상태의 연결은 사용자가 확정한 것이다. */
+function isMappingSaved(status: string): boolean {
+  return status === "MAPPING" || status === "PREVIEW";
+}
+
 const STATUS_TONE: Record<RowStatus, "teal" | "amber" | "gray"> = {
   AUTO: "teal",
   CONFIRM: "amber",
@@ -105,14 +123,18 @@ const STATUS_TONE: Record<RowStatus, "teal" | "amber" | "gray"> = {
 };
 
 function MappingForm({
+  mappingUnavailable,
+  onDraftChange,
   batchId,
   version,
   isLocked,
+  beforeSave,
   initial,
   baseVersion,
   sourceSystem,
   onSourceSystemChange,
 }: Props & {
+  mappingUnavailable: boolean;
   initial: Awaited<ReturnType<typeof fetchVersionedMappingSuggestion>>;
   /**
    * 이 폼이 확인받은 배치 버전. 보통은 제안의 버전이다. 이 화면의 시트 변경 뒤 첫 제안이 도착하기 전에 다른 탭이
@@ -127,7 +149,9 @@ function MappingForm({
   const batchKey = useBatchKey(batchId);
   const [data, setData] = useState(initial.suggestion);
   const [draftVersion, setDraftVersion] = useState(baseVersion);
-  const [state, setState] = useState<MappingState>(() => initialState(initial.suggestion));
+  const [state, setState] = useState<MappingState>(() =>
+    initialState(initial.suggestion, isMappingSaved(initial.batch.status)),
+  );
   const [errors, setErrors] = useState<MappingProblems>({});
   const [message, setMessage] = useState<string>();
   const [error, setError] = useState<string>();
@@ -147,16 +171,19 @@ function MappingForm({
   // 저장 요청은 폼이 바뀌어도 서버에서는 하나씩 처리되어야 한다. 이전 시트 폼의 저장 응답이 오기 전에는
   // 새 폼도 저장을 보내지 못하게 폼 밖(요청 캐시)의 진행 여부로 막는다.
   const savingElsewhere = useIsMutating({ mutationKey: mappingSaveKey(batchId) }) > 0;
-  const lastSaved = useRef<{ key: string; version: number } | null>(null);
+  const [confirmed, setConfirmed] = useState<{ key: string; version: number } | null>(null);
   const [isChecking, setIsChecking] = useState(false);
   const [isReloading, setIsReloading] = useState(false);
   const isStale = draftVersion < version;
 
   const mutation = useMutation({
     mutationKey: mappingSaveKey(batchId),
-    mutationFn: confirmImportMapping,
+    mutationFn: async (request: Parameters<typeof confirmImportMapping>[0]) => {
+      await beforeSave?.();
+      return confirmImportMapping(request);
+    },
     onSuccess: async (saved, request) => {
-      lastSaved.current = { key: mappingKey(request), version: saved.version };
+      setConfirmed({ key: mappingKey(request), version: saved.version });
       setDraftVersion(saved.version);
       setError(undefined);
       setMessage(IMPORT_COPY.mappingSaved);
@@ -165,8 +192,10 @@ function MappingForm({
     onError: async (caught, request) => {
       setMessage(undefined);
       setError(
-        sensitiveSaveMessage(caught, request, data) ??
-          describeMigrationError(caught, "매핑을 저장하지 못했습니다."),
+        caught instanceof SessionRunningError
+          ? IMPORT_COPY.mappingLockedByRun
+          : (sensitiveSaveMessage(caught, request, data) ??
+              describeMigrationError(caught, "매핑을 저장하지 못했습니다.")),
       );
       // 다른 탭·사용자가 먼저 바꿨으면 지금 서버의 상세와 미리보기를 다시 받아 그 내용으로 다시 확인받는다.
       if (caught instanceof ApiError && caught.code === "VERSION_CONFLICT") {
@@ -203,10 +232,12 @@ function MappingForm({
       adoptNewerBatch(queryClient, batchKey, latest.batch);
       setData(latest.suggestion);
       setDraftVersion(latest.batch.version);
-      setState(initialState(latest.suggestion));
+      setEdited(false);
+      setEditedColumns(new Set());
+      setConfirmed(null);
+      setState(initialState(latest.suggestion, isMappingSaved(latest.batch.status)));
       onSourceSystemChange("");
       setErrors({});
-      lastSaved.current = null;
     } catch (caught) {
       if (alive.current)
         setError(describeMigrationError(caught, "최신 매핑을 불러오지 못했습니다."));
@@ -216,9 +247,29 @@ function MappingForm({
     }
   }
 
+  const warning = mappingWarning(data, state, initial.batch.targetType);
+  // 이전 미리보기에서 실행해 버리지 않도록 변경된 열·출처와 실제 저장 응답을 비교한다.
+  const draftKey = mappingKey({ batchId, body: buildMappingBody(state, sourceSystem) });
+  const [edited, setEdited] = useState(false);
+  const isRecovery = !!mappedRecoveryColumns(data, initial.batch.targetType);
+  const [editedColumns, setEditedColumns] = useState<ReadonlySet<string>>(new Set());
+  const standard = completeStandardMapping(data, state, initial.batch.targetType, editedColumns);
+  const blocked =
+    mappingUnavailable ||
+    isStale ||
+    isReloading ||
+    data.availableTargetFields.length === 0 ||
+    Boolean(warning) ||
+    (edited && (!confirmed || confirmed.key !== draftKey));
+  useLayoutEffect(() => {
+    onDraftChange(blocked);
+    return () => onDraftChange(true);
+  }, [blocked, onDraftChange]);
+
   async function submit() {
     if (
       isLocked ||
+      mappingUnavailable ||
       draftVersion !== version ||
       inFlight.current ||
       queryClient.isMutating({ mutationKey: mappingSaveKey(batchId) }) > 0
@@ -229,14 +280,14 @@ function MappingForm({
     setErrors(problems);
     setError(undefined);
     setMessage(undefined);
-    if (problems.sourceSystem || problems.mapping || problems.excluded) return;
+    if (problems.sourceSystem || problems.mapping || problems.excluded || warning) return;
     const request = {
       batchId,
       version: draftVersion,
       body: buildMappingBody(state, sourceSystem),
     };
     inFlight.current = true;
-    const saved = lastSaved.current;
+    const saved = confirmed;
     if (saved && saved.key === mappingKey(request) && saved.version === draftVersion) {
       // 이 화면이 저장한 내용 그대로다. 다른 탭·사용자가 그 뒤에 바꾸지 않았는지 서버 버전을 확인한다.
       // 그대로면 다시 저장하지 않는다. 바뀌었으면 최신 매핑을 다시 확인받는다.
@@ -263,13 +314,27 @@ function MappingForm({
   const dealFields = missingDealFields(data);
   const fields = selectableFields(data);
   const reasonOptions = excludeReasonOptions(data);
+  const isContract = fields.some(({ field }) => field.startsWith("contract"));
+
+  function connect(items: DealProposal[]) {
+    setState((current) => ({
+      ...current,
+      selection: {
+        ...current.selection,
+        ...Object.fromEntries(items.map(({ column, field }) => [column, field])),
+      },
+    }));
+    setErrors((current) => ({ ...current, mapping: undefined, excluded: undefined }));
+    setError(undefined);
+    setMessage("고른 열을 연결했습니다. 아래 표를 확인한 뒤 매핑을 확정해 주세요.");
+  }
 
   if (data.availableTargetFields.length === 0) {
     return <FormAlert>{IMPORT_COPY.noTargetFields}</FormAlert>;
   }
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-5" onChangeCapture={() => setEdited(true)}>
       <TextField
         label={IMPORT_COPY.sourceSystemLabel}
         placeholder="예시 · 사무소 고객 장부"
@@ -295,6 +360,7 @@ function MappingForm({
             size="sm"
             disabled={isLocked || isReloading || sourceSystem.trim() !== ""}
             onClick={() => {
+              setEdited(true);
               onSourceSystemChange(name);
               setErrors((current) => ({ ...current, sourceSystem: undefined }));
             }}
@@ -305,11 +371,55 @@ function MappingForm({
       </div>
       <p className="text-caption text-ink-2">{IMPORT_COPY.scoreMeaning}</p>
       <p className="text-caption text-ink-2">
-        {preserves ? IMPORT_COPY.preserveDefaultHint : IMPORT_COPY.legacyUnmappedHint}
+        {preserves
+          ? isContract
+            ? CONTRACT_IMPORT_COPY.preserveDefaultHint
+            : IMPORT_COPY.preserveDefaultHint
+          : IMPORT_COPY.legacyUnmappedHint}
       </p>
+      {warning ? <FormAlert>{warning}</FormAlert> : null}
+      {initial.batch.targetType === "PROPERTY" &&
+      !data.sourceColumns.some((column) => state.selection[column.name] === "propertyAddress") ? (
+        <FormAlert variant="notice">
+          기본주소에 연결한 열이 없습니다. 주소가 없는 매물은 임시저장되고 방문 후보에 나타나지
+          않습니다. 주소가 있는 열을 기본주소에 연결하거나, 초안으로 가져온 뒤 매물에서 보완하세요.
+        </FormAlert>
+      ) : null}
+      {standard ? (
+        <div>
+          <Button
+            size="sm"
+            variant="outlined"
+            disabled={isLocked || isReloading || isStale || savingElsewhere}
+            onClick={() => {
+              setEdited(true);
+              setState(standard);
+              setErrors({});
+              setError(undefined);
+              setMessage(
+                "표준 양식의 열을 연결했습니다. 각 항목과 원본 시스템 이름을 확인한 뒤 매핑을 확정하세요.",
+              );
+            }}
+          >
+            {isRecovery ? "회수본의 미연결 열 채우기" : "표준 양식의 미연결 열 채우기"}
+          </Button>
+        </div>
+      ) : null}
       {dealFields.length > 0 ? (
         <FormNotice announce={false}>
           {IMPORT_COPY.propertyFieldsMissing(dealFields, preserves)}
+        </FormNotice>
+      ) : null}
+      <DealSuggestionPanel
+        suggestion={dealSuggestion(data, state)}
+        preserves={preserves}
+        disabled={isLocked || isReloading}
+        onApply={connect}
+      />
+      {needsDealType(state) ? (
+        <FormNotice>
+          거래유형 없이 금액만 연결하면 금액이 있는 줄이 모두 오류가 됩니다. 거래유형도 연결해
+          주세요.
         </FormNotice>
       ) : null}
       <div className="overflow-x-auto rounded-control border border-line">
@@ -344,6 +454,7 @@ function MappingForm({
                       disabled={isLocked || isReloading}
                       onChange={(event) => {
                         const next = event.target.value;
+                        setEditedColumns((current) => new Set(current).add(column.name));
                         setState((current) => ({
                           ...current,
                           selection: { ...current.selection, [column.name]: next },
@@ -443,7 +554,11 @@ function MappingForm({
             key="save"
             isLoading={mutation.isPending || isChecking || isReloading}
             disabled={
-              isLocked || draftVersion !== version || (savingElsewhere && !mutation.isPending)
+              Boolean(warning) ||
+              isLocked ||
+              mappingUnavailable ||
+              draftVersion !== version ||
+              (savingElsewhere && !mutation.isPending)
             }
             guardDoubleClick
             onClick={submit}
@@ -473,7 +588,7 @@ function useSheetChanging(batchId: number): boolean {
   return useIsMutating({ predicate: isSheetChangeOf(batchId) }) > 0;
 }
 
-export function MappingPanel({ batchId, version, isLocked }: Props) {
+export function MappingPanel({ batchId, version, isLocked, onDraftChange, beforeSave }: Props) {
   const query = useMappingSuggestion(batchId, true);
   const ownSheetVersion = useOwnSheetChangeVersion(batchId);
   // 패널이 열릴 때 이미 캐시에 있던 값(업로드 응답 등)은 이 화면의 시트 변경이 아니므로 기다리는 기준으로 쓰지 않는다.
@@ -607,9 +722,12 @@ export function MappingPanel({ batchId, version, isLocked }: Props) {
                   batchId={batchId}
                   version={version}
                   isLocked={isLocked || sheetChanging}
+                  beforeSave={beforeSave}
+                  mappingUnavailable={query.isError || query.isPlaceholderData || sheetChanging}
                   initial={initial}
                   baseVersion={sheetChanged ? ownSheetVersion : initial.batch.version}
                   sourceSystem={sourceSystem}
+                  onDraftChange={onDraftChange}
                   onSourceSystemChange={setSourceSystem}
                 />
               )

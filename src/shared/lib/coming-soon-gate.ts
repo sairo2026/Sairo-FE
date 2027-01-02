@@ -40,7 +40,13 @@ const REVIEW_PAGE_ROOTS: readonly string[] = [
   "/signup",
   "/password",
   "/reconsent",
-  "/office",
+  "/office/start",
+  "/office/register",
+  "/office/review",
+  "/office/verification",
+  "/office/join",
+  "/office/membership",
+  "/office/close",
   "/billing",
   "/account",
   "/auth/kakao/step-up/callback",
@@ -52,7 +58,7 @@ const REVIEW_PAGE_ROOTS: readonly string[] = [
 ];
 
 function isReviewPagePath(pathname: string): boolean {
-  if (pathname === "/") return true;
+  if (pathname === "/" || pathname === "/office") return true;
   return REVIEW_PAGE_ROOTS.some((root) => pathname === root || pathname.startsWith(`${root}/`));
 }
 

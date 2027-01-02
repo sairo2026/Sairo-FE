@@ -6,7 +6,9 @@ import { deflateRawSync } from "node:zlib";
  * - parseCsv: 내려받은 CSV를 RFC 4180 규칙(따옴표 안의 쉼표·줄바꿈·"" 이스케이프)으로 읽는다.
  */
 
-export type XlsxCell = string | number | null;
+/** 수식 칸은 엑셀·구글 시트처럼 식과 계산된 값을 함께 담는다. */
+export type XlsxFormula = { formula: string; value: string };
+export type XlsxCell = string | number | XlsxFormula | null;
 export type XlsxSheet = { name: string; rows: XlsxCell[][] };
 
 const CRC_TABLE = (() => {
@@ -118,6 +120,8 @@ export function buildXlsx(sheets: XlsxSheet[]): Buffer {
           .map((cell, columnIndex) => {
             if (cell === null) return "";
             const ref = `${columnLetters(columnIndex)}${rowIndex + 1}`;
+            if (typeof cell === "object")
+              return `<c r="${ref}" t="str"><f>${xmlEscape(cell.formula)}</f><v>${xmlEscape(cell.value)}</v></c>`;
             return typeof cell === "number"
               ? `<c r="${ref}"><v>${cell}</v></c>`
               : `<c r="${ref}" t="s"><v>${sharedOf(cell)}</v></c>`;

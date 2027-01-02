@@ -10,6 +10,7 @@ import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
 import { Checkbox, SelectField } from "@/shared/components/ui/select-field";
 import { TextField } from "@/shared/components/ui/text-field";
+import { useApprovedMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
 import {
@@ -20,9 +21,16 @@ import {
   type ActivationPage,
 } from "../api/property-activation.api";
 import type { ImportBatchDetail } from "../api/wire";
-import { ACTIVATION_STATUS_TEXT } from "../model/labels";
+import { useCanActivateImported } from "../hooks/use-staff-activation";
+import {
+  ACTIVATION_STATUS_TEXT,
+  STAFF_MANAGER_CHECK_TEXT,
+  activationResultText,
+  isActivationEditDenied,
+} from "../model/labels";
 import { ActivateAllDrafts, DraftManager } from "./activate-all-drafts";
 import { useActivationPage } from "./import-execution-options";
+import { UndoActivation } from "./undo-activation";
 
 export function PropertyActivationPanel({
   batch,
@@ -31,14 +39,13 @@ export function PropertyActivationPanel({
   batch: ImportBatchDetail;
   isLocked: boolean;
 }) {
-  const { role, context, isReadOnly } = useOfficeAccess();
-  if (
-    role !== "OWNER" ||
-    context.officeId !== batch.officeId ||
-    batch.targetType !== "PROPERTY" ||
-    !["COMPLETED", "FAILED"].includes(batch.status)
-  )
-    return null;
+  const { context, isReadOnly } = useOfficeAccess();
+  const canActivate = useCanActivateImported(
+    context.officeId === batch.officeId &&
+      batch.targetType === "PROPERTY" &&
+      ["COMPLETED", "FAILED"].includes(batch.status),
+  );
+  if (!canActivate) return null;
   return (
     <Activation
       key={`${batch.officeId}:${batch.batchId}:${batch.version}:${readTabPrincipalEpoch("member")}`}
@@ -47,6 +54,13 @@ export function PropertyActivationPanel({
       locked={isLocked || isReadOnly}
     />
   );
+}
+
+/** 이름을 찾지 못하면 아무것도 덧붙이지 않는다. 안내 문장에 담당자라는 말이 이미 있다. */
+function ManagerName({ membershipId }: { membershipId: number }) {
+  const members = useApprovedMembers();
+  const name = members.data?.find((item) => item.membershipId === membershipId)?.displayName;
+  return name ? <> 담당자: {name}</> : null;
 }
 
 type Review = { page: ActivationPage; items: ActivationInput[]; result: ActivationResult };
@@ -60,6 +74,7 @@ function Activation({
   officeId: number;
   locked: boolean;
 }) {
+  const { role } = useOfficeAccess();
   const [page, setPage] = useState(0);
   const [size, setSize] = useState(25);
   const client = useQueryClient();
@@ -85,6 +100,15 @@ function Activation({
       page: ActivationPage;
     }) => activateProperties(batchId, items, confirm),
     onSuccess: (result, request) => {
+      const denied = result.items.filter(isActivationEditDenied);
+      if (denied.length > 0) {
+        // 담당자를 바꿔 보내도 결과가 같으므로 선택에서 뺀다. 나머지는 그대로 이어서 등록한다.
+        setSelected((current) => {
+          const next = { ...current };
+          for (const item of denied) delete next[item.propertyId];
+          return next;
+        });
+      }
       if (!request.confirm) {
         setReview({ page: request.page, items: request.items, result });
         return;
@@ -152,7 +176,11 @@ function Activation({
 
   if (data === null)
     return frame(
-      <FormNotice>매물 목록에서 가져온 매물의 주소와 담당자를 확인해 주세요.</FormNotice>,
+      <FormNotice>
+        {role === "DEPUTY"
+          ? "가져온 매물의 주소와 담당자는 대표에게 확인을 요청해 주세요."
+          : "매물 목록에서 가져온 매물의 주소와 담당자를 확인해 주세요."}
+      </FormNotice>,
     );
   if (query.isError)
     return frame(
@@ -278,13 +306,19 @@ function Activation({
                 ) : (
                   <span>{row.name}</span>
                 )}
-                <TextLink href={`/properties/${id}`}>매물 상세</TextLink>
+                {role === "DEPUTY" ? null : (
+                  <TextLink href={`/properties/${id}`}>매물 상세</TextLink>
+                )}
               </div>
               <span className="text-caption text-ink-2">
                 {row.address || "주소 미입력"} ·{" "}
                 {row.registrationStage === "ACTIVE"
                   ? "활성 등록"
-                  : (ACTIVATION_STATUS_TEXT[row.reason ?? ""] ?? "임시저장")}
+                  : row.reason === "MANAGER_UNAVAILABLE" &&
+                      role !== "OWNER" &&
+                      row.managingMembershipId
+                    ? STAFF_MANAGER_CHECK_TEXT
+                    : (ACTIVATION_STATUS_TEXT[row.reason ?? ""] ?? "임시저장")}
               </span>
               {input && !row.address && row.registrationStage === "DRAFT" && !locked ? (
                 <TextField
@@ -297,12 +331,24 @@ function Activation({
                 />
               ) : null}
               {result ? (
-                <span className="text-caption">{ACTIVATION_STATUS_TEXT[result.status]}</span>
+                <span className="text-caption">
+                  {activationResultText(result)}
+                  {isActivationEditDenied(result) && row.managingMembershipId ? (
+                    <ManagerName membershipId={row.managingMembershipId} />
+                  ) : null}
+                </span>
               ) : null}
             </li>
           );
         })}
       </ul>
+      <UndoActivation
+        key={`${data.page}:${data.size}`}
+        batchId={batchId}
+        officeId={officeId}
+        rows={locked ? [] : data.items.filter((row) => row.undoable === true)}
+        disabled={disabled}
+      />
       {!locked && drafts.length > 0 ? (
         <div className="flex flex-wrap gap-2">
           <Button

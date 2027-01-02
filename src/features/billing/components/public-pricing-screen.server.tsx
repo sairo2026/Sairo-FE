@@ -1,3 +1,5 @@
+import { headers } from "next/headers";
+import { isNativeAppAgent } from "@/shared/lib/native-app-agent";
 import { loadPublicCompanyInfo, loadPublicLaunchOffer } from "@/shared/lib/server-public-data";
 import { PublicPricingScreen } from "./public-pricing-screen";
 
@@ -7,5 +9,13 @@ export async function PublicPricingScreenServer() {
     loadPublicCompanyInfo(),
     loadPublicLaunchOffer(),
   ]);
-  return <PublicPricingScreen initialCompanyInfo={companyInfo} initialOffer={offer} />;
+  // 앱이 연 첫 화면에 요금표와 가입 단추가 잠깐이라도 보이지 않도록 서버가 그릴 때부터 구분한다.
+  const openedInApp = isNativeAppAgent((await headers()).get("user-agent"));
+  return (
+    <PublicPricingScreen
+      initialCompanyInfo={companyInfo}
+      initialOffer={openedInApp ? undefined : offer}
+      openedInApp={openedInApp}
+    />
+  );
 }

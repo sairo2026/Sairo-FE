@@ -3,6 +3,8 @@
 import { PhotoPreview } from "./photo-preview";
 import { PHOTO_MAX_BYTES, PHOTO_MAX_LABEL } from "../model/photo-limit";
 import { useId } from "react";
+import type { ReactNode } from "react";
+import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { TextField } from "@/shared/components/ui/text-field";
 import { PROPERTY_ENTRY_COPY } from "@/shared/legal/notice-copy";
@@ -207,6 +209,7 @@ export function SavedPhotoList({
   onAdd,
   onSave,
   onDelete,
+  cover,
   part = "all",
 }: {
   drafts: Record<number, PhotoEdit>;
@@ -217,8 +220,11 @@ export function SavedPhotoList({
   onAdd: (files: File[]) => void;
   onSave: (photoId: number, description: string, sortOrder: number) => void;
   onDelete: (photoId: number) => void;
+  /** 주면 대표 사진을 표시하고 다른 사진을 대표로 정하는 단추를 보인다. */
+  cover?: { photoId: number | undefined; onChange: (photoId: number) => void };
   part?: PhotoPart;
 }) {
+  const hasDraft = Object.keys(drafts).length > 0;
   return (
     <div className="flex flex-col gap-4">
       {part !== "list" ? (
@@ -242,6 +248,22 @@ export function SavedPhotoList({
               isBusy={isBusy}
               onSave={onSave}
               onDelete={onDelete}
+              coverAction={
+                !cover ? null : cover.photoId === photo.photoId ? (
+                  <Badge tone="blue">대표 사진</Badge>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    // 저장하지 않은 순서가 남아 있으면 나중에 그 순서로 덮어써 대표가 다시 바뀐다.
+                    disabled={isBusy || hasDraft}
+                    aria-label={`${photo.description ?? `매물 사진 ${photo.sortOrder}`} 대표 사진으로 지정`}
+                    onClick={() => cover.onChange(photo.photoId)}
+                  >
+                    대표 사진으로 지정
+                  </Button>
+                )
+              }
             />
           ))}
         </ul>
@@ -257,6 +279,7 @@ function SavedPhotoItem({
   isBusy,
   onSave,
   onDelete,
+  coverAction,
 }: {
   draft?: PhotoEdit;
   onDraft: (id: number, draft: PhotoEdit | undefined) => void;
@@ -264,6 +287,7 @@ function SavedPhotoItem({
   isBusy: boolean;
   onSave: (photoId: number, description: string, sortOrder: number) => void;
   onDelete: (photoId: number) => void;
+  coverAction: ReactNode;
 }) {
   const description = draft?.description ?? photo.description ?? "";
   const sortOrder = draft?.sortOrder ?? String(photo.sortOrder);
@@ -283,6 +307,7 @@ function SavedPhotoItem({
         saved={{ propertyId: photo.propertyId, photoId: photo.photoId }}
         alt={photo.description ?? `매물 사진 ${photo.sortOrder}`}
       />
+      {coverAction ? <div>{coverAction}</div> : null}
       <TextField
         label="사진 설명"
         value={description}

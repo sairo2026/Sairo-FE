@@ -50,10 +50,9 @@ export function CardGuideScreen() {
   if (query.isError) return <ErrorScreen kind="server" onRetry={() => void query.refetch()} />;
   if (shouldSkip) return <PageSkeleton label="이동하는 중입니다." />;
 
-  const firstBillingAt = firstBillingOf(
-    subscription?.firstBillingScheduledAt,
-    subscription?.status,
-  );
+  const firstBillingAt = subscription?.cancellationEffectiveAt
+    ? null
+    : firstBillingOf(subscription?.firstBillingScheduledAt, subscription?.status);
   const date = firstBillingAt ? formatSeoulDate(firstBillingAt) : null;
   return (
     <FlowFrame

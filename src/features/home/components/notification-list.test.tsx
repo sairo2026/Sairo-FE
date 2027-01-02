@@ -406,10 +406,12 @@ describe("알림 종류 20가지", () => {
     "TERMS_CHANGED",
     "CONTRACT_EXPIRY",
     "OWNER_TRANSFER",
+    "PRIVACY_REQUEST",
+    "EXPORT_SCHEDULE",
   ];
 
   it("서버의 모든 알림 종류에 전용 라벨이 있다", () => {
-    expect(SERVER_TYPES).toHaveLength(20);
+    expect(SERVER_TYPES).toHaveLength(22);
     for (const type of SERVER_TYPES) {
       expect(notificationTypeLabel(type), type).not.toBe("알림");
     }
@@ -425,6 +427,7 @@ describe("알림 종류 20가지", () => {
 
   it("대표 이전 알림은 대상 종류와 관계없이 대표 이전 화면 주소를 준다", () => {
     expect(notificationLink("OWNER_TRANSFER", "NONE", null)).toBe("/members/owner-transfer");
+    expect(notificationLink("EXPORT_SCHEDULE", "NONE", null)).toBe("/exports");
     expect(notificationLink("PAYMENT", "SUBSCRIPTION", null)).toBe("/billing");
     expect(notificationLink("SECURITY_ALERT", "NONE", null)).toBeNull();
   });

@@ -17,6 +17,7 @@ import { PageHeader } from "@/shared/components/ui/page-header";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { useWorkFeature } from "@/shared/session/work-features";
 import { mergeCustomers } from "../api/customer.api";
 import { customerKeys, useCustomerDetail } from "../hooks/customer-queries";
 import { CONSULTATION_TYPE_LABEL } from "../model/labels";
@@ -49,6 +50,7 @@ function MergeForm({ first, second }: { first: CustomerDetail; second: CustomerD
   const queryClient = useQueryClient();
   const members = useAssignableMembers();
   const noteId = useId();
+  const splitsAccess = useWorkFeature("recordScope").status === "on";
   const [isSwapped, setIsSwapped] = useState(false);
   const [choices, setChoices] = useState<MergeChoices>({});
   const [keepFirstInquiryId, setKeepFirstInquiryId] = useState<number | null>(null);
@@ -281,6 +283,12 @@ function MergeForm({ first, second }: { first: CustomerDetail; second: CustomerD
       <FormNotice>
         {CUSTOMER_MERGE_NOTICE_COPY.identity} {CUSTOMER_MERGE_NOTICE_COPY.effect}
       </FormNotice>
+      {splitsAccess ? (
+        <FormNotice>
+          고객 B의 공동 담당자는 고객 A로 옮겨지지 않습니다. 병합 뒤에는 고객 A의 담당자와 공동
+          담당자만 권한을 가지므로, 계속 함께 볼 직원이 있으면 고객 A 상세에서 다시 공유해 주세요.
+        </FormNotice>
+      ) : null}
       <FormAlert>
         고객 A가 병합 후 남는 고객이며, 고객 B는 병합됨 상태로 표시됩니다. 병합은 되돌릴 수
         없습니다. 남길 고객과 선택한 값을 확인해 주세요.

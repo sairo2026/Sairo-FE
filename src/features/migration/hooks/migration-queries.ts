@@ -2,18 +2,24 @@
 
 import { useQuery, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { ApiError } from "@/shared/api/api-error";
-import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
+import { checkLegacyRecoveryPages } from "../model/recovery-manager";
+import {
+  isSessionPrincipalPending,
+  readTabPrincipalEpoch,
+} from "@/shared/session/session-principal";
+import { isImportStaff } from "@/shared/session/import-access";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import {
   fetchImportBatch,
   fetchImportRows,
   fetchImportPreservation,
   fetchImportPreview,
+  fetchImportReconciliation,
   fetchVersionedMappingSuggestion,
   listImportBatches,
 } from "../api/migration.api";
 import type { PageParams, RowOutcome } from "../api/migration.api";
-import type { ImportBatchDetail, PreservationResponse } from "../api/wire";
+import type { ImportBatchDetail, ImportReconciliation, PreservationResponse } from "../api/wire";
 
 export const migrationKeys = {
   batches: ["migration", "batches"] as const,
@@ -24,6 +30,7 @@ export const migrationKeys = {
   rows: (batchId: number, outcome: RowOutcome, params: PageParams) =>
     ["migration", "rows", batchId, outcome, params] as const,
   preservation: (batchId: number) => ["migration", "preservation", batchId] as const,
+  reconciliation: (batchId: number) => ["migration", "reconciliation", batchId] as const,
   preview: (batchId: number, version: number, params: PageParams) =>
     ["migration", "preview", batchId, version, params] as const,
 };
@@ -32,8 +39,8 @@ export function useImportBatches() {
   const { context, role } = useOfficeAccess();
   const key = [...migrationKeys.batches, context.officeId];
   return useQuery({
-    queryKey: role === "AGENT" ? [...key, role, readTabPrincipalEpoch("member")] : key,
-    gcTime: role === "AGENT" ? 0 : undefined,
+    queryKey: isImportStaff(role) ? [...key, role, readTabPrincipalEpoch("member")] : key,
+    gcTime: isImportStaff(role) ? 0 : undefined,
     refetchOnMount: "always",
     queryFn: async ({ signal }) => {
       const list = await listImportBatches(signal);
@@ -68,7 +75,7 @@ const FILE_READ_REFETCH = {
 /** 이 화면이 쓰는 배치 조회의 키. 직원은 사무소·세션별로 나눈다. */
 export function useBatchKey(batchId: number): QueryKey {
   const { role, context } = useOfficeAccess();
-  return role === "AGENT"
+  return isImportStaff(role)
     ? [...migrationKeys.batch(batchId), role, context.officeId, readTabPrincipalEpoch("member")]
     : migrationKeys.batch(batchId);
 }
@@ -76,9 +83,9 @@ export function useBatchKey(batchId: number): QueryKey {
 export function useImportBatch(batchId: number) {
   const { role } = useOfficeAccess();
   return useQuery({
-    refetchOnMount: role === "AGENT" ? "always" : true,
+    refetchOnMount: isImportStaff(role) ? "always" : true,
     queryKey: useBatchKey(batchId),
-    gcTime: role === "AGENT" ? 0 : undefined,
+    gcTime: isImportStaff(role) ? 0 : undefined,
     queryFn: () => fetchImportBatch(batchId),
     refetchOnWindowFocus: "always",
     refetchOnReconnect: "always",
@@ -147,6 +154,65 @@ export function useImportPreservationOutcome(batchId: number, enabled: boolean) 
   return useQuery(preservationOutcomeQuery(batchId, enabled));
 }
 
+/**
+ * 실행하기 전에 알려야 할, 값이 있는데 옮기지 않는 열. 실행 뒤의 보존 판정과 섞이지 않게 조회를 따로 둔다.
+ * 볼 권한이 없거나 이 조회가 없는 서버이면 빈 목록이다.
+ */
+export function useExcludedColumns(batchId: number, version: number, enabled: boolean) {
+  return useQuery({
+    queryKey: ["migration", "excluded-columns", batchId, version] as const,
+    queryFn: async ({ signal }) => {
+      try {
+        const { columns } = await fetchImportPreservation(batchId, signal);
+        return (columns ?? []).filter(
+          (column) => column.disposition === "EXCLUDED" && (column.nonEmptyRows ?? 0) > 0,
+        );
+      } catch (caught) {
+        if (caught instanceof ApiError && (caught.status === 403 || caught.status === 404)) {
+          return [];
+        }
+        throw caught;
+      }
+    },
+    enabled,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+}
+
+export type ReconciliationOutcome =
+  | { kind: "ready"; data: ImportReconciliation }
+  | { kind: "file-deleted" }
+  /** 이 조회가 없는 서버다. 화면에 아무것도 보이지 않는다. */
+  | { kind: "unsupported" };
+
+export function useImportReconciliation(batchId: number) {
+  const { context, role } = useOfficeAccess();
+  return useQuery({
+    queryKey: [
+      ...migrationKeys.reconciliation(batchId),
+      context.officeId,
+      role,
+      readTabPrincipalEpoch("member"),
+    ],
+    gcTime: 0,
+    queryFn: async ({ signal }): Promise<ReconciliationOutcome> => {
+      try {
+        return { kind: "ready", data: await fetchImportReconciliation(batchId, signal) };
+      } catch (caught) {
+        if (caught instanceof ApiError && caught.code === "IMPORT_FILE_DELETED") {
+          return { kind: "file-deleted" };
+        }
+        if (caught instanceof ApiError && caught.status === 404) return { kind: "unsupported" };
+        throw caught;
+      }
+    },
+    retry: false,
+    ...FILE_READ_REFETCH,
+  });
+}
+
 /** 화면이 지금 보고 있는 배치 조회의 키. 직원은 사무소·세션별로 나눈 키를 쓰므로 고정 키만 보면 놓친다. */
 export function activeBatchKey(queryClient: QueryClient, batchId: number): QueryKey {
   const queryKey = migrationKeys.batch(batchId);
@@ -173,12 +239,38 @@ export function adoptNewerBatch(
 export function useImportPreview(batchId: number, version: number, params: PageParams) {
   const queryClient = useQueryClient();
   const batchKey = useBatchKey(batchId);
+  const queryKey = migrationKeys.preview(batchId, version, params);
   return useQuery({
-    queryKey: migrationKeys.preview(batchId, version, params),
+    queryKey,
+    // signal을 읽으면 화면을 나갈 때 조회만 취소되고 서버의 계산은 계속돼, 바로 돌아오면 같은 요청이 겹친다.
+    // 읽지 않으면 돌아온 화면이 진행 중인 요청을 이어받는다. 세션이 바뀐 응답은 세대 번호로 버린다.
     queryFn: async () => {
-      const preview = await fetchImportPreview({ batchId, ...params });
+      const epoch = readTabPrincipalEpoch("member");
+      const ensureActive = () => {
+        if (isSessionPrincipalPending("member") || readTabPrincipalEpoch("member") !== epoch)
+          throw new Error("현재 사무소에서 다시 확인해 주세요.");
+      };
+      const first = await fetchImportPreview({ batchId, ...params });
+      ensureActive();
+      const mapping = queryClient.getQueryData<
+        Awaited<ReturnType<typeof fetchVersionedMappingSuggestion>>
+      >(migrationKeys.suggestion(batchId));
+      const headers =
+        mapping?.suggestion.sourceColumns.map((c) => c.name) ??
+        Object.keys(first.rows[0]?.sourceValues ?? {});
+      const preview = await checkLegacyRecoveryPages(first, headers, async (page, size) => {
+        ensureActive();
+        // 보는 화면이 없으면 나머지 쪽을 더 읽지 않는다. 보내 둔 요청이 끝난 뒤라 다시 열어도 겹치지 않는다.
+        if (!queryClient.getQueryCache().find({ queryKey, exact: true })?.getObserversCount())
+          throw new Error("미리보기를 다시 열어 주세요.");
+        const part = await fetchImportPreview({ batchId, page, size });
+        ensureActive();
+        return part;
+      });
+      ensureActive();
       // 상세 화면이 읽은 버전과 응답 후의 버전이 같을 때만 이 미리보기를 사용한다.
       const current = await fetchImportBatch(batchId);
+      ensureActive();
       if (current.version !== version) {
         adoptNewerBatch(queryClient, batchKey, current);
         return null;

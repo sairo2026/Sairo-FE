@@ -22,6 +22,8 @@ export const AuthContextResponseSchema = z.object({
   returnPeriodEndsAt: z.iso.datetime({ offset: true }).nullable().optional(),
   restrictionReason: z.enum(["REVOKED", "REVERIFICATION_SUSPENDED"]).nullable().optional(),
   removalReason: z.enum(["RESIGNED", "REMOVED", "SUSPENDED"]).nullable().optional(),
+  // 읽기 전용이 된 까닭. 이전 서버는 보내지 않고, 모르는 값은 까닭을 모르는 것으로 본다.
+  overdueReason: z.enum(["UNPAID", "SUBSCRIPTION_ENDED"]).nullish().catch(null),
   reconsentRequired: z.boolean(),
 });
 export type AuthContextResponse = z.infer<typeof AuthContextResponseSchema>;

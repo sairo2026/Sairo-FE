@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http } from "msw";
+import { HttpResponse, http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import {
@@ -299,14 +299,14 @@ describe("첨부", () => {
     expect(sentForms).toHaveLength(0);
   });
 
-  it("4MB를 넘으면 올리기 전에 막는다", async () => {
+  it("20MB를 넘으면 올리기 전에 막는다", async () => {
     seed({});
     const user = userEvent.setup();
     open();
     const big = new File(["x"], "큰.pdf", { type: "application/pdf" });
-    Object.defineProperty(big, "size", { value: 5 * 1024 * 1024 });
+    Object.defineProperty(big, "size", { value: 20 * 1024 * 1024 + 1 });
     await user.upload(await screen.findByLabelText(/파일 첨부/), big);
-    expect(await screen.findByText("파일은 한 개당 4MB를 넘을 수 없습니다.")).not.toBeNull();
+    expect(await screen.findByText("파일은 한 개당 20MB를 넘을 수 없습니다.")).not.toBeNull();
   });
 
   it("열 개를 채웠으면 더 올릴 수 없다", async () => {
@@ -343,6 +343,26 @@ describe("첨부", () => {
     ).not.toBeNull();
     await waitFor(() => expect(screen.getByText("검사 중")).not.toBeNull());
     expect(sentForms[0]?.get("messageId")).toBeNull();
+  });
+
+  it("저장된 뒤 응답을 받지 못해도 목록을 다시 읽어 올라간 첨부를 보여준다", async () => {
+    seed({});
+    server.use(
+      http.post("/api/support-inquiries/:id/attachments", () => {
+        seed({
+          attachments: attachments("PENDING").map((item) => ({ ...item, fileName: "저장됨.pdf" })),
+        });
+        return HttpResponse.error();
+      }),
+    );
+    const user = userEvent.setup();
+    open();
+    await user.upload(
+      await screen.findByLabelText(/파일 첨부/),
+      new File(["x"], "저장됨.pdf", { type: "application/pdf" }),
+    );
+    expect(await screen.findByText("저장됨.pdf")).not.toBeNull();
+    expect(screen.queryByText(/파일을 올렸습니다/)).toBeNull();
   });
 
   it("서버가 형식 위반으로 거절하면 사유를 보여준다", async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AuthContextResponse } from "@/lib/api/contracts/common.schema";
-import { describeAccess, describeGrace } from "./access-notice";
+import { describeAccess, describeGrace, describeOverdueBanner } from "./access-notice";
 import type { AccessCondition, OfficeRole } from "./access-policy";
 import { decideAccess, decideOpsAccess, loginRedirect, routeAreaOf } from "./access-policy";
 
@@ -221,6 +221,26 @@ describe("역할별 화면 접근", () => {
   });
 });
 
+describe("가져오기 권한이 확인된 직원의 접근", () => {
+  it.each<OfficeRole>(["AGENT", "DEPUTY"])(
+    "%s에게 가져오기 화면만 더 열고 다른 화면은 그대로 막는다",
+    (role) => {
+      const decide = (path: string, canImport: boolean) =>
+        decideAccess(context("ACTIVE", { role }), path, canImport).kind;
+      for (const path of ["/import", "/import/301"]) {
+        expect(decide(path, true)).toBe("allow");
+        expect(decide(path, false)).toBe("forbidden");
+      }
+      for (const path of ["/import/scan", "/office", "/billing"]) {
+        expect(decide(path, true)).toBe("forbidden");
+      }
+      for (const path of ["/exports", "/customers", "/properties", "/contracts"]) {
+        expect(decide(path, true)).toBe(decide(path, false));
+      }
+    },
+  );
+});
+
 describe("약관 재동의", () => {
   it("재동의가 필요하면 업무·인증 신청·결제 화면은 재동의 화면으로 보낸다", () => {
     const needsConsent = context("ACTIVE", { reconsentRequired: true });
@@ -339,6 +359,17 @@ describe("접근 안내 문구", () => {
     expect(notice?.details).toEqual(["거절 사유: 서류 불일치"]);
   });
 
+  it("읽기 전용이 된 까닭을 미납과 구독 종료로 나누고 모르면 단정하지 않는다", () => {
+    const unpaid = context("PAYMENT_OVERDUE", { overdueReason: "UNPAID" });
+    const ended = context("PAYMENT_OVERDUE", { overdueReason: "SUBSCRIPTION_ENDED" });
+    const unknown = context("PAYMENT_OVERDUE");
+    expect(describeAccess(unpaid)?.title).toContain("결제하지 못한 이용료");
+    expect(describeOverdueBanner(unpaid)).toContain("미납 금액");
+    expect(describeAccess(ended)?.title).toContain("구독이 끝나");
+    expect(describeOverdueBanner(ended)).not.toMatch(/미납|결제하지 못한/);
+    expect(describeOverdueBanner(unknown)).not.toMatch(/미납|구독이 끝나/);
+  });
+
   it("유예 종료 시각이 있는 활성 상태에만 유예 안내를 준다", () => {
     expect(describeGrace(context("ACTIVE"))).toBeNull();
     expect(describeGrace(context("ACTIVE", { graceUntil: "2026-12-01T00:00:00+09:00" }))).toContain(
@@ -387,6 +418,16 @@ describe("사무소 신청과 소속 화면 접근", () => {
     }
     expect(decideAccess(context("ACTIVE", { role: "AGENT" }), "/office").kind).toBe("forbidden");
     expect(decideAccess(context("ACTIVE", { role: "OWNER" }), "/office").kind).toBe("allow");
+  });
+
+  it("휴가 위임은 대표만, 올린 업무는 대표와 직원만 주소로 연다", () => {
+    const kindsOf = (path: string) =>
+      (["OWNER", "AGENT", "DEPUTY"] as const).map(
+        (role) => decideAccess(context("ACTIVE", { role }), path).kind,
+      );
+    expect(kindsOf("/members/delegations")).toEqual(["allow", "forbidden", "forbidden"]);
+    expect(kindsOf("/tasks/open")).toEqual(["allow", "allow", "forbidden"]);
+    expect(kindsOf("/tasks")).toEqual(["allow", "allow", "allow"]);
   });
 
   it("BE가 대표 전용으로 정한 구독·결제, 사무소 정보, 자료 이전은 두 직원 모두 주소로도 열 수 없다", () => {

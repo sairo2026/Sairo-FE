@@ -63,6 +63,13 @@ async function visibleText(pattern: RegExp): Promise<HTMLElement> {
 
 const found = () => HttpResponse.json({ available: true, items: [GANGNAM] });
 
+describe("매물 등록 화면의 공개 범위 안내", () => {
+  it("입력하기 전에 외부에 공개되지 않는다고 알린다", () => {
+    renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
+    expect(screen.getByText(/사무소 안에서 쓰며 외부에 공개되지 않습니다/)).not.toBeNull();
+  });
+});
+
 describe("매물 주소 입력 중 자동 추천", () => {
   it("입력이 멈춘 뒤 한 번만 묻고 방향키와 Enter로 고르며 상세 주소는 건드리지 않는다", async () => {
     const seen = useSearch(found);

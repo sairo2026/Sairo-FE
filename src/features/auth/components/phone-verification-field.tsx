@@ -186,7 +186,7 @@ export function PhoneVerificationField({
           isActionDisabled={isBusy}
           timerText={expiry.remaining > 0 ? formatClock(expiry.remaining) : undefined}
           error={codeError}
-          hint="인증번호는 5분 동안 유효하며 5회 틀리면 새로 받아야 합니다."
+          hint="인증번호는 5분 동안 유효하며 5회 틀리면 새로 받아야 합니다. 문자가 오지 않으면 번호가 맞는지 확인한 뒤 재발송을 눌러 주세요."
         />
       ) : null}
       {!isSent && !isVerified && codeError ? (

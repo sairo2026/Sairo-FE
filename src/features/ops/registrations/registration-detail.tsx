@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
@@ -13,6 +13,7 @@ import { OpsReasonDialog } from "../components/common/ops-reason-dialog";
 import { OpsScreen } from "../components/common/ops-screen";
 import { OpsStatusBadge } from "../components/common/ops-status-badge";
 import { describeOpsError } from "../model/ops-errors";
+import { useOpsSession } from "../model/ops-session";
 import { ApiError } from "@/shared/api/client";
 import { useOfficeRevoke, useRegistrationActions, useRegistrationDetail } from "./registration-api";
 import {
@@ -45,23 +46,79 @@ function NoticeLine({ notice }: { notice: Notice | null }) {
   );
 }
 
+/** 받은 서류 주소. 이 화면의 상태에만 두고, 만료되거나 신청·운영자·제출 버전이 바뀌면 버린다. */
+type EvidenceLink = { type: string; url: string; expiresAt: string; revisionNo: number };
+
+function isExpired(expiresAt: string): boolean {
+  return Date.parse(expiresAt) <= new Date().getTime();
+}
+
+/** 새 창이 막혔을 때 이어서 누르는 링크. noopener로 열면 막혔는지 알 수 없어 받은 뒤에는 항상 보인다. */
+function EvidenceOpenLink({ link, onExpire }: { link: EvidenceLink; onExpire: () => void }) {
+  const { expiresAt } = link;
+  const expire = useRef(onExpire);
+  useEffect(() => {
+    expire.current = onExpire;
+  });
+  useEffect(() => {
+    const remaining = Math.max(0, Date.parse(expiresAt) - new Date().getTime());
+    const timer = window.setTimeout(() => expire.current(), remaining);
+    return () => window.clearTimeout(timer);
+  }, [expiresAt]);
+  return (
+    <a
+      href={link.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={`${EVIDENCE_LABELS[link.type] ?? link.type} 서류 열기 (새 창)`}
+      className="inline-flex min-h-8 items-center text-caption font-semibold text-primary underline clickable-link"
+      onClick={(event) => {
+        // 기기가 잠들어 타이머가 늦었을 때도 만료된 주소는 열지 않는다.
+        if (!isExpired(expiresAt)) return;
+        event.preventDefault();
+        onExpire();
+      }}
+    >
+      서류 열기
+    </a>
+  );
+}
+
+/** 지금 제출 버전에서 받을 수 있는 서류 종류. 받을 수 없는 상태면 비어 있다. */
+function downloadableTypes(detail: RegistrationDetail): readonly string[] {
+  if (!detail.hasEvidence || !DOWNLOADABLE_STATUSES.includes(detail.status)) return [];
+  const current = detail.revisions.find((rev) => rev.revisionNo === detail.currentRevisionNo);
+  return current?.evidenceTypes ?? [];
+}
+
 function EvidenceCard({
   detail,
   onDownload,
   pendingType,
+  link,
+  onLinkExpire,
 }: {
   detail: RegistrationDetail;
   onDownload: (type: string) => void;
   pendingType: string | null;
+  link: EvidenceLink | null;
+  onLinkExpire: () => void;
 }) {
   const current = detail.revisions.find((rev) => rev.revisionNo === detail.currentRevisionNo);
   const types = current?.evidenceTypes ?? [];
   const canDownload = detail.hasEvidence && DOWNLOADABLE_STATUSES.includes(detail.status);
+  const openLink =
+    link?.revisionNo === detail.currentRevisionNo && downloadableTypes(detail).includes(link.type)
+      ? link
+      : null;
   return (
     <Card title="증빙 서류 대조">
       <p className="mb-3 text-caption text-ink-2">
-        서류는 신청 상태가 심사 대기나 보완 요청일 때만 받을 수 있습니다. 받은 주소는 짧은 시간만
-        유효하며 새 창으로 열기만 하고 화면에 저장하지 않습니다.
+        서류는 신청 상태가 심사 대기나 보완 요청일 때만 받을 수 있습니다. 받은 서류는 새 창으로
+        열리고, 여는 주소는 짧은 시간만 유효하며 따로 저장하지 않습니다.
+      </p>
+      <p role="status" className="text-caption text-ink">
+        {openLink ? "새 창이 열리지 않았으면 '서류 열기'를 눌러 주세요." : null}
       </p>
       {!canDownload ? (
         <p role="note" className="mb-3 text-caption text-danger">
@@ -77,16 +134,21 @@ function EvidenceCard({
           {types.map((type) => (
             <li key={type} className="flex items-center justify-between gap-4">
               <span className="text-body text-ink">{EVIDENCE_LABELS[type] ?? type}</span>
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={!canDownload}
-                isLoading={pendingType === type}
-                aria-label={`${EVIDENCE_LABELS[type] ?? type} 받기`}
-                onClick={() => onDownload(type)}
-              >
-                받기
-              </Button>
+              <span className="flex shrink-0 items-center gap-3">
+                {openLink?.type === type ? (
+                  <EvidenceOpenLink link={openLink} onExpire={onLinkExpire} />
+                ) : null}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={!canDownload || (pendingType !== null && pendingType !== type)}
+                  isLoading={pendingType === type}
+                  aria-label={`${EVIDENCE_LABELS[type] ?? type} 받기`}
+                  onClick={() => onDownload(type)}
+                >
+                  받기
+                </Button>
+              </span>
             </li>
           ))}
         </ul>
@@ -209,7 +271,7 @@ export function RevokeDialog({
     <OpsReasonDialog
       isOpen={isOpen}
       title="사무소 인증 회수"
-      description="회수하면 되돌릴 수 없습니다. 이 사무소의 인증이 취소되고 처리 기록은 감사 로그에 남습니다."
+      description="이 화면에서는 회수를 되돌릴 수 없습니다. 이 사무소의 인증이 취소되고 처리 기록은 감사 로그에 남습니다."
       reasonLabel="회수 사유"
       confirmLabel="인증 회수"
       isReady={confirmed}
@@ -238,17 +300,41 @@ function RegistrationBody({ detail }: { detail: RegistrationDetail }) {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [pendingType, setPendingType] = useState<string | null>(null);
   const [pendingCode, setPendingCode] = useState<string | null>(null);
+  const [evidenceLink, setEvidenceLink] = useState<EvidenceLink | null>(null);
+  const isShown = useRef(false);
+  useEffect(() => {
+    isShown.current = true;
+    return () => {
+      isShown.current = false;
+    };
+  }, []);
 
   const isPending = detail.status === "PENDING_REVIEW";
   const canReject = isPending || detail.status === "SUPPLEMENT_REQUESTED";
   const canRevoke = detail.status === "APPROVED" && typeof detail.officeId === "number";
 
   async function download(type: string) {
+    const revisionNo = detail.currentRevisionNo;
     setPendingType(type);
     setNotice(null);
+    setEvidenceLink(null);
     try {
-      const result = await actions.evidenceUrl.mutateAsync(type);
-      window.open(result.downloadUrl, "_blank", "noopener,noreferrer");
+      const { downloadUrl, expiresAt } = await actions.requestEvidenceUrl(type);
+      // 재인증을 기다리는 사이 다른 신청이나 다른 운영자로 바뀌었으면 받은 주소를 쓰지 않는다.
+      if (!isShown.current) return;
+      // 그사이 다시 제출했거나 심사 상태가 바뀌었으면 화면에서 보던 것과 다른 서류일 수 있어 열지 않는다.
+      const latest = await actions.readLatest();
+      if (!isShown.current) return;
+      if (latest.currentRevisionNo !== revisionNo || !downloadableTypes(latest).includes(type)) {
+        setNotice({
+          tone: "error",
+          text: "신청 내용이 그사이 바뀌어 서류를 열지 않았습니다. 바뀐 내용을 확인한 뒤 다시 받아 주세요.",
+        });
+        void actions.refresh();
+        return;
+      }
+      setEvidenceLink({ type, url: downloadUrl, expiresAt, revisionNo });
+      window.open(downloadUrl, "_blank", "noopener,noreferrer");
     } catch (error) {
       setNotice({
         tone: "error",
@@ -321,6 +407,8 @@ function RegistrationBody({ detail }: { detail: RegistrationDetail }) {
         detail={detail}
         onDownload={(type) => void download(type)}
         pendingType={pendingType}
+        link={evidenceLink}
+        onLinkExpire={() => setEvidenceLink(null)}
       />
       <ChecklistCard
         detail={detail}
@@ -425,9 +513,13 @@ function RegistrationBody({ detail }: { detail: RegistrationDetail }) {
 
 function RegistrationDetailLoader({ registrationId }: { registrationId: number }) {
   const query = useRegistrationDetail(registrationId);
+  const { operatorId } = useOpsSession();
   return (
     <QueryGate query={query} loadingLabel="인증 신청을 불러오는 중입니다">
-      {(detail) => <RegistrationBody detail={detail} />}
+      {(detail) => (
+        // 신청이나 운영자가 바뀌면 받은 서류 주소를 포함한 화면 상태를 모두 새로 시작한다.
+        <RegistrationBody key={`${operatorId}:${detail.registrationId}`} detail={detail} />
+      )}
     </QueryGate>
   );
 }

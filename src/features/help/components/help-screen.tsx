@@ -6,6 +6,7 @@ import { TextLink } from "@/shared/components/feedback/page-parts";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { useIsNativeApp } from "@/shared/lib/native-app";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { useWorkFeature } from "@/shared/session/work-features";
 import { HELP_COPY, HELP_SECTIONS } from "../model/help-content";
 import type { HelpLink, HelpSection } from "../model/help-content";
 
@@ -90,15 +91,16 @@ function HelpSectionCard({
   );
 }
 
-/** 로그인한 사용자를 위한 정적 사용법 안내. 서버를 부르지 않고, 지금 열 수 없는 화면의 바로 가기는 숨긴다. */
+/** 로그인한 사용자를 위한 정적 사용법 안내. 지금 열 수 없는 화면의 바로 가기와 서버에 아직 없는 기능의 안내는 숨긴다. */
 export function HelpScreen() {
   const { context, canImport } = useOfficeAccess();
   const hasWorkspace = decideAccess(context, "/home").kind === "allow";
-  // 앱에서 연 화면에는 브라우저 설치 안내가 맞지 않는다.
+  // 앱에서 연 화면에는 브라우저 설치와 구독·결제 안내를 보이지 않는다.
   const isNativeApp = useIsNativeApp();
-  const sections = isNativeApp
-    ? HELP_SECTIONS.filter((section) => section.id !== "install")
-    : HELP_SECTIONS;
+  const { status: overview } = useWorkFeature("homeOverview");
+  const sections = HELP_SECTIONS.filter(
+    (section) => !(isNativeApp && section.webOnly) && (!section.feature || overview === "on"),
+  );
   const canOpen = (link: HelpLink) =>
     link.access === "open" || decideAccess(context, pathOf(link.href), canImport).kind === "allow";
 

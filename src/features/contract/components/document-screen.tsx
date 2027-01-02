@@ -4,7 +4,9 @@ import { useCustomerIntake } from "@/shared/components/feedback/launch-availabil
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { UPLOAD_MAX_LABEL } from "@/shared/lib/upload-limit";
+import { submitUploadedParts } from "@/shared/api/submit-uploaded-parts";
+import { uploadDocumentParts } from "@/shared/api/upload-document-parts";
+import { UPLOAD_MAX_BYTES } from "@/shared/lib/upload-limit";
 import type { ContractDetailResponse } from "@/lib/api/contracts/contract.schema";
 import { CONTRACT_ENTRY_COPY } from "@/shared/legal/notice-copy";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -24,7 +26,7 @@ import {
   uploadDocumentRevision,
 } from "../api/contract-extra.api";
 import { contractKeys, useRevisions } from "../hooks/contract-queries";
-import { toDocumentForm, validateDocumentForm } from "../model/document";
+import { DOCUMENT_MAX_LABEL, toDocumentForm, validateDocumentForm } from "../model/document";
 import type { DocumentFormValues } from "../model/document";
 import { DOCUMENT_TYPE_LABEL, RETENTION_NOTE, labelOf } from "../model/labels";
 import { describeContractError } from "../model/messages";
@@ -59,29 +61,38 @@ function UploadDialog({
     documentType: target?.documentType ?? "",
   });
   const [file, setFile] = useState<File | null>(null);
+  // 실패한 뒤 목록을 다시 읽어도 창을 연 때의 계약 판에만 올린다. 그사이 계약이 정정됐으면 서버가 거절한다.
+  const [revisionId] = useState(detail.currentRevisionId);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string>();
   const set = <K extends keyof DocumentFormValues>(key: K, value: DocumentFormValues[K]) =>
     setValues((current) => ({ ...current, [key]: value }));
 
   const mutation = useMutation({
-    mutationFn: () => {
-      if (!file || detail.currentRevisionId === null || detail.currentRevisionId === undefined) {
+    mutationFn: async () => {
+      if (!file || revisionId === null || revisionId === undefined) {
         throw new Error("업로드할 수 없는 상태입니다.");
       }
-      const form = toDocumentForm(values, file, detail.currentRevisionId, target === null);
-      return target
-        ? uploadDocumentRevision(detail.contractId, target.documentId, form)
-        : uploadDocument(detail.contractId, form);
+      const base = `/api/contracts/${detail.contractId}/document-uploads`;
+      const source =
+        file.size > UPLOAD_MAX_BYTES ? (await uploadDocumentParts(base, [file]))[0] : file;
+      if (source === undefined) throw new Error("업로드 번호가 없습니다.");
+      const form = toDocumentForm(values, source, revisionId, target === null);
+      const submitForm = () =>
+        target
+          ? uploadDocumentRevision(detail.contractId, target.documentId, form)
+          : uploadDocument(detail.contractId, form);
+      return source === file
+        ? submitForm()
+        : submitUploadedParts("member", [`${base}/${source}`], submitForm);
     },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: contractKeys.all });
-      onClose();
-    },
+    onSuccess: onClose,
     onError: (error) => {
       setErrors((current) => ({ ...current, ...fieldErrorMap(error) }));
       setFormError(describeContractError(error, "서류를 올리지 못했습니다."));
     },
+    // 응답을 받지 못했어도 저장됐을 수 있어 실패한 뒤에도 목록을 다시 읽는다.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: contractKeys.all }),
   });
 
   function submit() {
@@ -136,7 +147,7 @@ function UploadDialog({
         )}
         <FileField
           id="document-file"
-          label={`파일 (PDF, JPG, PNG, ${UPLOAD_MAX_LABEL} 이하)`}
+          label={`파일 (PDF, JPG, PNG, ${DOCUMENT_MAX_LABEL} 이하)`}
           accept="application/pdf,image/jpeg,image/png"
           file={file}
           error={errors.file}

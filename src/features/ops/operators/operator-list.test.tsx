@@ -18,6 +18,7 @@ import { server, startMockServer } from "@/mocks/server";
 import { setStepUpHandler } from "@/shared/api/auth-events";
 import { apiFetch } from "@/shared/api/client";
 import { createQueryClient } from "@/shared/api/query-client";
+import { forgetConfirmedSessionPrincipalInTab } from "@/shared/session/session-principal";
 import { OpsSessionProvider } from "../model/ops-session";
 import type { OpsRole } from "../model/roles";
 import { OperatorListScreen } from "./operator-list";
@@ -259,6 +260,28 @@ describe("본인 표시 이름 변경", () => {
     );
     expect(confirm).not.toHaveBeenCalled();
     expect(within(await waitFor(() => rowOf("김사이 운영"))).getByText("본인 계정")).toBeTruthy();
+  });
+
+  it("본인 확인 중 로그인이 바뀌면 이전 운영자의 늦은 응답으로 이름을 보내지 않는다", async () => {
+    const user = userEvent.setup();
+    const sent = vi.fn();
+    server.use(
+      http.get("/api/ops/me", () => {
+        forgetConfirmedSessionPrincipalInTab("operator");
+        return undefined;
+      }),
+      http.post(path, () => {
+        sent();
+        return undefined;
+      }),
+    );
+    renderList();
+    const dialog = await openDisplayName(user);
+    await user.type(dialog.getByRole("textbox", { name: "표시 이름" }), "김사이 운영");
+    await user.click(dialog.getByRole("button", { name: "저장" }));
+    expect(await dialog.findByRole("alert")).toBeTruthy();
+    expect(sent).not.toHaveBeenCalled();
+    expect(rowOf("운영 김사이")).toBeTruthy();
   });
 
   it("서버 오류로 저장되지 않으면 성공으로 표시하지 않는다", async () => {
