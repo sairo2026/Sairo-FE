@@ -10,6 +10,7 @@ import {
   useFlatRatePaidConversion,
   visiblePaidConversion,
 } from "./flat-rate-paid-conversion-card";
+import { FlatRateContractCard } from "./flat-rate-contract-card";
 import { flatRateContractKey } from "../api/flat-rate-contract.api";
 import { launchPaidPromotionKeys } from "../api/launch-paid-promotion.api";
 import {
@@ -268,7 +269,10 @@ function StatusBody({
   renewalConsentMissed = false,
   normalPaymentNotice = null,
   prePaymentCharge,
+  readOnly = false,
 }: {
+  /** 앱처럼 구매를 받지 않는 곳. 결제일·금액·미납은 그대로 알리고 결제나 동의로 가는 단추와 링크만 뺀다. */
+  readOnly?: boolean;
   prePaymentCharge: PrePaymentCharge;
   subscription: SubscriptionCurrent;
   chargeAmount: number | null;
@@ -508,7 +512,9 @@ function StatusBody({
       return (
         <p role="status" className="text-body text-ink">
           정기 결제가 완료되지 않은 상태입니다.{" "}
-          {retryBlockedReasonOf(subscription) ? (
+          {readOnly ? (
+            <TextLink href="/support">고객지원에 문의해 주세요.</TextLink>
+          ) : retryBlockedReasonOf(subscription) ? (
             "아래 안내를 확인해 주세요."
           ) : (
             <TextLink href="/support">다시 결제하는 방법 문의하기</TextLink>
@@ -553,16 +559,20 @@ function StatusBody({
         <p className="text-body text-ink">
           {status === "PAST_DUE_GRACE"
             ? "이용료가 미납 상태입니다. 유예 기간에는 지금처럼 이용하실 수 있습니다. 결제수단과 최근 결제 내역을 확인해 주세요."
-            : "이용료가 납부되지 않아 새 업무 입력이 제한됐습니다. 자료 조회와 내보내기, 결제, 해지는 계속 가능합니다."}
+            : readOnly
+              ? "이용료가 납부되지 않아 새 업무 입력이 제한됐습니다. 자료 조회와 내보내기, 해지는 계속 가능합니다."
+              : "이용료가 납부되지 않아 새 업무 입력이 제한됐습니다. 자료 조회와 내보내기, 결제, 해지는 계속 가능합니다."}
         </p>
         {unusableCard ? (
           <div className="flex flex-col gap-1">
             <p role="alert" className="text-body font-semibold text-danger">
-              등록한 카드를 사용할 수 없습니다. 다른 카드로 교체해 주세요.
+              등록한 카드를 사용할 수 없습니다.{readOnly ? null : " 다른 카드로 교체해 주세요."}
             </p>
-            <div>
-              <TextLink href="/billing/card">카드 교체</TextLink>
-            </div>
+            {readOnly ? null : (
+              <div>
+                <TextLink href="/billing/card">카드 교체</TextLink>
+              </div>
+            )}
           </div>
         ) : null}
         {autoRetry ? (
@@ -572,7 +582,9 @@ function StatusBody({
               : `다음 자동 재시도 ${formatSeoulDateTime(autoRetry.at)}`}
             {/* 서버는 자동 재시도에도 재결제와 같은 조건을 확인한다. */}
             {!autoRetry.isDue && retryBlockedReasonOf(subscription)
-              ? ". 아래에 안내한 사유가 남아 있으면 재시도되지 않습니다."
+              ? readOnly
+                ? ". 다시 결제할 수 없는 사유가 남아 있으면 재시도되지 않습니다."
+                : ". 아래에 안내한 사유가 남아 있으면 재시도되지 않습니다."
               : null}
           </MutedNote>
         ) : null}
@@ -658,7 +670,9 @@ function StatusBody({
       ) : null}
       {isReady || subscription.cancellationEffectiveAt ? null : (
         <>
-          <ReadinessList subscription={subscription} consentPath={consentPath} />
+          {readOnly ? null : (
+            <ReadinessList subscription={subscription} consentPath={consentPath} />
+          )}
           <p className="text-body font-semibold text-danger">
             자동결제 준비가 끝나지 않아 다음 결제일에 결제되지 않을 수 있습니다.
           </p>
@@ -1727,6 +1741,16 @@ function SubscriptionView({
   // 출시 프로모션 카드가 신청·진행 단계를 안내할 때만 옛 일반 혜택 안내와의 중복·모순을 막는다. 다른 혜택을 이용 중이라 카드가 이용 불가 이유만 보이는 사무소는 옛 안내를 계속 본다.
   const hidesGeneralBenefit =
     paidPromotion.isPending || isPromotionCardActionable(paidPromotion.data);
+  const prePaymentCharge = prePaymentChargeOf(
+    subscription,
+    unsettledPayment === "unknown",
+    unsettledPayment === "paid" ? "paid" : chargeElsewhere,
+  );
+  // 앱에서는 구매 화면을 열지 않지만, 이미 맺은 계약의 다음 결제와 미납은 웹과 똑같이 알려야 한다.
+  const showsChargeInApp =
+    subscription.status === "ACTIVE" ||
+    subscription.status === "PAST_DUE_GRACE" ||
+    subscription.status === "PAST_DUE_RESTRICTED";
   return (
     <div className="flex flex-col gap-6">
       <Card title="구독 현황">
@@ -1763,8 +1787,9 @@ function SubscriptionView({
             )}
           </span>
         </div>
-        {purchase ? (
+        {purchase || showsChargeInApp ? (
           <StatusBody
+            readOnly={!purchase}
             consentPath={consentPath}
             subscription={subscription}
             chargeAmount={chargeAmount}
@@ -1776,18 +1801,24 @@ function SubscriptionView({
             promotionEligible={promotionEligible}
             renewalConsentMissed={renewalConsentMissed}
             normalPaymentNotice={normalPaymentNotice}
-            prePaymentCharge={prePaymentChargeOf(
-              subscription,
-              unsettledPayment === "unknown",
-              unsettledPayment === "paid" ? "paid" : chargeElsewhere,
-            )}
+            // 방금 보낸 결제가 완료됐으면 앞선 실패 청구서가 남아 있어도 결제 완료를 먼저 알린다.
+            prePaymentCharge={
+              unsettledPayment === "paid" && prePaymentCharge === "recorded"
+                ? "paid"
+                : prePaymentCharge
+            }
           />
-        ) : (
-          <div className="flex flex-col gap-2 text-body text-ink-2">
+        ) : null}
+        {purchase ? null : (
+          <div className="mt-3 flex flex-col gap-2 text-body text-ink-2">
+            {subscription.status === "SUSPENDED" && (
+              <p>사무소 인증이 중단되어 자동결제가 멈췄습니다.</p>
+            )}
             {subscription.currentPeriodEnd && (
               <p>현재 이용 기간 종료일 {formatSeoulDate(subscription.currentPeriodEnd)}</p>
             )}
-            {subscription.cancellationEffectiveAt && (
+            {/* 이용 중인 구독은 위의 구독 안내가 종료 시각과 다음 결제 여부를 함께 알린다. */}
+            {subscription.cancellationEffectiveAt && subscription.status !== "ACTIVE" && (
               <p>해지 예정일 {formatSeoulDate(subscription.cancellationEffectiveAt)}</p>
             )}
             {subscription.status === "ENDED" && <ReturnPeriodNotice subscription={subscription} />}
@@ -1848,6 +1879,8 @@ function SubscriptionView({
           }
         />
       )}
+      {/* 앱에서는 요금제 화면을 열지 않으므로 이미 확정한 계약의 기록을 여기서 보인다. */}
+      {purchase ? null : <FlatRateContractCard recordOnly />}
       {purchase && <LaunchPromotionStatus hideGeneralBenefit={hidesGeneralBenefit} />}
       <UserSeatCapacity />
       <Card title="결제수단">

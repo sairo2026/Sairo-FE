@@ -1652,6 +1652,24 @@ describe("출시 유료 프로모션 카드", () => {
     expect(card.queryByText(/전환 동의를 기록해 주세요/)).toBeNull();
     expect(card.queryByRole("button", { name: "정상 요금 전환 동의 기록" })).toBeNull();
     expect(card.queryByText(/동의 문구를 불러오지 못했습니다/)).toBeNull();
+    cleanup();
+
+    window.__SAIRO_APP__ = { platform: "ios" };
+    try {
+      show();
+      expect(await screen.findByText("예정된 정상 요금 자동결제가 없습니다.")).not.toBeNull();
+      expect(screen.getByText("확정 일정")).not.toBeNull();
+      expect(screen.queryByText("정상 요금 결제 시작")).toBeNull();
+      cleanup();
+      server.resetHandlers();
+      show();
+      expect(await screen.findByText(/확인된 정상 요금 전환 동의 기록이 없습니다/)).not.toBeNull();
+      expect(screen.getByText("정상 요금 결제 시작")).not.toBeNull();
+      expect(screen.queryByText(/전환 동의를 기록해 주세요/)).toBeNull();
+      expect(screen.queryByRole("button", { name: "정상 요금 전환 동의 기록" })).toBeNull();
+    } finally {
+      delete window.__SAIRO_APP__;
+    }
   });
 
   it.each([false, true])(

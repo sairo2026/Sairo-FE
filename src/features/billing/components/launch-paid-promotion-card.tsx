@@ -1171,6 +1171,7 @@ function WithdrawAction({ contract }: { contract: PromotionContract }) {
   const refresh = useRefreshPromotion();
   const keys = useIdempotencyKeyHolder();
   const unsettled = useUnsettledPayment();
+  const purchase = useCanOfferWebPurchase();
   const [open, setOpen] = useState(false);
   const withdraw = useMutation({
     mutationFn: () =>
@@ -1224,8 +1225,8 @@ function WithdrawAction({ contract }: { contract: PromotionContract }) {
             </FormAlert>
           ) : null}
           <p className="text-caption text-ink-2">
-            철회한 사무소는 이 출시 프로모션을 다시 신청할 수 없습니다. 이용을 시작하려면 구독
-            현황의 기존 결제 안내를 따라 주세요.
+            철회한 사무소는 이 출시 프로모션을 다시 신청할 수 없습니다.
+            {purchase ? " 이용을 시작하려면 구독 현황의 기존 결제 안내를 따라 주세요." : null}
           </p>
           {withdraw.error ? (
             <FormAlert variant="notice">{promotionErrorCopy(withdraw.error, "withdraw")}</FormAlert>
@@ -1325,12 +1326,15 @@ function BenefitPeriod({ data }: { data: LaunchPaidPromotion }) {
 }
 
 function RenewalConsentNotice({
+  readOnly = false,
   isChecking,
   data,
   schedule,
   outstanding,
   nextCharge,
 }: {
+  /** 앱처럼 구매 동의를 받지 않는 곳에서는 상태와 기한만 알린다. */
+  readOnly?: boolean;
   /** 동의 상태를 다시 확인하는 중이면 기한 안내만 남기고 동의는 받지 않는다. */
   isChecking: boolean;
   nextCharge: NextCharge;
@@ -1371,6 +1375,16 @@ function RenewalConsentNotice({
   // 할 수 없는 동의를 요청하지 않는다.
   if (isRenewalStopped(data)) {
     return <FormNotice>예정된 정상 요금 자동결제가 없습니다.</FormNotice>;
+  }
+  if (readOnly) {
+    return (
+      <FormNotice>
+        확인된 정상 요금 전환 동의 기록이 없습니다. 전환 동의 기간은{" "}
+        {formatSeoulDateTime(schedule.renewalConsentOpensAt)}부터{" "}
+        {formatSeoulDateTime(schedule.renewalConsentExpiresAt)} 전까지이며, 동의가 없으면 예정된
+        자동결제는 진행되지 않습니다.
+      </FormNotice>
+    );
   }
   return (
     <div className="flex flex-col gap-3">
@@ -1479,7 +1493,21 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
           <ContractSummary contract={contract} />
           {withdrawn && <p>신청을 철회했습니다.</p>}
           {!withdrawn && state !== "NOT_AVAILABLE" && schedule && (
-            <ScheduleView schedule={schedule} monthly={contract.monthlyAmountWon} />
+            <ScheduleView
+              schedule={schedule}
+              monthly={contract.monthlyAmountWon}
+              renewalStopped={isRenewalStopped(data)}
+            />
+          )}
+          {!withdrawn && state !== "NOT_AVAILABLE" && schedule && (
+            <RenewalConsentNotice
+              readOnly
+              isChecking={Boolean(checkingRenewal)}
+              data={data}
+              schedule={schedule}
+              outstanding={outstanding}
+              nextCharge={nextCharge}
+            />
           )}
           {canWithdraw && <WithdrawAction contract={contract} />}
         </div>

@@ -116,6 +116,19 @@ describe("구독 현황", () => {
         returnPeriodEndsAt: status === "ENDED" ? "2099-03-31T00:00:00+09:00" : null,
         canRetryPayment: true,
         outstandingAmount: status === "PAST_DUE_GRACE" ? 59000 : 0,
+        ...(status === "ACTIVE"
+          ? { nextChargeAt: "2099-03-01T00:00:00+09:00", nextChargeAmount: 59000 }
+          : {}),
+        ...(status === "PAST_DUE_GRACE"
+          ? {
+              pastDueSince: "2099-02-01T09:00:00+09:00",
+              latestInvoice: {
+                invoiceId: 47,
+                status: "FAILED" as const,
+                lastFailureCategory: "CARD_UNUSABLE" as const,
+              },
+            }
+          : {}),
         readiness: { hasBillingKey: true, hasValidConsent: true },
       });
       try {
@@ -129,8 +142,18 @@ describe("구독 현황", () => {
         expect(
           screen.queryByRole("link", { name: /요금제 안내|구독 구매 동의|카드 등록/ }),
         ).toBeNull();
-        if (status === "ACTIVE")
+        if (status === "ACTIVE") {
           expect(screen.getByRole("button", { name: "해지 예약" })).toBeTruthy();
+          expect(
+            screen.getByText("다음 결제일 2099-03-01 · 예정 금액 59,000원(부가세 포함)"),
+          ).toBeTruthy();
+        }
+        if (status === "PAST_DUE_GRACE") {
+          expect(screen.getByText("밀린 금액").parentElement?.textContent).toContain("59,000원");
+          expect(screen.getByText("2099-02-01 09:00")).toBeTruthy();
+          expect(screen.getByText(/유예 기간에는 지금처럼 이용하실 수 있습니다/)).toBeTruthy();
+          expect(screen.queryByText(/카드 교체|다른 카드로 교체/)).toBeNull();
+        }
         if (status === "ENDED") {
           expect(screen.getByText("2099-03-31까지 자료를 내보낼 수 있습니다.")).toBeTruthy();
           expect(
@@ -484,6 +507,76 @@ describe("구독 현황", () => {
     await user.click(within(dialog).getByRole("button", { name: "결제하기" }));
     expect(await screen.findByText(/결제 완료 기록이 확인됐습니다/)).not.toBeNull();
     expect(screen.queryByText(/승인됐을 수 있으니/)).toBeNull();
+  });
+
+  it("앞선 실패 청구서가 남은 결제 전 사무소도 결제 완료 응답을 받으면 본문이 결제 완료를 알린다", async () => {
+    const before = buildSubscription({
+      status: "PRE_PAYMENT",
+      ...READY,
+      latestInvoice: { invoiceId: 600, status: "FAILED" },
+    });
+    server.use(
+      http.get("/api/subscriptions/current", () => HttpResponse.json(before)),
+      http.post("/api/subscriptions/first-payment", () =>
+        HttpResponse.json({ status: "ACTIVE", invoiceId: 601, paymentStatus: "PAID" }),
+      ),
+    );
+    const user = userEvent.setup();
+    show();
+    expect(await screen.findByText(/앞선 청구 기록이 있으니/)).not.toBeNull();
+    const pay = await screen.findByRole("button", { name: "지금 결제" });
+    await waitFor(() => expect(pay.getAttribute("aria-disabled")).toBeNull());
+    await user.click(pay);
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "결제하기" }));
+    expect(await screen.findByText(/결제 완료 기록이 확인됐습니다/)).not.toBeNull();
+    expect(screen.queryByText(/구독이 아직 시작되지 않았습니다/)).toBeNull();
+  });
+
+  it("앱에서도 이미 확정한 정액 계약의 기록을 보고, 조회에 실패하면 다시 확인할 수 있다", async () => {
+    window.__SAIRO_APP__ = { platform: "android" };
+    billingState.subscription = buildSubscription({ status: "ACTIVE" });
+    const contract = {
+      contractId: "018d7680-8fa2-7af1-8b91-d96dca04eff1",
+      kind: "GENERAL_FIRST_PAID",
+      quoteId: "018d7680-8fa2-7af1-8b91-d96dca04eff2",
+      planCode: "PRO",
+      priceRevision: 1,
+      memberLimit: 3,
+      occupiedSeats: 2,
+      monthlyAmountWon: 59000,
+      vatAmountWon: 5364,
+      vatIncluded: true,
+      termsVersion: "TEST-V1",
+      termsContentHash: "a".repeat(64),
+      firstChargeEligibleAt: null,
+      confirmedAt: "2026-12-20T10:00:00+09:00",
+      statementVersion: "FLAT_RATE_CONTRACT_V2",
+      statement: "합성 계약 확정 문구",
+      statementHash: "b".repeat(64),
+      status: "AWAITING_CHARGE_APPROVAL",
+      chargeEnabled: false,
+    };
+    let fails = true;
+    server.use(
+      http.get("/api/subscriptions/flat-rate-contract", () =>
+        fails
+          ? HttpResponse.error()
+          : HttpResponse.json({ enabled: false, chargeEnabled: false, contract, offer: null }),
+      ),
+    );
+    try {
+      show();
+      const retry = await screen.findByRole("button", { name: "계약 기록 다시 확인" });
+      fails = false;
+      await userEvent.setup().click(retry);
+      expect(await screen.findByText("합성 계약 확정 문구")).not.toBeNull();
+      expect(screen.getByText("2026-12-20 10:00")).not.toBeNull();
+      expect(screen.queryByRole("button", { name: /확정 기록|견적/ })).toBeNull();
+      expect(screen.queryByRole("link", { name: /요금제 안내|구독 구매 동의/ })).toBeNull();
+    } finally {
+      delete window.__SAIRO_APP__;
+    }
   });
 
   it("모르는 막힘 까닭과 읽을 수 없는 기간은 기존 안내를 그대로 보인다", async () => {
