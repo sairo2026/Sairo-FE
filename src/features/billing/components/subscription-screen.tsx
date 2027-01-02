@@ -61,6 +61,7 @@ import {
   type FlatRatePaidConversion,
 } from "../api/flat-rate-paid-conversion.api";
 import {
+  changeSubscription,
   IN_FLIGHT_POLL_MS,
   billingKeys,
   isFreeUseActive,
@@ -106,20 +107,26 @@ export function trialReminder(trialEndsAt: string | null | undefined, now = Date
 
 const IMMEDIATE_END_STATUSES = ["PRE_PAYMENT", "PAST_DUE_GRACE", "PAST_DUE_RESTRICTED"];
 
+const CANCEL_SUBMIT_LABEL = { immediate: "지금 해지", reserve: "해지 예약", either: "해지" };
+
 /** 결제 전 출시 프로모션 조회 상태. null이면 조회가 끝나 실제 청구액을 알 수 있다. */
 type PromotionCheck = "pending" | "error" | null;
 
 const CANCELLABLE_STATUSES = ["TRIAL", "ACTIVE", ...IMMEDIATE_END_STATUSES];
 
-/** 이용 기간이 이미 지났는지. 이때 해지하면 예약이 아니라 바로 종료된다. */
+/** PC 시각으로 이용 기간이 이미 지났는지. */
 function isPeriodPassed(subscription: SubscriptionCurrent): boolean {
   const end = subscription.currentPeriodEnd;
   return end !== null && new Date(end).getTime() <= new Date().getTime();
 }
 
-/** 지금 해지하면 예약이 아니라 바로 종료되는지. */
-function endsImmediatelyNow(subscription: SubscriptionCurrent): boolean {
-  return IMMEDIATE_END_STATUSES.includes(subscription.status) || isPeriodPassed(subscription);
+/** 지금 해지하면 바로 종료되는지(immediate), 이용 종료일에 끝나도록 예약되는지(reserve), 화면만으로는 정할 수 없는지(either). */
+type CancelMode = "immediate" | "reserve" | "either";
+
+/** 종료 방식은 서버가 서버 시각으로 정한다. PC 시각으로 이용 기간이 지난 것처럼 보여도 바로 종료된다고 단정하지 않는다. */
+function cancelModeOf(subscription: SubscriptionCurrent): CancelMode {
+  if (IMMEDIATE_END_STATUSES.includes(subscription.status)) return "immediate";
+  return isPeriodPassed(subscription) ? "either" : "reserve";
 }
 
 /**
@@ -741,16 +748,20 @@ function SubscriptionActions({
   const [dialog, setDialog] = useState<"pay" | "cancel" | "withdraw" | null>(null);
   const [paymentReview, setPaymentReview] = useState<string | null>(null);
   const [error, setError] = useState<string>();
-  const [storedNotice, setNotice] = useState<string>();
-  // 해지가 예약됐다는 안내. 다른 곳에서 예약을 취소한 것을 읽으면 더는 보이지 않는다.
-  const [reservedNotice, setReservedNotice] = useState<string>();
-  const notice =
-    storedNotice !== undefined &&
-    storedNotice === reservedNotice &&
-    subscription.status !== "ENDED" &&
-    !subscription.cancellationEffectiveAt
-      ? undefined
-      : storedNotice;
+  // 처리된 해지나 예약 취소. 안내 문구는 저장하지 않고 마지막으로 읽은 구독에서 계산해, 다른 곳에서 상태가 바뀌어도 어긋나지 않게 한다.
+  // reads는 처리되기 전까지 구독을 읽은 횟수다. 이보다 늘었으면 어느 단추로 다시 읽었든 처리 뒤에 읽은 구독이다.
+  const [sent, setSent] = useState<
+    | {
+        action: "cancel";
+        mode: CancelMode;
+        reads: number;
+        isReading: boolean;
+        /** 구독이 종료된 것을 이미 읽었는지. */
+        hasEnded: boolean;
+      }
+    | { action: "withdraw"; reads: number }
+    | null
+  >(null);
   const payment = useOfficePayment("subscription");
   const pendingPayment = payment.checking;
 
@@ -771,7 +782,7 @@ function SubscriptionActions({
     ]);
   const onError = async (caught: unknown) => {
     setDialog(null);
-    setNotice(undefined);
+    setSent(null);
     setError(describeBillingError(caught, "처리하지 못했습니다. 잠시 뒤에 다시 시도해 주세요."));
     await refresh();
   };
@@ -779,7 +790,7 @@ function SubscriptionActions({
     if (!isPaymentResultUnknown(caught)) return onError(caught);
     // 응답을 받지 못했으면 처리됐을 수 있다. 저장에 쓰는 공통 문구 대신 무엇을 확인할지 알린다.
     setDialog(null);
-    setNotice(undefined);
+    setSent(null);
     setError(outcomeUnknown);
     await refresh();
   };
@@ -843,13 +854,9 @@ function SubscriptionActions({
     },
   });
   const { status } = subscription;
-  const endsImmediately = endsImmediatelyNow(subscription);
+  const cancelMode = cancelModeOf(subscription);
   // 해지 창을 연 때의 방식. 창을 열어 둔 사이 이용 기간이 끝나도 읽고 있는 문구를 몰래 바꾸지 않는다.
-  const [shownImmediate, setShownImmediate] = useState(false);
-  // 해지가 처리된 뒤 새로 읽은 구독으로 종료 방식을 확인하는 중인지. 확인하기 전에는 방식과 시각을 말하지 않는다.
-  const [cancelCheck, setCancelCheck] = useState<"checking" | "unknown" | null>(null);
-  // 해지가 처리되기 전까지 구독을 읽은 횟수. 이보다 늘었으면 어느 단추로 다시 읽었든 결과로 쓴다. PC 시각은 뒤로 갈 수 있어 견주지 않는다.
-  const [readsBeforeCancel, setReadsBeforeCancel] = useState(0);
+  const [shownMode, setShownMode] = useState<CancelMode>("reserve");
   const countReads = () =>
     queryClient.getQueryState(billingKeys.subscription)?.dataUpdateCount ?? 0;
   const reads = useSyncExternalStore(
@@ -857,56 +864,69 @@ function SubscriptionActions({
     countReads,
     () => 0,
   );
-  const latest = useSubscription(false);
-  const reservedAt = latest.data?.cancellationEffectiveAt;
-  if (
-    cancelCheck !== null &&
-    latest.data &&
-    // 해지 창은 종료됐거나 예약된 구독에서 열리지 않으므로, 둘 중 하나면 해지 뒤에 읽은 값이다.
-    (latest.data.status === "ENDED" || reservedAt || reads > readsBeforeCancel)
-  ) {
-    setCancelCheck(null);
-    const result =
-      latest.data.status === "ENDED"
-        ? shownImmediate
-          ? COPY.cancelImmediateDone
-          : COPY.cancelEndedInstead
-        : !reservedAt
-          ? // 종료도 예약도 아니면 다른 곳에서 예약을 취소한 것이다.
-            COPY.cancelNotReserved
-          : shownImmediate
-            ? COPY.cancelReservedInstead(formatSeoulDateTime(reservedAt))
-            : COPY.cancelDone(formatSeoulDateTime(reservedAt));
-    setNotice(result);
-    setReservedNotice(reservedAt ? result : undefined);
+  const reservedAt = subscription.cancellationEffectiveAt;
+  // 조회 횟수가 화면의 구독보다 먼저 바뀌는 순간에는 아직 읽지 않은 것으로 본다.
+  const isLatestShown = useSubscription(false).data === subscription;
+  const hasRead = sent !== null && reads > sent.reads && isLatestShown;
+  // 해지 창은 종료됐거나 예약된 구독에서 열리지 않으므로, 둘 중 하나면 해지 뒤에 읽은 값이다.
+  const cancelCheck =
+    sent?.action === "cancel" && !hasRead && !reservedAt && status !== "ENDED"
+      ? sent.isReading
+        ? "checking"
+        : "unknown"
+      : null;
+  if (sent?.action === "cancel" && sent.hasEnded !== (status === "ENDED")) {
+    // 종료된 것을 읽은 뒤 다시 종료가 아니면 다른 곳에서 새로 구독한 것이다. 앞선 해지의 안내로 새 구독을 해지하라고 권하지 않는다.
+    setSent(sent.hasEnded ? null : { ...sent, hasEnded: true });
+  }
+  const isNotReserved =
+    sent?.action === "cancel" && hasRead && !reservedAt && status !== "ENDED" && !sent.hasEnded;
+  const notice = sent === null || cancelCheck !== null ? undefined : sentNotice();
+  function sentNotice() {
+    if (sent?.action === "withdraw") {
+      // 다시 읽은 구독이 예약됐거나 종료됐으면 예약이 취소됐다는 안내가 지금 상태와 맞지 않는다.
+      return hasRead && (reservedAt || status === "ENDED") ? undefined : COPY.cancelWithdrawDone;
+    }
+    if (status === "ENDED") return COPY.cancelImmediateDone;
+    if (!reservedAt) return COPY.cancelNotReserved;
+    return sent?.mode === "immediate"
+      ? COPY.cancelReservedInstead(formatSeoulDateTime(reservedAt))
+      : COPY.cancelDone(formatSeoulDateTime(reservedAt));
   }
   const confirmCancel = async () => {
-    setCancelCheck("checking");
+    const setReading = (isReading: boolean) =>
+      setSent((current) => (current?.action === "cancel" ? { ...current, isReading } : current));
+    setReading(true);
     await queryClient.invalidateQueries({ queryKey: billingKeys.subscription });
-    setCancelCheck((current) => (current === "checking" ? "unknown" : current));
+    setReading(false);
   };
   const cancel = useMutation({
-    mutationFn: cancelSubscription,
+    mutationFn: () => changeSubscription(queryClient, cancelSubscription),
     onSuccess: async () => {
       // 해지 방식은 서버가 정한다. 열어 둔 사이 이용 기간이 갱신됐을 수 있으므로 화면의 예상이 아니라 처리 뒤 새로 읽은 구독을 따른다.
       setDialog(null);
       setError(undefined);
-      setNotice(undefined);
-      setReadsBeforeCancel(countReads());
+      setSent({
+        action: "cancel",
+        mode: shownMode,
+        reads: countReads(),
+        isReading: true,
+        hasEnded: false,
+      });
       await confirmCancel();
       void refreshRelated();
     },
     onError: (caught) => onCancelError(caught, COPY.cancelOutcomeUnknown),
   });
   function openCancel() {
-    setShownImmediate(endsImmediatelyNow(subscription));
+    setShownMode(cancelModeOf(subscription));
     setDialog("cancel");
   }
   function submitCancel() {
     // 동의한 방식과 지금 처리될 방식이 다르면 보내지 않는다. 연달아 누른 단추로 바로 종료되지 않도록 창을 닫고 다시 열게 한다.
-    if (endsImmediatelyNow(subscription) !== shownImmediate) {
+    if (cancelModeOf(subscription) !== shownMode) {
       setDialog(null);
-      setNotice(undefined);
+      setSent(null);
       setError(COPY.cancelTermsChanged);
       void refresh();
       return;
@@ -914,11 +934,11 @@ function SubscriptionActions({
     cancel.mutate();
   }
   const withdraw = useMutation({
-    mutationFn: withdrawCancellation,
+    mutationFn: () => changeSubscription(queryClient, withdrawCancellation),
     onSuccess: async () => {
       setDialog(null);
       setError(undefined);
-      setNotice(COPY.cancelWithdrawDone);
+      setSent({ action: "withdraw", reads: countReads() });
       await refresh();
     },
     onError: (caught) => onCancelError(caught, COPY.withdrawOutcomeUnknown),
@@ -1152,7 +1172,7 @@ function SubscriptionActions({
                 !matchesOutstanding(subscription, detail.data)
               )
                 return;
-              setNotice(undefined);
+              setSent(null);
               setError(undefined);
               payment.submit(
                 subscription,
@@ -1165,7 +1185,7 @@ function SubscriptionActions({
             {status === "ENDED" ? "다시 구독하기" : "지금 재결제"}
           </Button>
         ) : null}
-        {cancelCheck === "unknown" ? (
+        {cancelCheck === "unknown" || isNotReserved ? (
           <Button variant="outlined" onClick={() => void confirmCancel()}>
             구독 현황 다시 확인
           </Button>
@@ -1173,7 +1193,11 @@ function SubscriptionActions({
         {canCancel ? (
           <Button variant="ghost" onClick={openCancel}>
             {/* 아직 결제한 적이 없는 사무소에 '구독 해지'만 보이면 이미 유료 구독 중이라고 오해한다. */}
-            {hasNoCharge ? "결제하지 않고 해지" : endsImmediately ? "구독 해지" : "해지 예약"}
+            {hasNoCharge
+              ? "결제하지 않고 해지"
+              : cancelMode === "reserve"
+                ? "해지 예약"
+                : "구독 해지"}
           </Button>
         ) : null}
         {subscription.cancellationEffectiveAt && status !== "ENDED" ? (
@@ -1228,7 +1252,7 @@ function SubscriptionActions({
             setError("결제 조건이 바뀌었습니다. 최신 금액과 조건을 확인해 주세요.");
             return;
           }
-          setNotice(undefined);
+          setSent(null);
           setError(undefined);
           if (
             payment.submit(
@@ -1248,9 +1272,9 @@ function SubscriptionActions({
         title={
           hasNoCharge
             ? "결제하지 않고 해지하시겠습니까?"
-            : shownImmediate
-              ? "구독을 해지하시겠습니까?"
-              : "구독 해지를 예약하시겠습니까?"
+            : shownMode === "reserve"
+              ? "구독 해지를 예약하시겠습니까?"
+              : "구독을 해지하시겠습니까?"
         }
         onClose={() => setDialog(null)}
         footer={
@@ -1259,16 +1283,16 @@ function SubscriptionActions({
               취소
             </Button>
             <Button variant="submit" isLoading={cancel.isPending} onClick={submitCancel}>
-              {shownImmediate ? "지금 해지" : "해지 예약"}
+              {CANCEL_SUBMIT_LABEL[shownMode]}
             </Button>
           </>
         }
       >
         <div className="flex flex-col gap-3">
           <p>
-            {shownImmediate
+            {shownMode === "immediate"
               ? COPY.cancelImmediateConfirm
-              : COPY.cancelConfirm(
+              : (shownMode === "either" ? COPY.cancelEitherConfirm : COPY.cancelConfirm)(
                   endDate ? formatSeoulDateTime(endDate) : "현재 이용 기간이 끝나는 시점",
                 )}
           </p>
@@ -1279,7 +1303,7 @@ function SubscriptionActions({
           ) : prePaymentCharge === "paid" ? (
             <FormAlert variant="notice">{COPY.paidNotReflected}</FormAlert>
           ) : null}
-          {shownImmediate ? null : (
+          {shownMode === "immediate" ? null : (
             <p className="text-caption text-ink-2">
               기간이 끝나기를 기다리지 않고 사무소를 바로 종료하려면{" "}
               <TextLink href="/office/close">지금 바로 종료</TextLink>를 이용해 주세요.

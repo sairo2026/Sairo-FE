@@ -51,6 +51,7 @@ import {
   isPaymentInFlight,
   nextChargeOf,
   usePublicLaunchOffer,
+  countSubscriptionChanges,
 } from "../hooks/billing-queries";
 import { NEXT_CHARGE_CHECKING } from "../model/messages";
 import {
@@ -933,8 +934,16 @@ function FirstPaymentStep({
       cardIdentity(a) !== cardIdentity(b) ||
       isPaymentInFlight(a) !== isPaymentInFlight(b);
     const updates = cached()?.dataUpdateCount;
+    const changes = countSubscriptionChanges(client);
+    // 읽는 사이 해지하거나 예약을 취소했으면 이 응답은 그전 값일 수 있다. 화면의 구독을 덮지 않는다.
+    const assertUnchanged = () => {
+      if (countSubscriptionChanges(client) === changes) return;
+      void client.invalidateQueries({ queryKey, exact: true });
+      throw new Error("subscription changed while checking");
+    };
     const fresh = await fetchSubscription();
     if (!isCurrent()) throw new Error("payment screen left");
+    assertUnchanged();
     // 다른 탭에서 사무소를 바꿨으면 그 사무소의 카드와 구독이 온다. 이 화면의 확인창에 쓰지 않는다.
     if (fresh.officeId !== subscription.officeId) {
       void client.invalidateQueries({ queryKey: authContextQueryKey });
@@ -952,6 +961,7 @@ function FirstPaymentStep({
     }
     // 화면의 다른 조회가 아직 진행 중이면 어느 쪽이 최신인지 알 수 없다. 끝까지 다시 읽어 같은 카드인지 확인한 뒤에만 진행한다.
     await client.refetchQueries({ queryKey, exact: true });
+    assertUnchanged();
     const settled = cached();
     if (
       !isCurrent() ||
