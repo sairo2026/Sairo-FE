@@ -154,7 +154,13 @@ export const PART_RETRY_DELAYS_MS = [1_000, 3_000];
 /** 서버가 자리가 없다고 할 때(429) 알려 준 시간만큼 기다린 합이 이만큼을 넘으면 멈추고 알린다. 받은 조각은 서버에 남는다. */
 const MAX_BUSY_WAIT_SECONDS = 180;
 
-async function sendPart(upload: ImportUpload, file: File, index: number, signal: AbortSignal) {
+async function sendPart(
+  upload: ImportUpload,
+  file: File,
+  index: number,
+  signal: AbortSignal,
+  onWaiting: (waiting: boolean) => void,
+) {
   const start = index * upload.partBytes;
   const body = file.slice(
     start,
@@ -179,7 +185,9 @@ async function sendPart(upload: ImportUpload, file: File, index: number, signal:
         error instanceof ApiError && error.status === 429 ? (error.retryAfterSeconds ?? 0) : 0;
       if (busy > 0 && waited + busy <= MAX_BUSY_WAIT_SECONDS) {
         waited += busy;
+        onWaiting(true);
         await waitFor(busy * 1000, signal);
+        onWaiting(false);
         continue;
       }
       const delay = PART_RETRY_DELAYS_MS[attempt];
@@ -195,7 +203,8 @@ export function isExistingUpload(error: unknown): error is ApiError {
   return error instanceof ApiError && error.code === "IMPORT_UPLOAD_ALREADY_EXISTS";
 }
 
-export type LargeUploadStep = { phase: "checking" | "sending"; percent: number };
+/** waiting은 서버가 받을 자리가 없다고 해 기다리는 중이다. */
+export type LargeUploadStep = { phase: "checking" | "sending" | "waiting"; percent: number };
 
 /**
  * 큰 파일을 조각으로 올리고 나누기를 시작시킨다. 나누는 동안의 상태는 돌려준 번호로 따로 읽는다.
@@ -298,16 +307,16 @@ export async function sendLargeFile(request: {
 
   if (upload.status === "UPLOADING") {
     const received = new Set(upload.receivedParts ?? []);
-    const report = () =>
+    const report = (waiting = false) =>
       request.onProgress({
-        phase: "sending",
+        phase: waiting ? "waiting" : "sending",
         percent: Math.floor((received.size / upload.partCount) * 100),
       });
     report();
     for (let index = 0; index < upload.partCount; index += 1) {
       if (received.has(index)) continue;
       try {
-        await sendPart(upload, file, index, signal);
+        await sendPart(upload, file, index, signal, report);
       } catch (error) {
         return await settled(error);
       }

@@ -335,6 +335,8 @@ function SessionBody({
     reports: Record<number, string>;
     recovery: boolean;
     epoch: number;
+    /** 창을 열 때 묶음에 있던 파일. 그 뒤에 생긴 파일은 이번 실행에 들어가지 않는다고 알린다. */
+    known: number[];
     /** 열 연결이 남은 파일 수와, 그중 계약보다 먼저 가져와야 할 고객·매물 파일 수. */
     waiting: number;
     waitingBeforeContract: number;
@@ -609,6 +611,7 @@ function SessionBody({
         deferred,
         reports,
         epoch,
+        known: files.map(({ batch }) => batch.batchId),
         waiting: summary.waitingMapping,
         waitingBeforeContract: files.filter(
           (file) =>
@@ -680,6 +683,9 @@ function SessionBody({
     const reason = unfinishedText(session.uploads, upload);
     return reason ? [{ uploadId: upload.uploadId, fileName: upload.fileName, reason }] : [];
   });
+  const addedSince = confirming
+    ? files.filter(({ batch }) => !confirming.known.includes(batch.batchId)).length
+    : 0;
   const closedReason = session.canAddFiles === false ? addClosedReason(files.length) : undefined;
   const nameOf = (batchId: number) =>
     files.find(({ batch }) => batch.batchId === batchId)?.batch.fileName ?? "파일";
@@ -1016,6 +1022,12 @@ function SessionBody({
                     {fileName} · {reason}
                   </span>
                 ))}
+              </FormNotice>
+            ) : null}
+            {addedSince > 0 ? (
+              <FormNotice>
+                이 창을 연 뒤 묶음에 파일 {addedSince}개가 더 생겼습니다. 이번 실행에는 들어가지
+                않습니다. 함께 실행하려면 창을 닫고 열 연결을 마친 뒤 다시 눌러 주세요.
               </FormNotice>
             ) : null}
             <ScrollArea label="실행할 파일 목록" className="max-h-40">
