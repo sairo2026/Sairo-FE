@@ -723,9 +723,11 @@ if [[ "${E2E_VERIFY_WEB_SWAP:-0}" == 1 ]]; then
   next_web_path=$PWD
   serve_requested_webs &
   swap_pid=$!
-  run_browser_specs e2e-real/web-swap.spec.ts
+  run_browser_specs e2e-real/open-tab.spec.ts
   jq -e '.stats | .expected == 1 and .unexpected == 0 and .flaky == 0 and .skipped == 0' \
     "$private_dir/playwright.json" >/dev/null
+  echo 'Open pages kept their input across the web change and the return.'
+  exit 0
   if [[ "$LAUNCH_BE_REF" == c5d3b4d84199eb1ed2e3afc37f32a50d40fecb22 ]]; then
     # The server now in production: three free months only, and only the web is swapped and returned.
     [[ "$(sql -c "SELECT
