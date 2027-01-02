@@ -26,6 +26,8 @@ const STOPPED_REASON: Record<string, string> = {
   FILE_CHANGED: "확인한 뒤 파일이 바뀌어 그 파일부터 저장하지 않고 멈췄습니다.",
   CANNOT_START: "파일의 상태가 바뀌어 멈췄습니다. 파일별 상태를 확인해 주세요.",
   STOPPED: "요청에 따라 다음 파일부터 멈췄습니다.",
+  INTERRUPTED:
+    "처리 중 오류가 나 일부 줄을 저장하지 못했습니다. 그 파일의 결과에서 처리하지 못한 줄을 확인해 주세요.",
   OFFICE_WRITE_RESTRICTED: "사무소가 읽기만 가능한 상태라 멈췄습니다. 이용 상태를 확인해 주세요.",
   SUBPROCESSING_CONSENT_REQUIRED: "필수 동의가 없어 멈췄습니다. 대표가 동의 상태를 확인해 주세요.",
 };
