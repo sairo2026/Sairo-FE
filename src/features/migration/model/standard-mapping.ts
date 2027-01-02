@@ -1,5 +1,5 @@
 import { recoveryLayout } from "./recovery-layout";
-import { isDealTarget, isSensitiveColumn } from "./mapping-model";
+import { initialState, isDealTarget, isSensitiveColumn } from "./mapping-model";
 import type { MappingSuggestionWire } from "../api/wire";
 import { EXCLUDE, EXTRA_INFO, UNMAPPED, type MappingState } from "./mapping-model";
 import workbook from "./workbook.json";
@@ -139,6 +139,19 @@ export function mappingWarning(data: MappingSuggestionWire, state: MappingState,
       return `표준 양식과 연결이 다른 열이 있습니다. ${missing.join(", ")} 열을 해당 항목에 연결하세요. 목록에 항목이 없으면 실행하지 말고 지원을 요청하세요.`;
   }
   return null;
+}
+
+/** 열 이름이 사이로 양식과 빠짐없이 같고 모든 열을 정해진 항목에 연결할 수 있을 때만 그 연결을 돌려준다. */
+export function standardSelection(data: MappingSuggestionWire, type: string): MappingState | null {
+  const title = type === "CUSTOMER" ? "고객" : type === "PROPERTY" ? "매물" : null;
+  if (!title) return null;
+  const names = data.sourceColumns.map(({ name }) => name);
+  const headers = expectedHeaders(title, names);
+  if (names.length !== headers.length || !headers.every((name) => names.includes(name)))
+    return null;
+  const initial = initialState(data);
+  const state = completeStandardMapping(data, initial, type) ?? initial;
+  return headers.every((name) => state.selection[name] === targetFor(title, name)) ? state : null;
 }
 
 /** 제목 전체가 일치할 때 사용자가 명시적으로 요청한 빈 연결만 채운다. */

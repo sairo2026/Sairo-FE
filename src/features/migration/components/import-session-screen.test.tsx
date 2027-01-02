@@ -15,7 +15,7 @@ import {
   mockSessionDetail,
   resetImportSessionState,
 } from "@/mocks/handlers/import-sessions";
-import { migrationState, resetMigrationState } from "@/mocks/handlers/migration";
+import { migrationState, mockSuggestion, resetMigrationState } from "@/mocks/handlers/migration";
 import { server, startMockServer } from "@/mocks/server";
 import * as sessionBroadcast from "@/shared/session/session-broadcast";
 import {
@@ -146,7 +146,7 @@ describe("여러 파일 묶음", () => {
     open();
     await press(user, "차례대로 실행");
     const dialog = screen.getByRole("dialog");
-    expect(within(dialog).getByText(/파일 2개를 고객, 매물, 계약 순서로/)).not.toBeNull();
+    expect(within(dialog).getByText(/파일 2개를 고객, 매물 순서로/)).not.toBeNull();
     expect(within(dialog).getByText(/열 연결이 남은 파일 1개는 실행하지 않습니다/)).not.toBeNull();
     await user.click(within(dialog).getByRole("button", { name: "실행" }));
     await press(user, "다음 파일부터 멈추기");
@@ -157,6 +157,163 @@ describe("여러 파일 묶음", () => {
     expect(byName("고객.csv")).not.toBe("MAPPING");
     expect(byName("매물.csv")).toBe("MAPPING");
     expect(byName("미연결.csv")).toBe("UPLOADED");
+  });
+
+  describe("전체 가져오기", () => {
+    const CUSTOMER_FIELDS = {
+      고객번호: "customerSourceId",
+      고객명: "customerName",
+      법인여부: "customerIsCorporation",
+      연락처: "customerPhone",
+      보조연락처: "customerSecondaryPhone",
+      이메일: "customerEmail",
+      고객메모: "customerMemo",
+    };
+    /** 이름이 '양식'으로 시작하는 파일만 사이로 양식의 열을 가진다. extra는 양식에 없는 열이다. */
+    function useStandardHeaders(extra: string[] = []) {
+      server.use(
+        http.get("/api/import-batches/:batchId/mapping-suggestion", ({ params }) => {
+          const batch = migrationState.batches.find(
+            ({ detail }) => detail.batchId === Number(params.batchId),
+          );
+          if (!batch?.detail.fileName.startsWith("양식")) return undefined;
+          const base = mockSuggestion("CUSTOMER", true);
+          const fields = Object.entries(CUSTOMER_FIELDS);
+          return HttpResponse.json({
+            ...base,
+            sourceColumns: [
+              ...fields.map(([name, field]) => ({
+                name,
+                sampleValues: ["값"],
+                mappedTargetField: field,
+              })),
+              ...extra.map((name) => ({ name, sampleValues: ["값"], mappedTargetField: null })),
+            ],
+            suggestedMappings: fields.map(([sourceColumn, targetField]) => ({
+              sourceColumn,
+              targetField,
+              confidence: 0.95,
+              reason: "EXACT",
+              needsConfirmation: false,
+            })),
+            availableTargetFields: fields.map(([label, field]) => ({
+              field,
+              label,
+              type: "STRING",
+              required: field === "customerName",
+            })),
+          });
+        }),
+      );
+    }
+    function recordMappings() {
+      const saved: { batchId: number; sourceSystem: string; columns: string[] }[] = [];
+      server.use(
+        http.put("/api/import-batches/:batchId/mapping", async ({ params, request }) => {
+          const body = (await request.clone().json()) as {
+            sourceSystem: string;
+            mappings: { sourceColumn: string }[];
+          };
+          saved.push({
+            batchId: Number(params.batchId),
+            sourceSystem: body.sourceSystem,
+            columns: body.mappings.map(({ sourceColumn }) => sourceColumn),
+          });
+        }),
+      );
+      return saved;
+    }
+    async function sourceField() {
+      const field = await screen.findByLabelText<HTMLInputElement>(/^원본 시스템 이름/);
+      await waitFor(() => expect(field.disabled).toBe(false));
+      return field;
+    }
+
+    it("양식 그대로인 파일을 모두 연결해 한 번에 실행을 확인받고, 열 이름이 다른 파일은 이유와 함께 남긴다", async () => {
+      useStandardHeaders();
+      const saved = recordMappings();
+      const session = addMockSession();
+      const first = addMockSessionFile(session, { fileName: "양식 1.csv" });
+      const second = addMockSessionFile(session, { fileName: "양식 2.csv" });
+      const other = addMockSessionFile(session, { fileName: "옛 장부.csv" });
+      const user = userEvent.setup();
+      open();
+      await user.type(await sourceField(), " 기존 장부 ");
+      await press(user, "전체 가져오기");
+      const dialog = await screen.findByRole("dialog");
+      expect(within(dialog).getByText(/파일 2개를 고객, 매물 순서로/)).not.toBeNull();
+      expect(saved.map(({ batchId }) => batchId)).toEqual([
+        first.detail.batchId,
+        second.detail.batchId,
+      ]);
+      expect(saved[0]).toMatchObject({
+        sourceSystem: "기존 장부",
+        columns: Object.keys(CUSTOMER_FIELDS),
+      });
+      const left = screen.getByRole("list", { name: "직접 확인할 파일", hidden: true });
+      expect(left.textContent).toBe(
+        "옛 장부.csv · 열 이름이 사이로 양식과 달라 직접 연결해야 합니다.",
+      );
+      await user.click(within(dialog).getByRole("button", { name: "실행" }));
+      await screen.findByRole("button", { name: "다음 파일부터 멈추기" });
+      expect(other.detail.status).toBe("UPLOADED");
+      expect(first.detail.status).not.toBe("UPLOADED");
+    });
+
+    it("출처 이름이 없으면 아무것도 저장하지 않고, 같은 묶음에서 쓴 이름이 하나면 이어 쓴다", async () => {
+      useStandardHeaders();
+      const saved = recordMappings();
+      const session = addMockSession();
+      addMockSessionFile(session, { fileName: "양식 1.csv" });
+      const user = userEvent.setup();
+      open();
+      await press(user, "전체 가져오기");
+      expect(screen.getByText("원본 시스템 이름을 입력해 주세요.")).not.toBeNull();
+      expect(saved).toEqual([]);
+      cleanup();
+      addMockSessionFile(session, { fileName: "연결함.csv" }, true);
+      open();
+      await waitFor(async () => expect((await sourceField()).value).toBe("샘플원장"));
+    });
+
+    it("양식에 없는 열이 하나라도 더 있으면 짐작하지 않고 실행도 묻지 않는다", async () => {
+      useStandardHeaders(["특이사항"]);
+      const saved = recordMappings();
+      addMockSessionFile(addMockSession(), { fileName: "양식 1.csv" });
+      const user = userEvent.setup();
+      open();
+      await user.type(await sourceField(), "장부");
+      await press(user, "전체 가져오기");
+      expect(await screen.findByText(/자동으로 연결할 수 있는 파일이 없어/)).not.toBeNull();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(saved).toEqual([]);
+    });
+
+    it("저장 응답을 받지 못하면 멈추고, 가져오지 않았다고 알린 뒤 상태를 다시 읽는다", async () => {
+      useStandardHeaders();
+      let sent = 0;
+      server.use(
+        http.put("/api/import-batches/:batchId/mapping", () => {
+          sent += 1;
+          return HttpResponse.error();
+        }),
+      );
+      const session = addMockSession();
+      addMockSessionFile(session, { fileName: "양식 1.csv" });
+      addMockSessionFile(session, { fileName: "양식 2.csv" });
+      const user = userEvent.setup();
+      open();
+      await user.type(await sourceField(), "장부");
+      await press(user, "전체 가져오기");
+      await screen.findByRole("alert");
+      expect(sent).toBe(1);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "전체 가져오기" }).hasAttribute("disabled")).toBe(
+          false,
+        ),
+      );
+    });
   });
 
   function recordStops() {

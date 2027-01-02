@@ -15,6 +15,7 @@ import { Card } from "@/shared/components/ui/card";
 import { ConfirmDialog } from "@/shared/components/ui/modal";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { ScrollArea } from "@/shared/components/ui/scroll-more-hint";
+import { TextField } from "@/shared/components/ui/text-field";
 import { formatCount } from "@/shared/lib/format";
 import { DataMigrationUploadNotice } from "@/shared/legal/data-rights-notices";
 import {
@@ -22,6 +23,8 @@ import {
   readTabPrincipalEpoch,
 } from "@/shared/session/session-principal";
 import { checkSessionFiles, FileCheckError } from "../api/check-session-files";
+import { linkStandardFiles } from "../api/link-standard-files";
+import type { LeftFile } from "../api/link-standard-files";
 import { canUseImport } from "@/shared/session/import-access";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import {
@@ -635,13 +638,92 @@ function SessionBody({
       await confirmLatest();
     },
   });
-  const pending = actionMutation.isPending || fileMutation.isPending || preflight.isPending;
+  const [sourceName, setSourceName] = useState<string>();
+  const [sourceError, setSourceError] = useState<string>();
+  const [leftFiles, setLeftFiles] = useState<LeftFile[]>([]);
+  // 양식 그대로인 파일의 열 연결을 저장하고, 준비된 파일을 모두 모아 실행 확인으로 이어 간다.
+  const importAll = useMutation({
+    mutationFn: async (request: { targets: ImportSessionFile[]; sourceSystem: string }) => {
+      const left = await linkStandardFiles(request.targets, {
+        sourceSystem: request.sourceSystem,
+        officeId: context.officeId,
+        sessionId: session.sessionId,
+        current: () => active.current,
+        onProgress: setCheckingNumber,
+      });
+      const latest = ownImportSession(
+        await fetchImportSession(session.sessionId),
+        session.sessionId,
+        context.officeId,
+      );
+      return { left, latest };
+    },
+    onMutate: () => {
+      setFeedback(undefined);
+      setLeftFiles([]);
+    },
+    onSuccess: async ({ left, latest }) => {
+      checkingFiles.current = false;
+      if (!active.current) return;
+      setLeftFiles(left);
+      await store(latest);
+      void queryClient.invalidateQueries({ queryKey: migrationKeys.batches });
+      const targets = latest.files.filter(isReady);
+      if (!active.current || isSessionBusy(latest)) return;
+      if (targets.length === 0) {
+        setFeedback({
+          tone: "alert",
+          text: "자동으로 연결할 수 있는 파일이 없어 가져오지 않았습니다. 아래 파일의 열 연결을 직접 확인해 주세요.",
+        });
+        return;
+      }
+      checkingFiles.current = true;
+      preflight.mutate({ targets, deferred: [] });
+    },
+    onError: async (error) => {
+      checkingFiles.current = false;
+      if (!active.current) return;
+      setFeedback({
+        tone: "alert",
+        text:
+          error instanceof FileCheckError
+            ? error.notice
+            : describeMigrationError(
+                error,
+                "열 연결을 모두 저장했는지 확인하지 못했습니다. 자료는 아직 가져오지 않았습니다.",
+              ),
+      });
+      await confirmLatest();
+    },
+  });
+  const pending =
+    actionMutation.isPending ||
+    fileMutation.isPending ||
+    preflight.isPending ||
+    importAll.isPending;
   const blocked = inputLocked || pending || unconfirmed;
   const ready = files.filter(isReady);
+  const unlinked = files.filter(
+    (file) => isEditable(file) && !file.sourceSystem && !isManaged(file),
+  );
+  // 같은 묶음에서 이미 쓴 출처 이름이 하나면 그대로 이어 쓴다.
+  const usedSources = [...new Set(files.flatMap((file) => file.sourceSystem || []))];
+  const sourceSystem = sourceName ?? (usedSources.length === 1 ? (usedSources[0] ?? "") : "");
+  function startImportAll() {
+    if (checkingFiles.current || blocked || busy) return;
+    const name = sourceSystem.trim();
+    setSourceError(name ? undefined : IMPORT_COPY.sourceSystemRequired);
+    if (!name) return;
+    checkingFiles.current = true;
+    importAll.mutate({ targets: unlinked, sourceSystem: name });
+  }
   const priorFiles = ready.filter(
     (file) => file.batch.targetType === "CUSTOMER" || file.batch.targetType === "PROPERTY",
   );
   const contracts = ready.filter((file) => file.batch.targetType === "CONTRACT");
+  const acceptsContracts = supportsContractImport(list.data, role);
+  // 계약을 받지 않는 서버에서 계약도 가져오는 것처럼 적지 않는다.
+  const runOrder = acceptsContracts || contracts.length > 0 ? "고객, 매물, 계약" : "고객, 매물";
   const canSeparate =
     priorFiles.length > 0 &&
     contracts.length > 0 &&
@@ -792,7 +874,62 @@ function SessionBody({
               </Button>
             </div>
           ) : null}
+          {leftFiles.length > 0 ? (
+            <ScrollArea label="직접 확인할 파일 목록" className="max-h-60">
+              <p className="text-caption font-semibold text-ink">
+                아래 파일 {leftFiles.length}개는 이번 실행에 넣지 않았습니다. 파일을 열어 확인해
+                주세요.
+              </p>
+              <ul
+                aria-label="직접 확인할 파일"
+                className="flex flex-col gap-1 text-caption text-ink"
+              >
+                {leftFiles.map(({ batchId, fileName, reason }) => (
+                  <li key={batchId} className="break-all">
+                    {fileName} · {reason}
+                  </li>
+                ))}
+              </ul>
+            </ScrollArea>
+          ) : null}
+          {!running && unlinked.length > 0 ? (
+            <div className="grid gap-3 rounded-control border border-line px-4 py-3">
+              <p className="text-caption text-ink-2">
+                열 연결이 남은 파일이 {unlinked.length}개 있습니다. 사이로 양식 그대로인 파일은
+                자동으로 연결하고, 준비된 파일을 모두 확인한 뒤 실행할지 묻습니다. 열 이름이 다른
+                파일은 넣지 않고 따로 알려 드립니다.
+              </p>
+              <TextField
+                label={IMPORT_COPY.sourceSystemLabel}
+                required
+                value={sourceSystem}
+                disabled={blocked || busy}
+                onValueChange={(value) => {
+                  setSourceName(value);
+                  setSourceError(undefined);
+                }}
+                error={sourceError}
+                hint="이 자료를 어디에서 가져왔는지 적습니다. 예시 · 기존 매물 장부. 같은 출처의 자료는 다음에도 같은 이름을 써야 중복을 찾을 수 있습니다."
+              />
+              <div>
+                <Button
+                  disabled={blocked || busy}
+                  isLoading={importAll.isPending}
+                  guardDoubleClick
+                  onClick={startImportAll}
+                >
+                  전체 가져오기
+                </Button>
+              </div>
+            </div>
+          ) : null}
           <div className="flex flex-wrap gap-3">
+            {importAll.isPending ? (
+              <p role="status">
+                열 연결을 확인하고 있습니다({importAll.variables.targets.length}개 중{" "}
+                {checkingNumber}번째). 끝날 때까지 이 화면을 열어 두세요.
+              </p>
+            ) : null}
             {preflight.isPending ? (
               <p role="status">
                 파일별 열 연결과 미리보기를 확인하고 있습니다({preflight.variables.targets.length}개
@@ -813,6 +950,7 @@ function SessionBody({
               </Button>
             ) : (
               <Button
+                variant={unlinked.length > 0 ? "outlined" : "submit"}
                 disabled={blocked || busy || ready.length === 0 || ready.length > SESSION_MAX_FILES}
                 isLoading={preflight.isPending}
                 onClick={() => {
@@ -868,7 +1006,7 @@ function SessionBody({
                 }`
               : summary.ready === 0
                 ? "열 연결을 마친 파일이 있으면 실행할 수 있습니다."
-                : "열 연결을 마친 파일을 고객, 매물, 계약 순서로 하나씩 실행합니다."}
+                : `열 연결을 마친 파일을 ${runOrder} 순서로 하나씩 실행합니다.`}
           </p>
           {!running && retryNotice ? (
             <p className="text-caption text-ink-2">{retryNotice}</p>
@@ -986,7 +1124,7 @@ function SessionBody({
         fileCount={files.length}
         uploads={serverUploads}
         limits={limits}
-        contracts={supportsContractImport(list.data, role)}
+        contracts={acceptsContracts}
         uploadSession={uploadSession}
         // 큰 파일을 받는 서버인지 알기 전에는 4MB 한도로 잘못 막지 않도록 기다린다.
         disabled={inputLocked || list.isPending}
@@ -1008,7 +1146,7 @@ function SessionBody({
         message={
           <div className="flex flex-col gap-3">
             <p>
-              열 연결을 마친 파일 {confirming?.ready.length ?? 0}개를 고객, 매물, 계약 순서로 하나씩
+              열 연결을 마친 파일 {confirming?.ready.length ?? 0}개를 {runOrder} 순서로 하나씩
               실행합니다. 미리보기에서 오류로 표시된 줄은 가져오지 않고 실패로 남습니다.
             </p>
             {unfinished.length > 0 ? (
