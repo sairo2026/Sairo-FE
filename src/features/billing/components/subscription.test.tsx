@@ -574,6 +574,16 @@ describe("구독 현황", () => {
       hidden: /현재 이용 기간 종료일/,
     },
     {
+      name: "무료 이용 중에 해지를 예약했으면 첫 결제가 아니라 해지 예정일",
+      subscription: {
+        status: "TRIAL",
+        firstBillingScheduledAt: "2099-03-01T00:00:00+09:00",
+        cancellationEffectiveAt: "2099-03-01T00:00:00+09:00",
+      },
+      shown: /^해지 예정일 2099-03-01$/,
+      hidden: /^첫 결제 예정/,
+    },
+    {
       name: "인증 중단이면 자동결제가 멈춘 것",
       subscription: { status: "SUSPENDED", currentPeriodEnd: "2099-03-01T00:00:00+09:00" },
       shown: /^사무소 인증이 중단되어 자동결제가 멈췄습니다\.$/,
