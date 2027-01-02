@@ -10,6 +10,7 @@ import { Button } from "@/shared/components/ui/button";
 import { TextField } from "@/shared/components/ui/text-field";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { redeemPromotionCode } from "../api/billing.api";
+import { useIsOtherOffice } from "./subscription-office";
 import {
   billingKeys,
   useCurrentPromotion,
@@ -26,6 +27,7 @@ export function PromotionPeriodsScreen() {
   const periods = usePromotionPeriods();
   const current = useCurrentPromotion();
   const subscription = useSubscription();
+  const isOtherOffice = useIsOtherOffice(subscription.data);
   const { role } = useOfficeAccess();
   const queryClient = useQueryClient();
   const [code, setCode] = useState("");
@@ -78,6 +80,7 @@ export function PromotionPeriodsScreen() {
       {purchase &&
       role === "OWNER" &&
       current.data === null &&
+      !isOtherOffice &&
       subscription.data?.status === "PRE_PAYMENT" ? (
         <Card title="프로모션 코드 적용">
           <p className="mb-4 text-body text-ink-2">

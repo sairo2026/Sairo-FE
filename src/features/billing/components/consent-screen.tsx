@@ -30,6 +30,7 @@ import { CONSENT_COPY, consentSummaryLine } from "../model/legal-copy";
 import { COPY, describeBillingError } from "../model/messages";
 import { CommerceNotice } from "./commerce-notice";
 import { ReadinessNextStep } from "./readiness-next-step";
+import { OtherOfficeNotice, useIsOtherOffice } from "./subscription-office";
 
 const REFETCH_CODES = ["CONSENT_TERMS_MISMATCH", "TERMS_VERSION_CHANGED"];
 
@@ -83,7 +84,8 @@ function ConsentForm({
   onRecorded: () => void;
 }) {
   const queryClient = useQueryClient();
-  const subscription = useSubscription();
+  const { data: subscription } = useSubscription();
+  const isOtherOffice = useIsOtherOffice(subscription);
   const officeName = useOfficeName();
   const [autoCharge, setAutoCharge] = useState(false);
   const [cancelRefund, setCancelRefund] = useState(false);
@@ -131,6 +133,7 @@ function ConsentForm({
     mutation.mutate(consentRequest(preview));
   }
 
+  if (isOtherOffice) return <OtherOfficeNotice />;
   if (done) {
     return (
       <div className="flex flex-col gap-4">
@@ -142,12 +145,12 @@ function ConsentForm({
               : null,
           )}
         </FormNotice>
-        <ReadinessNextStep subscription={subscription.data} completed="consent" />
+        <ReadinessNextStep subscription={subscription} completed="consent" />
       </div>
     );
   }
 
-  const card = subscription.data?.paymentMethod;
+  const card = subscription?.paymentMethod;
   // 구형 규칙(내림)의 분해다. 서버가 합계·기존 부가세와 맞는 분해를 줄 때만 공급가액 줄을 더하고 FE가 추정하지 않는다.
   const split = serverSplitOf(preview.totalAmountInclVat, preview.amountBreakdown, {
     vat: preview.vatAmount,

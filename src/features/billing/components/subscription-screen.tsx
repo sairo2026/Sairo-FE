@@ -25,7 +25,8 @@ import { CardRegistrationClosedNote } from "./card-registration-closed-note";
 import { GeneralFirstPaidGuide } from "./general-first-paid-guide";
 import { promotionDate, promotionEnd } from "./paid-promotion-summary";
 import { useEffect, useState } from "react";
-import { isOfOffice, useOfficePayment, useUnsettledPayment } from "./use-office-payment";
+import { OtherOfficeNotice, useIsOtherOffice } from "./subscription-office";
+import { useOfficePayment, useUnsettledPayment } from "./use-office-payment";
 import type { ReactNode } from "react";
 import type { CurrentPromotion, SubscriptionCurrent } from "../api/wire";
 import type { FirstPaymentRequest } from "@/lib/api/contracts/billing.schema";
@@ -62,6 +63,7 @@ import {
   billingKeys,
   isFreeUseActive,
   isPaymentInFlight,
+  isUpcoming,
   nextChargeOf,
   useConsentPreview,
   useCurrentPromotion,
@@ -328,7 +330,7 @@ function StatusBody({
             무료 종료까지 {reminder}일 남았습니다.
           </p>
         ) : null}
-        {subscription.firstBillingScheduledAt ? (
+        {isUpcoming(subscription.firstBillingScheduledAt) ? (
           <p className="text-body text-ink-2">
             첫 결제 예정 {formatSeoulDateTime(subscription.firstBillingScheduledAt)}. 결제 준비와
             실제 청구 시작은 다릅니다.
@@ -363,8 +365,10 @@ function StatusBody({
         <div className="flex flex-col gap-3 text-body">
           <p className="font-semibold text-primary">무료 이용기간 기록을 확인하고 있습니다.</p>
           <p>
-            기존 무료 이용내역을 확인한 뒤 다음 단계를 안내해 드립니다. 자동 카드 청구는 진행되지
-            않습니다.
+            기존 무료 이용내역을 확인한 뒤 다음 단계를 안내해 드립니다.{" "}
+            {prePaymentCharge === "checking"
+              ? "보낸 결제의 결과를 확인하고 있습니다. 승인됐을 수 있으니 확인이 끝날 때까지 다시 결제하지 마세요."
+              : "자동 카드 청구는 진행되지 않습니다."}
           </p>
           <TextLink href="/billing/promotion-periods">무료 이용내역 확인</TextLink>
         </div>
@@ -377,7 +381,9 @@ function StatusBody({
           <p>
             {prePaymentCharge === "checking"
               ? "보낸 결제의 결과를 확인하고 있습니다. 승인됐을 수 있으니 확인이 끝날 때까지 다시 결제하지 마세요."
-              : "카드 자동 청구는 시작되지 않았습니다. 유료 구독을 원하면 현재 요금과 결제 조건을 확인하고 새로 동의해 주세요."}
+              : prePaymentCharge === "recorded"
+                ? "앞선 청구 기록이 있으니 결제 내역을 먼저 확인해 주세요. 유료 구독을 원하면 현재 요금과 결제 조건을 확인하고 새로 동의해 주세요."
+                : "카드 자동 청구는 시작되지 않았습니다. 유료 구독을 원하면 현재 요금과 결제 조건을 확인하고 새로 동의해 주세요."}
           </p>
           {chargeAmount === null ? null : (
             <p>
@@ -448,7 +454,7 @@ function StatusBody({
             {formatSeoulDateTime(subscription.prePaymentSince)}부터 결제를 기다리고 있습니다.
           </p>
         ) : null}
-        {subscription.firstBillingScheduledAt ? (
+        {isUpcoming(subscription.firstBillingScheduledAt) ? (
           <p className="text-body text-ink-2">
             첫 청구 예정 {formatSeoulDateTime(subscription.firstBillingScheduledAt)}
           </p>
@@ -523,7 +529,7 @@ function StatusBody({
             </div>
           </div>
         ) : null}
-        {subscription.latestInvoice?.nextRetryAt ? (
+        {isUpcoming(subscription.latestInvoice?.nextRetryAt) ? (
           <MutedNote>
             다음 자동 재시도 {formatSeoulDateTime(subscription.latestInvoice.nextRetryAt)}
           </MutedNote>
@@ -688,6 +694,7 @@ function SubscriptionActions({
   paymentBlock,
   consentPath,
   lacksOfficeStatus,
+  verifyingElsewhere,
 }: {
   subscription: SubscriptionCurrent;
   consentPath: "legacy" | "conversion-card" | "none";
@@ -710,6 +717,8 @@ function SubscriptionActions({
   paymentBlock: PaymentBlock | null;
   /** 서버가 사무소별 정상 요금 상태를 주지 않는 것을 확인했는지. 이전 서버만 참이다. 조회 실패와 확인 중은 거짓이다. */
   lacksOfficeStatus: boolean;
+  /** 구독 조회보다 먼저 프로모션이나 정상 요금 계약 조회가 결제 확인 중이라고 알렸는지. */
+  verifyingElsewhere: boolean;
 }) {
   const queryClient = useQueryClient();
   const [dialog, setDialog] = useState<"pay" | "cancel" | "withdraw" | null>(null);
@@ -799,31 +808,35 @@ function SubscriptionActions({
   const endsImmediately = endsImmediatelyNow(subscription);
   // 해지 창을 연 때의 방식. 창을 열어 둔 사이 이용 기간이 끝나도 읽고 있는 문구를 몰래 바꾸지 않는다.
   const [shownImmediate, setShownImmediate] = useState(false);
+  // 해지가 처리된 뒤 새로 읽은 구독으로 종료 방식을 확인하는 중인지. 확인하기 전에는 방식과 시각을 말하지 않는다.
+  const [cancelCheck, setCancelCheck] = useState<"checking" | "unknown" | null>(null);
+  if (cancelCheck !== null && (status === "ENDED" || subscription.cancellationEffectiveAt)) {
+    const reservedAt = subscription.cancellationEffectiveAt;
+    setCancelCheck(null);
+    setNotice(
+      status === "ENDED" || !reservedAt
+        ? shownImmediate
+          ? COPY.cancelImmediateDone
+          : COPY.cancelEndedInstead
+        : shownImmediate
+          ? COPY.cancelReservedInstead(formatSeoulDateTime(reservedAt))
+          : COPY.cancelDone(formatSeoulDateTime(reservedAt)),
+    );
+  }
+  const confirmCancel = async () => {
+    setCancelCheck("checking");
+    await queryClient.invalidateQueries({ queryKey: billingKeys.subscription });
+    setCancelCheck((current) => (current === "checking" ? "unknown" : current));
+  };
   const cancel = useMutation({
     mutationFn: cancelSubscription,
-    onSuccess: async (result) => {
+    onSuccess: async () => {
       // 해지 방식은 서버가 정한다. 열어 둔 사이 이용 기간이 갱신됐을 수 있으므로 화면의 예상이 아니라 처리 뒤 새로 읽은 구독을 따른다.
-      // 해지는 이미 처리됐으므로 창부터 닫고 단정하지 않는 안내를 보인 뒤, 구독을 읽으면 방식을 알린다.
-      const date = formatSeoulDateTime(result.effectiveAt);
       setDialog(null);
       setError(undefined);
-      setNotice(COPY.cancelUnconfirmed(date));
-      await queryClient.invalidateQueries({ queryKey: billingKeys.subscription });
-      const after = queryClient.getQueryState<SubscriptionCurrent>(billingKeys.subscription);
-      const fresh = after?.status === "success" && !after.isInvalidated ? after.data : undefined;
+      setNotice(undefined);
+      await confirmCancel();
       void refresh();
-      if (!fresh) return;
-      setNotice(
-        fresh.status === "ENDED"
-          ? shownImmediate
-            ? COPY.cancelImmediateDone
-            : COPY.cancelEndedInstead
-          : fresh.cancellationEffectiveAt
-            ? shownImmediate
-              ? COPY.cancelReservedInstead(date)
-              : COPY.cancelDone(date)
-            : COPY.cancelUnconfirmed(date),
-      );
     },
     onError,
   });
@@ -865,7 +878,8 @@ function SubscriptionActions({
   const isPaying = payment.sending;
   const verifying = isPaymentInFlight(subscription);
   const hasNoCharge =
-    status === "PRE_PAYMENT" && prePaymentChargeOf(subscription, payment.locked) === "none";
+    status === "PRE_PAYMENT" &&
+    prePaymentChargeOf(subscription, payment.locked || verifyingElsewhere) === "none";
   // 정액 계약 확인값을 보내지 않는 첫 결제는 서버가 이전에 실패한 청구서를 그 금액 그대로 다시 청구한다.
   // 화면에 안내한 금액과 다르면 확인한 금액보다 많이 결제될 수 있으므로 결제를 막는다.
   const unpaidAmountMismatch =
@@ -880,6 +894,8 @@ function SubscriptionActions({
     isReady &&
     !isPaying &&
     !verifying &&
+    !verifyingElsewhere &&
+    cancelCheck === null &&
     !payment.locked &&
     !promotionFirstPayment &&
     promotionCheck === null &&
@@ -910,13 +926,22 @@ function SubscriptionActions({
     subscription.canRetryPayment &&
     !isPaying &&
     !verifying &&
+    cancelCheck === null &&
     !payment.locked;
-  const canCancel = CANCELLABLE_STATUSES.includes(status) && !subscription.cancellationEffectiveAt;
+  const canCancel =
+    CANCELLABLE_STATUSES.includes(status) &&
+    !subscription.cancellationEffectiveAt &&
+    cancelCheck === null;
   const endDate = subscription.cancellationEffectiveAt ?? subscription.currentPeriodEnd;
 
   return (
     <div className="flex flex-col gap-3">
       {notice ? <FormNotice>{notice}</FormNotice> : null}
+      {cancelCheck !== null ? (
+        <FormNotice>
+          {cancelCheck === "checking" ? COPY.cancelChecking : COPY.cancelUnconfirmed}
+        </FormNotice>
+      ) : null}
       {payment.feedback?.notice && !notice && !error ? (
         <FormNotice>{payment.feedback.notice}</FormNotice>
       ) : null}
@@ -1082,6 +1107,11 @@ function SubscriptionActions({
             {status === "ENDED" ? "다시 구독하기" : "지금 재결제"}
           </Button>
         ) : null}
+        {cancelCheck === "unknown" ? (
+          <Button variant="outlined" onClick={() => void confirmCancel()}>
+            구독 현황 다시 확인
+          </Button>
+        ) : null}
         {canCancel ? (
           <Button variant="ghost" onClick={openCancel}>
             {/* 아직 결제한 적이 없는 사무소에 '구독 해지'만 보이면 이미 유료 구독 중이라고 오해한다. */}
@@ -1184,7 +1214,7 @@ function SubscriptionActions({
                   endDate ? formatSeoulDateTime(endDate) : "현재 이용 기간이 끝나는 시점",
                 )}
           </p>
-          {verifying || payment.locked ? (
+          {verifying || verifyingElsewhere || payment.locked ? (
             <FormAlert variant="notice">
               {pendingPayment?.isPaid ? COPY.cancelWhilePaid : COPY.cancelWhileVerifying}
             </FormAlert>
@@ -1378,6 +1408,18 @@ function SubscriptionView({
     paidPromotion.data.schedule?.confirmed === true &&
     paidPromotion.data.schedule.renewalConsentRecorded === false;
   const firstPaidStatus = firstPaid.data?.generalFirstPaid;
+  // 다른 탭이나 기기에서 시작한 첫 결제는 구독보다 프로모션이나 정상 요금 계약 조회에 먼저 나타날 수 있다.
+  // 하나라도 확인 중이면 청구가 없다고 안내하지 않고, 구독과 계약을 다시 읽어 맞춘다.
+  const verifyingElsewhere =
+    subscription.status === "PRE_PAYMENT" &&
+    (paidPromotion.data?.state === "PAYMENT_VERIFYING" ||
+      firstPaidStatus?.reason === "PAYMENT_VERIFYING");
+  const invoiceInFlight = isPaymentInFlight(subscription);
+  useEffect(() => {
+    if (!verifyingElsewhere || invoiceInFlight) return;
+    void statusClient.invalidateQueries({ queryKey: billingKeys.subscription });
+    void statusClient.invalidateQueries({ queryKey: flatRateContractKey });
+  }, [statusClient, verifyingElsewhere, invoiceInFlight]);
   // 구매 동의가 있어도 사무소 개방과 결제 결과 확인이 우선이다. 구판의 정상 응답은 이 항목을 생략한다.
   const generalContract =
     rate?.contractKind === "GENERAL_FIRST_PAID" && subscription.status === "PRE_PAYMENT";
@@ -1586,7 +1628,10 @@ function SubscriptionView({
             promotionEligible={promotionEligible}
             renewalConsentMissed={renewalConsentMissed}
             normalPaymentNotice={normalPaymentNotice}
-            prePaymentCharge={prePaymentChargeOf(subscription, paymentUnresolved)}
+            prePaymentCharge={prePaymentChargeOf(
+              subscription,
+              paymentUnresolved || verifyingElsewhere,
+            )}
           />
         ) : (
           <div className="flex flex-col gap-2 text-body text-ink-2">
@@ -1622,6 +1667,7 @@ function SubscriptionView({
             promotionApplicable={promotionEligible}
             paymentBlock={paymentBlock}
             lacksOfficeStatus={promotionCheck === null && firstPaid.isSuccess && !firstPaidStatus}
+            verifyingElsewhere={verifyingElsewhere}
             renewalConsentMissed={renewalConsentMissed}
             promotionCheck={promotionCheck}
             onRecheckPromotion={() => void paidPromotion.refetch()}
@@ -1771,34 +1817,12 @@ export function SubscriptionScreen() {
       void client.invalidateQueries({ queryKey: authContextQueryKey });
     }
   }, [active, client, context.accessCondition]);
-  // 구독 조회의 키에는 사무소가 없다. 다른 탭에서 사무소를 바꾼 것을 이 탭이 아직 모르면 그 사무소의 구독이 먼저 올 수 있으므로,
-  // 금액·카드·결제 단추를 보이지 않고 접근 상태부터 다시 확인한다.
-  const isOtherOffice =
-    query.data !== undefined &&
-    typeof context.officeId === "number" &&
-    !isOfOffice(query.data, context.officeId);
-  useEffect(() => {
-    if (isOtherOffice) void client.invalidateQueries({ queryKey: authContextQueryKey });
-  }, [client, isOtherOffice]);
+  const isOtherOffice = useIsOtherOffice(query.data);
   if (isOtherOffice) {
     return (
       <div className="flex flex-col gap-6">
         <PageHeader title="구독·결제" description="구독 상태와 결제수단, 결제 내역을 확인합니다." />
-        <FormAlert variant="notice">
-          지금 로그인한 사무소와 다른 사무소의 구독 정보를 받아 표시하지 않았습니다. 다시 불러온 뒤
-          확인해 주세요.
-        </FormAlert>
-        <div>
-          <Button
-            variant="outlined"
-            onClick={() => {
-              void client.invalidateQueries({ queryKey: authContextQueryKey });
-              void client.invalidateQueries({ queryKey: billingKeys.subscription });
-            }}
-          >
-            구독 정보 다시 불러오기
-          </Button>
-        </div>
+        <OtherOfficeNotice />
       </div>
     );
   }

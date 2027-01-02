@@ -49,16 +49,19 @@ export const COPY = {
     "이용 기간이 이미 끝나 예약되지 않고 구독이 바로 종료됐습니다. 종료 후 30일 동안 자료 조회와 내보내기가 가능합니다.",
   cancelReservedInstead: (date: string) =>
     `구독 상태가 바뀌어 바로 종료되지 않고 해지가 예약됐습니다. 종료 예정 ${date}. 그 사이 결제가 있었는지 결제 내역을 확인해 주세요.`,
-  cancelUnconfirmed: (date: string) =>
-    `해지 요청이 처리됐습니다. 종료 시각은 ${date}입니다. 구독 현황에서 상태를 확인해 주세요.`,
+  // 서버가 해지 응답에 주는 시각은 지난 이용 종료일일 수 있어, 구독을 다시 읽기 전에는 종료 방식과 시각을 말하지 않는다.
+  cancelChecking: "해지 요청이 처리됐습니다. 구독 현황을 다시 확인하고 있습니다.",
+  cancelUnconfirmed:
+    "해지 요청은 처리됐지만 언제 종료되는지는 아직 확인하지 못했습니다. 구독 현황을 다시 확인해 주세요.",
   cancelTermsChanged:
     "확인하는 사이 이용 기간이나 구독 상태가 바뀌어 해지하지 않았습니다. 해지를 다시 눌러 언제 종료되는지 확인해 주세요.",
   cancelDone: (date: string) =>
     `해지가 예약됐습니다. 종료 예정 ${date}. 다음 결제는 진행되지 않습니다.`,
+  // 서버는 해지가 예약된 동안 다음 결제일을 주지 않는다. 날짜를 몰라도 자동결제가 다시 이어질 수 있다는 것은 알린다.
   cancelWithdrawConfirm: (date: string | null, amount: string | null) =>
     date
       ? `해지 예약을 취소하면 구독이 계속되고 ${date}에${amount ? ` 월 이용료 ${amount}(부가가치세 포함)이` : ""} 결제됩니다. 해지 예약을 취소하시겠습니까?`
-      : "해지 예약을 취소하면 구독이 계속됩니다. 해지 예약을 취소하시겠습니까?",
+      : "해지 예약을 취소하면 구독이 계속되고, 유효한 결제 동의와 카드가 있으면 이후 자동결제가 다시 진행됩니다. 해지 예약을 취소하시겠습니까?",
   noScheduledCharge: "예정된 자동 결제가 없습니다. 이용은 계속할 수 있습니다.",
   cancelWithdrawDone: "해지 예약이 취소됐습니다.",
   cancelledNote: (date: string) =>
@@ -114,7 +117,7 @@ export function describePaymentResult(
 export const ERROR_BY_CODE: Record<string, string> = {
   CARD_ISSUER_NOT_SUPPORTED: "이 카드사는 아직 사용할 수 없습니다. 다른 카드를 등록해 주세요.",
   BILLING_KEY_ISSUE_FAILED:
-    "카드사에서 결제수단 등록을 승인하지 않았습니다. 결제된 금액은 없습니다. 다른 카드로 다시 시도하거나 카드사에 문의해 주세요.",
+    "카드사에서 결제수단 등록을 승인하지 않았습니다. 이번 등록으로 결제된 금액은 없습니다. 다른 카드로 다시 시도하거나 카드사에 문의해 주세요.",
   PAYMENT_SYSTEM_UNAVAILABLE:
     "지금 결제 시스템이 응답하지 못하고 있습니다. 카드 등록이나 결제가 처리되었는지는 아직 확인되지 않았으니, 다시 요청하기 전에 카드와 결제 상태를 먼저 확인해 주세요.",
   PAYMENT_FAILED:

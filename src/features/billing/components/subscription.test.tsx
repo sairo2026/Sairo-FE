@@ -2754,9 +2754,9 @@ describe("구독 현황", () => {
     ).not.toBeNull();
     await user.click(screen.getByRole("button", { name: "해지 예약 취소" }));
     const dialog = await screen.findByRole("dialog", { name: "해지 예약을 취소하시겠습니까?" });
-    // 다음 결제일이 없으면 결제된다고 말하지 않는다.
-    expect(dialog.textContent).toContain("구독이 계속됩니다");
-    expect(dialog.textContent).not.toContain("결제됩니다");
+    // 서버는 해지가 예약된 동안 다음 결제일을 주지 않는다. 날짜는 지어내지 않되 자동결제가 이어질 수 있다고 알린다.
+    expect(dialog.textContent).toContain("자동결제가 다시 진행됩니다");
+    expect(dialog.textContent).not.toMatch(/\d{4}-\d{2}-\d{2}|\d원/);
     await user.click(within(dialog).getByRole("button", { name: "예약 취소" }));
     expect(await screen.findByText("해지 예약이 취소됐습니다.")).not.toBeNull();
     expect(await screen.findByRole("button", { name: "해지 예약" })).not.toBeNull();
@@ -3004,6 +3004,88 @@ describe("구독 흐름 보완", () => {
     },
   );
 
+  it.each(["정상 요금 계약", "출시 프로모션"])(
+    "구독에 청구서가 없어도 %s 조회가 결제 확인 중이면 청구되지 않았다고 하지 않는다",
+    async (source) => {
+      billingState.subscription = buildSubscription({
+        status: "PRE_PAYMENT",
+        ...READY,
+        latestInvoice: null,
+      });
+      let verifying = false;
+      const reads = vi.fn();
+      server.use(
+        http.get("/api/subscriptions/current", () => {
+          reads();
+          return HttpResponse.json(billingState.subscription);
+        }),
+        http.get("/api/subscriptions/flat-rate-contract", () =>
+          HttpResponse.json({
+            enabled: true,
+            chargeEnabled: false,
+            generalFirstPaid:
+              verifying && source === "정상 요금 계약"
+                ? {
+                    available: false,
+                    firstPaymentReady: false,
+                    reason: "PAYMENT_VERIFYING",
+                    nextAction: "WAIT",
+                  }
+                : { available: true, firstPaymentReady: true, reason: null, nextAction: "PAY" },
+          }),
+        ),
+      );
+      const user = userEvent.setup();
+      const { queryClient } = show();
+      expect(await screen.findByText(/실제 청구가 시작된 것이 아닙니다/)).not.toBeNull();
+      await screen.findByRole("button", { name: "결제하지 않고 해지" });
+      const before = reads.mock.calls.length;
+
+      // 다른 탭에서 첫 결제를 시작했다. 이 화면의 구독은 아직 청구서가 없는 예전 값이다.
+      verifying = true;
+      if (source === "정상 요금 계약") {
+        await queryClient.invalidateQueries({ queryKey: ["billing", "flat-rate-contract"] });
+      } else {
+        const key = queryClient
+          .getQueryCache()
+          .getAll()
+          .map((query) => query.queryKey)
+          .find((queryKey) => JSON.stringify(queryKey).includes("launch-paid-promotion"));
+        act(() => {
+          queryClient.setQueryData(key ?? [], {
+            enabled: true,
+            state: "PAYMENT_VERIFYING",
+            contract: null,
+            schedule: null,
+            policy: null,
+          });
+        });
+      }
+      expect(await screen.findByText(/보낸 결제의 결과를 확인하고 있습니다/)).not.toBeNull();
+      expect(screen.queryByText(/실제 청구가 시작된 것이 아닙니다/)).toBeNull();
+      expect(screen.queryByRole("button", { name: "결제하지 않고 해지" })).toBeNull();
+      await waitFor(() => expect(reads.mock.calls.length).toBeGreaterThan(before));
+      await user.click(screen.getByRole("button", { name: "구독 해지" }));
+      const dialog = await screen.findByRole("dialog", { name: "구독을 해지하시겠습니까?" });
+      expect(dialog.textContent).toContain("해지한 뒤에도 그 결제가 승인될 수 있습니다");
+    },
+  );
+
+  it.each([
+    ["지난", "2026-01-09T00:00:00+09:00", false],
+    ["남은", "2099-02-09T00:00:00+09:00", true],
+  ])("%s 자동 재시도 시각은 남았을 때만 예정으로 안내한다", async (_, nextRetryAt, shown) => {
+    billingState.subscription = buildSubscription({
+      status: "PAST_DUE_GRACE",
+      ...READY,
+      outstandingAmount: 59_000,
+      latestInvoice: { invoiceId: 9, status: "FAILED", nextRetryAt },
+    });
+    show();
+    expect(await screen.findByText(/이용료가 미납 상태입니다/)).not.toBeNull();
+    expect(screen.queryByText(/다음 자동 재시도/) !== null).toBe(shown);
+  });
+
   it("즉시 종료로 안내했어도 서버가 예약으로 처리하면 예약됐다고 알린다", async () => {
     billingState.subscription = buildSubscription({
       status: "ACTIVE",
@@ -3043,23 +3125,50 @@ describe("구독 흐름 보완", () => {
     expect(screen.queryByText(/해지가 예약됐습니다/)).toBeNull();
   });
 
-  it("해지 뒤 구독을 새로 읽지 못하면 종료나 예약이라고 단정하지 않는다", async () => {
-    billingState.subscription = buildSubscription({
-      status: "ACTIVE",
-      ...READY,
-      currentPeriodEnd: "2099-02-09T00:00:00+09:00",
-    });
-    const user = userEvent.setup();
-    show();
-    await user.click(await screen.findByRole("button", { name: "해지 예약" }));
-    const dialog = await screen.findByRole("dialog");
-    server.use(http.get("/api/subscriptions/current", () => HttpResponse.error()));
-    await user.click(within(dialog).getByRole("button", { name: "해지 예약" }));
-    expect(
-      await screen.findByText(/종료 시각은 2099-02-09 00:00입니다/, {}, { timeout: 15_000 }),
-    ).not.toBeNull();
-    expect(screen.queryByText(/해지가 예약됐습니다|구독이 종료됐습니다/)).toBeNull();
-  }, 20_000);
+  it.each([
+    [
+      "예약",
+      "2099-02-09T00:00:00+09:00",
+      "해지 예약",
+      /해지가 예약됐습니다\. 종료 예정 2099-02-09/,
+    ],
+    ["즉시 종료", "2026-01-09T00:00:00+09:00", "지금 해지", /구독이 종료됐습니다\. 종료 후/],
+  ])(
+    "해지 뒤 구독을 새로 읽지 못하면 방식과 시각을 말하지 않고, 다시 읽으면 알린다 (%s)",
+    async (_, currentPeriodEnd, confirm, done) => {
+      billingState.subscription = buildSubscription({
+        status: "ACTIVE",
+        ...READY,
+        nextChargeAt: null,
+        currentPeriodEnd,
+      });
+      const user = userEvent.setup();
+      show();
+      await user.click(await screen.findByRole("button", { name: /^(해지 예약|구독 해지)$/ }));
+      const dialog = await screen.findByRole("dialog");
+      let failing = true;
+      server.use(
+        http.get("/api/subscriptions/current", () =>
+          failing ? HttpResponse.error() : HttpResponse.json(billingState.subscription),
+        ),
+      );
+      await user.click(within(dialog).getByRole("button", { name: confirm }));
+      const notice = await screen.findByText(
+        /언제 종료되는지는 아직 확인하지 못했습니다/,
+        {},
+        { timeout: 15_000 },
+      );
+      // 서버가 준 시각은 지난 이용 종료일일 수 있어 종료 시각으로 보이지 않는다.
+      expect(notice.textContent).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+      expect(screen.queryByText(done)).toBeNull();
+      expect(screen.queryByRole("button", { name: /^(해지 예약|구독 해지)$/ })).toBeNull();
+      failing = false;
+      await user.click(screen.getByRole("button", { name: "구독 현황 다시 확인" }));
+      expect(await screen.findByText(done)).not.toBeNull();
+      expect(screen.queryByText(/아직 확인하지 못했습니다/)).toBeNull();
+    },
+    30_000,
+  );
 
   it("해지가 처리되면 구독을 다시 읽기 전에 창을 닫고 처리됐다고 알린다", async () => {
     billingState.subscription = buildSubscription({
