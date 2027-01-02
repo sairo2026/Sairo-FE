@@ -1468,6 +1468,35 @@ describe("출시 유료 프로모션 카드", () => {
     expect(charge).not.toHaveBeenCalled();
   });
 
+  it("전환 동의 기간 전에 다시 받는 결제 동의를 전환 동의라고 하지 않는다", async () => {
+    const user = userEvent.setup();
+    prePayment(true);
+    openMockPaidPromotion();
+    show();
+    await confirmPlan(user, "프로");
+    await within(await promotionCard()).findByRole("button", { name: "결제 조건 동의 기록" });
+    cleanup();
+    setMockPaidPromotion({ paidAtMs: Date.now() - 100 * DAY_MS });
+    billingState.subscription = { ...billingState.subscription, status: "ACTIVE" };
+    const current = must(await readLaunchPaidPromotion(null));
+    const opensAt = new Date(Date.now() + 10 * DAY_MS).toISOString();
+    server.use(
+      http.get("/api/subscriptions/launch-paid-promotion", () =>
+        HttpResponse.json({
+          ...current,
+          reconsentRequired: true,
+          cardReady: true,
+          schedule: { ...must(current.schedule), renewalConsentOpensAt: opensAt },
+        }),
+      ),
+    );
+    show();
+    const card = within(await promotionCard());
+    expect(await card.findByRole("button", { name: "결제 조건 동의 기록" })).not.toBeNull();
+    expect(card.queryByRole("button", { name: "정상 요금 전환 동의 기록" })).toBeNull();
+    expect(card.getByText(/이전 결제 동의를 더 이상 쓸 수 없어/)).not.toBeNull();
+  });
+
   it("전환 동의 시작과 만료를 지나면 서버에서 새 일정을 읽고 이전 동의 입력을 남기지 않는다", async () => {
     const user = userEvent.setup();
     prePayment(true);
@@ -1760,9 +1789,10 @@ describe("출시 유료 프로모션 카드", () => {
 
       window.__SAIRO_APP__ = { platform: "ios" };
       try {
-        card = await open(startsAt + 30 * DAY_MS, extra);
-        expect(await card.findByText("출시 프로모션 기간이 끝났습니다.")).not.toBeNull();
-        expect(card.queryByText(/현재 유효한 결제 동의가 없어/)).toBeNull();
+        // 앱의 카드는 이용내역만 보인다. 웹과 제목이 다르다.
+        show();
+        expect(await screen.findByRole("heading", { name: "프로모션 이용내역" })).not.toBeNull();
+        expect(screen.queryByText(/현재 유효한 결제 동의가 없어/)).toBeNull();
       } finally {
         delete window.__SAIRO_APP__;
       }

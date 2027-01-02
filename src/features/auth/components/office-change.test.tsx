@@ -352,6 +352,14 @@ describe("접근 응답의 사용자 번호로 이전 화면 보호", () => {
     expect(screen.getByRole("textbox")).toHaveProperty("value", "고름");
     expect(screen.queryByRole("button", { name: "계정 다시 확인" })).toBeNull();
   });
+  it("쓰던 중에 약관 재동의를 마치면 같은 계정을 다시 확인해 둔다", async () => {
+    server.fetchAuthContext.mockResolvedValue(access({ userId: 1 }));
+    const client = await openFirstOffice();
+    act(() => void client.setQueryData(authContextQueryKey, access({ reconsentRequired: true })));
+    expect(readConfirmedSessionPrincipal("member")).toBeNull();
+    act(() => void client.setQueryData(authContextQueryKey, access({ userId: 1 })));
+    await vi.waitFor(() => expect(readConfirmedSessionPrincipal("member")?.userId).toBe(1));
+  });
   it("같은 구서버 응답의 중복 캐시 알림은 내 정보 조회를 반복하지 않는다", async () => {
     const client = await openFirstOffice();
     const before = server.fetchMe.mock.calls.length;

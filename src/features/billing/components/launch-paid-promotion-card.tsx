@@ -1435,6 +1435,9 @@ function RenewalConsentNotice({
       </FormNotice>
     );
   }
+  // 전환 동의 기간 전에 서버가 동의를 요구하면 대표 변경 등으로 결제 동의를 다시 받는 것이다. 전환 동의로 기록되지 않는다.
+  const isBeforeWindow = new Date().getTime() < Date.parse(schedule.renewalConsentOpensAt);
+  const renewalKind = isBeforeWindow ? "reconsent" : "renewal";
   return (
     <div className="flex flex-col gap-3">
       <FormNotice>
@@ -1444,7 +1447,7 @@ function RenewalConsentNotice({
       </FormNotice>
       {data.reconsentRequired && !isChecking ? (
         data.cardReady ? (
-          <ConsentStep key={data.consent?.statementHash} data={data} kind="renewal" />
+          <ConsentStep key={data.consent?.statementHash} data={data} kind={renewalKind} />
         ) : (
           <div>
             <SecondaryLink href="/billing/card" size="sm">
