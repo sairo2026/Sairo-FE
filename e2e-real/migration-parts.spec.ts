@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import type { Page } from "@playwright/test";
 import { expect, test } from "./support/test";
 import { pageApi } from "./support/flows";
 import { ensureWorld, loginAs } from "./support/journey-world";
@@ -9,13 +10,145 @@ import { DB_NAME, DB_CONTAINER } from "./support/tenancy-db";
 test.skip(process.env.E2E_IMPORT_PARTS !== "1", "격리 조각 전송 시험 전용");
 test.use({ actionTimeout: 45_000, navigationTimeout: 60_000 });
 const count = 10_001;
+const COLUMNS = ["고객번호", "고객명", "고객메모"];
+const MIB = 1024 ** 2;
+const sizeLabel = (bytes: number) =>
+  bytes % MIB === 0 ? `${bytes / MIB}MiB` : `${bytes.toLocaleString("ko-KR")}바이트`;
+type Limits = { partBytes: number; maxBytes: number; xlsMaxBytes?: number | null };
+
+/** 서버가 알려 준 한도가 설정과 같고 화면도 그 값을 그대로 안내하는지 본다. */
+async function readLimits(page: Page): Promise<Limits> {
+  const list = await pageApi<{ sessions?: boolean; largeUpload?: Limits }>(
+    page,
+    "GET",
+    "/api/import-batches",
+  );
+  expect(list.status).toBe(200);
+  expect(list.body.sessions).toBe(true);
+  const limits = list.body.largeUpload;
+  if (!limits) throw new Error("서버가 큰 파일 한도를 알려 주지 않았습니다.");
+  expect(limits.maxBytes).toBe(Number(process.env.E2E_IMPORT_MAX_BYTES));
+  return limits;
+}
+
+async function openSession(page: Page, limits: Limits): Promise<number> {
+  const xls = Math.min(limits.xlsMaxBytes ?? 0, limits.maxBytes);
+  const hint =
+    xls === limits.maxBytes
+      ? `XLSX·CSV·XLS ${sizeLabel(xls)}`
+      : `XLSX·CSV ${sizeLabel(limits.maxBytes)}, XLS ${sizeLabel(xls)}`;
+  await page.goto("/import");
+  await expect(page.getByText(hint)).toBeVisible();
+  await page.getByRole("button", { name: "새 묶음 만들기" }).click();
+  await expect(page).toHaveURL(/\/import\/sessions\/\d+$/);
+  await page.getByLabel("더할 자료").selectOption({ label: "고객" });
+  return Number(new URL(page.url()).pathname.split("/").at(-1));
+}
+
+type SessionBody = {
+  status: string;
+  stoppedReason?: string | null;
+  summary: Record<"files" | "completed" | "succeededRows" | "failedRows" | "skippedRows", number>;
+  files: { batch: { batchId: number; targetType: string; status: string } }[];
+};
+async function readSession(page: Page, sessionId: number): Promise<SessionBody> {
+  const response = await pageApi<SessionBody>(page, "GET", `/api/import-sessions/${sessionId}`);
+  expect(response.status).toBe(200);
+  return response.body;
+}
+
+/** 나뉜 파일의 열 연결부터 실행, 건수, 저장된 값까지 화면으로 확인한다. */
+async function importSession(page: Page, sessionId: number, batchIds: number[], source: string) {
+  const firstId = batchIds[0];
+  await page.goto(`/import/${firstId}?session=${sessionId}`);
+  for (const column of COLUMNS) {
+    const select = page.getByLabel(`${column} 열에 연결할 사이로 항목`, { exact: true });
+    await expect(select.locator("option:checked")).not.toHaveText(/제외|보존|선택/);
+  }
+  await page.getByLabel("원본 시스템 이름").fill(source);
+  const mapped = page.waitForResponse(
+    (r) =>
+      r.request().method() === "PUT" &&
+      new URL(r.url()).pathname === `/api/import-batches/${firstId}/mapping`,
+  );
+  await page.getByRole("button", { name: "매핑 확정하고 미리보기" }).click();
+  expect((await mapped).status()).toBe(200);
+  await expect(page.getByRole("table", { name: "미리보기 행" })).toBeVisible({ timeout: 60_000 });
+
+  await page.goto(`/import/sessions/${sessionId}`);
+  await page
+    .getByRole("button", { name: /의 열 연결을 다른 파일에도 적용$/ })
+    .first()
+    .click();
+  await page.getByRole("dialog").getByRole("button", { name: "적용", exact: true }).click();
+  await expect(
+    page.getByText(`열 연결을 파일 ${batchIds.length - 1}개에 적용했습니다.`),
+  ).toBeVisible();
+
+  const started = Date.now();
+  await page.getByRole("button", { name: "차례대로 실행", exact: true }).click();
+  const executed = page.waitForResponse(
+    (r) => new URL(r.url()).pathname === `/api/import-sessions/${sessionId}/execute`,
+  );
+  await page.getByRole("dialog").getByRole("button", { name: "실행", exact: true }).click();
+  expect((await executed).ok()).toBe(true);
+  await expect
+    .poll(async () => (await readSession(page, sessionId)).status, {
+      timeout: 1_200_000,
+      intervals: [2_000, 5_000],
+    })
+    .toBe("IDLE");
+  const done = await readSession(page, sessionId);
+  expect(done.stoppedReason ?? null).toBeNull();
+  expect(done.summary).toMatchObject({
+    files: batchIds.length,
+    completed: batchIds.length,
+    succeededRows: count,
+    failedRows: 0,
+    skippedRows: 0,
+  });
+  await page.reload();
+  await expect(
+    page.getByText(`성공 ${count.toLocaleString("ko-KR")}건 · 실패 0건 · 중복 제외 0건`),
+  ).toBeVisible();
+  return Date.now() - started;
+}
+
+/** 파일마다 첫 줄을 골라 고객으로 저장된 이름과 메모가 원본과 같은지 본다. */
+async function expectStoredRows(page: Page, batchIds: number[], memo: (n: number) => string) {
+  const seen: number[] = [];
+  for (const batchId of batchIds) {
+    const rows = await pageApi<{
+      rows: { targetId: number | null; sourceId: string | null }[];
+      totalElements: number;
+    }>(page, "GET", `/api/import-batches/${batchId}/rows?outcome=SUCCEEDED&page=0&size=25`);
+    expect(rows.status).toBe(200);
+    const row = rows.body.rows[0];
+    const n = Number(row?.sourceId);
+    expect(row?.sourceId).toBe("000" + n);
+    const customer = await pageApi<{ name: string; memo?: string | null }>(
+      page,
+      "GET",
+      `/api/customers/${row?.targetId}`,
+    );
+    expect(customer.status).toBe(200);
+    expect(customer.body.name).toBe("합성" + n);
+    // 시험이 실패해도 긴 메모를 기록에 남기지 않는다.
+    expect(customer.body.memo === memo(n), `${n}번 메모`).toBe(true);
+    seen.push(n);
+  }
+  expect(new Set(seen).size).toBe(batchIds.length);
+}
 const mime = {
   xls: "application/vnd.ms-excel",
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   csv: "text/csv",
 };
 function sample(ext: keyof typeof mime) {
-  if (ext === "xls") return readFileSync(process.env.E2E_PARTS_XLS ?? "");
+  if (ext === "xls") {
+    const memo = (n: number) => String(n) + "x".repeat(416);
+    return { buffer: readFileSync(process.env.E2E_PARTS_XLS ?? ""), memo };
+  }
   // 반복 문자열은 XLSX 압축 후 작아진다. 매번 같은 합성 바이트열로 전송 한도를 실제로 넘긴다.
   let state = 20261231;
   function memo(index: number) {
@@ -27,13 +160,13 @@ function sample(ext: keyof typeof mime) {
     }
     return String(index) + data.toString("base64");
   }
-  const rows = [
-    ["고객번호", "고객명", "고객메모"],
-    ...Array.from({ length: count }, (_, i) => ["000" + (i + 1), "합성" + (i + 1), memo(i + 1)]),
-  ];
-  return ext === "csv"
-    ? Buffer.from("\ufeff" + rows.map((row) => row.join(",")).join("\r\n"))
-    : buildXlsx([{ name: "고객", rows }]);
+  const memos = Array.from({ length: count }, (_, i) => memo(i + 1));
+  const rows = [COLUMNS, ...memos.map((text, i) => ["000" + (i + 1), "합성" + (i + 1), text])];
+  const buffer =
+    ext === "csv"
+      ? Buffer.from("\ufeff" + rows.map((row) => row.join(",")).join("\r\n"))
+      : buildXlsx([{ name: "고객", rows }]);
+  return { buffer, memo: (n: number) => memos[n - 1] ?? "" };
 }
 type Progress = {
   uploadId: number;
@@ -47,8 +180,8 @@ type Progress = {
   selectedSheetName?: string;
 };
 for (const ext of ["csv", "xlsx", "xls"] as const) {
-  test(ext + " 원본 자동 분할과 묶음 대사", async ({ browser, request }) => {
-    test.setTimeout(360_000);
+  test(ext + " 원본 자동 분할과 묶음 실행", async ({ browser, request }) => {
+    test.setTimeout(1_800_000);
     expect(DB_NAME).toBe("sairo_launch_e2e");
     expect(DB_CONTAINER).toBe("sairo-launch-postgres");
     const world = await ensureWorld(browser, request);
@@ -57,13 +190,9 @@ for (const ext of ["csv", "xlsx", "xls"] as const) {
       await ensureSubprocessingConsent(page, browser, request, "P" + ext, (_step, status) => {
         expect(status).toBeLessThan(400);
       });
-      await page.goto("/import");
-      await expect(page.getByText(/XLSX·CSV 200MiB, XLS 20MiB/)).toBeVisible();
-      await page.getByRole("button", { name: "새 묶음 만들기" }).click();
-      await expect(page).toHaveURL(/\/import\/sessions\/\d+$/);
-      const sessionId = Number(new URL(page.url()).pathname.split("/").at(-1));
-      await page.getByLabel("더할 자료").selectOption({ label: "고객" });
-      const buffer = sample(ext);
+      const limits = await readLimits(page);
+      const sessionId = await openSession(page, limits);
+      const { buffer, memo } = sample(ext);
       expect(buffer.length).toBeGreaterThan(4_000_000);
       const name = "합성." + ext;
       const sent: number[] = [];
@@ -86,7 +215,7 @@ for (const ext of ["csv", "xlsx", "xls"] as const) {
       expect(start.ok()).toBe(true);
       const first = (await start.json()) as Progress;
       expect(first.sessionId).toBe(sessionId);
-      expect(first.partCount).toBe(Math.ceil(buffer.length / (3 * 1024 ** 2)));
+      expect(first.partCount).toBe(Math.ceil(buffer.length / limits.partBytes));
       if (interrupt) {
         const resume = page.getByRole("button", { name: name + " 이어 올리기" });
         await expect(resume).toBeVisible({ timeout: 90_000 });
@@ -126,16 +255,15 @@ for (const ext of ["csv", "xlsx", "xls"] as const) {
       expect(sent).toEqual(Array.from({ length: first.partCount }, (_, index) => index));
       await page.reload();
       await expect(page.getByLabel("더할 자료")).toBeVisible();
-      const detail = await pageApi<{
-        files: { batch: { batchId: number; targetType: string; status: string } }[];
-      }>(page, "GET", "/api/import-sessions/" + sessionId);
-      expect(detail.status).toBe(200);
-      const batches = detail.body.files.map((item) => item.batch);
+      const batches = (await readSession(page, sessionId)).files.map((item) => item.batch);
       expect(batches).toHaveLength(final.createdFiles);
       expect(new Set(batches.map((batch) => batch.batchId)).size).toBe(final.createdFiles);
       expect(
         batches.every((batch) => batch.targetType === "CUSTOMER" && batch.status === "UPLOADED"),
       ).toBe(true);
+      const batchIds = batches.map((batch) => batch.batchId);
+      const executeMs = await importSession(page, sessionId, batchIds, "조각 시험 " + ext);
+      await expectStoredRows(page, batchIds, memo);
       console.log(
         "SAIRO-EVIDENCE PARTS " +
           ext +
@@ -146,6 +274,7 @@ for (const ext of ["csv", "xlsx", "xls"] as const) {
             resumed: ext === "csv",
             files: final.createdFiles,
             rows: final.createdRows,
+            executeMs,
           }),
       );
     } finally {
@@ -153,3 +282,75 @@ for (const ext of ["csv", "xlsx", "xls"] as const) {
     }
   });
 }
+
+test("한도에 가까운 CSV는 올라가고 1바이트라도 넘으면 보내기 전에 막는다", async ({
+  browser,
+  request,
+}, testInfo) => {
+  test.setTimeout(900_000);
+  const world = await ensureWorld(browser, request);
+  const { context, page } = await loginAs(browser, world.b.owner.email);
+  try {
+    await ensureSubprocessingConsent(page, browser, request, "Plimit", (_step, status) => {
+      expect(status).toBeLessThan(400);
+    });
+    const limits = await readLimits(page);
+    const sessionId = await openSession(page, limits);
+    const posts: string[] = [];
+    page.on("request", (r) => {
+      if (r.method() === "POST" && new URL(r.url()).pathname === "/api/import-uploads")
+        posts.push(r.url());
+    });
+    // 큰 파일은 버퍼로 넘길 수 없어 시험이 끝나면 지워지는 폴더에 쓴다.
+    const over = testInfo.outputPath("초과.csv");
+    writeFileSync(over, Buffer.alloc(limits.maxBytes + 1, "a"));
+    await page.locator("#import-session-file").setInputFiles(over);
+    await page.getByRole("button", { name: "올리기", exact: true }).click();
+    await expect(
+      page.getByText(`CSV 파일의 자동 분할 한도는 ${sizeLabel(limits.maxBytes)}입니다.`).first(),
+    ).toBeVisible();
+    expect(posts).toHaveLength(0);
+
+    const header = Buffer.from("\ufeff" + COLUMNS.join(",") + "\r\n");
+    const line = (n: number) => `000${n},합성${n},${"x".repeat(30_000)}\r\n`;
+    const rows = Math.floor(
+      (limits.maxBytes - header.length) / (Buffer.byteLength(line(9_999)) + 1),
+    );
+    const near = testInfo.outputPath("한도근처.csv");
+    const body = Buffer.from(Array.from({ length: rows }, (_, i) => line(i + 1)).join(""));
+    writeFileSync(near, Buffer.concat([header, body]));
+    const bytes = header.length + body.length;
+    expect(bytes).toBeGreaterThan(limits.maxBytes * 0.99);
+    expect(bytes).toBeLessThanOrEqual(limits.maxBytes);
+    await page.goto(`/import/sessions/${sessionId}`);
+    await page.getByLabel("더할 자료").selectOption({ label: "고객" });
+    await page.locator("#import-session-file").setInputFiles(near);
+    const initiated = page.waitForResponse(
+      (r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/import-uploads",
+    );
+    await page.getByRole("button", { name: "올리기", exact: true }).click();
+    const start = await initiated;
+    expect(start.ok()).toBe(true);
+    const first = (await start.json()) as Progress;
+    expect(first.partCount).toBe(Math.ceil(bytes / limits.partBytes));
+    let last: Progress = first;
+    await expect
+      .poll(
+        async () => {
+          last = (await pageApi<Progress>(page, "GET", `/api/import-uploads/${first.uploadId}`))
+            .body;
+          return last.status;
+        },
+        { timeout: 600_000, intervals: [1_000, 3_000] },
+      )
+      .toMatch(/^(COMPLETED|FAILED)$/);
+    expect(last).toMatchObject({ status: "COMPLETED", totalRows: rows, createdRows: rows });
+    expect((await readSession(page, sessionId)).files).toHaveLength(last.createdFiles);
+    console.log(
+      "SAIRO-EVIDENCE PARTS limit " +
+        JSON.stringify({ bytes, parts: first.partCount, files: last.createdFiles, rows }),
+    );
+  } finally {
+    await context.close();
+  }
+});
