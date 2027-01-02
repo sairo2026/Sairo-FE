@@ -951,6 +951,8 @@ describe("카드 등록 결과", () => {
   });
 
   it("이미 지난 첫 결제 시각은 구매 동의 화면에 예정으로 보이지 않는다", async () => {
+    // 첫 결제를 마친 이용 중 구독이다. 서버는 체험이 끝난 시각을 그대로 준다.
+    billingState.subscription = buildSubscription({ status: "ACTIVE" });
     server.use(
       http.get("/api/subscriptions/purchase-consent/preview", async () => {
         // 매월 31일에 결제하는 구독은 2월에만 말일로 당겨진다. 다음 결제일을 매월 결제일로 적으면 28일이 된다.

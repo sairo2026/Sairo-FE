@@ -7,6 +7,13 @@ const pricingChargeNotice =
 export const NEXT_CHARGE_CHECKING =
   "결제일이 지났거나 결제 결과를 확인하고 있습니다. 구독 상태와 결제 내역을 확인해 주세요.";
 
+/** 결제일과 금액을 보인 뒤에 덧붙인다. PC 시각이 빠를 수 있어 결제일이 지났다고 단정하지 않는다. */
+export const NEXT_CHARGE_DUE =
+  "결제일이 됐다면 결제를 처리하는 중일 수 있습니다. 결제 내역도 함께 확인해 주세요.";
+
+export const AUTO_RETRY_DUE =
+  "이 시각이 지났다면 곧 재시도하거나 이미 처리하는 중일 수 있습니다. 결제 내역을 확인해 주세요.";
+
 export const COPY = {
   pricingTitle: "사무소 단위 월 구독 요금",
   pricingVatSummary,
@@ -73,6 +80,8 @@ export const COPY = {
       : "해지 예약을 취소하면 구독이 계속되고, 기존 결제 동의와 구독 조건에 따라 자동결제가 다시 진행될 수 있습니다. 해지 예약을 취소하시겠습니까?",
   noScheduledCharge: "예정된 자동 결제가 없습니다. 이용은 계속할 수 있습니다.",
   cancelWithdrawDone: "해지 예약이 취소됐습니다.",
+  cancelWithdrawUnconfirmed:
+    "해지 예약이 취소됐습니다. 이 화면의 예약 안내는 취소하기 전 내용입니다. 구독 현황을 다시 불러와 다음 결제일을 확인해 주세요.",
   cancelledNote: (date: string) =>
     `해지가 예약되어 ${date}에 구독이 끝납니다. 다음 결제는 진행되지 않습니다.`,
   refundTop:

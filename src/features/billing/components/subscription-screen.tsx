@@ -61,6 +61,7 @@ import {
   type FlatRatePaidConversion,
 } from "../api/flat-rate-paid-conversion.api";
 import {
+  autoRetryOf,
   changeSubscription,
   IN_FLIGHT_POLL_MS,
   billingKeys,
@@ -82,7 +83,13 @@ import { isGeneralPurchaseOpen } from "../model/launch-offer-state";
 import { SUBSCRIPTION_STATUS, labelOf, MEMBER_BAND_LABEL, PLAN_LABEL } from "../model/labels";
 import { cardLabel } from "../model/card-issuer";
 import { isNewConsentClosed, retryBlockedReasonOf } from "../model/retry-blocked";
-import { COPY, NEXT_CHARGE_CHECKING, describeBillingError } from "../model/messages";
+import {
+  AUTO_RETRY_DUE,
+  COPY,
+  NEXT_CHARGE_CHECKING,
+  NEXT_CHARGE_DUE,
+  describeBillingError,
+} from "../model/messages";
 import {
   PAYMENT_LOCKED_COPY,
   PAYMENT_RESULT_UNKNOWN_COPY,
@@ -347,7 +354,7 @@ function StatusBody({
             무료 종료까지 {reminder}일 남았습니다.
           </p>
         ) : null}
-        {isUpcoming(subscription.firstBillingScheduledAt) ? (
+        {subscription.firstBillingScheduledAt ? (
           <p className="text-body text-ink-2">
             첫 결제 예정 {formatSeoulDateTime(subscription.firstBillingScheduledAt)}. 결제 준비와
             실제 청구 시작은 다릅니다.
@@ -505,6 +512,7 @@ function StatusBody({
         </p>
       );
     }
+    const autoRetry = autoRetryOf(subscription.latestInvoice);
     if (subscription.outstandingAmount === 0) {
       return (
         <p role="status" className="text-body text-ink">
@@ -553,9 +561,11 @@ function StatusBody({
             </div>
           </div>
         ) : null}
-        {isUpcoming(subscription.latestInvoice?.nextRetryAt) ? (
+        {autoRetry ? (
           <MutedNote>
-            다음 자동 재시도 {formatSeoulDateTime(subscription.latestInvoice.nextRetryAt)}
+            {autoRetry.isDue
+              ? `자동 재시도 예정 시각은 ${formatSeoulDateTime(autoRetry.at)}입니다. ${AUTO_RETRY_DUE}`
+              : `다음 자동 재시도 ${formatSeoulDateTime(autoRetry.at)}`}
           </MutedNote>
         ) : null}
       </div>
@@ -606,7 +616,8 @@ function StatusBody({
     status === "ACTIVE" && !subscription.nextChargeAt && isPeriodPassed(subscription)
       ? COPY.noScheduledCharge
       : null;
-  const isChargeChecking = status === "ACTIVE" && nextChargeOf(subscription) === "checking";
+  const nextCharge = nextChargeOf(subscription);
+  const isChargeChecking = status === "ACTIVE" && nextCharge === "checking";
   return (
     <div className="flex flex-col gap-2">
       {subscription.cancellationEffectiveAt ? (
@@ -626,6 +637,11 @@ function StatusBody({
           )}
         </p>
       )}
+      {nextCharge === "due" ? (
+        <MutedNote>
+          {NEXT_CHARGE_DUE} <TextLink href="/billing/invoices">결제 내역 보기</TextLink>
+        </MutedNote>
+      ) : null}
       {!isChargeChecking &&
       (subscription.nextChargeAt || !(normalPaymentNotice ?? noChargeNote)) ? (
         <MutedNote>
@@ -880,15 +896,20 @@ function SubscriptionActions({
     setSent(sent.hasEnded ? null : { ...sent, hasEnded: true });
   }
   const isNotReserved =
-    sent?.action === "cancel" && hasRead && !reservedAt && status !== "ENDED" && !sent.hasEnded;
+    sent?.action === "cancel" &&
+    hasRead &&
+    !reservedAt &&
+    !sent.hasEnded &&
+    CANCELLABLE_STATUSES.includes(status);
   const notice = sent === null || cancelCheck !== null ? undefined : sentNotice();
   function sentNotice() {
     if (sent?.action === "withdraw") {
       // 다시 읽은 구독이 예약됐거나 종료됐으면 예약이 취소됐다는 안내가 지금 상태와 맞지 않는다.
-      return hasRead && (reservedAt || status === "ENDED") ? undefined : COPY.cancelWithdrawDone;
+      if (!reservedAt && status !== "ENDED") return COPY.cancelWithdrawDone;
+      return hasRead ? undefined : COPY.cancelWithdrawUnconfirmed;
     }
     if (status === "ENDED") return COPY.cancelImmediateDone;
-    if (!reservedAt) return COPY.cancelNotReserved;
+    if (!reservedAt) return isNotReserved ? COPY.cancelNotReserved : undefined;
     return sent?.mode === "immediate"
       ? COPY.cancelReservedInstead(formatSeoulDateTime(reservedAt))
       : COPY.cancelDone(formatSeoulDateTime(reservedAt));
@@ -1186,7 +1207,11 @@ function SubscriptionActions({
           </Button>
         ) : null}
         {cancelCheck === "unknown" || isNotReserved ? (
-          <Button variant="outlined" onClick={() => void confirmCancel()}>
+          <Button
+            variant="outlined"
+            isLoading={sent?.action === "cancel" && sent.isReading}
+            onClick={() => void confirmCancel()}
+          >
             구독 현황 다시 확인
           </Button>
         ) : null}

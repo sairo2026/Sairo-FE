@@ -53,7 +53,7 @@ import {
   usePublicLaunchOffer,
   countSubscriptionChanges,
 } from "../hooks/billing-queries";
-import { NEXT_CHARGE_CHECKING } from "../model/messages";
+import { NEXT_CHARGE_CHECKING, NEXT_CHARGE_DUE } from "../model/messages";
 import {
   boundaryRefetchOptions,
   readPastBoundary,
@@ -1357,9 +1357,11 @@ function RenewalConsentNotice({
           ? "현재 정상 요금 전환 동의와 별개로 이미 발행된 미납 청구서가 있습니다. 구독·결제에서 청구 내역을 확인해 주세요."
           : nextCharge === "scheduled"
             ? "다음 결제가 예정되어 있습니다. 구독 현황에서 결제일과 금액을 확인해 주세요."
-            : nextCharge === "checking"
-              ? NEXT_CHARGE_CHECKING
-              : "현재 유효한 정상 요금 전환 동의가 없어 예정된 자동결제는 진행되지 않습니다."}
+            : nextCharge === "due"
+              ? `구독 현황에서 다음 결제일과 금액을 확인해 주세요. ${NEXT_CHARGE_DUE}`
+              : nextCharge === "checking"
+                ? NEXT_CHARGE_CHECKING
+                : "현재 유효한 정상 요금 전환 동의가 없어 예정된 자동결제는 진행되지 않습니다."}
       </FormNotice>
     );
   }
@@ -1449,7 +1451,7 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
           ? "미납 청구 확인 필요"
           : nextCharge === "scheduled"
             ? "다음 결제 예정"
-            : nextCharge === "checking"
+            : nextCharge === "checking" || nextCharge === "due"
               ? "결제 상태 확인 필요"
               : "정상 요금 전환 동의 미완료"
         : STATE_LABEL[state];

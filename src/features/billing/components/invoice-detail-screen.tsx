@@ -22,7 +22,7 @@ import { createRefundRequest } from "../api/billing.api";
 import type { InvoiceDetail } from "../api/wire";
 import {
   billingKeys,
-  isUpcoming,
+  autoRetryOf,
   useInvoice,
   useRefundRequestReasons,
 } from "../hooks/billing-queries";
@@ -36,7 +36,7 @@ import {
   isMissing,
 } from "../model/labels";
 import { TAX_COPY } from "../model/legal-copy";
-import { COPY, describeBillingError } from "../model/messages";
+import { AUTO_RETRY_DUE, COPY, describeBillingError } from "../model/messages";
 import { InvoiceStatusBadge } from "./invoices-screen";
 
 function maskEmailNote(value: string | null | undefined) {
@@ -179,6 +179,7 @@ function InvoiceView({ invoice }: { invoice: InvoiceDetail }) {
     vat: invoice.vatAmount,
     supply: invoice.supplyAmount,
   });
+  const autoRetry = autoRetryOf(invoice);
   const supplyAmount = split ? split.supply : invoice.supplyAmount;
   const paid = firstPaidPeriodItem(invoice);
   const vatAmount = split ? split.vat : invoice.vatAmount;
@@ -206,11 +207,17 @@ function InvoiceView({ invoice }: { invoice: InvoiceDetail }) {
             { label: "동의 한도", value: formatKrw(invoice.consentAmountLimit) },
             { label: "환불된 금액", value: formatKrw(invoice.refundedAmount) },
             { label: "환불 가능 금액", value: formatKrw(invoice.refundableAmount) },
-            ...(isUpcoming(invoice.nextRetryAt)
-              ? [{ label: "다음 자동 재시도", value: formatSeoulDateTime(invoice.nextRetryAt) }]
+            ...(autoRetry
+              ? [
+                  {
+                    label: autoRetry.isDue ? "자동 재시도 예정 시각" : "다음 자동 재시도",
+                    value: formatSeoulDateTime(autoRetry.at),
+                  },
+                ]
               : []),
           ]}
         />
+        {autoRetry?.isDue ? <MutedNote>{AUTO_RETRY_DUE}</MutedNote> : null}
         {invoice.status === "VERIFYING" ? (
           <MutedNote>
             결제 결과를 결제사에 확인하고 있습니다. 오래 걸리면 고객지원으로 문의해 주세요.
