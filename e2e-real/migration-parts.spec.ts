@@ -10,6 +10,7 @@ import { DB_NAME, DB_CONTAINER } from "./support/tenancy-db";
 test.skip(process.env.E2E_IMPORT_PARTS !== "1", "격리 조각 전송 시험 전용");
 test.use({ actionTimeout: 45_000, navigationTimeout: 60_000 });
 const count = 10_001;
+const WITH_XLS = process.env.E2E_IMPORT_PARTS_XLS === "1";
 const COLUMNS = ["고객번호", "고객명", "고객메모"];
 const MIB = 1024 ** 2;
 const sizeLabel = (bytes: number) =>
@@ -33,8 +34,10 @@ async function readLimits(page: Page): Promise<Limits> {
 
 async function openSession(page: Page, limits: Limits): Promise<number> {
   const xls = Math.min(limits.xlsMaxBytes ?? 0, limits.maxBytes);
-  const hint =
-    xls === limits.maxBytes
+  expect(xls > 0).toBe(WITH_XLS);
+  const hint = !WITH_XLS
+    ? `파일별 최대 XLSX·CSV ${sizeLabel(limits.maxBytes)}, 자료 `
+    : xls === limits.maxBytes
       ? `XLSX·CSV·XLS ${sizeLabel(xls)}`
       : `XLSX·CSV ${sizeLabel(limits.maxBytes)}, XLS ${sizeLabel(xls)}`;
   await page.goto("/import");
@@ -179,7 +182,8 @@ type Progress = {
   createdRows: number;
   selectedSheetName?: string;
 };
-for (const ext of ["csv", "xlsx", "xls"] as const) {
+const formats = WITH_XLS ? (["csv", "xlsx", "xls"] as const) : (["csv", "xlsx"] as const);
+for (const ext of formats) {
   test(ext + " 원본 자동 분할과 묶음 실행", async ({ browser, request }) => {
     test.setTimeout(1_800_000);
     expect(DB_NAME).toBe("sairo_launch_e2e");
@@ -310,6 +314,22 @@ test("한도에 가까운 CSV는 올라가고 1바이트라도 넘으면 보내�
       page.getByText(`CSV 파일의 자동 분할 한도는 ${sizeLabel(limits.maxBytes)}입니다.`).first(),
     ).toBeVisible();
     expect(posts).toHaveLength(0);
+
+    if (!WITH_XLS) {
+      // 구형 XLS 조각을 열지 않은 서버에서는 4MB가 넘는 XLS를 지금처럼 보내기 전에 막는다.
+      await page.goto(`/import/sessions/${sessionId}`);
+      await page.getByLabel("더할 자료").selectOption({ label: "고객" });
+      await page.locator("#import-session-file").setInputFiles({
+        name: "합성.xls",
+        buffer: readFileSync(process.env.E2E_PARTS_XLS ?? ""),
+        mimeType: mime.xls,
+      });
+      await page.getByRole("button", { name: "올리기", exact: true }).click();
+      await expect(
+        page.getByText(/이 화면은 4MB 이하 파일만 올릴 수 있습니다/).first(),
+      ).toBeVisible();
+      expect(posts).toHaveLength(0);
+    }
 
     const header = Buffer.from("\ufeff" + COLUMNS.join(",") + "\r\n");
     const line = (n: number) => `000${n},합성${n},${"x".repeat(30_000)}\r\n`;

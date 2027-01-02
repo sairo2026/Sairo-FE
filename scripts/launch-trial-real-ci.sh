@@ -570,7 +570,8 @@ start_backend() {
     fi
   fi
   if [[ "${E2E_IMPORT_PARTS:-0}" == 1 ]]; then
-    export SAIRO_MIGRATION_SESSIONS_ENABLED=true SAIRO_IMPORT_LARGE_UPLOAD_ENABLED=true SAIRO_IMPORT_XLS_CHUNKS_ENABLED=true
+    export SAIRO_MIGRATION_SESSIONS_ENABLED=true SAIRO_IMPORT_LARGE_UPLOAD_ENABLED=true SAIRO_IMPORT_XLS_CHUNKS_ENABLED=false
+    [[ "$E2E_IMPORT_PARTS_XLS" == 1 ]] && export SAIRO_IMPORT_XLS_CHUNKS_ENABLED=true
     export SAIRO_IMPORT_LARGE_UPLOAD_MAX_BYTES="$E2E_IMPORT_MAX_BYTES"
   fi
   if [[ "${E2E_VERIFY_DOCUMENT_PARTS:-0}" == 1 ]]; then
@@ -1109,8 +1110,9 @@ if ((baseline_status == 0)) && [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
 fi
 if ((baseline_status == 0)) && [[ "${E2E_IMPORT_PARTS:-0}" == 1 ]]; then
   [[ -s "$E2E_JOURNEY_WORLD" && -s "$E2E_PARTS_XLS" ]] || exit 1
+  parts_expected=$((3 + E2E_IMPORT_PARTS_XLS))
   run_browser_specs e2e-real/migration-parts.spec.ts || status=$?
-  jq -e '.stats.expected == 4 and .stats.unexpected == 0 and .stats.flaky == 0 and .stats.skipped == 0 and ([.. | objects | .stdout[]?.text? | strings | select(startswith("SAIRO-EVIDENCE PARTS "))] | length == 4)' "$private_dir/playwright.json" >/dev/null || exit 1
+  jq -e --argjson want "$parts_expected" '.stats.expected == $want and .stats.unexpected == 0 and .stats.flaky == 0 and .stats.skipped == 0 and ([.. | objects | .stdout[]?.text? | strings | select(startswith("SAIRO-EVIDENCE PARTS "))] | length == $want)' "$private_dir/playwright.json" >/dev/null || exit 1
 fi
 # 미연결 열 보존 시험은 합성 매물 1건만 넣고 확인한다. 동의 철회 시험보다 먼저 돌려 동의 상태가 유지되게 한다.
 if ((baseline_status == 0)) && [[ "${E2E_VERIFY_MIGRATION_PRESERVE:-0}" == 1 ]]; then
