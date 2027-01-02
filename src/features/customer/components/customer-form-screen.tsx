@@ -7,6 +7,7 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { CustomerDetail } from "../api/wire";
 import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
+import { CustomerConsentNotice } from "@/features/subprocessing/components/customer-consent-notice";
 import { useUnsavedChangesGuard } from "@/shared/hooks/use-unsaved-changes-guard";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
@@ -442,6 +443,7 @@ function CustomerFormFields(props: FormProps) {
             지금은 읽기만 가능합니다. 저장하려면 사무소의 구독·결제 상태를 확인해 주세요.
           </FormNotice>
         ) : null}
+        {isEdit || isReadOnly ? null : <CustomerConsentNotice />}
         {formError ? <FormAlert>{formError}</FormAlert> : null}
         {isConflict && props.mode === "edit" ? (
           <div>

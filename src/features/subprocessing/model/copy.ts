@@ -69,6 +69,7 @@ export const SUBPROCESSING_COPY = {
   requiredDialogTitle: "재위탁 동의가 필요합니다",
   requiredDialogBody:
     "필수 재위탁 동의가 없어 새 고객 정보를 저장하거나 수정하는 작업이 제한되었습니다.",
+  beforeCustomer: "고객 정보를 적기 전에 동의 여부를 먼저 정해 주세요.",
   bannerAction: "동의 화면으로",
   statusUnknown: "재위탁 동의 상태를 확인하지 못했습니다. 동의했는지 아직 알 수 없습니다.",
   statusRecheck: "동의 상태 다시 확인",
