@@ -409,7 +409,7 @@ describe("사무소별로 열린 견적", () => {
     await user.click(await screen.findByRole("button", { name: "프로 견적 보기" }));
     await user.click(await screen.findByRole("checkbox"));
     await user.click(screen.getByRole("button", { name: "견적 수락 기록" }));
-    expect(await screen.findByText(/정상 요금 결제가 아직 열리지 않았습니다/)).not.toBeNull();
+    expect(await screen.findByText(/아직 확인 중이라 결제를 시작하기 전입니다/)).not.toBeNull();
   });
 
   it("사무소별 상태를 주지 않는 이전 서버에서는 전체 공개가 꺼져 있으면 수락을 받지 않는다", async () => {

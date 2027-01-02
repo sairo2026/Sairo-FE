@@ -1,3 +1,4 @@
+import { ApiError } from "@/shared/api/client";
 import { describeApiError } from "@/shared/lib/error-copy";
 
 const pricingVatSummary = "표시된 금액은 부가가치세를 포함한 월 이용료입니다.";
@@ -172,6 +173,14 @@ export const ERROR_BY_CODE: Record<string, string> = {
   RESOURCE_NOT_FOUND: "대상을 찾을 수 없습니다. 목록에서 다시 선택해 주세요.",
   STEP_UP_REQUIRED: "본인 확인이 필요합니다. 확인 후 이어서 진행해 주세요.",
 };
+
+export const OTHER_SUBSCRIPTION =
+  "이 화면을 연 뒤 다른 사무소로 로그인했거나 구독이 바뀌어 처리하지 않았습니다. 아래 사무소와 구독 상태를 확인한 뒤 다시 진행해 주세요.";
+
+/** 해지·해지 취소·카드 해제에 보낸 구독 번호가 지금 로그인한 사무소의 것과 다르다. */
+export function isOtherSubscription(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 409 && error.code === "VERSION_CONFLICT";
+}
 
 export function describeBillingError(error: unknown, fallback: string): string {
   return describeApiError(error, fallback, ERROR_BY_CODE);

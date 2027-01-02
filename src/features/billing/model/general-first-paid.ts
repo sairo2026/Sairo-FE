@@ -57,7 +57,7 @@ const GUIDES: Record<string, FirstPaidGuide | null> = {
   },
   OFFICE_NOT_OPENED: {
     title: "아직 결제를 시작할 수 없습니다",
-    body: `이 사무소는 정상 요금 결제가 아직 열리지 않았습니다. ${NOT_CHARGED} 결제가 열리면 이 화면에서 바로 이어서 진행할 수 있습니다.`,
+    body: `이 사무소는 아직 확인 중이라 결제를 시작하기 전입니다. ${NOT_CHARGED} 확인이 끝나면 이 화면에서 적용되는 혜택과 금액을 보고 이어서 진행할 수 있습니다.`,
     link: { href: "/support", label: "결제 시작 시점 문의하기" },
     canRecheck: true,
   },

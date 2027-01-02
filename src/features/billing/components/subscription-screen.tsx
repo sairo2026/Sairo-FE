@@ -92,7 +92,9 @@ import {
   FREE_RENEWAL_DUE,
   NEXT_CHARGE_CHECKING,
   NEXT_CHARGE_DUE,
+  OTHER_SUBSCRIPTION,
   describeBillingError,
+  isOtherSubscription,
 } from "../model/messages";
 import {
   PAYMENT_LOCKED_COPY,
@@ -830,6 +832,13 @@ function SubscriptionActions({
     await refresh();
   };
   const onCancelError = async (caught: unknown, outcomeUnknown: string) => {
+    if (isOtherSubscription(caught)) {
+      setDialog(null);
+      setSent(null);
+      setError(OTHER_SUBSCRIPTION);
+      await refresh();
+      return;
+    }
     if (!isPaymentResultUnknown(caught)) return onError(caught);
     // 응답을 받지 못했으면 처리됐을 수 있다. 저장에 쓰는 공통 문구 대신 무엇을 확인할지 알린다.
     setDialog(null);
@@ -949,7 +958,8 @@ function SubscriptionActions({
     setReading(false);
   };
   const cancel = useMutation({
-    mutationFn: () => changeSubscription(queryClient, cancelSubscription),
+    mutationFn: () =>
+      changeSubscription(queryClient, () => cancelSubscription(subscription.subscriptionId)),
     onSuccess: async () => {
       // 해지 방식은 서버가 정한다. 열어 둔 사이 이용 기간이 갱신됐을 수 있으므로 화면의 예상이 아니라 처리 뒤 새로 읽은 구독을 따른다.
       setDialog(null);
@@ -982,7 +992,8 @@ function SubscriptionActions({
     cancel.mutate();
   }
   const withdraw = useMutation({
-    mutationFn: () => changeSubscription(queryClient, withdrawCancellation),
+    mutationFn: () =>
+      changeSubscription(queryClient, () => withdrawCancellation(subscription.subscriptionId)),
     onSuccess: async () => {
       setDialog(null);
       setError(undefined);

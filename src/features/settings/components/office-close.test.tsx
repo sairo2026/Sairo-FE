@@ -109,6 +109,23 @@ describe("사무소 종료 확인", () => {
     expect(await screen.findByText(/본인 확인이 필요합니다/)).not.toBeNull();
   });
 
+  it("보이던 사무소의 번호를 보내고, 그사이 다른 사무소로 바뀌었으면 종료하지 않았다고 알린다", async () => {
+    const sent: (string | null)[] = [];
+    server.use(
+      http.post("/api/offices/current/close", ({ request }) => {
+        sent.push(new URL(request.url).searchParams.get("officeId"));
+        return errorResponse(409, "VERSION_CONFLICT", "사무소가 다릅니다");
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<OfficeCloseScreen />, { role: "OWNER" });
+    await user.click(screen.getByLabelText("신청하지 않습니다"));
+    await user.click(screen.getByLabelText(/^위 내용을 확인했고 사무소를 종료합니다\./));
+    await user.click(screen.getByRole("button", { name: "사무소 종료" }));
+    expect(await screen.findByText(/다른 사무소로 로그인해 종료하지 않았습니다/)).not.toBeNull();
+    expect(sent).toEqual(["12"]);
+  });
+
   it("서버가 403으로 거절하면 권한 문구를 보여준다", async () => {
     server.use(http.post("/api/offices/current/close", () => mockErrors.forbidden()));
     const user = userEvent.setup();

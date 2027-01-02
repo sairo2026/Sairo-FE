@@ -108,8 +108,14 @@ export function registerBillingKey(request: BillingKeyRegisterRequest) {
   });
 }
 
-export function deleteBillingKey() {
-  return apiFetch("/api/subscriptions/billing-key", { method: "DELETE" });
+/** 번호를 주지 않는 서버에는 보내지 않는다. */
+type SubscriptionNumber = number | null | undefined;
+
+/** 화면에 보이던 구독의 번호를 함께 보낸다. 다른 탭에서 사무소가 바뀌었으면 서버가 409로 거절하고 아무것도 바꾸지 않는다. */
+export function deleteBillingKey(subscriptionId: SubscriptionNumber) {
+  return apiFetch(withQuery("/api/subscriptions/billing-key", { subscriptionId }), {
+    method: "DELETE",
+  });
 }
 
 export function fetchConsentPreview(params: { plan?: string; priceChangeNoticeId?: number }) {
@@ -156,15 +162,15 @@ export function requestConfirmedRetryPayment(invoiceId: number, amount: number) 
   });
 }
 
-export function cancelSubscription() {
-  return apiFetch("/api/subscriptions/cancel", {
+export function cancelSubscription(subscriptionId: SubscriptionNumber) {
+  return apiFetch(withQuery("/api/subscriptions/cancel", { subscriptionId }), {
     method: "POST",
     schema: SubscriptionCancelResponseSchema,
   });
 }
 
-export function withdrawCancellation() {
-  return apiFetch("/api/subscriptions/cancel/withdraw", {
+export function withdrawCancellation(subscriptionId: SubscriptionNumber) {
+  return apiFetch(withQuery("/api/subscriptions/cancel/withdraw", { subscriptionId }), {
     method: "POST",
     schema: SubscriptionCancelWithdrawResponseSchema,
   });

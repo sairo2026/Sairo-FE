@@ -79,6 +79,8 @@ export const TaxRecipientWireSchema = TaxRecipientResponseSchema;
 export type TaxRecipient = z.infer<typeof TaxRecipientWireSchema>;
 
 export const SubscriptionWireSchema = SubscriptionCurrentResponseSchema.extend({
+  /** 해지처럼 되돌리기 어려운 요청에 함께 보내, 그사이 다른 사무소로 바뀌었으면 서버가 거절하게 한다. */
+  subscriptionId: z.number().int().positive().nullish().catch(undefined),
   officeId: z.number().nullish(),
   readiness: SubscriptionCurrentResponseSchema.shape.readiness.extend({
     // 이전 서버는 사무소별 카드 등록 가능 여부를 알려 주지 않는다.
