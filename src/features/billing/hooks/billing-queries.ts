@@ -228,6 +228,25 @@ export function subscriptionRefetchInterval(subscription: SubscriptionCurrent | 
   return isPaymentInFlight(subscription) ? IN_FLIGHT_POLL_MS : false;
 }
 
+/** 이 화면에서 해지나 예약 취소를 보낸 횟수. 그 전에 시작한 조회의 늦은 응답을 가려낸다. */
+const subscriptionChanges = new WeakMap<QueryClient, number>();
+
+export function countSubscriptionChanges(client: QueryClient): number {
+  return subscriptionChanges.get(client) ?? 0;
+}
+
+/** 구독을 바꾸는 요청을 보낸다. 응답을 받지 못했어도 처리됐을 수 있으므로 결과와 관계없이 센다. */
+export async function changeSubscription<T>(
+  client: QueryClient,
+  send: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await send();
+  } finally {
+    subscriptionChanges.set(client, countSubscriptionChanges(client) + 1);
+  }
+}
+
 export function useSubscription(enabled = true) {
   return useQuery({
     queryKey: billingKeys.subscription,

@@ -1829,6 +1829,63 @@ describe("첫 결제 실패 안내", () => {
     },
   );
 
+  it("결제 전 카드 확인이 해지보다 늦게 끝나도 해지 전 구독으로 해지 결과를 정하지 않는다", async () => {
+    const user = userEvent.setup();
+    prePayment(true);
+    openMockPaidPromotion();
+    show();
+    await confirmPlan(user, "프로");
+    const card = await promotionCard();
+    await user.click(
+      await within(card).findByRole("checkbox", { name: /동의 문구를 확인했고 동의합니다/ }),
+    );
+    await user.click(within(card).getByRole("button", { name: "결제 조건 동의 기록" }));
+    const pay = await within(card).findByRole("button", { name: /결제하기$/ });
+    const gate = Promise.withResolvers<void>();
+    let phase: "before" | "failing" | "after" = "before";
+    const held = vi.fn();
+    const answered = vi.fn();
+    server.use(
+      http.get("/api/subscriptions/current", async () => {
+        if (phase === "failing") return HttpResponse.error();
+        if (phase === "after") return HttpResponse.json(billingState.subscription);
+        const before = billingState.subscription;
+        held();
+        await gate.promise;
+        answered();
+        return HttpResponse.json(before);
+      }),
+    );
+    // 카드 확인 조회를 보낸 뒤 응답을 기다리는 사이 해지한다.
+    await user.click(pay);
+    await waitFor(() => expect(held).toHaveBeenCalledTimes(1));
+    phase = "failing";
+    await user.click(screen.getByRole("button", { name: "결제하지 않고 해지" }));
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: "지금 해지" }),
+    );
+    expect(
+      await screen.findByText(
+        /언제 종료되는지는 아직 확인하지 못했습니다/,
+        {},
+        { timeout: 15_000 },
+      ),
+    ).not.toBeNull();
+
+    gate.resolve();
+    await waitFor(() => expect(answered).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+    expect(screen.getByText(/언제 종료되는지는 아직 확인하지 못했습니다/)).not.toBeNull();
+    expect(screen.queryByText(/해지 예약이 없습니다/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "결제하지 않고 해지" })).toBeNull();
+
+    phase = "after";
+    await user.click(await screen.findByRole("button", { name: "구독 현황 다시 확인" }));
+    expect(await screen.findByText(/구독이 종료됐습니다\. 종료 후 30일/)).not.toBeNull();
+  }, 30_000);
+
   it("프로모션 결제 전송 중 화면을 다시 열어도 잠금과 응답 유실 확인을 이어 간다", async () => {
     const user = userEvent.setup();
     prePayment(true);
