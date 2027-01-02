@@ -16,6 +16,7 @@ import {
   activePromotionContract,
   hasPromotionPaymentStep,
   isPromotionCardActionable,
+  useLatestPromotionState,
   useLaunchPaidPromotion,
 } from "./launch-paid-promotion-card";
 import { PurchasePolicyLinks } from "./purchase-policy-links";
@@ -58,6 +59,7 @@ import {
   type FlatRatePaidConversion,
 } from "../api/flat-rate-paid-conversion.api";
 import {
+  IN_FLIGHT_POLL_MS,
   billingKeys,
   isFreeUseActive,
   isPaymentInFlight,
@@ -80,6 +82,7 @@ import { COPY, NEXT_CHARGE_CHECKING, describeBillingError } from "../model/messa
 import {
   PAYMENT_LOCKED_COPY,
   PAYMENT_RESULT_UNKNOWN_COPY,
+  isPaymentResultUnknown,
 } from "../model/launch-paid-promotion-copy";
 
 const DAY_MS = 86_400_000;
@@ -124,11 +127,18 @@ type PrePaymentCharge = "none" | "checking" | "recorded";
 function prePaymentChargeOf(
   subscription: SubscriptionCurrent,
   isUnresolved: boolean,
+  /** 프로모션이나 정상 요금 계약 조회가 알린 결제 상태. 구독 조회보다 먼저 바뀔 수 있다. */
+  elsewhere: PrePaymentCharge,
 ): PrePaymentCharge {
-  if (isUnresolved || isPaymentInFlight(subscription)) return "checking";
+  if (isUnresolved || elsewhere === "checking" || isPaymentInFlight(subscription)) {
+    return "checking";
+  }
   const invoice = subscription.latestInvoice;
-  return !invoice || invoice.status === "UNBILLED" ? "none" : "recorded";
+  const isUnbilled = !invoice || invoice.status === "UNBILLED";
+  return isUnbilled && elsewhere === "none" ? "none" : "recorded";
 }
+
+const PAID_PROMOTION_STATES = ["PAID_PERIOD", "FREE_PERIOD", "NORMAL_BILLING"];
 
 function cardText(subscription: SubscriptionCurrent): string | null {
   const card = subscription.paymentMethod;
@@ -285,7 +295,7 @@ function StatusBody({
               },
               {
                 label: "다음 0원 갱신",
-                value: promotion.nextFreeRenewalAt
+                value: isUpcoming(promotion.nextFreeRenewalAt)
                   ? formatSeoulDateTime(promotion.nextFreeRenewalAt)
                   : "미확인",
               },
@@ -664,7 +674,7 @@ function SubscriptionActions({
   promotionApplicable,
   paymentBlock,
   lacksOfficeStatus,
-  verifyingElsewhere,
+  chargeElsewhere,
 }: {
   subscription: SubscriptionCurrent;
   chargeAmount: number | null;
@@ -686,8 +696,8 @@ function SubscriptionActions({
   paymentBlock: PaymentBlock | null;
   /** 서버가 사무소별 정상 요금 상태를 주지 않는 것을 확인했는지. 이전 서버만 참이다. 조회 실패와 확인 중은 거짓이다. */
   lacksOfficeStatus: boolean;
-  /** 구독 조회보다 먼저 프로모션이나 정상 요금 계약 조회가 결제 확인 중이라고 알렸는지. */
-  verifyingElsewhere: boolean;
+  /** 구독 조회보다 먼저 프로모션이나 정상 요금 계약 조회가 알린 첫 결제 상태. */
+  chargeElsewhere: PrePaymentCharge;
 }) {
   const queryClient = useQueryClient();
   const [dialog, setDialog] = useState<"pay" | "cancel" | "withdraw" | null>(null);
@@ -697,9 +707,8 @@ function SubscriptionActions({
   const payment = useOfficePayment("subscription");
   const pendingPayment = payment.checking;
 
-  const refresh = () =>
+  const refreshRelated = () =>
     Promise.all([
-      queryClient.invalidateQueries({ queryKey: billingKeys.subscription }),
       queryClient.invalidateQueries({ queryKey: billingKeys.seatCapacity }),
       // 결제 결과가 바뀌면 유료 이어가기 안내도 같은 기준으로 다시 읽는다.
       queryClient.invalidateQueries({ queryKey: flatRatePaidConversionKey }),
@@ -708,10 +717,23 @@ function SubscriptionActions({
       queryClient.invalidateQueries({ queryKey: launchPaidPromotionKeys.all }),
       queryClient.invalidateQueries({ queryKey: billingKeys.publicLaunchOffer }),
     ]);
+  const refresh = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: billingKeys.subscription }),
+      refreshRelated(),
+    ]);
   const onError = async (caught: unknown) => {
     setDialog(null);
     setNotice(undefined);
     setError(describeBillingError(caught, "처리하지 못했습니다. 잠시 뒤에 다시 시도해 주세요."));
+    await refresh();
+  };
+  const onCancelError = async (caught: unknown) => {
+    if (!isPaymentResultUnknown(caught)) return onError(caught);
+    // 응답을 받지 못했으면 해지가 처리됐을 수 있다. 저장에 쓰는 공통 문구 대신 무엇을 확인할지 알린다.
+    setDialog(null);
+    setNotice(undefined);
+    setError(COPY.cancelOutcomeUnknown);
     await refresh();
   };
   const paymentOutcomeUncertain =
@@ -795,6 +817,14 @@ function SubscriptionActions({
   const confirmCancel = async () => {
     setCancelCheck("checking");
     await queryClient.invalidateQueries({ queryKey: billingKeys.subscription });
+    const read = queryClient.getQueryState<SubscriptionCurrent>(billingKeys.subscription);
+    const fresh = read?.status === "success" && !read.isInvalidated ? read.data : undefined;
+    // 새로 읽었는데 종료도 예약도 아니면 다른 탭에서 예약을 취소한 것이다. 확인 중에 머물지 않고 지금 상태를 알린다.
+    if (fresh && fresh.status !== "ENDED" && !fresh.cancellationEffectiveAt) {
+      setCancelCheck(null);
+      setNotice(COPY.cancelNotReserved);
+      return;
+    }
     setCancelCheck((current) => (current === "checking" ? "unknown" : current));
   };
   const cancel = useMutation({
@@ -805,9 +835,9 @@ function SubscriptionActions({
       setError(undefined);
       setNotice(undefined);
       await confirmCancel();
-      void refresh();
+      void refreshRelated();
     },
-    onError,
+    onError: onCancelError,
   });
   function openCancel() {
     setShownImmediate(endsImmediatelyNow(subscription));
@@ -847,7 +877,7 @@ function SubscriptionActions({
   const verifying = isPaymentInFlight(subscription);
   const hasNoCharge =
     status === "PRE_PAYMENT" &&
-    prePaymentChargeOf(subscription, payment.locked || verifyingElsewhere) === "none";
+    prePaymentChargeOf(subscription, payment.locked, chargeElsewhere) === "none";
   // 정액 계약 확인값을 보내지 않는 첫 결제는 서버가 이전에 실패한 청구서를 그 금액 그대로 다시 청구한다.
   // 화면에 안내한 금액과 다르면 확인한 금액보다 많이 결제될 수 있으므로 결제를 막는다.
   const unpaidAmountMismatch =
@@ -861,7 +891,7 @@ function SubscriptionActions({
     isReady &&
     !isPaying &&
     !verifying &&
-    !verifyingElsewhere &&
+    chargeElsewhere !== "checking" &&
     cancelCheck === null &&
     !payment.locked &&
     !promotionFirstPayment &&
@@ -1157,7 +1187,7 @@ function SubscriptionActions({
                   endDate ? formatSeoulDateTime(endDate) : "현재 이용 기간이 끝나는 시점",
                 )}
           </p>
-          {verifying || verifyingElsewhere || payment.locked ? (
+          {verifying || chargeElsewhere === "checking" || payment.locked ? (
             <FormAlert variant="notice">{COPY.cancelWhileVerifying}</FormAlert>
           ) : null}
           {shownImmediate ? null : (
@@ -1345,17 +1375,34 @@ function SubscriptionView({
     paidPromotion.data.schedule.renewalConsentRecorded === false;
   const firstPaidStatus = firstPaid.data?.generalFirstPaid;
   // 다른 탭이나 기기에서 시작한 첫 결제는 구독보다 프로모션이나 정상 요금 계약 조회에 먼저 나타날 수 있다.
-  // 하나라도 확인 중이면 청구가 없다고 안내하지 않고, 구독과 계약을 다시 읽어 맞춘다.
-  const verifyingElsewhere =
-    subscription.status === "PRE_PAYMENT" &&
-    (paidPromotion.data?.state === "PAYMENT_VERIFYING" ||
-      firstPaidStatus?.reason === "PAYMENT_VERIFYING");
+  // 하나라도 확인 중이거나 결제 완료면 청구가 없다고 안내하지 않고, 구독과 계약을 다시 읽어 맞춘다.
+  const promotionState = useLatestPromotionState(paidPromotion.data, paidPromotion.dataUpdatedAt);
+  const chargeElsewhere: PrePaymentCharge =
+    subscription.status !== "PRE_PAYMENT"
+      ? "none"
+      : promotionState === "PAYMENT_VERIFYING" || firstPaidStatus?.reason === "PAYMENT_VERIFYING"
+        ? "checking"
+        : firstPaidStatus?.reason === "ALREADY_PAID" ||
+            PAID_PROMOTION_STATES.includes(promotionState ?? "")
+          ? "recorded"
+          : "none";
   const invoiceInFlight = isPaymentInFlight(subscription);
   useEffect(() => {
-    if (!verifyingElsewhere || invoiceInFlight) return;
-    void statusClient.invalidateQueries({ queryKey: billingKeys.subscription });
-    void statusClient.invalidateQueries({ queryKey: flatRateContractKey });
-  }, [statusClient, verifyingElsewhere, invoiceInFlight]);
+    if (chargeElsewhere === "none" || invoiceInFlight) return;
+    const reread = () => {
+      void statusClient.invalidateQueries({ queryKey: billingKeys.subscription });
+      void statusClient.invalidateQueries({ queryKey: flatRateContractKey });
+      void statusClient.invalidateQueries({
+        queryKey: launchPaidPromotionKeys.status(null),
+        exact: true,
+      });
+    };
+    reread();
+    // 확인 중인 결제는 구독에 나타날 때까지 되풀이해 읽는다. 승인이 취소됐다 다시 승인된 사무소에는 결제 기록이 계속 남으므로 한 번만 읽는다.
+    if (chargeElsewhere !== "checking") return;
+    const timer = window.setInterval(reread, IN_FLIGHT_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [statusClient, chargeElsewhere, invoiceInFlight]);
   // 구매 동의가 있어도 사무소 개방과 결제 결과 확인이 우선이다. 구판의 정상 응답은 이 항목을 생략한다.
   const generalContract =
     rate?.contractKind === "GENERAL_FIRST_PAID" && subscription.status === "PRE_PAYMENT";
@@ -1558,10 +1605,7 @@ function SubscriptionView({
           promotionEligible={promotionEligible}
           renewalConsentMissed={renewalConsentMissed}
           normalPaymentNotice={normalPaymentNotice}
-          prePaymentCharge={prePaymentChargeOf(
-            subscription,
-            paymentUnresolved || verifyingElsewhere,
-          )}
+          prePaymentCharge={prePaymentChargeOf(subscription, paymentUnresolved, chargeElsewhere)}
         />
         <div className="mt-5">
           <SubscriptionActions
@@ -1580,7 +1624,7 @@ function SubscriptionView({
             promotionApplicable={promotionEligible}
             paymentBlock={paymentBlock}
             lacksOfficeStatus={promotionCheck === null && firstPaid.isSuccess && !firstPaidStatus}
-            verifyingElsewhere={verifyingElsewhere}
+            chargeElsewhere={chargeElsewhere}
             renewalConsentMissed={renewalConsentMissed}
             promotionCheck={promotionCheck}
             onRecheckPromotion={() => void paidPromotion.refetch()}

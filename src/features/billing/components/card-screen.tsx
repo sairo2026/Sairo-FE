@@ -187,7 +187,10 @@ function CardView({
           <div className="flex flex-col gap-3">
             <p className="text-body text-ink">{cardLabel(card.cardIssuer, card.cardLast4)}</p>
             {isBusyInvoice ? (
-              <MutedNote>처리 중인 청구가 있어 새 카드 교체는 결과 확인 뒤 완료됩니다.</MutedNote>
+              <MutedNote>
+                확인 중인 결제가 있습니다. 카드를 바꿔도 이미 보낸 결제는 취소되지 않습니다. 결과는
+                결제 내역에서 확인해 주세요.
+              </MutedNote>
             ) : null}
             <div>
               <Button variant="ghost" onClick={() => setRemoving(true)}>
@@ -393,7 +396,7 @@ export function CardResultScreen({
   }, [unknownResult, queryClient]);
 
   if (register.isSuccess && register.data.registered) {
-    const date = register.data.firstBillingScheduledAt
+    const date = isUpcoming(register.data.firstBillingScheduledAt)
       ? formatSeoulDate(register.data.firstBillingScheduledAt)
       : null;
     return (

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { supportsFirstPurchaseMonths } from "../model/promotion-period";
 import { useEffect, useState } from "react";
@@ -92,6 +92,31 @@ function promotionDeadlines(data: LaunchPaidPromotion | null | undefined) {
         data.schedule?.confirmed ? data.schedule.renewalConsentExpiresAt : null,
       ]
     : [data?.policy?.applicationStartsAt, data?.policy?.applicationEndsAt];
+}
+
+/**
+ * 프로모션 상태 중 가장 나중에 읽은 것. 이미 계약한 사무소에는 요금제별 조회도 실제 단계를 알려 주므로,
+ * 다른 탭에서 시작한 결제가 기본 조회보다 여기에 먼저 나타날 수 있다. 새로 요청하지는 않는다.
+ */
+export function useLatestPromotionState(
+  base: LaunchPaidPromotion | null | undefined,
+  baseReadAt: number,
+): PromotionState | null {
+  const plans = useQueries({
+    queries: PROMOTION_PLAN_CODES.map((plan) => ({
+      queryKey: launchPaidPromotionKeys.status(plan),
+      queryFn: () => readLaunchPaidPromotion(plan),
+      enabled: false,
+    })),
+  });
+  let state = base?.state ?? null;
+  let readAt = baseReadAt;
+  for (const { data, dataUpdatedAt } of plans) {
+    if (!data || data.state === "ELIGIBLE" || dataUpdatedAt <= readAt) continue;
+    state = data.state;
+    readAt = dataUpdatedAt;
+  }
+  return state;
 }
 
 export function useLaunchPaidPromotion(

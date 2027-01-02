@@ -15,7 +15,7 @@ import { Card } from "@/shared/components/ui/card";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { TextField } from "@/shared/components/ui/text-field";
 import { formatKrw } from "@/shared/lib/format";
-import { useIsOtherOffice } from "./subscription-office";
+import { OtherOfficeNotice, useIsOtherOffice } from "./subscription-office";
 import { useAcceptedQuoteId } from "../hooks/use-accepted-quote";
 import { useFlatRateContract } from "../hooks/use-flat-rate-contract";
 import { describeGeneralFirstPaid } from "../model/general-first-paid";
@@ -206,17 +206,28 @@ export function BillingPlansScreen() {
   const subscription = useSubscription();
   const isOtherOffice = useIsOtherOffice(subscription.data);
   const legacyOpen =
-    !isOtherOffice &&
-    subscription.isSuccess &&
-    subscription.data.readiness.legacyPurchaseConsentAvailable === true;
+    subscription.isSuccess && subscription.data.readiness.legacyPurchaseConsentAvailable === true;
+
+  const header = (
+    <PageHeader
+      title="요금제 안내"
+      description="사무소 단위 월 구독 요금과 현재 인원 기준 예상 금액입니다."
+      actions={<TextLink href="/billing">구독 현황으로</TextLink>}
+    />
+  );
+  // 구독이 다른 사무소 것이면 함께 읽은 계약과 인원도 그 사무소 것일 수 있다.
+  if (isOtherOffice) {
+    return (
+      <div className="flex flex-col gap-6">
+        {header}
+        <OtherOfficeNotice />
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader
-        title="요금제 안내"
-        description="사무소 단위 월 구독 요금과 현재 인원 기준 예상 금액입니다."
-        actions={<TextLink href="/billing">구독 현황으로</TextLink>}
-      />
+      {header}
       <UserSeatCapacity />
       <PlanContract />
       <SeatPlanPreview />
