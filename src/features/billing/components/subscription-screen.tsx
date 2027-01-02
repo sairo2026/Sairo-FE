@@ -27,6 +27,7 @@ import { RetryBlockedNote, type ConsentPath } from "./retry-blocked-note";
 import { PurchasePolicyLinks } from "./purchase-policy-links";
 import { CardRegistrationClosedNote } from "./card-registration-closed-note";
 import { GeneralFirstPaidGuide } from "./general-first-paid-guide";
+import { ResubscribeCard, useResubscription } from "./resubscribe-card";
 import { promotionDate, promotionEnd } from "./paid-promotion-summary";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { OtherOfficeNotice, useIsOtherOffice } from "./subscription-office";
@@ -57,6 +58,7 @@ import {
   listInvoices,
   requestFirstPayment,
   requestConfirmedRetryPayment,
+  requestMissingInvoicePayment,
   withdrawCancellation,
 } from "../api/billing.api";
 import {
@@ -273,7 +275,10 @@ function StatusBody({
   normalPaymentNotice = null,
   prePaymentCharge,
   readOnly = false,
+  isResubscribing = false,
 }: {
+  /** 서버가 새 계약으로 다시 시작하는 길을 열었다. 예전 결제 준비 목록 대신 아래 카드로 안내한다. */
+  isResubscribing?: boolean;
   /** 앱처럼 구매를 받지 않는 곳. 결제일·금액·미납은 그대로 알리고 결제나 동의로 가는 단추와 링크만 뺀다. */
   readOnly?: boolean;
   prePaymentCharge: PrePaymentCharge;
@@ -520,6 +525,8 @@ function StatusBody({
             <TextLink href="/support">고객지원에 문의해 주세요.</TextLink>
           ) : retryBlockedReasonOf(subscription) ? (
             "아래 안내를 확인해 주세요."
+          ) : missingInvoiceOf(subscription) ? (
+            "아래에서 금액과 기간을 확인하고 다시 결제해 주세요."
           ) : (
             <TextLink href="/support">다시 결제하는 방법 문의하기</TextLink>
           )}
@@ -611,7 +618,9 @@ function StatusBody({
           <MutedNote>현재 미납 금액은 0원입니다. 별도로 납부할 금액이 없습니다.</MutedNote>
         ) : null}
         <ReturnPeriodNotice subscription={subscription} />
-        {renewalConsentMissed ? (
+        {isResubscribing ? (
+          <MutedNote>아래 다시 구독하기에서 다시 시작할 수 있는지 확인해 주세요.</MutedNote>
+        ) : renewalConsentMissed ? (
           <TextLink href="/support">다시 이용하는 방법 문의하기</TextLink>
         ) : subscription.isInReturnPeriod ? (
           <>
@@ -745,6 +754,27 @@ function PaymentBlockNote({
   );
 }
 
+/**
+ * 청구서가 만들어지지 않은 미납을 지금 결제할 수 있는 조건. 서버가 번호를 null로, 금액을 함께 준 때만 결제할 수 있다.
+ * 금액이 없으면 서버가 아직 이 결제를 열지 않은 것이라 문의 안내를 그대로 둔다.
+ */
+function missingInvoiceOf(subscription: SubscriptionCurrent) {
+  const { retryPeriod, status } = subscription;
+  const isUnpaid =
+    status === "PAST_DUE_GRACE" ||
+    status === "PAST_DUE_RESTRICTED" ||
+    (status === "ENDED" && subscription.isInReturnPeriod);
+  return isUnpaid &&
+    subscription.canRetryPayment &&
+    subscription.readiness.hasBillingKey &&
+    retryBlockedReasonOf(subscription) === null &&
+    retryPeriod?.invoiceId === null &&
+    Number.isSafeInteger(retryPeriod.amount) &&
+    (retryPeriod.amount ?? 0) > 0
+    ? { amount: retryPeriod.amount ?? 0, startsOn: formatSeoulDate(retryPeriod.startsAt) }
+    : null;
+}
+
 function SubscriptionActions({
   subscription,
   chargeAmount,
@@ -763,8 +793,11 @@ function SubscriptionActions({
   consentPath,
   lacksOfficeStatus,
   chargeElsewhere,
+  isResubscribing = false,
 }: {
   subscription: SubscriptionCurrent;
+  /** 아래 다시 구독하기 카드가 결제를 맡는다. 예전 청구서를 다시 결제하는 길은 보이지 않는다. */
+  isResubscribing?: boolean;
   consentPath: ConsentPath;
   chargeAmount: number | null;
   promotion: CurrentPromotion;
@@ -1049,8 +1082,16 @@ function SubscriptionActions({
     subscription.paymentMethod?.registeredAt,
   ]);
   const retryBlocked = retryBlockedReasonOf(subscription);
+  const missingInvoice =
+    purchase && !isResubscribing && (status !== "ENDED" || !renewalConsentMissed)
+      ? missingInvoiceOf(subscription)
+      : null;
+  const canPayMissing =
+    missingInvoice !== null && !isPaying && !verifying && cancelCheck === null && !payment.locked;
   const canRetry =
     purchase &&
+    !isResubscribing &&
+    missingInvoice === null &&
     retryBlocked === null &&
     (status !== "ENDED" || !renewalConsentMissed) &&
     Number.isSafeInteger(subscription.outstandingAmount) &&
@@ -1129,19 +1170,21 @@ function SubscriptionActions({
         </FormAlert>
       ) : null}
       {purchase &&
+      !isResubscribing &&
       retryBlocked &&
       cancelCheck === null &&
       !verifying &&
       !paymentOutcomeUncertain ? (
         <RetryBlockedNote reason={retryBlocked} consentPath={consentPath} />
       ) : null}
-      {canRetry &&
+      {(canRetry || missingInvoice) &&
       cancelCheck === null &&
       subscription.canRetryPayment &&
       subscription.retryPeriod &&
       !verifying &&
       !paymentOutcomeUncertain ? (
         <MutedNote>
+          {missingInvoice ? `결제할 금액은 ${formatKrw(missingInvoice.amount)}입니다. ` : null}
           지금 결제하면 {formatSeoulDate(subscription.retryPeriod.startsAt)}부터{" "}
           {formatSeoulDate(subscription.retryPeriod.endsAt)}까지 이용하며, 다음 결제일은{" "}
           {formatSeoulDate(subscription.retryPeriod.nextChargeAt)}입니다.
@@ -1194,6 +1237,37 @@ function SubscriptionActions({
             onClick={() => checkPayment.mutate()}
           >
             결제 결과 다시 확인
+          </Button>
+        ) : null}
+        {missingInvoice ? (
+          <Button
+            guardDoubleClick
+            isLoading={isPaying}
+            disabled={!canPayMissing}
+            onClick={() => {
+              const current = queryClient.getQueryState<SubscriptionCurrent>(
+                billingKeys.subscription,
+              );
+              // 누르기 직전까지 화면에 보인 금액과 기간이 마지막으로 읽은 구독의 것이어야 한다.
+              if (
+                !canPayMissing ||
+                current?.status !== "success" ||
+                current.isInvalidated ||
+                current.fetchStatus !== "idle" ||
+                current.data !== subscription
+              )
+                return;
+              setSent(null);
+              setError(undefined);
+              payment.submit(
+                subscription,
+                null,
+                () => requestMissingInvoicePayment(missingInvoice.amount, missingInvoice.startsOn),
+                refresh,
+              );
+            }}
+          >
+            {status === "ENDED" ? "다시 구독하기" : "지금 재결제"}
           </Button>
         ) : null}
         {canRetry && status !== "ENDED" && !allowPastDueRetry && !payment.locked ? (
@@ -1467,6 +1541,8 @@ function SubscriptionView({
   );
   // 유료 이어가기 계약이 있는 사무소는 이전 구매 동의 경로를 서버가 막는다. 안내와 링크를 이어가기 카드 하나로 모은다.
   const conversion = useFlatRatePaidConversion();
+  const resubscription = useResubscription(subscription);
+  const isResubscribing = resubscription.kind !== null;
   const statusClient = useQueryClient();
   const acceptedQuoteId = useAcceptedQuoteId();
   const purchase = useCanOfferWebPurchase();
@@ -1679,7 +1755,7 @@ function SubscriptionView({
     }
   }
   // 자격 확인 중 안내(NOT_AVAILABLE)는 동의를 기록할 수 있는 단계가 아니므로 동의 안내 경로에 포함하지 않고 기존처럼 계산한다.
-  const visibleConversion = visiblePaidConversion(conversion.data, subscription);
+  const visibleConversion = visiblePaidConversion(conversion.data, subscription, isResubscribing);
   // 정액 계약(요금제·정원)이 확정된 사무소만 새 표현을 쓴다. 정원이 없으면 구 표현으로 돌아간다.
   // 철회된 계약은 정원·요금제 표시에 쓰지 않는다.
   const promotionPlan =
@@ -1809,6 +1885,7 @@ function SubscriptionView({
         {purchase || showsChargeInApp ? (
           <StatusBody
             readOnly={!purchase}
+            isResubscribing={isResubscribing}
             consentPath={consentPath}
             subscription={subscription}
             chargeAmount={chargeAmount}
@@ -1888,6 +1965,7 @@ function SubscriptionView({
         )}
         <div className="mt-5">
           <SubscriptionActions
+            isResubscribing={isResubscribing}
             consentPath={consentPath}
             allowEndedRetry={allowEndedRetry}
             allowPastDueRetry={allowPastDueRetry}
@@ -1911,6 +1989,7 @@ function SubscriptionView({
           />
         </div>
       </Card>
+      <ResubscribeCard subscription={subscription} resubscription={resubscription} />
       <LaunchPaidPromotionCard subscription={subscription} />
       {purchase && firstPaidGuide ? (
         <GeneralFirstPaidGuide
@@ -1928,9 +2007,11 @@ function SubscriptionView({
       {purchase && (promotionEligible || (firstPaidGuide && !blockedConsent)) ? null : (
         <FlatRatePaidConversionCard
           subscription={subscription}
+          isResubscribing={resubscription.kind === "open"}
           receiptOnly={
             !purchase ||
-            consentClosed ||
+            // 예전 계약의 동의가 닫힌 것은 새 계약으로 다시 시작하는 것과 상관없다.
+            (consentClosed && !isResubscribing) ||
             blockedConsent ||
             (checkingGeneral && rate?.state === "CONSENTED")
           }

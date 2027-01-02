@@ -101,6 +101,8 @@ function isPaidReconsent(subscription: SubscriptionCurrent): boolean {
 export function visiblePaidConversion(
   conversion: FlatRatePaidConversion | undefined,
   subscription: SubscriptionCurrent,
+  /** 끝난 구독을 새 계약으로 다시 시작하는 중인지. 서버가 연 사무소에서만 참이다. */
+  isResubscribing = false,
 ): FlatRatePaidConversion | null {
   if (!conversion?.enabled) return null;
   if (
@@ -118,7 +120,11 @@ export function visiblePaidConversion(
       ? conversion
       : null;
   }
-  if (subscription.status !== "TRIAL" && subscription.status !== "PRE_PAYMENT") return null;
+  const isStarting =
+    subscription.status === "TRIAL" ||
+    subscription.status === "PRE_PAYMENT" ||
+    (subscription.status === "ENDED" && isResubscribing);
+  if (!isStarting) return null;
   if (isPaymentInFlight(subscription)) return null;
   return conversion;
 }
@@ -133,9 +139,12 @@ const NO_AUTO_CHARGE =
 export function FlatRatePaidConversionCard({
   subscription,
   receiptOnly = false,
+  isResubscribing = false,
 }: {
   subscription: SubscriptionCurrent;
   receiptOnly?: boolean;
+  /** 결제 단추가 구독 현황이 아니라 다시 구독하기 카드에 있다. */
+  isResubscribing?: boolean;
 }) {
   const client = useQueryClient();
   const query = useFlatRatePaidConversion();
@@ -188,7 +197,7 @@ export function FlatRatePaidConversionCard({
       query.data.state === "CONSENTED"
       ? query.data
       : null
-    : visiblePaidConversion(query.data, subscription);
+    : visiblePaidConversion(query.data, subscription, isResubscribing);
   if (!data) return null;
   const reconsent = isPaidReconsent(subscription);
 
@@ -260,7 +269,7 @@ export function FlatRatePaidConversionCard({
           ) : null}
           <p role="status" className="text-caption text-ink-2">
             {!receiptOnly && data.firstPaymentAvailable
-              ? "동의를 기록했습니다. 동의만으로는 결제되지 않습니다. 위 구독 현황의 지금 결제를 직접 눌러 승인해야 첫 결제가 진행되며, 결제가 성공하기 전에는 유료 이용이 시작되지 않습니다."
+              ? `동의를 기록했습니다. 동의만으로는 결제되지 않습니다. 위 ${isResubscribing ? "다시 구독하기" : "구독 현황"}의 지금 결제를 직접 눌러 승인해야 첫 결제가 진행되며, 결제가 성공하기 전에는 유료 이용이 시작되지 않습니다.`
               : "동의를 기록했습니다. 동의만으로는 결제되지 않습니다."}
           </p>
         </div>

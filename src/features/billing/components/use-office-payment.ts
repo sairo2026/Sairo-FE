@@ -31,7 +31,7 @@ type PaymentTicket = {
   token: symbol;
   source: PaymentSource;
   invoiceId: number | null;
-  /** 구독을 시작하는 첫 결제인지. 갱신·미납 결제와 서버의 확인 방식이 달라 안내를 나눈다. */
+  /** 청구서 번호 없이 보내 서버가 청구서를 새로 만드는 결제인지. 첫 결제와 재구독, 청구서 없는 미납이 여기에 든다. */
   isFirstPayment: boolean;
   baseline: { invoiceId: number; status: string } | null;
 };
@@ -73,6 +73,15 @@ const PAID_NOT_REFLECTED =
  */
 export function isOfOffice(subscription: SubscriptionCurrent, officeId: unknown) {
   return isMissing(subscription.officeId) || subscription.officeId === officeId;
+}
+/** 결제를 기다리는 구독인지. 이용 중이거나 인증이 중단된 구독은 결제 결과를 여기서 단정하지 않는다. */
+function isUnpaidStatus(subscription: SubscriptionCurrent): boolean {
+  return (
+    subscription.status === "PRE_PAYMENT" ||
+    subscription.status === "PAST_DUE_GRACE" ||
+    subscription.status === "PAST_DUE_RESTRICTED" ||
+    (subscription.status === "ENDED" && subscription.isInReturnPeriod)
+  );
 }
 const unresolved = new WeakMap<QueryClient, Map<number, PaymentLock>>();
 
@@ -335,7 +344,7 @@ export function useOfficePayment(source: PaymentSource) {
       token,
       source,
       invoiceId,
-      isFirstPayment: subscription.status === "PRE_PAYMENT",
+      isFirstPayment: invoiceId === null,
       baseline,
     };
     client.setQueryData<PaymentState>(key, { ...ticket, phase: "sending" });
@@ -401,9 +410,12 @@ export function useOfficePayment(source: PaymentSource) {
       if (!answered) return false;
       if (id === null) {
         // 접수되지 않은 첫 결제에는 청구서가 없을 수 있다. 결제 완료 청구서가 있으면 풀지 않는다.
-        if (fresh.status !== "PRE_PAYMENT") return false;
-        if (answered === "declined" ? latest?.status !== "FAILED" : latest?.status === "PAID")
-          return false;
+        if (!isUnpaidStatus(fresh)) return false;
+        // 재구독과 청구서 없는 미납은 예전에 낸 청구서가 그대로 남아 있을 수 있다. 보내기 전부터 결제 완료였으면 이번 결제가 아니다.
+        const newlyPaid =
+          latest?.status === "PAID" &&
+          !(state.baseline?.status === "PAID" && state.baseline.invoiceId === latest.invoiceId);
+        if (answered === "declined" ? latest?.status !== "FAILED" : newlyPaid) return false;
       } else {
         // 청구서가 아직 미청구인 재결제도 허용하므로, 이번 요청이 거절됐으면 미청구도 미결제로 본다.
         const unpaid =
@@ -451,9 +463,11 @@ export function useOfficePayment(source: PaymentSource) {
         error:
           answered === "refused"
             ? "결제를 시작하지 못했습니다. 청구 금액과 카드 등록, 구독 구매 동의를 확인한 뒤 다시 진행해 주세요. 그대로이면 고객지원으로 문의해 주세요."
-            : id === null
+            : id === null && fresh.status === "PRE_PAYMENT"
               ? "첫 결제가 거절됐습니다. 카드와 청구 내역을 확인해 주세요."
-              : "재결제가 거절됐습니다. 카드와 청구 내역을 확인해 주세요.",
+              : id === null
+                ? "결제가 거절됐습니다. 카드와 청구 내역을 확인해 주세요."
+                : "재결제가 거절됐습니다. 카드와 청구 내역을 확인해 주세요.",
       });
     };
   }

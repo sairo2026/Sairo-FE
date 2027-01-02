@@ -168,6 +168,17 @@ export function requestConfirmedRetryPayment(invoiceId: number, amount: number) 
   });
 }
 
+/** 청구서가 만들어지지 않은 미납을 결제한다. 금액이나 시작일이 서버와 다르면 아무것도 바뀌지 않고 거절된다. */
+export function requestMissingInvoicePayment(amount: number, startsOn: string) {
+  return apiFetch("/api/subscriptions/retry-payment/confirmed", {
+    method: "POST",
+    body: { amount, startsOn },
+    retry: false,
+    timeoutMs: PAYMENT_REQUEST_TIMEOUT_MS,
+    schema: PaymentAttemptWireSchema,
+  });
+}
+
 export async function cancelSubscription(subscriptionId: SubscriptionNumber) {
   return apiFetch(await numberedPath("/api/subscriptions/cancel", subscriptionId), {
     method: "POST",

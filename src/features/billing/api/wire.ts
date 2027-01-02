@@ -95,6 +95,9 @@ export const SubscriptionWireSchema = SubscriptionCurrentResponseSchema.extend({
       startsAt: z.iso.datetime({ offset: true }),
       endsAt: z.iso.datetime({ offset: true }),
       nextChargeAt: z.iso.datetime({ offset: true }),
+      // 결제할 미납 청구서와 금액. 번호가 null이면 아직 청구서가 없어 결제할 때 만든다. 이전 서버는 두 값을 주지 않는다.
+      invoiceId: z.number().nullish(),
+      amount: z.number().nullish(),
     })
     .nullish()
     .catch(null),
