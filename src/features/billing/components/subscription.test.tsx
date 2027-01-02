@@ -12,6 +12,7 @@ import {
   buildSubscription,
   resetBillingState,
   MOCK_LAUNCH_OFFER,
+  openMockPaidPromotion,
 } from "@/mocks/handlers/billing";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
@@ -25,6 +26,7 @@ import {
 } from "../api/billing.api";
 import { flatRatePaidConversionKey } from "../api/flat-rate-paid-conversion.api";
 import { billingKeys, subscriptionRefetchInterval } from "../hooks/billing-queries";
+import { BillingPlansScreen } from "./billing-plans-screen";
 import { SubscriptionScreen, trialReminder } from "./subscription-screen";
 
 vi.mock("next/navigation", () => ({
@@ -39,6 +41,7 @@ beforeAll(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   server.resetHandlers();
   resetBillingState();
@@ -2834,6 +2837,53 @@ const READY = {
   },
 };
 
+const PROMOTION_CONTRACT: NonNullable<
+  NonNullable<Parameters<typeof openMockPaidPromotion>[1]>["contract"]
+> = {
+  contractId: "2f83e704-1c91-4ddb-9545-49fc85aa4595",
+  policyRevisionId: 7,
+  planCode: "PRO",
+  planName: "프로",
+  memberLimit: 3,
+  monthlyAmountWon: 59000,
+  vatAmountWon: 5364,
+  vatIncluded: true,
+  discountPercent: 50,
+  firstPaymentAmountWon: 29500,
+  firstPaymentVatAmountWon: 2682,
+  discountAmountWon: 29500,
+  freeMonths: 3,
+  freeBenefitAmountWon: 177000,
+  termsVersion: "1.1",
+  statementVersion: "LAUNCH_PAID_PROMOTION_CONTRACT_V2",
+  statement: "서버 신청 확정 문구",
+  statementHash: "contract-hash",
+  confirmedAt: "2026-12-12T12:00:00+09:00",
+  firstPaymentDeadlineAt: null,
+  withdrawnAt: null,
+};
+
+const PAID_CONVERSION = {
+  enabled: true,
+  state: "PAID",
+  contractId: "0e7f3c52-6f0d-4f0e-9a55-3d2f5d0c9a11",
+  planCode: "PERSONAL",
+  planName: "개인",
+  memberLimit: 1,
+  monthlyAmountWon: 39_000,
+  vatAmountWon: 3_545,
+  vatIncluded: true,
+  termsVersion: null,
+  chargeNotBefore: null,
+  cardReady: true,
+  statement: null,
+  statementHash: null,
+  statementVersion: "FLAT_RATE_PAID_CONVERSION_V1",
+  consentedAt: null,
+  firstPaymentAvailable: false,
+  firstPaymentRequiresExplicitAction: true,
+};
+
 describe("구독 흐름 보완", () => {
   it("무료 종료 시각을 서버 시각 그대로 보여준다", async () => {
     billingState.subscription = buildSubscription({ trialEndsAt: "2027-01-08T00:00:00+09:00" });
@@ -3044,6 +3094,11 @@ describe("구독 흐름 보완", () => {
         http.get("/api/subscriptions/launch-paid-promotion", () =>
           verifying ? HttpResponse.error() : undefined,
         ),
+        http.get("/api/subscriptions/flat-rate-paid-conversion", () =>
+          verifying && source === "무료 이용 이후 유료 전환"
+            ? HttpResponse.json({ ...PAID_CONVERSION, state })
+            : undefined,
+        ),
         http.get("/api/subscriptions/flat-rate-contract", () =>
           HttpResponse.json({
             enabled: true,
@@ -3071,9 +3126,7 @@ describe("구독 흐름 보완", () => {
       if (source === "정상 요금 계약") {
         await queryClient.invalidateQueries({ queryKey: ["billing", "flat-rate-contract"] });
       } else if (source === "무료 이용 이후 유료 전환") {
-        act(() => {
-          queryClient.setQueryData(flatRatePaidConversionKey, { enabled: true, state });
-        });
+        await queryClient.invalidateQueries({ queryKey: flatRatePaidConversionKey });
       } else {
         const plan = source === "요금제별 출시 프로모션" ? "PRO" : null;
         act(() => {
@@ -3096,15 +3149,28 @@ describe("구독 흐름 보완", () => {
       expect(dialog.textContent?.includes("해지한 뒤에도 그 결제가 승인될 수 있습니다")).toBe(
         checking,
       );
+      expect(document.body.textContent).not.toContain("기한까지 결제하지 않으면");
       if (checking) return;
       expect(dialog.textContent).toContain("결제 완료 기록이 확인됐습니다");
       expect(document.body.textContent).not.toMatch(/결제 기한|기한까지 결제|결제를 기다리고/);
     },
   );
 
-  it.each(["구독 현황 다시 확인", "다시 불러오기"])(
-    "해지 예약 직후 다른 탭에서 예약을 취소했으면 확인 중에 머물지 않고 예약이 없다고 알린다 (%s)",
-    async (reload) => {
+  it.each([
+    ["구독 현황 다시 확인", "그대로 흐르면", null],
+    ["다시 불러오기", "그대로 흐르면", null],
+    ["구독 현황 다시 확인", "멈춰 있으면", 0],
+    ["다시 불러오기", "멈춰 있으면", 0],
+    ["구독 현황 다시 확인", "10분 뒤로 가면", -600_000],
+    ["다시 불러오기", "10분 뒤로 가면", -600_000],
+  ] as const)(
+    "해지 예약 직후 다른 탭에서 예약을 취소했으면 확인 중에 머물지 않고 예약이 없다고 알린다 (%s, PC 시각이 %s)",
+    async (reload, _, shift) => {
+      const start = Date.now();
+      if (shift !== null) {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(start);
+      }
       billingState.subscription = buildSubscription({
         status: "ACTIVE",
         ...READY,
@@ -3121,6 +3187,7 @@ describe("구독 흐름 보완", () => {
           failing ? HttpResponse.error() : HttpResponse.json(before),
         ),
       );
+      if (shift !== null) vi.setSystemTime(start + shift);
       await user.click(within(dialog).getByRole("button", { name: "해지 예약" }));
       const recheck = await screen.findByRole("button", { name: reload }, { timeout: 15_000 });
       await screen.findByRole("button", { name: "구독 현황 다시 확인" }, { timeout: 15_000 });
@@ -3133,6 +3200,128 @@ describe("구독 흐름 보완", () => {
     },
     30_000,
   );
+
+  it("해지를 예약한 뒤 다른 탭에서 예약을 취소한 것을 읽으면 예약됐다는 안내를 거둔다", async () => {
+    billingState.subscription = buildSubscription({
+      status: "ACTIVE",
+      ...READY,
+      currentPeriodEnd: "2099-02-09T00:00:00+09:00",
+    });
+    const before = billingState.subscription;
+    const user = userEvent.setup();
+    const { queryClient } = show();
+    await user.click(await screen.findByRole("button", { name: "해지 예약" }));
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: "해지 예약" }),
+    );
+    expect(await screen.findByText(/해지가 예약됐습니다/)).not.toBeNull();
+    billingState.subscription = before;
+    await queryClient.invalidateQueries({ queryKey: billingKeys.subscription });
+    await waitFor(() => expect(screen.queryByText(/해지가 예약됐습니다/)).toBeNull());
+    expect(screen.getByRole("button", { name: "해지 예약" })).not.toBeNull();
+  });
+
+  it("청구서가 없어도 유료 전환 조회가 결제 완료를 알리면 지금 결제를 막는다", async () => {
+    billingState.subscription = buildSubscription({
+      status: "PRE_PAYMENT",
+      ...READY,
+      latestInvoice: null,
+    });
+    let paid = false;
+    const post = vi.fn();
+    server.use(
+      http.get("/api/subscriptions/flat-rate-contract", () =>
+        HttpResponse.json({
+          enabled: true,
+          chargeEnabled: false,
+          generalFirstPaid: {
+            available: true,
+            firstPaymentReady: true,
+            reason: null,
+            nextAction: "PAY",
+          },
+        }),
+      ),
+      http.get("/api/subscriptions/flat-rate-paid-conversion", () =>
+        paid ? HttpResponse.json(PAID_CONVERSION) : undefined,
+      ),
+      http.post("/api/subscriptions/first-payment", () => {
+        post();
+        return HttpResponse.error();
+      }),
+    );
+    const user = userEvent.setup();
+    const { queryClient } = show();
+    const pay = await screen.findByRole("button", { name: "지금 결제" });
+    await waitFor(() => expect(pay.getAttribute("aria-disabled")).toBeNull());
+    paid = true;
+    await queryClient.invalidateQueries({ queryKey: flatRatePaidConversionKey });
+    expect(await screen.findByText(/결제 완료 기록이 확인됐습니다/)).not.toBeNull();
+    const blocked = screen.queryByRole("button", { name: "지금 결제" });
+    if (blocked) {
+      expect(blocked.getAttribute("aria-disabled")).toBe("true");
+      await user.click(blocked);
+    }
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["PAYMENT_VERIFYING", { verifying: true }, /보낸 결제의 결과를 확인하고 있습니다/],
+    ["PAID_PERIOD", { paidAtMs: Date.now() - 86_400_000 }, /결제 완료 기록이 확인됐습니다/],
+  ] as const)(
+    "출시 프로모션을 다시 읽어 계약과 일정이 있는 %s 응답을 받아도 결제 상태 안내를 유지한다",
+    async (state, change, copy) => {
+      billingState.subscription = buildSubscription({
+        status: "PRE_PAYMENT",
+        ...READY,
+        latestInvoice: null,
+      });
+      openMockPaidPromotion(Date.now(), { contract: PROMOTION_CONTRACT });
+      const { queryClient } = show();
+      expect(await screen.findByText(/실제 청구가 시작된 것이 아닙니다/)).not.toBeNull();
+      openMockPaidPromotion(Date.now(), { contract: PROMOTION_CONTRACT, ...change });
+      const promotionKey = launchPaidPromotionKeys.status(null);
+      await queryClient.invalidateQueries({ queryKey: promotionKey, exact: true });
+      expect(await screen.findByText(copy)).not.toBeNull();
+      // 상태가 바뀌면 화면이 한 번 더 읽는다. 그 정상 응답 뒤에도 같아야 한다.
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      await queryClient.invalidateQueries({ queryKey: promotionKey, exact: true });
+      expect(queryClient.getQueryData(promotionKey)).toMatchObject({
+        state,
+        contract: { planCode: PROMOTION_CONTRACT.planCode },
+      });
+      expect(screen.getByText(copy)).not.toBeNull();
+      expect(screen.queryByText(/실제 청구가 시작된 것이 아닙니다/)).toBeNull();
+    },
+  );
+
+  it("요금제 안내는 구독을 읽지 못한 뒤 다시 읽는 동안 이미 연 내용을 가리지 않는다", async () => {
+    let failing = true;
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const held = vi.fn();
+    server.use(
+      http.get("/api/subscriptions/current", async () => {
+        if (failing) return HttpResponse.error();
+        held();
+        await gate;
+        return HttpResponse.json(billingState.subscription);
+      }),
+    );
+    const { queryClient } = renderOffice(<BillingPlansScreen />, { role: "OWNER" });
+    expect(screen.queryByText("결제 준비")).toBeNull();
+    expect(await screen.findByText("결제 준비", {}, { timeout: 15_000 })).not.toBeNull();
+    failing = false;
+    const reread = queryClient.invalidateQueries({ queryKey: billingKeys.subscription });
+    await waitFor(() => expect(held).toHaveBeenCalled());
+    expect(screen.getByText("결제 준비")).not.toBeNull();
+    release();
+    await reread;
+    expect(screen.getByText("결제 준비")).not.toBeNull();
+  }, 30_000);
 
   it("해지 예약 취소의 응답을 받지 못하면 취소됐을 수 있다고 알린다", async () => {
     billingState.subscription = buildSubscription({
@@ -3236,6 +3425,8 @@ describe("구독 흐름 보완", () => {
         status: "ACTIVE",
         ...READY,
         currentPeriodEnd,
+        nextChargeAt: currentPeriodEnd,
+        nextChargeAmount: 59_900,
       });
       const user = userEvent.setup();
       show();

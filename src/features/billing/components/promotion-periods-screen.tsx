@@ -91,8 +91,8 @@ export function PromotionPeriodsScreen() {
       </div>
     );
   }
-  // 구독을 읽는 동안에는 어느 사무소의 자료인지 아직 모른다.
-  if (subscription.isLoading) {
+  // 구독을 처음 읽는 동안에는 어느 사무소의 자료인지 아직 모른다. 한 번 연 뒤에는 입력하던 내용이 지워지지 않게 다시 가리지 않는다.
+  if (subscription.isLoading && !subscription.isFetched) {
     return (
       <div className="flex flex-col gap-6">
         {header}
