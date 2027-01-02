@@ -535,6 +535,24 @@ describe("운영자 첨부 올리기", () => {
     ).toBeTruthy();
   });
 
+  it("응답을 받지 못하면 저장됐을 수 있어 문의를 다시 읽는다", async () => {
+    const user = userEvent.setup();
+    let reads = 0;
+    server.use(
+      http.get("/api/ops/support-inquiries/:id", () => {
+        reads += 1;
+      }),
+      http.post("/api/ops/support-inquiries/:id/attachments", () => HttpResponse.error()),
+    );
+    renderDetail(502);
+    await screen.findByText("심사팀에 재확인을 요청했습니다.");
+    const before = reads;
+    await user.upload(fileInput(), new File(["x"], "새첨부.pdf", { type: "application/pdf" }));
+    await user.click(screen.getByRole("button", { name: "첨부 올리기" }));
+    await waitFor(() => expect(reads).toBeGreaterThan(before));
+    expect(screen.queryByText(/첨부를 올렸습니다/)).toBeNull();
+  });
+
   it("올리기가 429이면 잠시 뒤 다시 시도하라고 안내한다", async () => {
     const user = userEvent.setup();
     server.use(

@@ -2,10 +2,27 @@ import { expect, test } from "@playwright/test";
 import { useMockOfficeRole } from "./support/app";
 import { fixMockClock } from "./support/scenario";
 
-for (const platform of ["android", "ios"]) {
-  test(`${platform} 앱의 구매 경로 직접 진입도 내역 조회와 지원만 제공한다`, async ({ page }) => {
+const PURCHASE_LINKS =
+  'a[href="/billing/plans"],a[href="/billing/consent"],a[href="/billing/card-guide"]';
+// 이용 중인 대표, 아직 결제하지 않은 대표, 이용료가 밀린 대표는 웹에서 서로 다른 구매 단추를 본다.
+const ROLES = ["OWNER", "OWNER_UNPAID", "OWNER_OVERDUE"] as const;
+const CASES = ["android", "ios"].flatMap((platform) =>
+  ROLES.map((role) => [platform, role] as const),
+);
+
+test("같은 상태의 웹에서는 결제 전 대표에게 구매 경로가 보인다", async ({ page }) => {
+  await fixMockClock(page);
+  await useMockOfficeRole(page, "OWNER_UNPAID");
+  await page.goto("/billing");
+  await expect(page.locator(PURCHASE_LINKS).first()).toBeVisible();
+});
+
+for (const [platform, role] of CASES) {
+  test(`${platform} 앱의 ${role}는 구매 경로로 바로 들어와도 내역 조회와 지원만 본다`, async ({
+    page,
+  }) => {
     await fixMockClock(page);
-    await useMockOfficeRole(page, "OWNER");
+    await useMockOfficeRole(page, role);
     await page.addInitScript((os) => {
       if (os === "ios") {
         Object.defineProperty(window, "__SAIRO_APP__", {
@@ -37,11 +54,7 @@ for (const platform of ["android", "ios"]) {
       await expect(page.getByText(/앱에서는 구독 상태와 이용 내역/)).toBeVisible();
       await expect(page.getByRole("link", { name: "결제 내역", exact: true })).toBeVisible();
       await expect(page.getByRole("link", { name: "환불 신청 내역", exact: true })).toBeVisible();
-      await expect(
-        page.locator(
-          'a[href="/billing/plans"],a[href="/billing/consent"],a[href="/billing/card-guide"]',
-        ),
-      ).toHaveCount(0);
+      await expect(page.locator(PURCHASE_LINKS)).toHaveCount(0);
       await expect(
         page.getByRole("button", { name: /지금 결제|지금 재결제|다시 구독하기|첫 결제하기/ }),
       ).toHaveCount(0);

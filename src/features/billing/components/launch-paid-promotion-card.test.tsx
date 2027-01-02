@@ -1757,6 +1757,16 @@ describe("출시 유료 프로모션 카드", () => {
       expect(card.queryByRole("button", button)).toBeNull();
       expect(card.queryByText(/다시 동의가 필요합니다/)).toBeNull();
       cleanup();
+
+      window.__SAIRO_APP__ = { platform: "ios" };
+      try {
+        card = await open(startsAt + 30 * DAY_MS, extra);
+        expect(await card.findByText("출시 프로모션 기간이 끝났습니다.")).not.toBeNull();
+        expect(card.queryByText(/현재 유효한 결제 동의가 없어/)).toBeNull();
+      } finally {
+        delete window.__SAIRO_APP__;
+      }
+      cleanup();
     }
     normal(true, false);
     card = await open(startsAt + 30 * DAY_MS, { readiness });

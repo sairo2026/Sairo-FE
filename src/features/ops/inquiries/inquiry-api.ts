@@ -9,7 +9,7 @@ import {
   OpsSupportInquiryPriorityResponseSchema,
 } from "@/lib/api/contracts/ops.schema";
 import { ApiError, apiFetch } from "@/shared/api/client";
-import { sendInquiryFile } from "@/shared/api/send-inquiry-file";
+import { INQUIRY_FILE_TIMEOUT_MS, sendInquiryFile } from "@/shared/api/send-inquiry-file";
 import { getStepUpHandler } from "@/shared/api/auth-events";
 import { ifMatch, opsKeys, opsPath } from "../api/ops-api";
 import type { OpsListParams } from "../api/ops-api";
@@ -81,10 +81,12 @@ export function useInquiryActions(inquiryId: number) {
           apiFetch(`${BASE}/${inquiryId}/attachments`, {
             method: "POST",
             body: form,
+            timeoutMs: INQUIRY_FILE_TIMEOUT_MS,
             schema: OpsSupportInquiryAttachmentResponseSchema,
           }),
         ),
-      onSuccess: refresh,
+      // 응답을 받지 못했어도 저장됐을 수 있어 실패한 뒤에도 목록을 다시 읽는다.
+      onSettled: refresh,
     }),
     download: useMutation({
       mutationFn: (attachmentId: number) => fetchAttachment(inquiryId, attachmentId),
