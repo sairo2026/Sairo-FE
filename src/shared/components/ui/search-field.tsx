@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent } from "react";
 import {
+  completeTerm,
   ENTITY_SEARCH_DEBOUNCE_MS,
   ENTITY_SEARCH_MIN_LENGTH,
 } from "@/shared/hooks/use-entity-search";
@@ -20,11 +21,6 @@ export type SearchFieldProps = {
    */
   onAutoSearch?: (value: string) => void;
 };
-
-/** 한글을 조합하는 중이라 아직 글자가 완성되지 않았는지. 이때 찾으면 "국ㅁ" 같은 검색어가 나간다. */
-function endsWithPartialSyllable(value: string): boolean {
-  return /[ㄱ-ㅎㅏ-ㅣ]$/u.test(value);
-}
 
 /** 목록 화면 공통 검색창. 검색어 원문은 URL에 넣지 않으므로 부모가 상태로만 다룬다. */
 export function SearchField({
@@ -75,15 +71,18 @@ export function SearchField({
       onAutoSearch("");
       return;
     }
-    if (isComposing && endsWithPartialSyllable(term)) {
+    // "국민ㄷ"처럼 쓰는 중이면 완성된 "국민"으로 찾는다. 완성된 말이 아직 짧으면 글자가 끝나기를 기다린다.
+    const complete = completeTerm(next);
+    const isPartial = complete !== term;
+    const isShort = complete.length < ENTITY_SEARCH_MIN_LENGTH;
+    if (isComposing && isPartial && isShort) {
       awaiting.current = next;
       return;
     }
-    const isShort = term.length < ENTITY_SEARCH_MIN_LENGTH;
     if (isShort && !isNarrowed.current) return;
     timer.current = setTimeout(() => {
       isNarrowed.current = !isShort;
-      autoSearch.current?.(isShort ? "" : next);
+      autoSearch.current?.(isShort ? "" : isPartial ? complete : next);
     }, ENTITY_SEARCH_DEBOUNCE_MS);
   }
 

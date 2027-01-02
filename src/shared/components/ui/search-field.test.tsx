@@ -55,19 +55,34 @@ describe("목록 검색창 자동 검색", () => {
     expect(onAutoSearch.mock.calls).toEqual([["국민대"]]);
   });
 
-  it("한글 조합 중에는 완성된 글자까지만 찾고, 미완성 글자는 조합이 끝난 뒤 찾는다", () => {
+  it("한글 조합이 끝나기를 기다리지 않고 완성된 글자까지로 찾는다", () => {
     type("국민", true);
     wait(300);
     expect(onAutoSearch.mock.calls).toEqual([["국민"]]);
     fireEvent.compositionEnd(input());
     wait(300);
     expect(onAutoSearch).toHaveBeenCalledTimes(1);
-    type("국민ㄷ", true);
-    wait(1_000);
-    expect(onAutoSearch).toHaveBeenCalledTimes(1);
-    fireEvent.compositionEnd(input());
+    type("국민대", true);
+    wait(100);
+    type("국민대ㅎ", true);
     wait(300);
-    expect(onAutoSearch).toHaveBeenLastCalledWith("국민ㄷ");
+    expect(onAutoSearch.mock.calls).toEqual([["국민"], ["국민대"]]);
+    fireEvent.compositionEnd(input());
+    wait(1_000);
+    expect(onAutoSearch).toHaveBeenCalledTimes(2);
+    // 낱자음만 남긴 채 조합을 끝내도 아무것도 찾지 못하는 말로 보내지 않는다.
+    type("국민대ㅎ");
+    wait(300);
+    expect(onAutoSearch).toHaveBeenLastCalledWith("국민대");
+  });
+
+  it("완성된 말이 아직 한 글자면 글자가 끝나기를 기다린다", () => {
+    type("국ㅁ", true);
+    wait(1_000);
+    expect(onAutoSearch).not.toHaveBeenCalled();
+    type("국민", true);
+    wait(300);
+    expect(onAutoSearch.mock.calls).toEqual([["국민"]]);
   });
 
   it("Enter는 바로 찾고 예약한 검색을 다시 보내지 않으며, 조합을 끝내는 Enter는 막는다", () => {
