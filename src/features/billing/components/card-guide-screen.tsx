@@ -8,7 +8,7 @@ import { FlowFrame } from "@/shared/components/feedback/page-parts";
 import { PageSkeleton } from "@/shared/components/feedback/skeleton";
 import { Button } from "@/shared/components/ui/button";
 import { formatSeoulDate } from "@/shared/lib/format";
-import { firstBillingOf, useSubscription } from "../hooks/billing-queries";
+import { firstBillingOf, hasStartedPaying, useSubscription } from "../hooks/billing-queries";
 import { COPY } from "../model/messages";
 import { useIsOtherOffice } from "./subscription-office";
 
@@ -58,7 +58,13 @@ export function CardGuideScreen() {
   return (
     <FlowFrame
       title="카드 등록"
-      description={date ? COPY.regTopWithDate(date) : COPY.regTop}
+      description={
+        date
+          ? COPY.regTopWithDate(date)
+          : hasStartedPaying(subscription?.status)
+            ? COPY.regTopStarted
+            : COPY.regTop
+      }
       width="md"
     >
       <p className="text-body text-ink-2">
