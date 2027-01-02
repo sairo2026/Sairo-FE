@@ -64,16 +64,22 @@ export async function linkStandardFiles(
         continue;
       }
       const state = standardSelection(suggestion, detail.targetType);
-      const problems =
-        state && validateMapping(suggestion, state, request.sourceSystem, IMPORT_COPY);
-      if (
-        !state ||
-        mappingWarning(suggestion, state, detail.targetType) ||
-        problems?.mapping ||
-        problems?.excluded ||
-        problems?.sourceSystem
-      ) {
-        leave("열 이름이 사이로 양식과 달라 직접 연결해야 합니다.");
+      if (!state) {
+        leave(
+          detail.targetType === "CONTRACT"
+            ? "계약 파일은 열 연결을 직접 확인해야 합니다."
+            : "열 이름이 사이로 양식과 달라 직접 연결해야 합니다.",
+        );
+        continue;
+      }
+      const problems = validateMapping(suggestion, state, request.sourceSystem, IMPORT_COPY);
+      const problem =
+        mappingWarning(suggestion, state, detail.targetType) ??
+        problems.mapping ??
+        problems.excluded ??
+        problems.sourceSystem;
+      if (problem) {
+        leave(problem);
         continue;
       }
       await confirmImportMapping({

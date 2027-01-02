@@ -365,7 +365,7 @@ describe("여러 파일 묶음", () => {
       open();
       await user.type(await sourceField(), "장부");
       await press(user, "전체 가져오기");
-      await screen.findByRole("alert");
+      expect(await screen.findByText(/자료는 아직 가져오지 않았습니다/)).not.toBeNull();
       expect(sent).toBe(1);
       expect(screen.queryByRole("dialog")).toBeNull();
       await waitFor(() =>
@@ -596,6 +596,27 @@ describe("여러 파일 묶음", () => {
     expect(await screen.findByRole("heading", { name: "파일 0개" })).not.toBeNull();
     expect(screen.getByText(/올린 파일은 가져오기 이력에 남아 있습니다/)).not.toBeNull();
     expect(migrationState.batches.some(({ detail }) => detail.fileName === "고객.csv")).toBe(true);
+  });
+});
+
+describe("서버가 묶음 기능을 닫았을 때", () => {
+  it("남은 파일은 하나씩 열 수 있게 두고, 거절될 올리기와 실행은 막고 이유를 알린다", async () => {
+    const session = addMockSession();
+    addMockSessionFile(session, { fileName: "고객.csv" }, true);
+    addMockSessionFile(session, { fileName: "남은.csv" });
+    server.use(
+      http.get("/api/import-batches", () =>
+        HttpResponse.json({ items: [], remainingThisMonth: 10, sessions: false }),
+      ),
+    );
+    open();
+    expect(await screen.findByText(/차례대로 실행할 수 없습니다/)).not.toBeNull();
+    expect(screen.getByText("지금은 묶음에 파일을 더할 수 없습니다.")).not.toBeNull();
+    expect(screen.queryByLabelText("더할 자료")).toBeNull();
+    expect(screen.queryByRole("button", { name: "전체 가져오기" })).toBeNull();
+    expect(screen.getByRole("button", { name: "차례대로 실행" }).hasAttribute("disabled")).toBe(
+      true,
+    );
   });
 });
 

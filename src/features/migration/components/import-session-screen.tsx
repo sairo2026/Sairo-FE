@@ -92,8 +92,12 @@ import {
 } from "../model/messages";
 import { BatchStatusBadge } from "./batch-status-badge";
 import { ManagerPicker } from "./import-execution-options";
+import { PropertyActivationJob } from "./property-activation-job";
 import { SessionFileUploader } from "./session-file-uploader";
 import { SessionUploads } from "./session-uploads";
+
+const LINK_OUTCOME_UNKNOWN =
+  "열 연결을 모두 저장했는지 확인하지 못했습니다. 자료는 아직 가져오지 않았습니다.";
 
 const ACTION_LABEL: Record<SessionAction, string> = {
   execute: "차례대로 실행",
@@ -640,6 +644,15 @@ function SessionBody({
   const [sourceName, setSourceName] = useState<string>();
   const [sourceError, setSourceError] = useState<string>();
   const [leftFiles, setLeftFiles] = useState<LeftFile[]>([]);
+  /** 방금 바꾼 열 연결을 파일 화면이 옛 값으로 보이지 않게 한다. */
+  const forgetMappings = () => {
+    for (const queryKey of [
+      migrationKeys.batches,
+      ["migration", "batch"],
+      ["migration", "suggestion"],
+    ])
+      void queryClient.invalidateQueries({ queryKey });
+  };
   // 양식 그대로인 파일의 열 연결을 저장하고, 준비된 파일을 모두 모아 실행 확인으로 이어 간다.
   const importAll = useMutation({
     mutationFn: async (request: { targets: ImportSessionFile[]; sourceSystem: string }) => {
@@ -664,11 +677,20 @@ function SessionBody({
     onSuccess: async ({ left, latest }) => {
       checkingFiles.current = false;
       if (!active.current) return;
-      setLeftFiles(left);
       await store(latest);
-      void queryClient.invalidateQueries({ queryKey: migrationKeys.batches });
+      forgetMappings();
+      // 그사이 다른 탭에서 연결을 마쳐 준비된 파일은 실행 확인에 들어가므로 남긴 파일로 알리지 않는다.
       const targets = latest.files.filter(isReady);
-      if (!active.current || isSessionBusy(latest)) return;
+      const readyIds = new Set(targets.map(({ batch }) => batch.batchId));
+      setLeftFiles(left.filter(({ batchId }) => !readyIds.has(batchId)));
+      if (!active.current) return;
+      if (isSessionBusy(latest)) {
+        setFeedback({
+          tone: "alert",
+          text: "열 연결은 저장했지만 이 묶음이 이미 실행 중이라 새로 시작하지 않았습니다. 실행이 끝나면 남은 파일을 실행해 주세요.",
+        });
+        return;
+      }
       if (targets.length === 0) {
         setFeedback({
           tone: "alert",
@@ -687,11 +709,11 @@ function SessionBody({
         text:
           error instanceof FileCheckError
             ? error.notice
-            : describeMigrationError(
-                error,
-                "열 연결을 모두 저장했는지 확인하지 못했습니다. 자료는 아직 가져오지 않았습니다.",
-              ),
+            : isOutcomeUncertain(error)
+              ? LINK_OUTCOME_UNKNOWN
+              : describeMigrationError(error, LINK_OUTCOME_UNKNOWN),
       });
+      forgetMappings();
       await confirmLatest();
     },
   });
@@ -701,16 +723,24 @@ function SessionBody({
     preflight.isPending ||
     importAll.isPending;
   const blocked = inputLocked || pending || unconfirmed;
+  // 서버가 묶음 기능을 닫으면 읽기, 멈추기, 빼기만 된다. 거절될 단추를 누르게 두지 않는다.
+  const sessionsClosed = list.data !== undefined && list.data.sessions !== true;
+  const cannotStart = blocked || sessionsClosed;
   const maxFiles = session.sessionMaxFiles;
+  const activationScope = { sessionId: session.sessionId };
   const ready = files.filter(isReady);
   const unlinked = files.filter(
     (file) => isEditable(file) && !file.sourceSystem && !isManaged(file),
+  );
+  // 그 뒤에 직접 연결했거나 묶음에서 뺀 파일은 남긴 목록에서도 지운다.
+  const leftNow = leftFiles.filter(({ batchId }) =>
+    unlinked.some(({ batch }) => batch.batchId === batchId),
   );
   // 같은 묶음에서 이미 쓴 출처 이름이 하나면 그대로 이어 쓴다.
   const usedSources = [...new Set(files.flatMap((file) => file.sourceSystem || []))];
   const sourceSystem = sourceName ?? (usedSources.length === 1 ? (usedSources[0] ?? "") : "");
   function startImportAll() {
-    if (checkingFiles.current || blocked || busy) return;
+    if (checkingFiles.current || cannotStart || busy) return;
     const name = sourceSystem.trim();
     setSourceError(name ? undefined : IMPORT_COPY.sourceSystemRequired);
     if (!name) return;
@@ -768,8 +798,11 @@ function SessionBody({
   const addedSince = confirming
     ? files.filter(({ batch }) => !confirming.known.includes(batch.batchId)).length
     : 0;
-  const closedReason =
-    session.canAddFiles === false ? addClosedReason(files.length, maxFiles) : undefined;
+  const closedReason = sessionsClosed
+    ? "지금은 묶음에 파일을 더할 수 없습니다."
+    : session.canAddFiles === false
+      ? addClosedReason(files.length, maxFiles)
+      : undefined;
   const nameOf = (batchId: number) =>
     files.find(({ batch }) => batch.batchId === batchId)?.batch.fileName ?? "파일";
 
@@ -875,17 +908,17 @@ function SessionBody({
               </Button>
             </div>
           ) : null}
-          {leftFiles.length > 0 ? (
+          {leftNow.length > 0 ? (
             <ScrollArea label="직접 확인할 파일 목록" className="max-h-60">
               <p className="text-caption font-semibold text-ink">
-                아래 파일 {leftFiles.length}개는 이번 실행에 넣지 않았습니다. 파일을 열어 확인해
+                아래 파일 {leftNow.length}개는 이번 실행에 넣지 않았습니다. 파일을 열어 확인해
                 주세요.
               </p>
               <ul
                 aria-label="직접 확인할 파일"
                 className="flex flex-col gap-1 text-caption text-ink"
               >
-                {leftFiles.map(({ batchId, fileName, reason }) => (
+                {leftNow.map(({ batchId, fileName, reason }) => (
                   <li key={batchId} className="break-all">
                     {fileName} · {reason}
                   </li>
@@ -893,7 +926,13 @@ function SessionBody({
               </ul>
             </ScrollArea>
           ) : null}
-          {!running && unlinked.length > 0 ? (
+          {sessionsClosed ? (
+            <FormNotice>
+              지금은 묶음에 파일을 더하거나 차례대로 실행할 수 없습니다. 이미 올린 파일은 아래에서
+              하나씩 열어 이어서 가져올 수 있고, 마친 결과도 그대로 볼 수 있습니다.
+            </FormNotice>
+          ) : null}
+          {!running && !sessionsClosed && unlinked.length > 0 ? (
             <div className="grid gap-3 rounded-control border border-line px-4 py-3">
               <p className="text-caption text-ink-2">
                 열 연결이 남은 파일이 {unlinked.length}개 있습니다. 사이로 양식 그대로인 파일은
@@ -904,6 +943,7 @@ function SessionBody({
                 label={IMPORT_COPY.sourceSystemLabel}
                 required
                 value={sourceSystem}
+                maxLength={50}
                 disabled={blocked || busy}
                 onValueChange={(value) => {
                   setSourceName(value);
@@ -952,7 +992,7 @@ function SessionBody({
             ) : (
               <Button
                 variant={unlinked.length > 0 ? "outlined" : "submit"}
-                disabled={blocked || busy || ready.length === 0 || ready.length > maxFiles}
+                disabled={cannotStart || busy || ready.length === 0 || ready.length > maxFiles}
                 isLoading={preflight.isPending}
                 onClick={() => {
                   if (checkingFiles.current) return;
@@ -967,7 +1007,7 @@ function SessionBody({
               <div className="grid gap-2">
                 <Button
                   variant="outlined"
-                  disabled={blocked || busy || priorFiles.length > maxFiles}
+                  disabled={cannotStart || busy || priorFiles.length > maxFiles}
                   onClick={() => {
                     if (checkingFiles.current) return;
                     checkingFiles.current = true;
@@ -985,7 +1025,7 @@ function SessionBody({
             {!running && retryable.length > 0 ? (
               <Button
                 variant="outlined"
-                disabled={blocked || busy || retryable.length > maxFiles}
+                disabled={cannotStart || busy || retryable.length > maxFiles}
                 guardDoubleClick
                 isLoading={
                   actionMutation.isPending && actionMutation.variables?.action === "retry-failed"
@@ -1076,7 +1116,7 @@ function SessionBody({
                       <Button
                         size="sm"
                         variant="outlined"
-                        disabled={blocked || busy}
+                        disabled={cannotStart || busy}
                         aria-label={`${batch.fileName}의 열 연결을 다른 파일에도 적용`}
                         onClick={() => setFileRequest({ kind: "mapping", file })}
                       >
@@ -1112,6 +1152,15 @@ function SessionBody({
           </ul>
         )}
       </Card>
+
+      <PropertyActivationJob
+        scope={activationScope}
+        enabled={files.some(
+          ({ batch }) =>
+            batch.targetType === "PROPERTY" && ["COMPLETED", "FAILED"].includes(batch.status),
+        )}
+        isLocked={inputLocked}
+      />
 
       <SessionUploads
         uploads={serverUploads}
@@ -1230,11 +1279,11 @@ function SessionBody({
           </div>
         }
         confirmLabel="실행"
-        confirmDisabled={missingChoice || blocked || busy}
+        confirmDisabled={missingChoice || cannotStart || busy}
         isPending={actionMutation.isPending}
         guardConfirm
         onConfirm={() => {
-          if (!confirming || blocked || busy || missingChoice) return;
+          if (!confirming || cannotStart || busy || missingChoice) return;
           actionMutation.mutate({
             action: "execute",
             targets: confirming.ready,

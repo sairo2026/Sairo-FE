@@ -817,6 +817,9 @@ export const migrationHandlers = [
     migrationState.importGrants[member.membershipId] = allowed;
     return HttpResponse.json({ allowed });
   }),
+  // 활성 등록을 서버가 통째로 맡는 기능은 지금 서버에 없다.
+  http.get("/api/property-activations", () => mockErrors.notFound()),
+
   http.get("/api/import-batches", () => {
     const blocked = denied();
     if (blocked) return blocked;

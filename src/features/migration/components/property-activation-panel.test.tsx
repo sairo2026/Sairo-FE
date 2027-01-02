@@ -138,6 +138,46 @@ it("처음 담당자를 유지하는 서버의 다시 처리에서는 고른 때
   expect(screen.getByText("실행 대상 미지정")).not.toBeNull();
 });
 
+it("파일에 적힌 담당자를 찾지 못한 매물에는 기본 담당자를 넣지 않고 따로 고른 사람만 보낸다", async () => {
+  const user = userEvent.setup();
+  const bodies: { items: { propertyId: number; managingMembershipId?: number }[] }[] = [];
+  const lost = {
+    ...row,
+    address: "가상길 9",
+    managingMembershipId: null,
+    // 서버는 이 줄의 reason을 READY로 둘 수 있다.
+    reason: "READY",
+    managerIssue: "MANAGER_NOT_FOUND",
+  };
+  server.use(
+    http.get(path, () =>
+      HttpResponse.json({ ...data, totalElements: 1, draftCount: 1, items: [lost] }),
+    ),
+    http.post(path, async ({ request }) => {
+      const body = (await request.json()) as (typeof bodies)[number];
+      bodies.push(body);
+      return HttpResponse.json({
+        confirmed: false,
+        items: body.items.map(({ propertyId }) => ({ propertyId, status: "MANAGER_UNAVAILABLE" })),
+      });
+    }),
+  );
+  open();
+  const check = await screen.findByRole("checkbox", { name: lost.name });
+  expect(screen.queryByLabelText("담당자가 없는 매물에 지정할 담당자")).toBeNull();
+  expect(screen.getByText(/파일에 적힌 담당자를 찾지 못했습니다/)).not.toBeNull();
+  await user.click(check);
+  await user.click(screen.getByRole("button", { name: "선택한 매물 미리보기" }));
+  await waitFor(() => expect(bodies).toHaveLength(1));
+  expect(bodies[0]?.items[0]).not.toHaveProperty("managingMembershipId");
+  const picker = screen.getByLabelText("파일의 담당자를 찾지 못한 매물에 지정할 담당자");
+  await waitFor(() => expect(picker).toHaveProperty("disabled", false));
+  await user.selectOptions(picker, "2");
+  await user.click(screen.getByRole("button", { name: "선택한 매물 미리보기" }));
+  await waitFor(() => expect(bodies).toHaveLength(2));
+  expect(bodies[1]?.items[0]?.managingMembershipId).toBe(2);
+});
+
 it("현재 페이지의 초안만 미리 보고 기존 담당자·주소를 보내지 않으며 통과한 행만 확정한다", async () => {
   const user = userEvent.setup();
   const bodies: unknown[] = [];

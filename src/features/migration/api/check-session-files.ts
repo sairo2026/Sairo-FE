@@ -148,7 +148,11 @@ export async function checkSessionFiles(
         summary.errorRowCount +
         "행 · 중복 " +
         summary.duplicateCount +
-        "행 · 제외 " +
+        "행" +
+        (summary.warningCount > 0
+          ? " · 확인할 내용이 있는 행 " + summary.warningCount + "행"
+          : "") +
+        " · 제외 " +
         excluded +
         "열";
     } catch (error) {

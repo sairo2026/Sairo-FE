@@ -11,6 +11,8 @@ const row = z.object({
   managingMembershipId: id.nullish(),
   registrationStage: z.enum(["ACTIVE", "DRAFT"]),
   reason: z.string().nullish(),
+  // 파일에 적힌 담당자를 찾지 못해 비어 있는 까닭. 다른 직원의 매물일 수 있어 기본 담당자를 넣지 않는다. 이전 서버에는 없다.
+  managerIssue: z.string().nullish(),
   // 이 묶음에서 활성으로 바꾼 뒤 아무도 고치거나 쓰지 않아 지금 되돌릴 수 있는지. 이전 서버에는 없다.
   undoable: z.boolean().optional(),
 });

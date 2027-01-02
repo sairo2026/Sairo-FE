@@ -25,11 +25,13 @@ import { useCanActivateImported } from "../hooks/use-staff-activation";
 import {
   ACTIVATION_STATUS_TEXT,
   STAFF_MANAGER_CHECK_TEXT,
+  UNRESOLVED_MANAGER_TEXT,
   activationResultText,
   isActivationEditDenied,
 } from "../model/labels";
 import { ActivateAllDrafts, DraftManager } from "./activate-all-drafts";
 import { useActivationPage } from "./import-execution-options";
+import { PropertyActivationJob, useActivationJob } from "./property-activation-job";
 import { UndoActivation } from "./undo-activation";
 
 export function PropertyActivationPanel({
@@ -47,12 +49,19 @@ export function PropertyActivationPanel({
   );
   if (!canActivate) return null;
   return (
-    <Activation
-      key={`${batch.officeId}:${batch.batchId}:${batch.version}:${readTabPrincipalEpoch("member")}`}
-      batchId={batch.batchId}
-      officeId={batch.officeId}
-      locked={isLocked || isReadOnly}
-    />
+    <div className="grid gap-6">
+      <PropertyActivationJob
+        scope={{ batchId: batch.batchId }}
+        enabled
+        isLocked={isLocked || isReadOnly}
+      />
+      <Activation
+        key={`${batch.officeId}:${batch.batchId}:${batch.version}:${readTabPrincipalEpoch("member")}`}
+        batchId={batch.batchId}
+        officeId={batch.officeId}
+        locked={isLocked || isReadOnly}
+      />
+    </div>
   );
 }
 
@@ -80,9 +89,12 @@ function Activation({
   const client = useQueryClient();
   const query = useActivationPage(batchId, true, page, size);
   const data = query.data;
+  // 서버가 전체를 맡는 기능이 켜졌거나 아직 확인하지 못했으면 화면이 100건씩 나눠 보내는 전체 등록은 시작하지 않는다.
+  const jobs = useActivationJob({ batchId }, true).query;
   const key = activationKey(officeId, batchId);
   const [selected, setSelected] = useState<Selection>({});
   const [manager, setManager] = useState<number>();
+  const [unresolvedManager, setUnresolvedManager] = useState<number>();
   const [review, setReview] = useState<Review>();
   const [report, setReport] = useState<ActivationResult>();
   const [message, setMessage] = useState<string>();
@@ -164,7 +176,13 @@ function Activation({
             batchId={batchId}
             officeId={officeId}
             draftCount={data?.draftCount ?? 0}
-            isOffered={!locked && !!data && data.draftCount > 0 && data.totalElements > data.size}
+            isOffered={
+              !locked &&
+              jobs.data === null &&
+              !!data &&
+              data.draftCount > 0 &&
+              data.totalElements > data.size
+            }
             isBlocked={locked}
             isListFailed={query.isError}
           />
@@ -204,12 +222,14 @@ function Activation({
     ) ?? [];
   const items: ActivationInput[] = chosen.map((row) => {
     const address = selected[row.propertyId]?.address.trim();
+    // 담당자를 찾지 못한 매물에는 따로 고른 사람만 넣는다. 기본 담당자를 넣으면 다른 직원의 매물이 넘어간다.
+    const assignee = row.managerIssue ? unresolvedManager : managerId;
     return {
       propertyId: row.propertyId,
       version: row.version,
       ...(!row.address && address ? { address } : {}),
-      ...((row.managingMembershipId === null || row.managingMembershipId === undefined) && managerId
-        ? { managingMembershipId: managerId }
+      ...((row.managingMembershipId === null || row.managingMembershipId === undefined) && assignee
+        ? { managingMembershipId: assignee }
         : {}),
     };
   });
@@ -248,9 +268,7 @@ function Activation({
             지금 보는 쪽에서만 최대 100건을 선택합니다. 쪽을 바꾸면 선택과 입력 내용이 초기화됩니다.
             실제 주소를 모르면 빈칸으로 남겨 주세요.
           </p>
-          {drafts.some(
-            (row) => row.managingMembershipId === null || row.managingMembershipId === undefined,
-          ) ? (
+          {drafts.some((row) => !row.managingMembershipId && !row.managerIssue) ? (
             <DraftManager
               label="담당자가 없는 매물에 지정할 담당자"
               owner={data.defaultManagingMembershipId}
@@ -261,6 +279,23 @@ function Activation({
                 setManager(id);
               }}
             />
+          ) : null}
+          {drafts.some((row) => !row.managingMembershipId && row.managerIssue) ? (
+            role === "DEPUTY" ? (
+              <p className="text-caption text-ink-2">
+                파일에 적힌 담당자를 찾지 못한 매물은 대표에게 담당자를 정해 달라고 요청해 주세요.
+              </p>
+            ) : (
+              <DraftManager
+                label="파일의 담당자를 찾지 못한 매물에 지정할 담당자"
+                value={unresolvedManager}
+                disabled={disabled}
+                onChange={(id) => {
+                  edit(selected);
+                  setUnresolvedManager(id);
+                }}
+              />
+            )
           ) : null}
           <Checkbox
             label="이 페이지 임시저장 매물 전체 선택"
@@ -314,11 +349,13 @@ function Activation({
                 {row.address || "주소 미입력"} ·{" "}
                 {row.registrationStage === "ACTIVE"
                   ? "활성 등록"
-                  : row.reason === "MANAGER_UNAVAILABLE" &&
-                      role !== "OWNER" &&
-                      row.managingMembershipId
-                    ? STAFF_MANAGER_CHECK_TEXT
-                    : (ACTIVATION_STATUS_TEXT[row.reason ?? ""] ?? "임시저장")}
+                  : !row.managingMembershipId && row.managerIssue
+                    ? UNRESOLVED_MANAGER_TEXT
+                    : row.reason === "MANAGER_UNAVAILABLE" &&
+                        role !== "OWNER" &&
+                        row.managingMembershipId
+                      ? STAFF_MANAGER_CHECK_TEXT
+                      : (ACTIVATION_STATUS_TEXT[row.reason ?? ""] ?? "임시저장")}
               </span>
               {input && !row.address && row.registrationStage === "DRAFT" && !locked ? (
                 <TextField
