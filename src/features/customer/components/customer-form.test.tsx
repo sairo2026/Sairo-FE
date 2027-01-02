@@ -70,6 +70,21 @@ describe("고객 등록", () => {
     );
   });
 
+  it("재위탁 동의 상태를 확인하지 못하면 안내를 보이지 않고 등록은 막지 않는다", async () => {
+    let reads = 0;
+    server.use(
+      http.get("/api/offices/current/subprocessing-consent", () => {
+        reads += 1;
+        return mockErrors.forbidden();
+      }),
+    );
+    renderOffice(<CustomerCreateScreen />, { role: "OWNER" });
+    await waitFor(() => expect(reads).toBe(1));
+    await screen.findByRole("option", { name: "이중개" });
+    expect(screen.queryByText(/고객 정보를 적기 전에/)).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "등록" }).disabled).toBe(false);
+  });
+
   it("필수 재위탁 동의가 없으면 직원에게는 대표가 동의해야 한다고만 알린다", async () => {
     setMockAuthContext({ ...MOCK_ACTIVE_CONTEXT, role: "AGENT" });
     setMockSubprocessing({ enabled: true, restrictionActive: true });
@@ -78,9 +93,16 @@ describe("고객 등록", () => {
     expect(screen.queryByRole("link", { name: "동의 화면으로" })).toBeNull();
   });
 
-  it("서버가 저장을 막지 않으면 재위탁 동의 안내를 보이지 않는다", async () => {
+  it.each([
+    ["서버가 저장을 막지 않으면", { enabled: true, restrictionActive: false }],
+    ["기능이 꺼져 있으면", { enabled: false, restrictionActive: true }],
+    [
+      "동의 기준 문서가 아직 게시되지 않았으면",
+      { enabled: true, open: false, restrictionActive: true },
+    ],
+  ])("%s 재위탁 동의 안내를 보이지 않는다", async (_when, consent) => {
     setMockAuthContext({ ...MOCK_ACTIVE_CONTEXT, role: "OWNER" });
-    setMockSubprocessing({ enabled: true, restrictionActive: false });
+    setMockSubprocessing(consent);
     let reads = 0;
     server.events.on("response:mocked", ({ request }) => {
       if (new URL(request.url).pathname.endsWith("/subprocessing-consent")) reads += 1;
