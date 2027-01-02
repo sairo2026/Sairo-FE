@@ -2074,33 +2074,48 @@ describe("큰 파일", () => {
     expect(dialog.queryByText(/안만든/)).toBeNull();
   });
 
-  it("멈춘 원본을 다시 올려 끝까지 넣었으면 앞선 안내를 더 보이지 않는다", async () => {
+  it("멈춘 원본과 같은 이름의 파일을 끝까지 올려도 빠진 자료의 안내를 숨기지 않고 확인할 것을 덧붙인다", async () => {
     const session = addMockSession();
     addMockSessionFile(session, { fileName: "큰고객 2-10001행.csv" }, true);
     const source = { fileName: "큰고객.csv", totalFiles: 3, expiresAt: null };
     addMockUpload({ ...source, status: "CANCELLED", createdFiles: 1 });
     addMockUpload({ ...source, status: "COMPLETED", createdFiles: 3 });
+    addMockUpload({ ...source, fileName: "다른.csv", status: "FAILED", failureCode: "EXPIRED" });
     const user = userEvent.setup();
     open();
+    expect(await screen.findByText(/파일 3개 중 1개만 묶음에 들어 있습니다/)).not.toBeNull();
     await press(user, "차례대로 실행");
-    expect(screen.queryByText(/묶음에 들어 있습니다/)).toBeNull();
-    expect(screen.queryByText(/이번 실행에서 빠집니다/)).toBeNull();
+    expect(
+      screen.getByText(/큰고객.csv · 파일 3개 중 1개만 준비됐습니다. 뒤에 .*끝까지 올렸습니다/),
+    ).not.toBeNull();
+    expect(screen.getByText("다른.csv · 묶음에 넣지 못했습니다.")).not.toBeNull();
   });
 
-  it.each([{ fileName: "다른고객.csv" }, { selectedSheetName: "다른 시트" }])(
-    "크기만 같은 다른 원본(%o)이 끝났다고 빠진 자료의 안내를 지우지 않는다",
-    async (other) => {
-      const session = addMockSession();
-      addMockSessionFile(session, { fileName: "큰고객 2-10001행.csv" }, true);
-      const source = { fileName: "큰고객.csv", totalFiles: 3, expiresAt: null };
-      addMockUpload({ ...source, status: "FAILED", failureCode: "TOO_LARGE", createdFiles: 1 });
-      addMockUpload({ ...source, ...other, status: "COMPLETED", createdFiles: 3 });
-      const user = userEvent.setup();
-      open();
-      await press(user, "차례대로 실행");
-      expect(screen.getByText("큰고객.csv · 파일 3개 중 1개만 준비됐습니다.")).not.toBeNull();
-    },
-  );
+  it("자료 종류를 바꾸면 앞서 한 중복 확인을 다시 쓰지 않는다", async () => {
+    addMockSession();
+    const source = { size: 4_000_001, status: "COMPLETED", createdFiles: 2, expiresAt: null };
+    addMockUpload({ ...source, fileName: "고객.csv", targetType: "CUSTOMER" });
+    addMockUpload({ ...source, fileName: "매물.csv", targetType: "PROPERTY" });
+    const start = vi.fn();
+    server.use(
+      http.post("/api/import-uploads", () => {
+        start();
+        return errorResponse(429, "RATE_LIMITED", "자리가 없습니다.");
+      }),
+    );
+    const user = userEvent.setup();
+    open();
+    await pick(user, [large()]);
+    await press(user, "올리기");
+    expect(await screen.findByText(/크기가 같은 파일\(고객.csv\)/)).not.toBeNull();
+    // 고객으로 잘못 고른 채 확인했고, 접수하지 못했다.
+    await press(user, "큰고객.csv 그대로 올리기");
+    await screen.findByRole("button", { name: "큰고객.csv 다시 시도" });
+    await user.selectOptions(screen.getByLabelText("1번째 파일 종류"), "PROPERTY");
+    await press(user, "큰고객.csv 다시 시도");
+    expect(await screen.findByText(/크기가 같은 파일\(매물.csv\)/)).not.toBeNull();
+    expect(start).toHaveBeenCalledTimes(1);
+  });
 
   it("같은 원본을 이름만 바꿔 한 번에 둘 골라도 둘째를 접수하기 전에 묻는다", async () => {
     addMockSession();
@@ -2128,15 +2143,17 @@ describe("큰 파일", () => {
           key: request.headers.get("Idempotency-Key"),
           confirmed: body.confirmDuplicate,
         });
+        if (body.confirmDuplicate) return;
         // 묶음 목록에는 아직 보이지 않던 같은 원본.
-        if (sent.length > 1) return;
-        const existing = addMockUpload({
-          fileName: "큰고객.csv",
-          size: 4_000_001,
-          status: "FAILED",
-          failureCode: "INTERNAL_ERROR",
-          retryable: true,
-        });
+        const existing =
+          importSessionState.uploads[0] ??
+          addMockUpload({
+            fileName: "큰고객.csv",
+            size: 4_000_001,
+            status: "FAILED",
+            failureCode: "INTERNAL_ERROR",
+            retryable: true,
+          });
         return errorResponse(409, "IMPORT_UPLOAD_ALREADY_EXISTS", "이미 올린 파일입니다.", {
           existingUploadId: existing.uploadId,
         });
@@ -2148,9 +2165,9 @@ describe("큰 파일", () => {
     await press(user, "올리기");
     expect(await screen.findByText(/나누다가 멈췄습니다.*이어서 나눠 주세요/)).not.toBeNull();
     await press(user, "큰고객.csv 그대로 올리기");
-    await waitFor(() => expect(sent).toHaveLength(2));
-    expect(sent.map(({ confirmed }) => confirmed)).toEqual([undefined, true]);
-    expect(sent[0]?.key).not.toBe(sent[1]?.key);
+    await waitFor(() => expect(sent).toHaveLength(3));
+    expect(sent.map(({ confirmed }) => confirmed)).toEqual([undefined, undefined, true]);
+    expect(new Set(sent.map(({ key }) => key)).size).toBe(3);
   });
 
   it("화면을 연 뒤 다른 창이 같은 원본을 넣었으면 접수하기 전에 묻는다", async () => {

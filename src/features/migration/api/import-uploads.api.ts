@@ -177,6 +177,11 @@ async function sendPart(upload: ImportUpload, file: File, index: number, signal:
   }
 }
 
+/** 같은 내용의 올리기가 이미 있어 서버가 새로 접수하지 않았는지. */
+export function isExistingUpload(error: unknown): error is ApiError {
+  return error instanceof ApiError && error.code === "IMPORT_UPLOAD_ALREADY_EXISTS";
+}
+
 export type LargeUploadStep = { phase: "checking" | "sending"; percent: number };
 
 /**
@@ -193,8 +198,8 @@ export async function sendLargeFile(request: {
   asStaff: boolean;
   signal: AbortSignal;
   idempotencyKey: string;
-  /** 같은 원본이 이미 있다는 안내를 보고도 새로 올리겠다고 골랐는지. */
-  confirmDuplicate?: boolean;
+  /** 서버가 이미 있다고 알린 그 올리기를 사용자가 안내에서 보고도 새로 올리겠다고 골랐는지. */
+  acceptsExisting?: (uploadId: number | undefined) => boolean;
   uploadId?: number;
   sha256?: string;
   onHashed: (sha256: string) => void;
@@ -227,20 +232,30 @@ export async function sendLargeFile(request: {
     }
     await request.beforeStart?.();
     signal.throwIfAborted();
-    upload = await apiFetch(base, {
-      method: "POST",
-      body: {
-        fileName: file.name,
-        size: file.size,
-        sha256,
-        targetType: request.targetType,
-        sessionId: request.sessionId,
-        ...(request.confirmDuplicate ? { confirmDuplicate: true } : {}),
-      },
-      idempotencyKey: request.idempotencyKey,
-      signal,
-      timeoutMs: 30_000,
-      schema: ImportUploadSchema,
+    const start = (confirmDuplicate: boolean) =>
+      apiFetch(base, {
+        method: "POST",
+        body: {
+          fileName: file.name,
+          size: file.size,
+          sha256,
+          targetType: request.targetType,
+          sessionId: request.sessionId,
+          ...(confirmDuplicate ? { confirmDuplicate } : {}),
+        },
+        // 확인한 접수는 내용이 다른 요청이라 번호도 다르다. 늘 같은 번호에서 만들어 응답을 놓친 뒤에도 같은 접수로 이어진다.
+        idempotencyKey: confirmDuplicate
+          ? `${request.idempotencyKey}-confirmed`
+          : request.idempotencyKey,
+        signal,
+        timeoutMs: 30_000,
+        schema: ImportUploadSchema,
+      });
+    upload = await start(false).catch((error: unknown) => {
+      if (isExistingUpload(error) && request.acceptsExisting?.(error.details.existingUploadId)) {
+        return start(true);
+      }
+      throw error;
     });
   }
   signal.throwIfAborted();

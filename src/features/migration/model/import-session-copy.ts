@@ -91,34 +91,36 @@ export function leftoverText(upload: ImportUpload): string | undefined {
 }
 
 /**
- * 멈춘 뒤 같은 원본을 다시 올려 끝까지 넣었으면 앞선 실패나 취소는 더 알리지 않는다. 크기만 같은 다른 원본이 끝났다고 빠진 자료의 경고를
- * 지우면 안 되므로 이름과 고른 시트까지 같아야 한다.
+ * 멈춘 뒤 이름과 크기가 같은 파일을 끝까지 올렸는지. 내용이 같은지는 알 수 없으므로 앞선 안내를 숨기지 않고 이 사실을 덧붙인다.
  */
-export function isSuperseded(uploads: ImportUpload[], upload: ImportUpload): boolean {
-  return (
-    (upload.status === "FAILED" || upload.status === "CANCELLED") &&
-    uploads.some(
-      (other) =>
-        other.status === "COMPLETED" &&
-        other.uploadId > upload.uploadId &&
-        other.fileName === upload.fileName &&
-        other.size === upload.size &&
-        other.targetType === upload.targetType &&
-        (other.selectedSheetName ?? null) === (upload.selectedSheetName ?? null),
-    )
+function laterCopyText(uploads: ImportUpload[], upload: ImportUpload): string {
+  const copied = uploads.some(
+    (other) =>
+      other.status === "COMPLETED" &&
+      other.uploadId > upload.uploadId &&
+      other.fileName === upload.fileName &&
+      other.size === upload.size &&
+      other.targetType === upload.targetType,
   );
+  if (!copied) return "";
+  return upload.createdFiles
+    ? " 뒤에 이름과 크기가 같은 파일을 끝까지 올렸습니다. 같은 원본이면 앞서 만든 파일을 묶음에서 빼야 같은 자료가 두 번 들어가지 않습니다."
+    : " 뒤에 이름과 크기가 같은 파일을 끝까지 올렸습니다. 같은 원본이면 이 안내는 지나쳐도 됩니다.";
 }
 
 /** 지금 실행하면 자료가 일부라도 빠지는 원본이면 그 까닭. */
-export function unfinishedText(upload: ImportUpload): string | undefined {
+export function unfinishedText(uploads: ImportUpload[], upload: ImportUpload): string | undefined {
   const made = partlyCreated(upload);
   if (upload.status === "UPLOADING") return "아직 다 올리지 않았습니다.";
   if (upload.status === "SPLITTING") {
     return `아직 나누고 있습니다${made ? `(${made} 준비)` : ""}.`;
   }
   if (upload.status !== "FAILED" && upload.status !== "CANCELLED") return undefined;
-  if (made) return `${made}만 준비됐습니다.`;
-  return upload.status === "FAILED" && !upload.createdFiles ? "묶음에 넣지 못했습니다." : undefined;
+  const later = laterCopyText(uploads, upload);
+  if (made) return `${made}만 준비됐습니다.${later}`;
+  return upload.status === "FAILED" && !upload.createdFiles
+    ? `묶음에 넣지 못했습니다.${later}`
+    : undefined;
 }
 
 /**
@@ -127,10 +129,16 @@ export function unfinishedText(upload: ImportUpload): string | undefined {
  */
 export function earlierUpload(
   uploads: ImportUpload[],
-  { file, target, large }: { file: File; target: string; large: boolean },
+  {
+    file,
+    target,
+    large,
+    accepted = [],
+  }: { file: File; target: string; large: boolean; accepted?: number[] },
 ): ImportUpload | undefined {
   const same = uploads.filter(
     (upload) =>
+      !accepted.includes(upload.uploadId) &&
       upload.size === file.size &&
       upload.targetType === target &&
       (large || upload.fileName === file.name),
@@ -138,7 +146,7 @@ export function earlierUpload(
   return (
     same.find(({ status }) => status === "COMPLETED") ??
     same.find(({ status }) => status === "SPLITTING") ??
-    same.find((upload) => leftoverText(upload) !== undefined)
+    same.find((upload) => leftoverText(upload) !== undefined || upload.retryable === true)
   );
 }
 

@@ -649,7 +649,7 @@ export const importSessionHandlers = [
       remember(request, body, ongoing.uploadId);
       return HttpResponse.json(toUpload(ongoing), { status: 201 });
     }
-    const existing = importSessionState.uploads.find(
+    const existing = importSessionState.uploads.findLast(
       (item) =>
         item.sha256 === body.sha256 &&
         item.sessionId === body.sessionId &&

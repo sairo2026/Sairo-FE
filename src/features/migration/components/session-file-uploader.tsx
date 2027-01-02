@@ -18,6 +18,7 @@ import {
   cancelImportUpload,
   fetchImportUpload,
   hashFile,
+  isExistingUpload,
   sendLargeFile,
 } from "../api/import-uploads.api";
 import type { ImportUpload } from "../api/import-uploads.api";
@@ -65,6 +66,9 @@ type QueueItem = {
   split?: boolean;
   /** 같은 파일일 수 있다는 안내를 보고도 올리겠다고 골랐는지. */
   acceptsSame?: boolean;
+  /** 큰 파일: 지금 묻고 있는 앞선 올리기와, 보고도 새로 올리겠다고 고른 것들. 자료 종류를 바꾸면 다시 묻는다. */
+  askedUpload?: number;
+  acceptedUploads?: number[];
   /** 접수 결과를 모를 때 같은 접수로 다시 확인하기 위한 번호와 유효 시각. */
   receipt?: Receipt;
   uploadId?: number;
@@ -130,7 +134,11 @@ function withName(file: File, name: string): File {
 }
 
 /** 접수 직전에 다시 보니 같은 원본이 이미 묶음에 있다. */
-class EarlierUploadFound extends Error {}
+class EarlierUploadFound extends Error {
+  constructor(readonly upload: ImportUpload) {
+    super();
+  }
+}
 
 function newReceipt(): Receipt {
   return {
@@ -366,7 +374,7 @@ export function SessionFileUploader({
         asStaff,
         signal: current,
         idempotencyKey: receipt.key,
-        confirmDuplicate: item.acceptsSame,
+        acceptsExisting: (uploadId = 0) => item.acceptedUploads?.includes(uploadId) === true,
         uploadId: item.uploadId,
         sha256: item.sha256,
         onHashed: (sha256) => patch(id, { sha256 }),
@@ -405,20 +413,30 @@ export function SessionFileUploader({
     return true;
   }
 
-  /** 같은 원본이 이미 있어 접수하지 않았으면 사용자에게 물을 말. 그 밖의 오류면 undefined. */
+  /** 같은 원본이 이미 있어 접수하지 않았으면 사용자에게 물을 것. 그 밖의 오류면 undefined. */
   async function earlierFound(error: unknown, fileName: string, current: AbortSignal) {
-    if (error instanceof EarlierUploadFound) return error.message;
-    if (!(error instanceof ApiError) || error.code !== "IMPORT_UPLOAD_ALREADY_EXISTS") {
-      return undefined;
+    if (error instanceof EarlierUploadFound) {
+      return {
+        askedUpload: error.upload.uploadId,
+        message: earlierUploadText(error.upload, fileName),
+      };
     }
-    const { existingUploadId } = error.details;
+    if (!isExistingUpload(error)) return undefined;
+    const askedUpload = error.details.existingUploadId;
     const existing =
-      existingUploadId === undefined
+      askedUpload === undefined
         ? undefined
-        : await fetchImportUpload(existingUploadId, current).catch(() => undefined);
-    return existing?.sessionId === sessionId
-      ? earlierUploadText(existing, fileName)
-      : "같은 내용의 파일을 앞서 올렸습니다. 다시 올리면 같은 자료가 두 번 들어갈 수 있습니다. 같은 파일이면 빼 주세요.";
+        : await fetchImportUpload(askedUpload, current).catch(() => undefined);
+    if (existing?.sessionId !== sessionId) {
+      return {
+        askedUpload,
+        message:
+          "같은 내용의 파일을 앞서 올렸습니다. 다시 올리면 같은 자료가 두 번 들어갈 수 있습니다. 같은 파일이면 빼 주세요.",
+      };
+    }
+    // 묶음 목록은 최근 것만 담으므로, 이어서 나눠야 할 오래된 올리기는 상태 목록에 따로 넣어 준다.
+    if (existing.status !== "COMPLETED") onSplitStarted(existing);
+    return { askedUpload, message: earlierUploadText(existing, fileName) };
   }
 
   async function run(targets: QueueItem[]) {
@@ -458,15 +476,22 @@ export function SessionFileUploader({
         continue;
       }
       // 이름과 크기만으로는 수정본인지 알 수 없어, 막지 않고 고르게 한다.
-      const checksEarlier = !item.acceptsSame && item.uploadId === undefined && !known?.unresolved;
+      const checksEarlier =
+        (isLarge(item) || !item.acceptsSame) && item.uploadId === undefined && !known?.unresolved;
       const findEarlier = (latest: ImportUpload[]) =>
         checksEarlier
-          ? earlierUpload(latest, { file: item.file, target: item.target, large: isLarge(item) })
+          ? earlierUpload(latest, {
+              file: item.file,
+              target: item.target,
+              large: isLarge(item),
+              accepted: item.acceptedUploads,
+            })
           : undefined;
       const earlier = findEarlier(uploads);
       if (earlier) {
         patch(item.id, {
           state: "asking",
+          askedUpload: earlier.uploadId,
           message: earlierUploadText(earlier, item.file.name),
         });
         continue;
@@ -481,7 +506,7 @@ export function SessionFileUploader({
       const beforeStart = async () => {
         if (checksEarlier) {
           const found = findEarlier((await fetchImportSession(sessionId, current)).uploads);
-          if (found) throw new EarlierUploadFound(earlierUploadText(found, queued.file.name));
+          if (found) throw new EarlierUploadFound(found);
         }
         posted = true;
       };
@@ -495,6 +520,7 @@ export function SessionFileUploader({
         canSplit: undefined,
         split: item.split,
         acceptsSame: item.acceptsSame,
+        acceptedUploads: item.acceptedUploads,
       });
       try {
         const onStarted = () => {
@@ -508,14 +534,16 @@ export function SessionFileUploader({
       } catch (error) {
         const found = await earlierFound(error, item.file.name, current);
         if (found !== undefined && !current.aborted) {
-          patch(item.id, { receipt: undefined, state: "asking", message: found });
+          patch(item.id, { receipt: undefined, state: "asking", ...found });
           refresh();
           continue;
         }
         if (current.aborted) {
           patch(item.id, {
-            receipt: posted ? { ...receipt, unresolved: true } : undefined,
-            state: "interrupted",
+            ...(posted
+              ? { receipt: { ...receipt, unresolved: true }, state: "interrupted" }
+              : // 접수를 보내기 전에 멈췄으므로 결과를 모르는 것이 아니다.
+                { receipt: undefined, state: "failed" }),
             message: "올리기를 멈췄습니다. 다시 누르면 이어서 진행합니다.",
           });
           if (!isLarge(item)) await keepUnresolved(item, { ...receipt, unresolved: true });
@@ -686,12 +714,12 @@ export function SessionFileUploader({
                   options={options}
                   disabled={locked || item.uploadId !== undefined || item.receipt !== undefined}
                   onValueChange={(value) =>
-                    patch(
-                      item.id,
-                      item.state === "asking"
-                        ? { target: value, state: "waiting", message: undefined }
-                        : { target: value },
-                    )
+                    patch(item.id, {
+                      target: value,
+                      acceptsSame: undefined,
+                      acceptedUploads: undefined,
+                      ...(item.state === "asking" ? { state: "waiting", message: undefined } : {}),
+                    })
                   }
                 />
                 {item.state === "asking" ? (
@@ -701,7 +729,15 @@ export function SessionFileUploader({
                     disabled={locked}
                     guardDoubleClick
                     aria-label={`${item.file.name} 그대로 올리기`}
-                    onClick={() => void run([{ ...item, acceptsSame: true }])}
+                    onClick={() =>
+                      void run([
+                        {
+                          ...item,
+                          acceptsSame: true,
+                          acceptedUploads: [...(item.acceptedUploads ?? []), item.askedUpload ?? 0],
+                        },
+                      ])
+                    }
                   >
                     그대로 올리기
                   </Button>

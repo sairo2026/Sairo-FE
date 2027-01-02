@@ -77,7 +77,6 @@ import {
   sessionTargetsChanged,
   sessionTitle,
   stoppedReasonText,
-  isSuperseded,
   tooManyFiles,
   unfinishedText,
 } from "../model/import-session-copy";
@@ -668,7 +667,7 @@ function SessionBody({
     ({ uploadId, status }) => status !== "UPLOADING" || !localUploads.includes(uploadId),
   );
   const unfinished = session.uploads.flatMap((upload) => {
-    const reason = isSuperseded(session.uploads, upload) ? undefined : unfinishedText(upload);
+    const reason = unfinishedText(session.uploads, upload);
     return reason ? [{ uploadId: upload.uploadId, fileName: upload.fileName, reason }] : [];
   });
   const closedReason = session.canAddFiles === false ? addClosedReason(files.length) : undefined;
@@ -996,8 +995,8 @@ function SessionBody({
             {unfinished.length > 0 ? (
               <FormNotice>
                 <span className="block">
-                  아래 원본은 일부나 전체가 이번 실행에서 빠집니다. 모두 가져오려면 실행하지 말고
-                  올리기를 먼저 마쳐 주세요.
+                  아래 원본은 일부나 전체가 이번 실행에서 빠질 수 있습니다. 모두 가져오려면 실행하지
+                  말고 올리기를 먼저 마쳐 주세요.
                 </span>
                 {unfinished.map(({ uploadId, fileName, reason }) => (
                   <span key={uploadId} className="block break-all">
