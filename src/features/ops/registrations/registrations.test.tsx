@@ -308,7 +308,7 @@ describe("증빙 서류 받기", () => {
 
   const EVIDENCE_PATH = "/api/ops/office-registrations/:id/evidence/download-url";
   const LICENSE_URL = "https://files.example.test/evidence/101/BROKERAGE_LICENSE";
-  const openLink = () => screen.queryByRole("link", { name: /중개사무소 개설등록증 서류 열기/ });
+  const openLink = () => screen.queryByRole("link", { name: /중개사무소 개설등록증 서류 받기/ });
 
   /** 재인증 전에는 401로 거절하고, 재인증한 뒤에는 기존 모의 서버가 주소를 준다. */
   function requireStepUp(confirm: () => Promise<boolean>) {
@@ -345,7 +345,7 @@ describe("증빙 서류 받기", () => {
     );
   }
 
-  it("재인증을 거쳐 새 창이 막혀도 서류 열기 링크로 이어서 연다", async () => {
+  it("재인증을 거쳐 새 창이 막혀도 서류 받기 링크로 이어서 연다", async () => {
     const user = userEvent.setup();
     vi.spyOn(window, "open").mockReturnValue(null);
     const calls = requireStepUp(async () => true);
@@ -353,11 +353,11 @@ describe("증빙 서류 받기", () => {
     await screen.findByText("한강공인중개사사무소");
     expect(openLink()).toBeNull();
     await user.click(screen.getByRole("button", { name: "중개사무소 개설등록증 받기" }));
-    const link = await screen.findByRole("link", { name: /중개사무소 개설등록증 서류 열기/ });
+    const link = await screen.findByRole("link", { name: /중개사무소 개설등록증 서류 받기/ });
     expect(link.getAttribute("href")).toBe(LICENSE_URL);
     expect(link.getAttribute("target")).toBe("_blank");
     expect(link.getAttribute("rel")).toBe("noopener noreferrer");
-    expect(screen.getByText(/새 창이 열리지 않았으면/)).toBeTruthy();
+    expect(screen.getByText(/새 창이 열리지 않았거나/)).toBeTruthy();
     expect(calls).toEqual({ rejected: 1, issued: 1 });
   });
 
@@ -517,7 +517,7 @@ describe("증빙 서류 받기", () => {
     await user.click(screen.getByRole("button", { name: "중개사무소 개설등록증 받기" }));
     await waitFor(() => expect(openLink()).not.toBeNull());
     await waitFor(() => expect(openLink()).toBeNull(), { timeout: 3000 });
-    expect(screen.queryByText(/새 창이 열리지 않았으면/)).toBeNull();
+    expect(screen.queryByText(/새 창이 열리지 않았거나/)).toBeNull();
   });
 
   it("보완 요청 상태에서도 받을 수 있다", async () => {

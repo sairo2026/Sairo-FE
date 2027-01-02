@@ -2,7 +2,7 @@
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import {
   buildMockInquiry,
@@ -10,6 +10,7 @@ import {
   supportInquiryState,
 } from "@/mocks/handlers/support";
 import { server, startMockServer } from "@/mocks/server";
+import { openMockUploadLimits, resetMockUploadLimits } from "@/mocks/upload-limits";
 import { ApiError } from "@/shared/api/client";
 import { renderOffice } from "@/shared/testing/office-render";
 import { describeSupportError } from "../model/messages";
@@ -32,8 +33,10 @@ beforeAll(() => {
   };
 });
 
+beforeEach(openMockUploadLimits);
 afterEach(() => {
   cleanup();
+  resetMockUploadLimits();
   server.resetHandlers();
   resetSupportInquiryState();
   sentForms = [];

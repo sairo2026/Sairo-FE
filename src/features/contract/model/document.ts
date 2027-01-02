@@ -1,21 +1,13 @@
-import {
-  DOCUMENT_PARTS_ENABLED,
-  UPLOAD_MAX_BYTES,
-  UPLOAD_MAX_LABEL,
-} from "@/shared/lib/upload-limit";
-
-export const DOCUMENT_MAX_BYTES = DOCUMENT_PARTS_ENABLED ? 20 * 1024 * 1024 : UPLOAD_MAX_BYTES;
-export const DOCUMENT_MAX_LABEL = DOCUMENT_PARTS_ENABLED ? "20MB" : UPLOAD_MAX_LABEL;
+import type { UploadLimit } from "@/shared/lib/upload-limit";
 
 const DOCUMENT_MIME = ["application/pdf", "image/jpeg", "image/png"];
 const DOCUMENT_EXTENSION = /\.(pdf|jpe?g|png)$/i;
 
-export function validateDocumentFile(file: File | null): string | undefined {
+export function validateDocumentFile(file: File | null, limit: UploadLimit): string | undefined {
   if (file === null) return "올릴 파일을 선택해 주세요.";
   const typeOk = DOCUMENT_MIME.includes(file.type) || DOCUMENT_EXTENSION.test(file.name);
   if (!typeOk) return "PDF, JPG, PNG 파일만 올릴 수 있습니다.";
-  if (file.size > DOCUMENT_MAX_BYTES)
-    return `파일은 한 개에 ${DOCUMENT_MAX_LABEL} 이하여야 합니다.`;
+  if (file.size > limit.maxBytes) return `파일은 한 개에 ${limit.label} 이하여야 합니다.`;
   return undefined;
 }
 
@@ -31,13 +23,13 @@ export type DocumentFormValues = {
 export function validateDocumentForm(
   values: DocumentFormValues,
   file: File | null,
-  options: { needsType: boolean },
+  options: { needsType: boolean; limit: UploadLimit },
 ): Record<string, string> {
   const errors: Record<string, string> = {};
   if (options.needsType && values.documentType === "") {
     errors.documentType = "서류 종류를 선택해 주세요.";
   }
-  const fileProblem = validateDocumentFile(file);
+  const fileProblem = validateDocumentFile(file, options.limit);
   if (fileProblem) errors.file = fileProblem;
   const datesKnown = values.writtenDate !== "" && values.deliveredDate !== "";
   if (!datesKnown && values.datePendingReason.trim() === "") {

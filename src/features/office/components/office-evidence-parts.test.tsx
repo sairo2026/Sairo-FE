@@ -2,10 +2,11 @@
 import { HttpResponse, http } from "msw";
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { resetMockOfficeState } from "@/mocks/handlers/office";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetMockOfficeState, setMockOfficeState } from "@/mocks/handlers/office";
 import { errorResponse } from "@/mocks/error-responses";
 import { server, startMockServer } from "@/mocks/server";
+import { openMockUploadLimits, resetMockUploadLimits } from "@/mocks/upload-limits";
 import {
   confirmLegalNotice,
   recordRequests,
@@ -26,8 +27,20 @@ let stopServer: () => void;
 beforeAll(() => {
   stopServer = startMockServer();
 });
+beforeEach(() => {
+  openMockUploadLimits();
+  setMockOfficeState({
+    registration: {
+      registrationId: 31,
+      status: "DRAFT",
+      currentRevisionNo: 1,
+      entityType: "INDIVIDUAL",
+    },
+  });
+});
 afterEach(() => {
   cleanup();
+  resetMockUploadLimits();
   server.resetHandlers();
   stopRecordingRequests();
   resetMockOfficeState();
@@ -48,6 +61,7 @@ async function submit(size: number) {
     Object.defineProperty(file, "size", { value: size });
     return file;
   });
+  if (size > 4_000_000) await screen.findByText(/한 장당 최대 10MB까지/);
   for (const [index, label] of LABELS.entries()) {
     await user.upload(screen.getByLabelText(label), files[index] as File);
   }

@@ -22,6 +22,7 @@ import type {
   SupportInquiryCreateRequest,
 } from "@/lib/api/contracts/support.schema";
 import { apiFetch, withQuery } from "@/shared/api/client";
+import { UploadLimitWireSchema } from "@/shared/lib/upload-limit";
 
 const PUBLIC_REQUEST = { skipAuthEvents: true, skipStepUp: true } as const;
 
@@ -66,9 +67,14 @@ export function createInquiry(request: SupportInquiryCreateRequest) {
   });
 }
 
+const InquiryDetailSchema = SupportInquiryResponseSchema.extend({
+  attachmentUpload: UploadLimitWireSchema,
+});
+export type InquiryDetail = z.infer<typeof InquiryDetailSchema>;
+
 export function fetchInquiry(inquiryId: number) {
   return apiFetch(`/api/support-inquiries/${inquiryId}`, {
-    schema: SupportInquiryResponseSchema,
+    schema: InquiryDetailSchema,
   });
 }
 

@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { SINGLE_REQUEST_LIMIT } from "@/shared/lib/upload-limit";
+import { describe, expect, it } from "vitest";
 import { ApiError } from "@/shared/api/client";
 import { describeOfficeError, describeRemaining, fieldErrorMap } from "./messages";
 import {
@@ -82,37 +83,49 @@ describe("사무소 등록 검증", () => {
   });
 });
 
-// 나눠 올리기를 끈 배포의 한도다.
-vi.hoisted(() => vi.stubEnv("NEXT_PUBLIC_DOCUMENT_PARTS_ENABLED", "false"));
-
 describe("증빙 검증", () => {
   it("이미지와 PDF만 4MB 이하로 받는다", () => {
-    expect(validateEvidenceFile(new File(["a"], "a.pdf", { type: "application/pdf" }))).toBeNull();
-    expect(validateEvidenceFile(new File(["a"], "a.jpg", { type: "" }))).toBeNull();
-    expect(validateEvidenceFile(new File(["a"], "a.txt", { type: "text/plain" }))).toContain(
-      "PDF, JPG, PNG만",
-    );
-    expect(validateEvidenceFile(new File([], "a.png", { type: "image/png" }))).toContain("비어");
+    expect(
+      validateEvidenceFile(
+        new File(["a"], "a.pdf", { type: "application/pdf" }),
+        SINGLE_REQUEST_LIMIT,
+      ),
+    ).toBeNull();
+    expect(
+      validateEvidenceFile(new File(["a"], "a.jpg", { type: "" }), SINGLE_REQUEST_LIMIT),
+    ).toBeNull();
+    expect(
+      validateEvidenceFile(new File(["a"], "a.txt", { type: "text/plain" }), SINGLE_REQUEST_LIMIT),
+    ).toContain("PDF, JPG, PNG만");
+    expect(
+      validateEvidenceFile(new File([], "a.png", { type: "image/png" }), SINGLE_REQUEST_LIMIT),
+    ).toContain("비어");
   });
 
   it("한 요청에 함께 보내는 증빙은 합계도 4MB 이하여야 한다", () => {
     const sized = (name: string, size: number) =>
       new File([new Uint8Array(size)], name, { type: "application/pdf" });
     expect(
-      evidenceTotalProblem({
-        BROKERAGE_LICENSE: sized("a.pdf", 1_500_000),
-        BUSINESS_CERTIFICATE: sized("b.pdf", 1_500_000),
-        REPRESENTATIVE_QUALIFICATION: sized("c.pdf", 1_000_000),
-      }),
+      evidenceTotalProblem(
+        {
+          BROKERAGE_LICENSE: sized("a.pdf", 1_500_000),
+          BUSINESS_CERTIFICATE: sized("b.pdf", 1_500_000),
+          REPRESENTATIVE_QUALIFICATION: sized("c.pdf", 1_000_000),
+        },
+        SINGLE_REQUEST_LIMIT,
+      ),
     ).toBeNull();
     expect(
-      evidenceTotalProblem({
-        BROKERAGE_LICENSE: sized("a.pdf", 1_500_000),
-        BUSINESS_CERTIFICATE: sized("b.pdf", 1_500_000),
-        REPRESENTATIVE_QUALIFICATION: sized("c.pdf", 1_000_001),
-      }),
+      evidenceTotalProblem(
+        {
+          BROKERAGE_LICENSE: sized("a.pdf", 1_500_000),
+          BUSINESS_CERTIFICATE: sized("b.pdf", 1_500_000),
+          REPRESENTATIVE_QUALIFICATION: sized("c.pdf", 1_000_001),
+        },
+        SINGLE_REQUEST_LIMIT,
+      ),
     ).toContain("모두 합해 4MB");
-    expect(evidenceTotalProblem({})).toBeNull();
+    expect(evidenceTotalProblem({}, SINGLE_REQUEST_LIMIT)).toBeNull();
   });
 
   it("법인은 두 종류를 더 요구한다", () => {
@@ -145,12 +158,15 @@ describe("참여 입력 검증", () => {
 
   it("고용명부 항목과 변경 신청을 검사한다", () => {
     expect(
-      validateRoster({
-        personName: "",
-        legalQualification: "",
-        employmentStartDate: "",
-        confirmationSource: "",
-      }),
+      validateRoster(
+        {
+          personName: "",
+          legalQualification: "",
+          employmentStartDate: "",
+          confirmationSource: "",
+        },
+        SINGLE_REQUEST_LIMIT,
+      ),
     ).toHaveProperty("personName");
     expect(validateChangeRequest("ADDRESS", {})).toHaveProperty("address");
     expect(validateChangeRequest("REGISTRATION_INFO", {})).toHaveProperty("registrationAuthority");

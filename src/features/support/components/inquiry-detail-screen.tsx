@@ -2,7 +2,6 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import type { SupportInquiryResponse } from "@/lib/api/contracts/support.schema";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { DetailList, StatusBadge, TextLink } from "@/shared/components/feedback/page-parts";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
@@ -19,33 +18,38 @@ import {
   replyToInquiry,
   uploadInquiryAttachment,
 } from "../api/support.api";
+import type { InquiryDetail } from "../api/support.api";
 import { supportKeys, useInquiry } from "../hooks/support-queries";
 import {
   ATTACHMENT_EXTENSIONS,
-  ATTACHMENT_MAX_BYTES,
   ATTACHMENT_MAX_COUNT,
   INQUIRY_CONTENT_MAX,
   INQUIRY_STATUS,
   SCAN_STATUS,
   categoryLabel,
 } from "../model/labels";
-import { INQUIRY_FILE_MAX_LABEL } from "@/shared/lib/upload-limit";
+import { uploadLimitOf } from "@/shared/lib/upload-limit";
+import type { UploadLimit } from "@/shared/lib/upload-limit";
 import { SUPPORT_COPY as COPY, describeSupportError } from "../model/messages";
 import { toCustomerView } from "../model/public-view";
 
-function validateAttachment(file: File, currentCount: number): string | undefined {
+function validateAttachment(
+  file: File,
+  currentCount: number,
+  limit: UploadLimit,
+): string | undefined {
   const lower = file.name.toLowerCase();
   if (!ATTACHMENT_EXTENSIONS.some((extension) => lower.endsWith(extension))) {
     return COPY.attachmentType;
   }
-  if (file.size > ATTACHMENT_MAX_BYTES) return COPY.attachmentTooLarge;
+  if (file.size > limit.maxBytes) return COPY.attachmentTooLarge(limit.label);
   if (currentCount >= ATTACHMENT_MAX_COUNT) return COPY.attachmentLimit;
   return undefined;
 }
 
-type Props = { detail: SupportInquiryResponse; justReceived: boolean };
+type Props = { detail: InquiryDetail; justReceived: boolean };
 
-function Messages({ detail }: { detail: SupportInquiryResponse }) {
+function Messages({ detail }: { detail: InquiryDetail }) {
   const view = toCustomerView(detail);
   if (view.messages.length === 0) return null;
   return (
@@ -75,8 +79,9 @@ function Messages({ detail }: { detail: SupportInquiryResponse }) {
   );
 }
 
-function Attachments({ detail }: { detail: SupportInquiryResponse }) {
+function Attachments({ detail }: { detail: InquiryDetail }) {
   const queryClient = useQueryClient();
+  const limit = uploadLimitOf(detail.attachmentUpload);
   const view = toCustomerView(detail);
   const [error, setError] = useState<string>();
   const [message, setMessage] = useState<string>();
@@ -98,7 +103,7 @@ function Attachments({ detail }: { detail: SupportInquiryResponse }) {
 
   function choose(file: File | undefined) {
     if (!file) return;
-    const problem = validateAttachment(file, view.attachments.length);
+    const problem = validateAttachment(file, view.attachments.length, limit);
     setMessage(undefined);
     if (problem) {
       setError(problem);
@@ -146,7 +151,7 @@ function Attachments({ detail }: { detail: SupportInquiryResponse }) {
         )}
         <FileField
           id="inquiry-attachment"
-          label={`${COPY.attachmentAdd} (PDF, JPG, PNG · ${INQUIRY_FILE_MAX_LABEL} · 최대 10개)`}
+          label={`${COPY.attachmentAdd} (PDF, JPG, PNG · ${limit.label} · 최대 10개)`}
           accept={ATTACHMENT_EXTENSIONS.join(",")}
           disabled={mutation.isPending}
           file={null}
@@ -166,7 +171,7 @@ function Attachments({ detail }: { detail: SupportInquiryResponse }) {
   );
 }
 
-function ReplyForm({ detail }: { detail: SupportInquiryResponse }) {
+function ReplyForm({ detail }: { detail: InquiryDetail }) {
   const queryClient = useQueryClient();
   const [content, setContent] = useState("");
   const [fieldError, setFieldError] = useState<string>();

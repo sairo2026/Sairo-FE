@@ -3,7 +3,6 @@ import {
   OpsSupportInquiryAnswerResponseSchema,
   OpsSupportInquiryAssignResponseSchema,
   OpsSupportInquiryAttachmentResponseSchema,
-  OpsSupportInquiryDetailResponseSchema,
   OpsSupportInquiryListResponseSchema,
   OpsSupportInquiryNoteResponseSchema,
   OpsSupportInquiryPriorityResponseSchema,
@@ -13,6 +12,7 @@ import { sendInquiryFile } from "@/shared/api/send-inquiry-file";
 import { getStepUpHandler } from "@/shared/api/auth-events";
 import { ifMatch, opsKeys, opsPath } from "../api/ops-api";
 import type { OpsListParams } from "../api/ops-api";
+import { InquiryDetailSchema } from "./inquiry-model";
 
 const SCOPE = "inquiries";
 const BASE = "/api/ops/support-inquiries";
@@ -27,8 +27,7 @@ export function useInquiryList(params: OpsListParams) {
 export function useInquiryDetail(inquiryId: number) {
   return useQuery({
     queryKey: opsKeys.scope(SCOPE, "detail", inquiryId),
-    queryFn: () =>
-      apiFetch(`${BASE}/${inquiryId}`, { schema: OpsSupportInquiryDetailResponseSchema }),
+    queryFn: () => apiFetch(`${BASE}/${inquiryId}`, { schema: InquiryDetailSchema }),
   });
 }
 

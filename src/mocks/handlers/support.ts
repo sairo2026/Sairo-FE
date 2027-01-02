@@ -1,3 +1,4 @@
+import { mockUploadLimits } from "../upload-limits";
 import { http, HttpResponse } from "msw";
 import type {
   EnterpriseLeadStatusResponse,
@@ -201,7 +202,9 @@ export const supportHandlers = [
 
   http.get("/api/support-inquiries/:inquiryId", ({ params }) => {
     const item = findInquiry(params.inquiryId);
-    return item ? HttpResponse.json(item) : mockErrors.notFound();
+    return item
+      ? HttpResponse.json({ ...item, attachmentUpload: mockUploadLimits.inquiry })
+      : mockErrors.notFound();
   }),
 
   http.post("/api/support-inquiries/:inquiryId/replies", async ({ params, request }) => {

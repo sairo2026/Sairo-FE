@@ -1,4 +1,3 @@
-import { INQUIRY_FILE_MAX_LABEL } from "@/shared/lib/upload-limit";
 import { describeApiError } from "@/shared/lib/error-copy";
 import { subjectParticle } from "@/shared/lib/korean";
 
@@ -58,7 +57,7 @@ export const SUPPORT_COPY = {
   attachmentsEmpty: "첨부한 파일이 없습니다.",
   attachmentAdd: "파일 첨부",
   attachmentType: "PDF, JPG, PNG 파일만 첨부할 수 있습니다.",
-  attachmentTooLarge: `파일은 한 개당 ${INQUIRY_FILE_MAX_LABEL}를 넘을 수 없습니다.`,
+  attachmentTooLarge: (limit: string) => `파일은 한 개당 ${limit}를 넘을 수 없습니다.`,
   attachmentLimit: "첨부는 문의 하나에 10개까지 가능합니다.",
   attachmentDone: "파일을 올렸습니다. 검사가 끝나면 내려받을 수 있습니다.",
   download: "내려받기",
@@ -102,7 +101,7 @@ export const PRIVACY_COPY = {
 
 export const SUPPORT_ERROR_BY_CODE: Record<string, string> = {
   ATTACHMENT_TYPE_NOT_ALLOWED: "PDF, JPG, PNG 파일만 첨부할 수 있습니다.",
-  ATTACHMENT_TOO_LARGE: `파일은 한 개당 ${INQUIRY_FILE_MAX_LABEL}를 넘을 수 없습니다.`,
+  ATTACHMENT_TOO_LARGE: "첨부 파일이 너무 큽니다. 화면에 안내된 크기 이하로 줄여 다시 올려 주세요.",
   ATTACHMENT_LIMIT_EXCEEDED: "첨부는 문의 하나에 10개까지 가능합니다.",
   // 서버가 나눠 올리기를 열지 않았을 때 화면이 붙이는 코드다.
   LARGE_UPLOAD_UNAVAILABLE:

@@ -70,7 +70,7 @@ function EvidenceOpenLink({ link, onExpire }: { link: EvidenceLink; onExpire: ()
       href={link.url}
       target="_blank"
       rel="noopener noreferrer"
-      aria-label={`${EVIDENCE_LABELS[link.type] ?? link.type} 서류 열기 (새 창)`}
+      aria-label={`${EVIDENCE_LABELS[link.type] ?? link.type} 서류 받기 (새 창)`}
       className="inline-flex min-h-8 items-center text-caption font-semibold text-primary underline clickable-link"
       onClick={(event) => {
         // 기기가 잠들어 타이머가 늦었을 때도 만료된 주소는 열지 않는다.
@@ -79,7 +79,7 @@ function EvidenceOpenLink({ link, onExpire }: { link: EvidenceLink; onExpire: ()
         onExpire();
       }}
     >
-      서류 열기
+      서류 받기
     </a>
   );
 }
@@ -118,7 +118,9 @@ function EvidenceCard({
         열리고, 여는 주소는 짧은 시간만 유효하며 따로 저장하지 않습니다.
       </p>
       <p role="status" className="text-caption text-ink">
-        {openLink ? "새 창이 열리지 않았으면 '서류 열기'를 눌러 주세요." : null}
+        {openLink
+          ? "새 창이 열리지 않았거나 파일을 받지 못했으면 '서류 받기'를 눌러 주세요."
+          : null}
       </p>
       {!canDownload ? (
         <p role="note" className="mb-3 text-caption text-danger">

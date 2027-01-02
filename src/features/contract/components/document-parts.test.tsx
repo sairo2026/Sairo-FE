@@ -2,11 +2,12 @@
 import { HttpResponse, http } from "msw";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { getMockContractState, resetMockContractState } from "@/mocks/handlers/contract";
 import { resetMockContractExtraState } from "@/mocks/handlers/contract-extra";
 import { errorResponse } from "@/mocks/error-responses";
 import { server, startMockServer } from "@/mocks/server";
+import { openMockUploadLimits, resetMockUploadLimits } from "@/mocks/upload-limits";
 import { ApiError } from "@/shared/api/client";
 import { recordRequests, stopRecordingRequests } from "@/shared/testing/legal-notice";
 import { renderOffice } from "@/shared/testing/office-render";
@@ -24,8 +25,10 @@ let stopServer: () => void;
 beforeAll(() => {
   stopServer = startMockServer();
 });
+beforeEach(openMockUploadLimits);
 afterEach(() => {
   cleanup();
+  resetMockUploadLimits();
   server.resetHandlers();
   stopRecordingRequests();
   resetMockContractState();

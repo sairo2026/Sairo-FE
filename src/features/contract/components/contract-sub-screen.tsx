@@ -10,6 +10,7 @@ import { PageHeader } from "@/shared/components/ui/page-header";
 import { TAB_ROW_CLASS } from "@/shared/components/ui/link-tabs";
 import { cn } from "@/shared/lib/cn";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import type { ContractDetail } from "../api/contract.api";
 import { useContract, useContractProperty } from "../hooks/contract-queries";
 import { CONTRACT_STATUS_LABEL, DEAL_TYPE_LABEL, labelOf } from "../model/labels";
 
@@ -149,7 +150,7 @@ export function ContractSubScreen({
   title: string;
   description: string;
   active: SubKey;
-  children: (detail: ContractDetailResponse) => ReactNode;
+  children: (detail: ContractDetail) => ReactNode;
 }) {
   const { role } = useOfficeAccess();
   const query = useContract(contractId, role !== "DEPUTY");

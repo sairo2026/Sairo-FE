@@ -284,11 +284,7 @@ fi
 
 # 합성 사진은 러너 전용 임시 디렉터리에만 둔다. 운영 저장소·서명 URL에는 접근하지 않는다.
 if [[ "${E2E_VERIFY_PHOTO_PARTS:-0}" == 1 ]]; then
-  # 서류 나눠 올리기는 공개 배포에서 꺼져 있으므로 따로 고른 실행에서만 서버와 웹을 함께 켠다.
-  document_parts=false
-  [[ "${E2E_VERIFY_DOCUMENT_PARTS:-0}" == 1 ]] && document_parts=true
-  [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 && "${NEXT_PUBLIC_PROPERTY_PHOTO_PARTS_ENABLED:-}" == true \
-    && "${NEXT_PUBLIC_DOCUMENT_PARTS_ENABLED:-}" == "$document_parts" ]]
+  [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 && "${NEXT_PUBLIC_PROPERTY_PHOTO_PARTS_ENABLED:-}" == true ]]
   export E2E_PHOTO_DIR="$private_dir/photos"
   mkdir "$E2E_PHOTO_DIR"
   python3 - "$E2E_PHOTO_DIR" "$png_allowlist" <<'PY'

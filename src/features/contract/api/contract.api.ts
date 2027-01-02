@@ -24,6 +24,12 @@ import type {
   ContractStatusUpdateRequest,
 } from "@/lib/api/contracts/contract.schema";
 import { apiFetch, withQuery } from "@/shared/api/client";
+import { UploadLimitWireSchema } from "@/shared/lib/upload-limit";
+
+const ContractDetailSchema = ContractDetailResponseSchema.extend({
+  documentUpload: UploadLimitWireSchema,
+});
+export type ContractDetail = z.infer<typeof ContractDetailSchema>;
 
 function ifMatch(version: number) {
   return { "If-Match": String(version) };
@@ -85,7 +91,7 @@ export function listContracts(params: ContractListParams, signal?: AbortSignal) 
 }
 
 export function fetchContract(contractId: number) {
-  return apiFetch(`/api/contracts/${contractId}`, { schema: ContractDetailResponseSchema });
+  return apiFetch(`/api/contracts/${contractId}`, { schema: ContractDetailSchema });
 }
 
 export function createDraft(propertyId: number, request: ContractDraftCreateRequest) {

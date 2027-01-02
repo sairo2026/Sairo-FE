@@ -1,3 +1,4 @@
+import { mockUploadLimits } from "../upload-limits";
 import { http, HttpResponse } from "msw";
 import type {
   ContractDetailResponse,
@@ -595,7 +596,7 @@ export const contractHandlers = [
     if (denied) return denied;
     const found = find(params.contractId);
     if (!found) return mockErrors.notFound();
-    return HttpResponse.json(found.detail);
+    return HttpResponse.json({ ...found.detail, documentUpload: mockUploadLimits.document });
   }),
 
   http.patch("/api/contracts/:contractId/draft", async ({ params, request }) => {

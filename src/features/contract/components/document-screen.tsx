@@ -6,8 +6,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { submitUploadedParts } from "@/shared/api/submit-uploaded-parts";
 import { uploadDocumentParts } from "@/shared/api/upload-document-parts";
-import { UPLOAD_MAX_BYTES } from "@/shared/lib/upload-limit";
-import type { ContractDetailResponse } from "@/lib/api/contracts/contract.schema";
+import { UPLOAD_MAX_BYTES, uploadLimitOf } from "@/shared/lib/upload-limit";
 import { CONTRACT_ENTRY_COPY } from "@/shared/legal/notice-copy";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { Badge } from "@/shared/components/ui/badge";
@@ -20,19 +19,20 @@ import { TextField } from "@/shared/components/ui/text-field";
 import { fieldErrorMap } from "@/shared/lib/api-messages";
 import { formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import type { ContractDetail } from "../api/contract.api";
 import {
   fetchDocumentDownload,
   uploadDocument,
   uploadDocumentRevision,
 } from "../api/contract-extra.api";
 import { contractKeys, useRevisions } from "../hooks/contract-queries";
-import { DOCUMENT_MAX_LABEL, toDocumentForm, validateDocumentForm } from "../model/document";
+import { toDocumentForm, validateDocumentForm } from "../model/document";
 import type { DocumentFormValues } from "../model/document";
 import { DOCUMENT_TYPE_LABEL, RETENTION_NOTE, labelOf } from "../model/labels";
 import { describeContractError } from "../model/messages";
 import { ContractSubScreen } from "./contract-sub-screen";
 
-type Document = ContractDetailResponse["documents"][number];
+type Document = ContractDetail["documents"][number];
 
 const EMPTY: DocumentFormValues = {
   documentType: "",
@@ -51,7 +51,7 @@ function UploadDialog({
   target,
   onClose,
 }: {
-  detail: ContractDetailResponse;
+  detail: ContractDetail;
   target: Document | null;
   onClose: () => void;
 }) {
@@ -69,6 +69,7 @@ function UploadDialog({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string>();
   const [needsCheck, setNeedsCheck] = useState(false);
+  const limit = uploadLimitOf(detail.documentUpload);
   const set = <K extends keyof DocumentFormValues>(key: K, value: DocumentFormValues[K]) =>
     setValues((current) => ({ ...current, [key]: value }));
 
@@ -101,7 +102,7 @@ function UploadDialog({
   });
 
   function submit() {
-    const next = validateDocumentForm(values, file, { needsType: target === null });
+    const next = validateDocumentForm(values, file, { needsType: target === null, limit });
     setErrors(next);
     if (Object.keys(next).length > 0) return;
     setFormError(undefined);
@@ -171,7 +172,7 @@ function UploadDialog({
           )}
           <FileField
             id="document-file"
-            label={`파일 (PDF, JPG, PNG, ${DOCUMENT_MAX_LABEL} 이하)`}
+            label={`파일 (PDF, JPG, PNG, ${limit.label} 이하)`}
             accept="application/pdf,image/jpeg,image/png"
             file={file}
             error={errors.file}
@@ -258,7 +259,7 @@ function DownloadButton({ contractId, document }: { contractId: number; document
             rel="noopener noreferrer"
             className="font-semibold text-primary underline clickable-link"
           >
-            파일 열기
+            파일 받기
           </a>{" "}
           · 만료 {formatSeoulDateTime(link.expiresAt)}
         </span>
@@ -272,7 +273,7 @@ function DownloadButton({ contractId, document }: { contractId: number; document
   );
 }
 
-function DocumentBody({ detail }: { detail: ContractDetailResponse }) {
+function DocumentBody({ detail }: { detail: ContractDetail }) {
   const { isReadOnly } = useOfficeAccess();
   const intake = useCustomerIntake();
   const revisions = useRevisions(detail.contractId, detail.contractStatus !== "DRAFT");

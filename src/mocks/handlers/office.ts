@@ -1,3 +1,4 @@
+import { mockUploadLimits } from "../upload-limits";
 import { http, HttpResponse } from "msw";
 import type {
   EmploymentRosterListResponse,
@@ -390,7 +391,10 @@ export const officeHandlers = [
         status: outcome.status as OfficeRegistrationStatusResponse["status"],
       };
     }
-    return HttpResponse.json(state.registration);
+    return HttpResponse.json({
+      ...state.registration,
+      evidenceUpload: mockUploadLimits.evidence,
+    });
   }),
 
   http.post("/api/office-registrations/:registrationId/cancel", () => {

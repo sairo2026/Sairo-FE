@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { SINGLE_REQUEST_LIMIT } from "@/shared/lib/upload-limit";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
@@ -21,8 +22,6 @@ import { validateDocumentFile } from "../model/document";
 import { DocumentScreen } from "./document-screen";
 import { FollowupScreen } from "./followup-screen";
 
-// 나눠 올리기를 끈 배포의 한도도 그대로 지킨다. 켠 배포는 document-parts.test.tsx에서 본다.
-vi.hoisted(() => vi.stubEnv("NEXT_PUBLIC_DOCUMENT_PARTS_ENABLED", "false"));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   usePathname: () => "/contracts/9101/documents",
@@ -240,7 +239,7 @@ describe("서류 첨부", () => {
       screen.getByRole("button", { name: "거래계약서 정정본 올리기" }).hasAttribute("disabled"),
     ).toBe(true);
     await user.click(screen.getByRole("button", { name: "거래계약서 버전 1 다운로드 링크 받기" }));
-    expect((await screen.findByRole("link", { name: "파일 열기" })).getAttribute("href")).toContain(
+    expect((await screen.findByRole("link", { name: "파일 받기" })).getAttribute("href")).toContain(
       "/documents/1",
     );
   });
@@ -254,7 +253,7 @@ describe("서류 첨부", () => {
     await user.click(
       await screen.findByRole("button", { name: "거래계약서 버전 1 다운로드 링크 받기" }),
     );
-    const link = await screen.findByRole("link", { name: "파일 열기" });
+    const link = await screen.findByRole("link", { name: "파일 받기" });
     expect(link.getAttribute("href")).toContain("/documents/1");
     expect(link.getAttribute("rel")).toContain("noopener");
     expect(screen.getByText(/만료 2026-11-10 09:10/)).not.toBeNull();
@@ -327,10 +326,14 @@ describe("서류 첨부", () => {
   });
 
   it("파일 검사 함수는 형식과 용량을 확인한다", () => {
-    expect(validateDocumentFile(null)).toBeDefined();
-    expect(validateDocumentFile(pdf())).toBeUndefined();
-    expect(validateDocumentFile(new File(["x"], "a.png", { type: "" }))).toBeUndefined();
-    expect(validateDocumentFile(new File(["x"], "a.exe", { type: "" }))).toBeDefined();
+    expect(validateDocumentFile(null, SINGLE_REQUEST_LIMIT)).toBeDefined();
+    expect(validateDocumentFile(pdf(), SINGLE_REQUEST_LIMIT)).toBeUndefined();
+    expect(
+      validateDocumentFile(new File(["x"], "a.png", { type: "" }), SINGLE_REQUEST_LIMIT),
+    ).toBeUndefined();
+    expect(
+      validateDocumentFile(new File(["x"], "a.exe", { type: "" }), SINGLE_REQUEST_LIMIT),
+    ).toBeDefined();
   });
 });
 
