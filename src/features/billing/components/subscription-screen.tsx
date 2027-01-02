@@ -16,13 +16,14 @@ import { launchPaidPromotionKeys } from "../api/launch-paid-promotion.api";
 import {
   LaunchPaidPromotionCard,
   activePromotionContract,
+  canReconsentOnPromotionCard,
   hasPaidNormalPeriod,
   hasPromotionPaymentStep,
   isPromotionCardActionable,
   useLatestPromotionState,
   useLaunchPaidPromotion,
 } from "./launch-paid-promotion-card";
-import { RetryBlockedNote } from "./retry-blocked-note";
+import { RetryBlockedNote, type ConsentPath } from "./retry-blocked-note";
 import { PurchasePolicyLinks } from "./purchase-policy-links";
 import { CardRegistrationClosedNote } from "./card-registration-closed-note";
 import { GeneralFirstPaidGuide } from "./general-first-paid-guide";
@@ -174,7 +175,7 @@ function ReadinessList({
    * 유료 이어가기 계약이 있으면 이전 구매 동의 경로를 서버가 막는다. 카드가 보이면 동의는 카드에서 받고,
    * 카드가 숨은 상태(결제 확인 중, 종료 등)에서도 막힌 경로로 안내하지 않는다.
    */
-  consentPath: "legacy" | "conversion-card" | "none";
+  consentPath: ConsentPath;
 }) {
   const cardClosed =
     !subscription.readiness.hasBillingKey &&
@@ -286,7 +287,7 @@ function StatusBody({
   promotionEligible?: boolean;
   freeUseActive: boolean;
   freeChecking: boolean;
-  consentPath: "legacy" | "conversion-card" | "none";
+  consentPath: ConsentPath;
   /** 출시 유료 프로모션 계약이 첫 결제를 기다리면 금액은 할인된 첫 결제액이고 결제 버튼은 프로모션 안내가 맡는다. */
   promotionFirstPayment?: boolean;
   renewalConsentMissed?: boolean;
@@ -763,7 +764,7 @@ function SubscriptionActions({
   chargeElsewhere,
 }: {
   subscription: SubscriptionCurrent;
-  consentPath: "legacy" | "conversion-card" | "none";
+  consentPath: ConsentPath;
   chargeAmount: number | null;
   promotion: CurrentPromotion;
   /** 정액 계약의 조건을 확인하지 못하면 null이다. undefined는 기존 계약이다. */
@@ -1736,13 +1737,15 @@ function SubscriptionView({
   // 결제할 금액이 정해지지 않은 결제 전 사무소에는 고른 요금제처럼 보이지 않게 한다.
   const planUndecided = subscription.status === "PRE_PAYMENT" && chargeAmount === null;
   const consentClosed = isNewConsentClosed(retryBlockedReasonOf(subscription));
-  const consentPath: "legacy" | "conversion-card" | "none" = consentClosed
+  const consentPath: ConsentPath = consentClosed
     ? "none"
     : visibleConversion !== null && visibleConversion.state !== "NOT_AVAILABLE"
       ? "conversion-card"
-      : legacyClosed
-        ? "none"
-        : "legacy";
+      : canReconsentOnPromotionCard(paidPromotion.data, subscription)
+        ? "promotion-card"
+        : legacyClosed
+          ? "none"
+          : "legacy";
   // 출시 프로모션 카드가 신청·진행 단계를 안내할 때만 옛 일반 혜택 안내와의 중복·모순을 막는다. 다른 혜택을 이용 중이라 카드가 이용 불가 이유만 보이는 사무소는 옛 안내를 계속 본다.
   const hidesGeneralBenefit =
     paidPromotion.isPending || isPromotionCardActionable(paidPromotion.data);

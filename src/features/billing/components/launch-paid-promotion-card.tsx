@@ -324,6 +324,37 @@ export function hasPaidNormalPeriod(
   return Date.parse(subscription.currentPeriodEnd) > Date.parse(startsAt);
 }
 
+/** 정상 요금을 아직 내지 않았고 전환 동의도 없는 계약인지. 이때는 재동의가 아니라 전환 동의 안내를 따른다. */
+function isRenewalPending(data: LaunchPaidPromotion, subscription: SubscriptionCurrent): boolean {
+  return Boolean(
+    data.schedule?.confirmed &&
+    data.schedule.renewalConsentRecorded === false &&
+    !hasPaidNormalPeriod(data, subscription),
+  );
+}
+
+/**
+ * 이 카드에서 결제 조건에 다시 동의할 수 있는지. 해지를 예약했거나, 미납 뒤 서버가 새 동의를 받을 수 없다고 알렸으면
+ * 동의해도 다음 결제로 이어지지 않는다.
+ */
+export function canReconsentOnPromotionCard(
+  data: LaunchPaidPromotion | null | undefined,
+  subscription: SubscriptionCurrent,
+): boolean {
+  return (
+    data !== undefined &&
+    data !== null &&
+    data.unavailableReason !== "CLOSED_BY_REFUND" &&
+    data.reconsentRequired &&
+    !isRenewalPending(data, subscription) &&
+    !subscription.cancellationEffectiveAt &&
+    !isNewConsentClosed(retryBlockedReasonOf(subscription)) &&
+    (data.state === "PAID_PERIOD" ||
+      data.state === "FREE_PERIOD" ||
+      data.state === "NORMAL_BILLING")
+  );
+}
+
 /** 전환 동의 기간인데 서버가 동의를 받지 않는 상태. 자동 갱신이 멈춘 구독이라 정상 요금이 자동으로 결제되지 않는다. */
 function isRenewalStopped({
   state,
@@ -1532,9 +1563,7 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
       subscription.latestInvoice?.status === "UNBILLED");
   // 정상 요금을 이미 낸 뒤에는 전환 동의 대신 서버가 알려 주는 재동의 여부만 따른다.
   const paidNormal = hasPaidNormalPeriod(data, subscription);
-  const renewalPending = Boolean(
-    schedule?.confirmed && schedule.renewalConsentRecorded === false && !paidNormal,
-  );
+  const renewalPending = isRenewalPending(data, subscription);
   const checkingRenewal =
     schedule?.confirmed && (checkOpens || checkExpires) && state !== "NOT_AVAILABLE";
   const checkingDeadline = state === "ELIGIBLE" && isUnverified;
@@ -1559,13 +1588,7 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
     (state === "CARD_REQUIRED" ||
       state === "READY_FOR_CONSENT" ||
       state === "READY_FOR_FIRST_PAYMENT");
-  // 해지를 예약했거나, 미납 뒤 서버가 새 동의를 받을 수 없다고 알렸으면 동의해도 다음 결제로 이어지지 않는다.
-  const reconsent =
-    data.reconsentRequired &&
-    !renewalPending &&
-    !subscription.cancellationEffectiveAt &&
-    !isNewConsentClosed(retryBlockedReasonOf(subscription)) &&
-    (state === "PAID_PERIOD" || state === "FREE_PERIOD" || state === "NORMAL_BILLING");
+  const reconsent = canReconsentOnPromotionCard(data, subscription);
 
   if (!purchase) {
     if (!contract) return null;

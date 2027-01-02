@@ -1881,8 +1881,31 @@ describe("출시 유료 프로모션 카드", () => {
       }
       cleanup();
     }
+    // 새 동의를 받으면 되는 미납은 고객지원이 아니라 같은 화면의 카드로 안내한다.
+    for (const available of [true, false]) {
+      normal(available);
+      card = await open(startsAt + 30 * DAY_MS, {
+        status: "PAST_DUE_GRACE",
+        canRetryPayment: false,
+        outstandingAmount: 59_000,
+        readiness: {
+          ...readiness,
+          legacyPurchaseConsentAvailable: false,
+          retryBlockedReason: "NEW_CONSENT_REQUIRED",
+        },
+      });
+      const note = await screen.findByText(/결제 조건에 새로 동의해야 합니다/);
+      await waitFor(() =>
+        expect(note.textContent?.includes("아래 출시 프로모션에서")).toBe(available),
+      );
+      expect(Boolean(card.queryByRole("button", button))).toBe(available);
+      expect(Boolean(screen.queryByRole("link", { name: "새 동의 방법 문의하기" }))).toBe(
+        !available,
+      );
+      cleanup();
+    }
     normal(true, false);
-    card = await open(startsAt + 30 * DAY_MS, { readiness });
+    card = await open(startsAt + 30 * DAY_MS, { readiness, status: "ACTIVE" });
     expect(await card.findByRole("link", { name: "결제 카드 등록" })).not.toBeNull();
     expect(card.queryByRole("button", button)).toBeNull();
     cleanup();

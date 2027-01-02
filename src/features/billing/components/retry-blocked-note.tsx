@@ -2,13 +2,16 @@ import { FormAlert } from "@/shared/components/feedback/form-frame";
 import { TextLink } from "@/shared/components/feedback/page-parts";
 import type { RetryBlockedReason } from "../model/retry-blocked";
 
+/** 구매 동의를 받는 곳. 카드는 모두 구독 화면 아래에 있다. */
+export type ConsentPath = "legacy" | "conversion-card" | "promotion-card" | "none";
+
 /** 미납 뒤 재결제가 막힌 까닭과 고객이 할 일. */
 export function RetryBlockedNote({
   reason,
   consentPath,
 }: {
   reason: RetryBlockedReason;
-  consentPath: "legacy" | "conversion-card" | "none";
+  consentPath: ConsentPath;
 }) {
   if (reason === "NEW_CONSENT_REQUIRED") {
     return (
@@ -18,6 +21,8 @@ export function RetryBlockedNote({
           <TextLink href="/billing/consent">구독 구매 동의하기</TextLink>
         ) : consentPath === "conversion-card" ? (
           "아래 유료로 이어가기에서 확인하고 동의해 주세요."
+        ) : consentPath === "promotion-card" ? (
+          "아래 출시 프로모션에서 확인하고 동의해 주세요."
         ) : (
           <TextLink href="/support">새 동의 방법 문의하기</TextLink>
         )}
