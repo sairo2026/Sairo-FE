@@ -196,6 +196,8 @@ export async function sendLargeFile(request: {
   uploadId?: number;
   sha256?: string;
   onHashed: (sha256: string) => void;
+  /** 새 올리기를 접수하기 바로 전에 부른다. 여기서 던지면 접수하지 않는다. */
+  beforeStart?: () => Promise<void>;
   onUpload: (upload: ImportUpload) => void;
   onProgress: (step: LargeUploadStep) => void;
 }): Promise<ImportUpload> {
@@ -221,6 +223,8 @@ export async function sendLargeFile(request: {
       );
       request.onHashed(sha256);
     }
+    await request.beforeStart?.();
+    signal.throwIfAborted();
     upload = await apiFetch(base, {
       method: "POST",
       body: {

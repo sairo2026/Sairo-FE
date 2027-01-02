@@ -128,6 +128,9 @@ function withName(file: File, name: string): File {
     : new File([file], name, { type: file.type, lastModified: file.lastModified });
 }
 
+/** 접수 직전에 다시 보니 같은 원본이 이미 묶음에 있다. */
+class EarlierUploadFound extends Error {}
+
 function newReceipt(): Receipt {
   return {
     key: crypto.randomUUID(),
@@ -347,6 +350,7 @@ export function SessionFileUploader({
     receipt: Receipt,
     current: AbortSignal,
     onStarted: () => void,
+    beforeStart: () => Promise<void>,
   ): Promise<boolean> {
     const { file, id } = item;
     const asStaff = isImportStaff(role);
@@ -364,6 +368,7 @@ export function SessionFileUploader({
         uploadId: item.uploadId,
         sha256: item.sha256,
         onHashed: (sha256) => patch(id, { sha256 }),
+        beforeStart,
         onUpload: ({ uploadId }) => {
           onStarted();
           patch(id, { uploadId });
@@ -435,10 +440,12 @@ export function SessionFileUploader({
         continue;
       }
       // 이름과 크기만으로는 수정본인지 알 수 없어, 막지 않고 고르게 한다.
-      const earlier =
-        item.acceptsSame || item.uploadId !== undefined || known?.unresolved
-          ? undefined
-          : earlierUpload(uploads, { file: item.file, target: item.target, large: isLarge(item) });
+      const checksEarlier = !item.acceptsSame && item.uploadId === undefined && !known?.unresolved;
+      const findEarlier = (latest: ImportUpload[]) =>
+        checksEarlier
+          ? earlierUpload(latest, { file: item.file, target: item.target, large: isLarge(item) })
+          : undefined;
+      const earlier = findEarlier(uploads);
       if (earlier) {
         patch(item.id, {
           state: "asking",
@@ -450,6 +457,16 @@ export function SessionFileUploader({
       const receipt = known && !isExpired(known) ? known : newReceipt();
       // 큰 파일의 올리기 번호를 받았는지. 받았으면 접수 결과를 아는 것이다.
       let started = item.uploadId !== undefined;
+      // 큰 파일의 접수를 보냈는지. 보내기 전에 멈춘 것은 접수 결과를 모르는 것이 아니다.
+      let posted = !isLarge(item) || started || known?.unresolved === true;
+      // 앞 파일을 나누는 중이거나 다른 창이 먼저 올렸을 수 있다. 서버는 나누기 시작한 원본을 또 받으면 새로 만들어 자료가 두 벌이 된다.
+      const beforeStart = async () => {
+        if (checksEarlier) {
+          const found = findEarlier((await fetchImportSession(sessionId, current)).uploads);
+          if (found) throw new EarlierUploadFound(earlierUploadText(found, queued.file.name));
+        }
+        posted = true;
+      };
       patch(item.id, {
         receipt,
         state: "sending",
@@ -462,17 +479,23 @@ export function SessionFileUploader({
         acceptsSame: item.acceptsSame,
       });
       try {
-        const added = await send(item, receipt, current, () => {
+        const onStarted = () => {
           started = true;
-        });
+        };
+        const added = await send(item, receipt, current, onStarted, beforeStart);
         if (added) sent += 1;
         forgetUnresolved(item.id);
         setItems((list) => list.filter(({ id }) => id !== item.id));
         refresh();
       } catch (error) {
+        if (error instanceof EarlierUploadFound && !current.aborted) {
+          patch(item.id, { receipt: undefined, state: "asking", message: error.message });
+          refresh();
+          continue;
+        }
         if (current.aborted) {
           patch(item.id, {
-            receipt: { ...receipt, unresolved: true },
+            receipt: posted ? { ...receipt, unresolved: true } : undefined,
             state: "interrupted",
             message: "올리기를 멈췄습니다. 다시 누르면 이어서 진행합니다.",
           });
@@ -480,7 +503,7 @@ export function SessionFileUploader({
           break;
         }
         const large = isLarge(item);
-        const uncertain = isUncertain(error);
+        const uncertain = posted && isUncertain(error);
         // 앞선 요청이 접수됐는지 모르는 채 다른 이유로 거절되면, 접수를 확인할 때까지 같은 번호를 지킨다.
         const unresolved =
           uncertain || (receipt.unresolved === true && !started && !settlesEarlierReceipt(error));

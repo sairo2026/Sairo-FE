@@ -90,7 +90,10 @@ export function leftoverText(upload: ImportUpload): string | undefined {
     : `${made}만 묶음에 들어 있습니다. 이 원본을 다시 올리려면 아래 파일 목록에서 그 파일을 먼저 빼 주세요. 이미 실행해 뺄 수 없으면 넣지 못한 줄만 남긴 파일을 올려 주세요. 그대로 올리면 같은 자료가 두 번 들어갈 수 있습니다.`;
 }
 
-/** 멈춘 뒤 같은 원본을 다시 올려 끝까지 넣었으면 앞선 실패나 취소는 더 알리지 않는다. */
+/**
+ * 멈춘 뒤 같은 원본을 다시 올려 끝까지 넣었으면 앞선 실패나 취소는 더 알리지 않는다. 크기만 같은 다른 원본이 끝났다고 빠진 자료의 경고를
+ * 지우면 안 되므로 이름과 고른 시트까지 같아야 한다.
+ */
 export function isSuperseded(uploads: ImportUpload[], upload: ImportUpload): boolean {
   return (
     (upload.status === "FAILED" || upload.status === "CANCELLED") &&
@@ -98,8 +101,10 @@ export function isSuperseded(uploads: ImportUpload[], upload: ImportUpload): boo
       (other) =>
         other.status === "COMPLETED" &&
         other.uploadId > upload.uploadId &&
+        other.fileName === upload.fileName &&
         other.size === upload.size &&
-        other.targetType === upload.targetType,
+        other.targetType === upload.targetType &&
+        (other.selectedSheetName ?? null) === (upload.selectedSheetName ?? null),
     )
   );
 }

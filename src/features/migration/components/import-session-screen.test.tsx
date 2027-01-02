@@ -2087,6 +2087,63 @@ describe("큰 파일", () => {
     expect(screen.queryByText(/이번 실행에서 빠집니다/)).toBeNull();
   });
 
+  it.each([{ fileName: "다른고객.csv" }, { selectedSheetName: "다른 시트" }])(
+    "크기만 같은 다른 원본(%o)이 끝났다고 빠진 자료의 안내를 지우지 않는다",
+    async (other) => {
+      const session = addMockSession();
+      addMockSessionFile(session, { fileName: "큰고객 2-10001행.csv" }, true);
+      const source = { fileName: "큰고객.csv", totalFiles: 3, expiresAt: null };
+      addMockUpload({ ...source, status: "FAILED", failureCode: "TOO_LARGE", createdFiles: 1 });
+      addMockUpload({ ...source, ...other, status: "COMPLETED", createdFiles: 3 });
+      const user = userEvent.setup();
+      open();
+      await press(user, "차례대로 실행");
+      expect(screen.getByText("큰고객.csv · 파일 3개 중 1개만 준비됐습니다.")).not.toBeNull();
+    },
+  );
+
+  it("같은 원본을 이름만 바꿔 한 번에 둘 골라도 둘째를 접수하기 전에 묻는다", async () => {
+    addMockSession();
+    importSessionState.splitReads = 99;
+    const user = userEvent.setup();
+    open();
+    await pick(user, [
+      new File([new Uint8Array(4_000_001)], "큰고객.csv"),
+      new File([new Uint8Array(4_000_001)], "큰고객 (1).csv"),
+    ]);
+    await press(user, "파일 2개 올리기");
+    expect(await screen.findByText(/지금 나누고 있습니다/)).not.toBeNull();
+    expect(importSessionState.uploads).toHaveLength(1);
+    await press(user, "큰고객 (1).csv 그대로 올리기");
+    await waitFor(() => expect(importSessionState.uploads).toHaveLength(2));
+  });
+
+  it("화면을 연 뒤 다른 창이 같은 원본을 넣었으면 접수하기 전에 묻는다", async () => {
+    addMockSession();
+    let hidden = true;
+    const other = addMockUpload({
+      fileName: "큰고객.csv",
+      size: 4_000_001,
+      status: "COMPLETED",
+      createdFiles: 2,
+      totalFiles: 2,
+      expiresAt: null,
+    });
+    importSessionState.uploads = [];
+    server.use(
+      http.get("/api/import-sessions/:sessionId", () => {
+        if (!hidden) importSessionState.uploads = [other];
+      }),
+    );
+    const user = userEvent.setup();
+    open();
+    await pick(user, [large()]);
+    hidden = false;
+    await press(user, "올리기");
+    expect(await screen.findByText(/이 묶음에 이미 넣었습니다/)).not.toBeNull();
+    expect(importSessionState.uploads).toHaveLength(1);
+  });
+
   it("올리는 중으로 보여도 서버가 이미 나누고 있으면 취소하지 않는다", async () => {
     addMockSession();
     importSessionState.splitReads = 99;
