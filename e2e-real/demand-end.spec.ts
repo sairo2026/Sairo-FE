@@ -2,7 +2,6 @@ import type { Page } from "@playwright/test";
 import { pageApi } from "./support/flows";
 import { createCustomer, createProperty } from "./support/followup";
 import { ensureWorld, loginAs } from "./support/journey-world";
-import { addMember } from "./support/office-setup";
 import { expect, test } from "./support/test";
 
 // 희망조건 끝내기를 켠 서버에서 끝내기, 추천에서 빠짐, 다시 열기, 삭제와 역할별 권한을 화면으로 확인한다.
@@ -145,10 +144,9 @@ test("희망조건 끝내기를 켠 서버에서 대표와 소속공인중개사
   );
 
   await test.step("소속공인중개사", async () => {
-    const added = await addMember(owner.page, browser, request, "AGENT", "끝내기중개사");
-    await added.close();
-    const agent = await loginAs(browser, added.member.email);
-    await walk(agent.page, await prepare(agent.page, added.member.name, "다"), "계약하지 않음");
+    if (!world.agent) throw new Error("준비된 사무소에 소속공인중개사가 없습니다.");
+    const agent = await loginAs(browser, world.agent.email);
+    await walk(agent.page, await prepare(agent.page, world.agent.name, "다"), "계약하지 않음");
     await agent.context.close();
   });
   console.log("SAIRO-EVIDENCE DEMAND-END agent end, both lists, reopen, delete");
