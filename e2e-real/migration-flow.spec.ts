@@ -464,7 +464,7 @@ test("올릴 수 없는 파일: 확장자·빈 파일·용량은 보내기 전�
       !!largeUpload &&
       largeUpload.maxBytes >= 4_000_001 &&
       largeUpload.extensions.some((ext) => ext.toLowerCase().replace(/^\./, "") === "csv");
-    expect(csvParts).toBe(process.env.E2E_IMPORT_PARTS === "1");
+    expect(csvParts, "이 시험 가지의 서버는 큰 파일 기능이 늘 켜져 있다").toBe(true);
     const quota = await readQuota(page);
 
     // 1) 화면이 보내기 전에 막는다: 요청이 한 건도 나가지 않아야 한다.
