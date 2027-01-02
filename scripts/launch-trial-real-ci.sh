@@ -587,6 +587,14 @@ start_backend() {
     # Production runs the scheduled payment job by default, the local profile does not. Both servers need it here.
     export SAIRO_BATCH_ENABLED=true
   fi
+  if [[ "${E2E_VERIFY_WEB_SWAP:-0}" == 1 ]]; then
+    # 운영처럼 필수 재위탁 동의가 없으면 고객 저장을 막는다(application-prod.yml의 launch-guard).
+    export SAIRO_PRIVACY_SUBPROCESSING_CONSENT_ENABLED=true
+    export SAIRO_PRIVACY_SUBPROCESSING_CONSENT_GRACE_ENDS_ON=2099-12-31
+    export SAIRO_PRIVACY_SUBPROCESSING_CONSENT_EFFECTIVE_ON=2099-12-31
+    export SAIRO_PRIVACY_SUBPROCESSING_CONSENT_POST_GRACE_POLICY=RESTRICT_NEW_CUSTOMER_DATA_WRITES
+    export SAIRO_PRIVACY_SUBPROCESSING_CONSENT_LAUNCH_GUARD=true
+  fi
   if [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
     export SAIRO_BILLING_WITHDRAWAL_ORIGINALS_ENABLED=true
     export SAIRO_BILLING_WITHDRAWAL_ORIGINALS_SYNTHETIC_SCHEDULES=true
