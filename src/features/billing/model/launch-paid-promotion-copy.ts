@@ -27,7 +27,7 @@ export const PROMOTION_UNAVAILABLE_COPY: Record<string, string> = {
   CLOSED_BY_REFUND:
     "첫 결제 금액을 전액 환불해 출시 프로모션 구독이 종료되었습니다. 정상 요금은 청구되지 않습니다. 자료는 반환 기간 안에 내려받을 수 있습니다.",
   WITHDRAWN:
-    "출시 프로모션 신청을 철회했습니다. 결제된 금액은 없으며, 같은 사무소는 이 프로모션을 다시 신청할 수 없습니다.",
+    "출시 프로모션 신청을 철회했습니다. 같은 사무소는 이 프로모션을 다시 신청할 수 없습니다.",
 };
 
 /** 신청할 수 있던 화면을 열어 둔 사이 신청 기간이 끝났을 때의 안내. 결제에 관한 말은 청구 기록이 없는 결제 전 사무소에만 한다. */
@@ -142,7 +142,7 @@ export function promotionErrorCopy(error: unknown, action: PromotionAction): str
   switch (code) {
     case "FEATURE_NOT_OPEN":
       return action === "payment"
-        ? "지금은 출시 프로모션 첫 결제를 진행할 수 없습니다. 결제된 금액은 없습니다. 최신 상태를 다시 불러왔습니다."
+        ? "지금은 출시 프로모션 첫 결제를 진행할 수 없습니다. 이번 요청으로 결제된 금액은 없습니다. 최신 상태를 다시 불러왔습니다."
         : "출시 프로모션 신청이 지금 열려 있지 않습니다. 최신 상태를 다시 불러왔습니다.";
     case "CONSENT_TERMS_MISMATCH":
       return "화면에 보인 조건이 최신 조건과 달라 처리하지 못했습니다. 최신 조건을 다시 불러왔으니 내용을 확인한 뒤 다시 진행해 주세요.";
@@ -154,9 +154,9 @@ export function promotionErrorCopy(error: unknown, action: PromotionAction): str
       return "현재 사무소 이용 인원이 선택한 요금제의 정원을 넘어 처리하지 못했습니다. 인원을 정리하거나 다른 요금제를 골라 주세요.";
     case "PAYMENT_METHOD_REQUIRED":
       if (action === "payment") {
-        return "결제에 쓸 카드나 그 카드로 한 결제 동의가 확인되지 않았습니다. 결제된 금액은 없습니다. 동의한 뒤 카드를 바꿨다면 다시 동의하고, 카드가 없다면 먼저 등록해 주세요.";
+        return "결제에 쓸 카드나 그 카드로 한 결제 동의가 확인되지 않았습니다. 이번 요청으로 결제된 금액은 없습니다. 동의한 뒤 카드를 바꿨다면 다시 동의하고, 카드가 없다면 먼저 등록해 주세요.";
       }
-      return "사용할 수 있는 카드가 확인되지 않았습니다. 결제된 금액은 없습니다. 카드를 등록하거나 교체한 뒤 다시 진행해 주세요.";
+      return "사용할 수 있는 카드가 확인되지 않았습니다. 이번 요청으로 결제된 금액은 없습니다. 카드를 등록하거나 교체한 뒤 다시 진행해 주세요.";
     case "VERIFIED_EMAIL_REQUIRED":
       return "결제 안내를 받을 인증된 이메일이 필요합니다. 설정에서 이메일을 인증한 뒤 다시 진행해 주세요.";
     case "EMAIL_DELIVERY_UNAVAILABLE":
@@ -164,12 +164,12 @@ export function promotionErrorCopy(error: unknown, action: PromotionAction): str
         ? "결제 안내 이메일을 보내지 못했습니다. 결제 상태를 먼저 확인해 주세요."
         : "지금은 안내 이메일을 보낼 수 없습니다. 잠시 뒤 다시 확인해 주세요.";
     case "PAYMENT_FAILED":
-      return "카드사에서 결제를 승인하지 않았습니다. 결제된 금액은 없습니다. 카드 한도·유효기간을 확인한 뒤 다시 시도하거나 다른 카드로 교체해 주세요.";
+      return "카드사에서 결제를 승인하지 않았습니다. 다시 결제하기 전에 결제 내역을 확인해 주세요. 카드 한도·유효기간을 확인한 뒤 다시 시도하거나 다른 카드로 교체해 주세요.";
     case "PAYMENT_VERIFYING":
       if (action === "payment") return FIRST_PAYMENT_UNSETTLED_COPY;
       return "직전 결제 결과를 결제사에 확인하고 있습니다. 중복 결제를 막기 위해 지금은 처리할 수 없습니다. 확인이 끝나면 상태가 바뀝니다.";
     case "BILLING_AMOUNT_UNSUPPORTED":
-      return "결제사가 처리할 수 없는 금액이라 결제를 진행하지 못했습니다. 결제된 금액은 없습니다. 고객지원으로 문의해 주세요.";
+      return "결제사가 처리할 수 없는 금액이라 결제를 진행하지 못했습니다. 이번 요청으로 결제된 금액은 없습니다. 고객지원으로 문의해 주세요.";
     case "RESOURCE_NOT_FOUND":
       return "신청 내역을 찾지 못했습니다. 최신 상태를 다시 불러왔습니다.";
     case "FORBIDDEN":

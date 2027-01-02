@@ -999,11 +999,22 @@ export const billingHandlers = [
     return HttpResponse.json({ status: "ACTIVE", invoiceId, paymentStatus: "PAID" });
   }),
   http.post("/api/subscriptions/cancel", () => {
-    const effectiveAt = billingState.subscription.currentPeriodEnd ?? NOW;
-    billingState.subscription = {
-      ...billingState.subscription,
-      cancellationEffectiveAt: effectiveAt,
-    };
+    // 서버처럼 결제 전·미납이거나 이용 기간이 지났으면 예약하지 않고 바로 종료한다.
+    const { status, currentPeriodEnd, trialEndsAt } = billingState.subscription;
+    const reservedAt =
+      status === "ACTIVE" ? currentPeriodEnd : status === "TRIAL" ? trialEndsAt : null;
+    const isReserved = Boolean(reservedAt) && new Date(reservedAt ?? 0).getTime() > Date.now();
+    const effectiveAt = reservedAt ?? new Date().toISOString();
+    billingState.subscription = isReserved
+      ? { ...billingState.subscription, cancellationEffectiveAt: effectiveAt }
+      : {
+          ...billingState.subscription,
+          status: "ENDED",
+          outstandingAmount: 0,
+          canRetryPayment: false,
+          nextChargeAt: null,
+          isInReturnPeriod: true,
+        };
     return HttpResponse.json({ effectiveAt, revokedAt: null });
   }),
   http.post("/api/subscriptions/cancel/withdraw", () => {

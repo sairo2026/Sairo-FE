@@ -65,7 +65,7 @@ const PAID_NOT_REFLECTED =
  * 읽은 구독이 이 화면의 사무소 것인지. 구독 조회의 키에는 사무소가 없어, 다른 탭에서 사무소를 바꾼 직후에는 이 탭의 조회가 새 사무소의
  * 구독을 받을 수 있다. 번호가 없는 응답은 비교하지 않는다.
  */
-function isOfOffice(subscription: SubscriptionCurrent, officeId: unknown) {
+export function isOfOffice(subscription: SubscriptionCurrent, officeId: unknown) {
   return subscription.officeId === undefined || subscription.officeId === officeId;
 }
 const unresolved = new WeakMap<QueryClient, Map<number, PaymentLock>>();
@@ -288,6 +288,8 @@ export function useOfficePayment(source: PaymentSource) {
     post: Submission["post"],
     refresh: Submission["refresh"],
   ) {
+    // 다른 사무소의 구독을 보고 누른 결제는 보내지 않는다.
+    if (!isOfOffice(subscription, officeId)) return false;
     // 렌더 시점의 값과 별개로 클릭 시 캐시를 동기적으로 점검하고, POST보다 먼저 잠근다.
     if (source === "promotion") {
       const current = client.getQueryState<SubscriptionCurrent>(billingKeys.subscription);
@@ -418,6 +420,7 @@ export function useOfficePayment(source: PaymentSource) {
           status.fetchStatus !== "idle" ||
           // fetchQuery가 돌려준 새 객체와 캐시가 유지한 객체는 같지 않을 수 있다.
           status.data?.status !== fresh.status ||
+          !isOfOffice(status.data, officeId) ||
           status.data.latestInvoice?.invoiceId !== id ||
           status.data.latestInvoice.status !== latest.status ||
           status.data.outstandingAmount !== fresh.outstandingAmount ||
