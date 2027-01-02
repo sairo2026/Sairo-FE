@@ -953,12 +953,22 @@ describe("카드 등록 결과", () => {
   it.each([
     // 월말에 시작한 구독은 2월 28일 다음에 3월 31일로 돌아간다. 미리보기의 3월 28일을 결제일로 보이지 않는다.
     ["이용 중", "ACTIVE", "2027-02-28T00:00:00+09:00", null, null, "2027-02-28"],
+    [
+      "다음 결제가 동의할 기간보다 먼저인",
+      "ACTIVE",
+      "2027-01-31T00:00:00+09:00",
+      null,
+      null,
+      undefined,
+    ],
     ["해지를 예약한", "ACTIVE", null, "2027-02-28T00:00:00+09:00", null, undefined],
     ["다음 결제가 정해지지 않은", "ACTIVE", null, null, null, undefined],
     ["미납", "PAST_DUE_GRACE", "2027-02-28T00:00:00+09:00", null, null, undefined],
+    ["미납으로 제한된", "PAST_DUE_RESTRICTED", "2027-02-28T00:00:00+09:00", null, null, undefined],
+    ["체험 중 해지를 예약한", "TRIAL", null, "2026-12-31T00:00:00+09:00", null, undefined],
     ["종료된", "ENDED", null, null, null, undefined],
     ["결제 전", "PRE_PAYMENT", null, null, "구독·결제 화면에서 확인", "2027-03-28"],
-    ["인증이 중단된", "SUSPENDED", null, null, "구독·결제 화면에서 확인", "2027-03-28"],
+    ["인증이 중단된", "SUSPENDED", null, null, "구독·결제 화면에서 확인", undefined],
   ])(
     "%s 구독의 구매 동의 화면은 확인되지 않은 결제일을 예정으로 보이지 않는다",
     async (_, status, nextChargeAt, cancellationEffectiveAt, firstPayment, nextPayment) => {
@@ -981,26 +991,37 @@ describe("카드 등록 결과", () => {
       const value = (label: string) => screen.queryByText(label)?.nextElementSibling?.textContent;
       expect(value("첫 결제") ?? null).toBe(firstPayment);
       expect(value("다음 결제")).toBe(nextPayment);
+      expect(screen.queryByText("그다음 결제")).toBeNull();
       expect(document.body.textContent).not.toMatch(/별도 안내|직접 결제할 때|2026-12-31/);
       expect(document.body.textContent).toContain("이후 매월 자동 결제");
       expect(document.body.textContent).not.toMatch(/매월 \d+일 자동 결제/);
     },
   );
 
-  it("결제 중인 구독이 카드를 바꾸면 이전 동의로 결제 준비가 끝났다고 단정하지 않는다", async () => {
-    billingState.subscription = buildSubscription({
-      status: "ACTIVE",
-      readiness: { hasBillingKey: true, hasValidConsent: true },
-    });
-    renderOffice(
-      <CardResultScreen authKey="auth-ok" customerKey="customer-key-0001" version="1.0" />,
-      { role: "OWNER" },
-    );
-    expect(
-      await screen.findByText(/다시 동의가 필요한지는 구독·결제 화면에서 확인/),
-    ).not.toBeNull();
-    expect(screen.queryByText(/결제 준비가 완료/)).toBeNull();
-  });
+  it.each([
+    ["ACTIVE", true],
+    ["PAST_DUE_GRACE", true],
+    ["PAST_DUE_RESTRICTED", true],
+    ["PAST_DUE_GRACE", false],
+  ])(
+    "결제 중인 구독이 카드를 바꾸면 준비가 끝났다고 단정하지 않고, 구매 동의가 필요하면 바로 이어 준다 (%s, %s)",
+    async (status, hasValidConsent) => {
+      billingState.subscription = buildSubscription({
+        status,
+        readiness: { hasBillingKey: true, hasValidConsent, legacyPurchaseConsentAvailable: true },
+      });
+      renderOffice(
+        <CardResultScreen authKey="auth-ok" customerKey="customer-key-0001" version="1.0" />,
+        { role: "OWNER" },
+      );
+      if (hasValidConsent)
+        expect(
+          await screen.findByText(/다시 동의가 필요한지는 구독·결제 화면에서 확인/),
+        ).not.toBeNull();
+      else expect(await screen.findByRole("link", { name: "구독 구매 동의하기" })).not.toBeNull();
+      expect(screen.queryByText(/결제 준비가 완료/)).toBeNull();
+    },
+  );
 
   it.each([
     ["TRIAL", /첫 결제 예정일은 .+결제 전에 금액과 조건을 다시 안내하고/],

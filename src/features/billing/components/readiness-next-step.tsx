@@ -29,7 +29,11 @@ export function ReadinessNextStep({
   const back = <TextLink href="/billing">구독 현황으로</TextLink>;
   if (!subscription) return back;
   // 정상 요금 전환 동의는 마지막으로 등록한 카드보다 뒤에 한 것만 인정된다. 결제 중인 구독이 카드를 바꾸면 준비가 끝났다고 단정하지 않는다.
-  if (completed === "card" && hasStartedPaying(subscription.status)) {
+  if (
+    completed === "card" &&
+    hasStartedPaying(subscription.status) &&
+    isDone(subscription, other)
+  ) {
     return (
       <div className="flex flex-col gap-3">
         <MutedNote>
