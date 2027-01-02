@@ -207,21 +207,47 @@ export function isPaymentInFlight(subscription: SubscriptionCurrent | undefined)
   return status !== undefined && PAYMENT_IN_FLIGHT.includes(status);
 }
 
-/** 서버가 준 예정 시각이 아직 오지 않았는지. 지난 시각은 서버가 지우지 않고 남길 수 있어 예정으로 안내하지 않는다. */
+/** 서버가 준 예정 시각이 PC 시각으로 아직 오지 않았는지. PC 시각은 틀릴 수 있어, 이것만으로 서버가 남긴 결제 예정을 숨기지 않는다. */
 export function isUpcoming(at: string | null | undefined): at is string {
   return Boolean(at) && new Date(at as string).getTime() > new Date().getTime();
 }
 
 /**
- * 다음 자동결제 안내. 서버는 미납 중에도 지난 이용 기간의 종료일을 다음 결제일로 주므로, 이용 중이고 아직 오지 않은 날짜만
- * 예정으로 본다. 날짜가 지났거나 결제 결과를 확인하는 중이면 예정도 아니고 없다고도 말할 수 없다.
+ * 첫 결제 예정 시각. 서버는 첫 결제가 끝난 뒤에도 이 시각을 그대로 주므로 지난 시각은 예정으로 보이지 않는다. 무료 체험 중에는 아직
+ * 첫 결제 전이므로 PC 시각과 관계없이 보인다.
  */
-export type NextCharge = "scheduled" | "checking" | "none";
+export function firstBillingOf(
+  at: string | null | undefined,
+  status: string | undefined,
+): string | null {
+  return at && (status === "TRIAL" || isUpcoming(at)) ? at : null;
+}
+
+/**
+ * 자동 재시도 시각. 실패한 청구서에 남아 있으면 시각이 지났어도 서버의 다음 작업이 재시도한다. 다른 상태에 남은 지난 시각은 보이지
+ * 않는다.
+ */
+export function autoRetryOf(
+  invoice: { status: string; nextRetryAt?: string | null } | null | undefined,
+): { at: string; isDue: boolean } | null {
+  const at = invoice?.nextRetryAt;
+  if (!at) return null;
+  if (isUpcoming(at)) return { at, isDue: false };
+  return invoice.status === "FAILED" ? { at, isDue: true } : null;
+}
+
+/**
+ * 다음 자동결제 안내. 서버는 미납 중에도 지난 이용 기간의 종료일을 다음 결제일로 주므로 이용 중일 때만 예정으로 본다. 이용 중인데
+ * PC 시각으로 결제일이 됐으면(due) 서버가 아직 처리하지 않았거나 PC 시각이 빠른 것일 수 있어, 결제일과 금액을 그대로 보이고 처리 중일
+ * 수 있다고 알린다.
+ */
+export type NextCharge = "scheduled" | "due" | "checking" | "none";
 export function nextChargeOf(subscription: SubscriptionCurrent): NextCharge {
   if (isPaymentInFlight(subscription)) return "checking";
   const { nextChargeAt, cancellationEffectiveAt, status } = subscription;
   if (!nextChargeAt || cancellationEffectiveAt) return "none";
-  return status === "ACTIVE" && isUpcoming(nextChargeAt) ? "scheduled" : "checking";
+  if (status !== "ACTIVE") return "checking";
+  return isUpcoming(nextChargeAt) ? "scheduled" : "due";
 }
 
 export function subscriptionRefetchInterval(subscription: SubscriptionCurrent | undefined) {

@@ -15,6 +15,7 @@ import {
   openMockPaidPromotion,
 } from "@/mocks/handlers/billing";
 import { server, startMockServer } from "@/mocks/server";
+import { formatSeoulDate } from "@/shared/lib/format";
 import { renderOffice } from "@/shared/testing/office-render";
 import { launchPaidPromotionKeys } from "../api/launch-paid-promotion.api";
 import { authContextQueryKey } from "@/shared/session/auth-context-key";
@@ -3171,6 +3172,33 @@ describe("구독 흐름 보완", () => {
     expect(screen.getByText("결제 준비")).not.toBeNull();
   }, 30_000);
 
+  it("예약을 취소한 뒤 구독을 다시 읽지 못하면 남은 예약 안내가 취소 전 내용이라고 알린다", async () => {
+    billingState.subscription = buildSubscription({
+      status: "ACTIVE",
+      ...READY,
+      currentPeriodEnd: "2099-02-09T00:00:00+09:00",
+      cancellationEffectiveAt: "2099-02-09T00:00:00+09:00",
+    });
+    const user = userEvent.setup();
+    const { queryClient } = show();
+    await user.click(await screen.findByRole("button", { name: "해지 예약 취소" }));
+    const dialog = await screen.findByRole("dialog");
+    let failing = true;
+    server.use(
+      http.get("/api/subscriptions/current", () =>
+        failing ? HttpResponse.error() : HttpResponse.json(billingState.subscription),
+      ),
+    );
+    await user.click(within(dialog).getByRole("button", { name: "예약 취소" }));
+    await waitFor(() =>
+      expect(queryClient.getQueryState(billingKeys.subscription)?.status).toBe("error"),
+    );
+    expect(screen.getByText(/예약 안내는 취소하기 전 내용입니다/)).not.toBeNull();
+    failing = false;
+    await queryClient.invalidateQueries({ queryKey: billingKeys.subscription });
+    expect(await screen.findByText("해지 예약이 취소됐습니다.")).not.toBeNull();
+  });
+
   it("해지 예약 취소의 응답을 받지 못하면 취소됐을 수 있다고 알린다", async () => {
     billingState.subscription = buildSubscription({
       status: "ACTIVE",
@@ -3205,18 +3233,25 @@ describe("구독 흐름 보완", () => {
   });
 
   it.each([
-    ["지난", "2026-01-09T00:00:00+09:00", false],
-    ["남은", "2099-02-09T00:00:00+09:00", true],
-  ])("%s 자동 재시도 시각은 남았을 때만 예정으로 안내한다", async (_, nextRetryAt, shown) => {
+    ["남은", "FAILED", "2099-02-09T00:00:00+09:00", /^다음 자동 재시도 2099-02-09 00:00$/],
+    [
+      "지났지만 아직 재시도하지 않은",
+      "FAILED",
+      "2026-01-09T00:00:00+09:00",
+      /자동 재시도 예정 시각은 2026-01-09 00:00입니다\. 이 시각이 지났다면 곧 재시도하거나/,
+    ],
+    ["청구가 끝난 청구서에 남은 지난", "CANCELLED", "2026-01-09T00:00:00+09:00", null],
+  ])("%s 자동 재시도 시각은 처리 상태에 맞게 안내한다", async (_, status, nextRetryAt, copy) => {
     billingState.subscription = buildSubscription({
       status: "PAST_DUE_GRACE",
       ...READY,
       outstandingAmount: 59_000,
-      latestInvoice: { invoiceId: 9, status: "FAILED", nextRetryAt },
+      latestInvoice: { invoiceId: 9, status, nextRetryAt },
     });
     show();
     expect(await screen.findByText(/이용료가 미납 상태입니다/)).not.toBeNull();
-    expect(screen.queryByText(/다음 자동 재시도/) !== null).toBe(shown);
+    if (copy) expect(screen.getByText(copy)).not.toBeNull();
+    else expect(screen.queryByText(/자동 재시도/)).toBeNull();
   });
 
   it("즉시 종료로 안내했어도 서버가 예약으로 처리하면 예약됐다고 알린다", async () => {
@@ -3362,8 +3397,42 @@ describe("구독 흐름 보완", () => {
   });
 
   it.each([
-    ["결제일이 지난", "2026-01-09T00:00:00+09:00", "PAID"],
+    ["PC 시각이 10분 빨라 5분 뒤의 결제일이 지난 것처럼 보여도", 5 * 60_000],
+    ["결제일이 지났는데 결제 작업이 아직 시작되지 않았어도", 24 * 3_600_000],
+  ])("%s 서버가 준 결제일과 금액을 숨기지 않는다", async (_, ago) => {
+    const date = new Date(Date.now() - ago).toISOString();
+    billingState.subscription = buildSubscription({
+      status: "ACTIVE",
+      ...READY,
+      nextChargeAt: date,
+      nextChargeAmount: 59_000,
+      currentPeriodEnd: date,
+      latestInvoice: { invoiceId: 9, status: "PAID" },
+    });
+    show();
+    const line = await screen.findByText(/다음 결제일/);
+    expect(line.textContent).toContain(formatSeoulDate(date));
+    expect(line.textContent).toContain("59,000원");
+    expect(screen.getByText(/결제일이 됐다면 결제를 처리하는 중일 수 있습니다/)).not.toBeNull();
+    expect(screen.getByRole("link", { name: "결제 내역 보기" })).not.toBeNull();
+    expect(screen.queryByText(/결제일이 지났거나/)).toBeNull();
+  });
+
+  it("체험 중에는 PC 시각으로 첫 결제 시각이 지난 것처럼 보여도 첫 결제 예정을 숨기지 않는다", async () => {
+    const at = new Date(Date.now() - 5 * 60_000).toISOString();
+    const trial = buildSubscription({
+      status: "TRIAL",
+      trialEndsAt: at,
+      firstBillingScheduledAt: at,
+    });
+    server.use(http.get("/api/subscriptions/current", () => HttpResponse.json(trial)));
+    show();
+    expect(await screen.findByText(/첫 결제 예정/)).not.toBeNull();
+  });
+
+  it.each([
     ["결제를 확인 중인", "2099-02-09T00:00:00+09:00", "VERIFYING"],
+    ["결제일이 지났고 결제를 확인 중인", "2026-01-09T00:00:00+09:00", "VERIFYING"],
   ])("%s 이용 중 구독에는 다음 결제일을 예정으로 안내하지 않는다", async (_, date, status) => {
     billingState.subscription = buildSubscription({
       status: "ACTIVE",
