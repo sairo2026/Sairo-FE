@@ -80,11 +80,28 @@ export function partlyCreated({ createdFiles, totalFiles }: ImportUpload): strin
 
 /** 멈춘 원본의 파일이 묶음에 남아 있을 때. 서버는 다시 올린 원본을 처음부터 만들어 같은 자료가 두 번 들어간다. */
 export function leftoverText(upload: ImportUpload): string | undefined {
+  if (!upload.createdFiles || (upload.status !== "FAILED" && upload.status !== "CANCELLED")) {
+    return undefined;
+  }
   const made = partlyCreated(upload);
-  if (!made || (upload.status !== "FAILED" && upload.status !== "CANCELLED")) return undefined;
+  if (!made) return `파일 ${upload.createdFiles}개가 모두 묶음에 들어 있으니 다시 올리지 마세요.`;
   return upload.status === "FAILED" && upload.retryable === true
     ? `${made}만 묶음에 넣었습니다. 이어서 나누면 남은 파일만 만듭니다.`
-    : `${made}만 묶음에 들어 있습니다. 이 원본을 다시 올리려면 아래 파일 목록에서 그 파일을 먼저 빼 주세요. 빼지 않으면 같은 자료가 두 번 들어갈 수 있습니다.`;
+    : `${made}만 묶음에 들어 있습니다. 이 원본을 다시 올리려면 아래 파일 목록에서 그 파일을 먼저 빼 주세요. 이미 실행해 뺄 수 없으면 넣지 못한 줄만 남긴 파일을 올려 주세요. 그대로 올리면 같은 자료가 두 번 들어갈 수 있습니다.`;
+}
+
+/** 멈춘 뒤 같은 원본을 다시 올려 끝까지 넣었으면 앞선 실패나 취소는 더 알리지 않는다. */
+export function isSuperseded(uploads: ImportUpload[], upload: ImportUpload): boolean {
+  return (
+    (upload.status === "FAILED" || upload.status === "CANCELLED") &&
+    uploads.some(
+      (other) =>
+        other.status === "COMPLETED" &&
+        other.uploadId > upload.uploadId &&
+        other.size === upload.size &&
+        other.targetType === upload.targetType,
+    )
+  );
 }
 
 /** 지금 실행하면 자료가 일부라도 빠지는 원본이면 그 까닭. */
@@ -96,7 +113,7 @@ export function unfinishedText(upload: ImportUpload): string | undefined {
   }
   if (upload.status !== "FAILED" && upload.status !== "CANCELLED") return undefined;
   if (made) return `${made}만 준비됐습니다.`;
-  return upload.status === "FAILED" ? "묶음에 넣지 못했습니다." : undefined;
+  return upload.status === "FAILED" && !upload.createdFiles ? "묶음에 넣지 못했습니다." : undefined;
 }
 
 /**
@@ -125,7 +142,7 @@ export function earlierUploadText(upload: ImportUpload, fileName: string): strin
     upload.fileName === fileName
       ? "이름과 크기가 같은 파일"
       : `크기가 같은 파일(${upload.fileName})`;
-  if (upload.status === "COMPLETED") {
+  if (upload.status === "COMPLETED" || (leftoverText(upload) && !partlyCreated(upload))) {
     return `${which}을 이 묶음에 이미 넣었습니다. 같은 파일일 수 있습니다. 내용을 고쳤거나 다른 시트를 가져올 파일이면 그대로 올리고, 같은 파일이면 빼 주세요.`;
   }
   const twice = "다시 올리면 처음부터 만들어 같은 자료가 두 번 들어갈 수 있습니다.";

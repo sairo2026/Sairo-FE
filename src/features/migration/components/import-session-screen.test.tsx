@@ -2074,6 +2074,19 @@ describe("큰 파일", () => {
     expect(dialog.queryByText(/안만든/)).toBeNull();
   });
 
+  it("멈춘 원본을 다시 올려 끝까지 넣었으면 앞선 안내를 더 보이지 않는다", async () => {
+    const session = addMockSession();
+    addMockSessionFile(session, { fileName: "큰고객 2-10001행.csv" }, true);
+    const source = { fileName: "큰고객.csv", totalFiles: 3, expiresAt: null };
+    addMockUpload({ ...source, status: "CANCELLED", createdFiles: 1 });
+    addMockUpload({ ...source, status: "COMPLETED", createdFiles: 3 });
+    const user = userEvent.setup();
+    open();
+    await press(user, "차례대로 실행");
+    expect(screen.queryByText(/묶음에 들어 있습니다/)).toBeNull();
+    expect(screen.queryByText(/이번 실행에서 빠집니다/)).toBeNull();
+  });
+
   it("올리는 중으로 보여도 서버가 이미 나누고 있으면 취소하지 않는다", async () => {
     addMockSession();
     importSessionState.splitReads = 99;

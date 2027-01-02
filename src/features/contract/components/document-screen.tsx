@@ -61,7 +61,7 @@ function UploadDialog({
     documentType: target?.documentType ?? "",
   });
   const [file, setFile] = useState<File | null>(null);
-  // 실패한 뒤 목록을 다시 읽어도 창을 연 때의 판에만 올린다. 이미 저장된 서류를 또 올리면 서버가 충돌로 막는다.
+  // 실패한 뒤 목록을 다시 읽어도 창을 연 때의 계약 판에만 올린다. 그사이 계약이 정정됐으면 서버가 거절한다.
   const [revisionId] = useState(detail.currentRevisionId);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string>();

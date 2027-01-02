@@ -3,7 +3,7 @@ import { HttpResponse, http } from "msw";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { resetMockContractState } from "@/mocks/handlers/contract";
+import { getMockContractState, resetMockContractState } from "@/mocks/handlers/contract";
 import { resetMockContractExtraState } from "@/mocks/handlers/contract-extra";
 import { errorResponse } from "@/mocks/error-responses";
 import { server, startMockServer } from "@/mocks/server";
@@ -87,6 +87,33 @@ describe("큰 계약 서류", () => {
     await submit(5_000_000);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(submitted).toBe(2);
+  });
+
+  it("응답을 놓치면 목록을 다시 읽되, 그사이 정정된 계약 판에는 올리지 않는다", async () => {
+    const sent = recordRequests("POST", DOCUMENTS);
+    const read = recordRequests("GET", /^\/api\/contracts\/9101$/);
+    let submitted = 0;
+    server.use(
+      http.post("/api/contracts/9101/documents", () => {
+        submitted += 1;
+        if (submitted > 1) return errorResponse(409, "CONTRACT_REVISION_CONFLICT", "정정됨");
+        const contract = getMockContractState().contracts.find(
+          ({ detail }) => detail.contractId === 9101,
+        );
+        if (contract) contract.detail = { ...contract.detail, currentRevisionId: 999 };
+        return HttpResponse.error();
+      }),
+    );
+    const { dialog } = await submit(1_000);
+    await waitFor(() => expect(read.count()).toBeGreaterThan(1));
+    // 목록을 다시 읽는 동안은 버튼이 잠겨 있다.
+    const cancel = within(dialog).getByRole("button", { name: "취소" });
+    await waitFor(() => expect(cancel.hasAttribute("disabled")).toBe(false));
+    await userEvent.setup().click(within(dialog).getByRole("button", { name: "올리기" }));
+    expect(await within(dialog).findByText(/먼저 계약 핵심정보를 정정했습니다/)).not.toBeNull();
+    const [first, second] = await sent.fields();
+    expect(first?.contractRevisionId).not.toEqual(["999"]);
+    expect(second?.contractRevisionId).toEqual(first?.contractRevisionId);
   });
 
   it("한 요청에 담기는 파일은 그대로 보낸다", async () => {

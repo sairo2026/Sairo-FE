@@ -311,6 +311,9 @@ test("사무소가 만든 카테고리와 입력 항목은 소속공인중개사
           .getByRole("combobox", { name: "건물 카테고리" })
           .selectOption({ label: category });
         await expect(staff.page.getByLabel(field)).toBeVisible();
+        await staff.page.goto(propertyPath);
+        await staff.page.getByText(`카테고리 전용 정보 · ${category}`).click();
+        await expect(staff.page.getByText("7.5", { exact: true })).toBeVisible();
       } finally {
         await staff.context.close();
       }
@@ -318,11 +321,14 @@ test("사무소가 만든 카테고리와 입력 항목은 소속공인중개사
       try {
         const categories = "/api/property-categories";
         const path = `${categories}/${categoryId}`;
-        expect((await pageApi(deputy.page, "GET", categories)).status).toBe(403);
-        expect(
-          (await pageApi(deputy.page, "POST", categories, { name: `보조원 ${RUN}` })).status,
-        ).toBe(403);
-        expect((await pageApi(deputy.page, "PATCH", path, { active: false })).status).toBe(403);
+        for (const [method, target, body] of [
+          ["GET", categories, undefined],
+          ["POST", categories, { name: `보조원 ${RUN}` }],
+          ["PATCH", path, { active: false }],
+        ] as const) {
+          const denied = await pageApi<{ code: string }>(deputy.page, method, target, body);
+          expect([denied.status, denied.body.code]).toEqual([403, "FORBIDDEN"]);
+        }
       } finally {
         await deputy.context.close();
       }

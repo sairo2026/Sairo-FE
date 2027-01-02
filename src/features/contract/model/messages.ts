@@ -8,7 +8,7 @@ const MESSAGE_BY_CODE: Record<string, string> = {
     "같은 매물에 기간이 겹치는 체결 계약이 이미 있습니다. 임대 기간이나 거래유형을 확인해 주세요.",
   CONTRACT_ACTION_NOT_ALLOWED: "지금 계약 상태에서는 할 수 없는 작업입니다.",
   CONTRACT_REVISION_CONFLICT:
-    "다른 사용자가 먼저 계약 핵심정보를 정정했습니다. 화면을 새로 고쳐 최신 값을 확인한 뒤 다시 정정해 주세요.",
+    "다른 사용자가 먼저 계약 핵심정보를 정정했습니다. 화면을 새로 고쳐 최신 값을 확인한 뒤 다시 진행해 주세요.",
   INVALID_CONTRACT_PARTY: "계약의 현재 당사자가 아니거나 중복으로 보낸 당사자가 있습니다.",
   SALE_CANNOT_TERMINATE: "매매 계약은 해제로 바꿀 수 없습니다. 취소나 무효로 정정해 주세요.",
   INVALID_TRANSITION:

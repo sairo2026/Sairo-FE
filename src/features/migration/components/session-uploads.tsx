@@ -26,6 +26,7 @@ import {
   ALREADY_SPLITTING,
   canSplit,
   checkSplitLimits,
+  isSuperseded,
   leftoverText,
   SHEET_REUPLOAD,
   uploadFailureText,
@@ -291,10 +292,11 @@ export function SessionUploads({
 }) {
   const trackedIds = new Set(tracked.map(({ uploadId }) => uploadId));
   const rows = [
-    ...tracked,
+    ...tracked.filter((upload) => !isSuperseded(uploads, upload)),
     ...uploads.filter(
       (upload) =>
         !trackedIds.has(upload.uploadId) &&
+        !isSuperseded(uploads, upload) &&
         upload.status !== "COMPLETED" &&
         (upload.status !== "CANCELLED" || leftoverText(upload) !== undefined),
     ),

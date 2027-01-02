@@ -77,6 +77,7 @@ import {
   sessionTargetsChanged,
   sessionTitle,
   stoppedReasonText,
+  isSuperseded,
   tooManyFiles,
   unfinishedText,
 } from "../model/import-session-copy";
@@ -667,7 +668,7 @@ function SessionBody({
     ({ uploadId, status }) => status !== "UPLOADING" || !localUploads.includes(uploadId),
   );
   const unfinished = session.uploads.flatMap((upload) => {
-    const reason = unfinishedText(upload);
+    const reason = isSuperseded(session.uploads, upload) ? undefined : unfinishedText(upload);
     return reason ? [{ uploadId: upload.uploadId, fileName: upload.fileName, reason }] : [];
   });
   const closedReason = session.canAddFiles === false ? addClosedReason(files.length) : undefined;
