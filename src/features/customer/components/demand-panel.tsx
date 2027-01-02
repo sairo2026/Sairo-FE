@@ -2,11 +2,12 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { CustomerDetail } from "../api/wire";
+import { TaskDialog } from "@/features/home/components/task-dialog";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { DetailList } from "@/shared/components/feedback/page-parts";
-import { Button } from "@/shared/components/ui/button";
+import { Button, ButtonLink } from "@/shared/components/ui/button";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
 import { SelectField } from "@/shared/components/ui/select-field";
 import { TextField } from "@/shared/components/ui/text-field";
@@ -17,11 +18,23 @@ import {
   useCandidateProperties,
   usePropertyCategoryOptions,
 } from "../hooks/customer-queries";
-import { DEAL_TYPES, DEAL_TYPE_LABEL, isDealType } from "../model/labels";
+import { DEAL_TYPES, DEAL_TYPE_LABEL, DEMAND_END_REASON_LABEL, isDealType } from "../model/labels";
 import type { DealType } from "../model/labels";
 import { describeCustomerError, isApiCode } from "../model/messages";
+import {
+  CandidateEmpty,
+  CandidateGuide,
+  CandidateMore,
+  CandidateReasons,
+} from "./candidate-reasons";
+import { DemandConditionActions } from "./demand-condition-actions";
+import { ExcludeCandidate, ExcludedCandidates } from "./candidate-exclusions";
 import { htmlMarkupError } from "@/shared/lib/html-markup";
 import { topicParticle } from "@/shared/lib/korean";
+import { useCustomerIntake } from "@/shared/components/feedback/launch-availability";
+import { isTemporaryFailure } from "@/shared/api/error-kind";
+import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { useWorkFeature } from "@/shared/session/work-features";
 
 type Condition = CustomerDetail["demandConditions"][number];
 
@@ -273,8 +286,35 @@ function DemandForm({
   );
 }
 
-function CandidateList({ conditionId }: { conditionId: number }) {
+function CandidateList({
+  customer,
+  conditionId,
+}: {
+  customer: CustomerDetail;
+  conditionId: number;
+}) {
   const query = useCandidateProperties(conditionId, true);
+  const queryClient = useQueryClient();
+  const { isReadOnly } = useOfficeAccess();
+  const intake = useCustomerIntake();
+  const [exclusionNotice, setExclusionNotice] = useState<string>();
+  const listRef = useRef<HTMLDivElement>(null);
+  const hasExclusion = useWorkFeature("matchExclusion").status === "on";
+  // 추천에서 빼고 되돌리는 일도 고객 접수가 닫혀 있으면 서버가 거절한다.
+  const canExclude =
+    intake.allowed && !isReadOnly && !customer.deletedAt && customer.status !== "ARCHIVED";
+
+  async function refreshAfterExclusion(message: string) {
+    setExclusionNotice(message);
+    await queryClient.invalidateQueries({ queryKey: customerKeys.candidates(conditionId) });
+    // 누른 버튼이 목록과 함께 사라지므로 포커스를 후보 영역에 둔다.
+    listRef.current?.focus();
+  }
+  const listId = useId();
+  const [taskProperty, setTaskProperty] = useState<{ id: string; label: string } | null>(null);
+  const [isTaskCreated, setIsTaskCreated] = useState(false);
+  // 새 조율과 업무는 진행 중인 고객에게만 만든다. 희망조건 수정 권한(접수 일시 중지)과는 별개다.
+  const canStart = !isReadOnly && !customer.deletedAt && customer.status !== "ARCHIVED";
   if (query.isPending) {
     return (
       <p role="status" className="text-caption text-ink-2">
@@ -282,35 +322,128 @@ function CandidateList({ conditionId }: { conditionId: number }) {
       </p>
     );
   }
-  if (query.isError) {
-    return (
+  const isRefreshFailed = query.isError && !query.isFetchNextPageError;
+  const failure = query.isError ? (
+    <div className="flex flex-col items-start gap-2">
       <FormAlert>
         {describeCustomerError(query.error, "후보 매물을 불러오지 못했습니다.")}
       </FormAlert>
-    );
+      <Button
+        variant="ghost"
+        size="sm"
+        isLoading={query.isFetching}
+        onClick={() => void query.refetch()}
+      >
+        후보 다시 불러오기
+      </Button>
+    </div>
+  ) : null;
+  // 권한이 거두어졌거나 조건이 없어진 오류면 앞서 받은 후보도 더 보이지 않는다.
+  if (query.data === undefined || (query.isError && !isTemporaryFailure(query.error))) {
+    return failure;
   }
+  // 뺀 후보를 걸러 주는 것은 맞는 이유를 주는 조회뿐이다.
+  const showsExclusion = hasExclusion && query.data.hasReasons;
   return (
-    <div className="flex flex-col gap-2 rounded-card-flat bg-surface p-4">
-      <p className="text-caption text-ink-2">
-        희망조건을 단순 필터로 찾은 결과이며 적합성을 보증하지 않습니다.
-      </p>
+    <div
+      ref={listRef}
+      tabIndex={-1}
+      className="flex flex-col gap-2 rounded-card-flat bg-surface p-4 outline-none"
+    >
+      <CandidateGuide hasReasons={query.data.hasReasons} />
+      {exclusionNotice ? <FormNotice>{exclusionNotice}</FormNotice> : null}
+      {isRefreshFailed ? (
+        <>
+          <p className="text-caption text-ink-2">
+            아래 후보는 마지막으로 불러온 것이라 지금과 다를 수 있습니다.
+          </p>
+          {failure}
+        </>
+      ) : null}
+      {isTaskCreated ? (
+        <FormNotice>
+          업무를 만들었습니다.{" "}
+          <Link href="/tasks" className="font-semibold underline underline-offset-2">
+            업무 목록 보기
+          </Link>
+        </FormNotice>
+      ) : null}
       {query.data.items.length === 0 ? (
-        <p className="text-caption text-ink-2">조건에 맞는 후보 매물이 없습니다.</p>
+        <CandidateEmpty hasNext={query.hasNextPage} />
       ) : (
-        <ul className="flex flex-col gap-1">
-          {query.data.items.map((item) => (
-            <li key={`${item.propertyId}-${item.dealType}`} className="text-body text-ink">
-              <Link
-                href={`/properties/${item.propertyId}`}
-                className="font-semibold text-primary hover:underline"
+        <ul className="flex flex-col divide-y divide-line">
+          {query.data.items.map((item, index) => {
+            const nameId = `${listId}-${index}`;
+            return (
+              <li
+                key={`${item.propertyId}-${item.dealType}`}
+                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2 text-body text-ink"
               >
-                {item.name}
-              </Link>{" "}
-              · {isDealType(item.dealType) ? DEAL_TYPE_LABEL[item.dealType] : item.dealType}
-            </li>
-          ))}
+                <span id={nameId} className="min-w-0 break-words">
+                  <Link
+                    href={`/properties/${item.propertyId}`}
+                    className="font-semibold text-primary hover:underline"
+                  >
+                    {item.name}
+                  </Link>{" "}
+                  · {isDealType(item.dealType) ? DEAL_TYPE_LABEL[item.dealType] : item.dealType}
+                  <CandidateReasons reasons={item.reasons} />
+                </span>
+                <span className="flex flex-wrap items-center gap-2">
+                  {canStart ? (
+                    <>
+                      <ButtonLink
+                        href={`/coordinations/new?customerId=${customer.customerId}&propertyId=${item.propertyId}`}
+                        variant="outlined"
+                        size="sm"
+                        aria-describedby={nameId}
+                      >
+                        방문 조율 만들기
+                      </ButtonLink>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-describedby={nameId}
+                        onClick={() => {
+                          setIsTaskCreated(false);
+                          setTaskProperty({ id: String(item.propertyId), label: item.name });
+                        }}
+                      >
+                        업무 만들기
+                      </Button>
+                    </>
+                  ) : null}
+                  {canExclude && showsExclusion ? (
+                    <ExcludeCandidate
+                      conditionId={conditionId}
+                      candidate={item}
+                      onExcluded={refreshAfterExclusion}
+                    />
+                  ) : null}
+                </span>
+              </li>
+            );
+          })}
         </ul>
       )}
+      <CandidateMore query={query} />
+      {showsExclusion ? (
+        <ExcludedCandidates
+          conditionId={conditionId}
+          canRestore={canExclude}
+          onRestored={refreshAfterExclusion}
+        />
+      ) : null}
+      <TaskDialog
+        isOpen={taskProperty !== null}
+        task={null}
+        initialRelated={{
+          customer: { id: String(customer.customerId), label: customer.name },
+          property: taskProperty ?? undefined,
+        }}
+        onCreated={() => setIsTaskCreated(true)}
+        onClose={() => setTaskProperty(null)}
+      />
     </div>
   );
 }
@@ -328,6 +461,8 @@ function ConditionCard({
 }) {
   const [isEditing, setIsEditing] = useState(false);
   const [showCandidates, setShowCandidates] = useState(false);
+  const isArchived = Boolean(customer.deletedAt) || customer.status === "ARCHIVED";
+  const isEnded = Boolean(condition.endedAt);
   if (isEditing) {
     return (
       <DemandForm
@@ -366,18 +501,37 @@ function ConditionCard({
   ];
   return (
     <li className="flex flex-col gap-3 rounded-card-flat border border-line p-5">
+      {condition.endedAt ? (
+        <p className="text-caption text-ink-2">
+          {formatSeoulDate(condition.endedAt)}에 끝낸 조건입니다. 까닭:{" "}
+          {DEMAND_END_REASON_LABEL[condition.endReason ?? ""] ?? "기타"}. 매물 추천에는 쓰지
+          않습니다.
+        </p>
+      ) : null}
       <DetailList items={items} />
-      <div className="flex gap-2">
-        {canEdit ? (
+      <div className="flex flex-wrap gap-2">
+        {canEdit && !isEnded ? (
           <Button variant="outlined" size="sm" onClick={() => setIsEditing(true)}>
             희망조건 수정
           </Button>
         ) : null}
-        <Button variant="ghost" size="sm" onClick={() => setShowCandidates((value) => !value)}>
-          {showCandidates ? "후보 매물 닫기" : "후보 매물 보기"}
-        </Button>
+        {isArchived ? (
+          // 서버가 이유 없이 빈 목록을 주므로, 조건에 맞는 매물이 없는 것으로 오해하지 않게 한다.
+          <p className="text-caption text-ink-2">
+            보관한 고객에게는 매물을 추천하지 않습니다. 고객을 복원하면 다시 볼 수 있습니다.
+          </p>
+        ) : isEnded ? null : (
+          <Button variant="ghost" size="sm" onClick={() => setShowCandidates((value) => !value)}>
+            {showCandidates ? "후보 매물 닫기" : "후보 매물 보기"}
+          </Button>
+        )}
       </div>
-      {showCandidates ? <CandidateList conditionId={condition.conditionId} /> : null}
+      {canEdit && !isArchived ? (
+        <DemandConditionActions condition={condition} onNotice={onNotice} />
+      ) : null}
+      {showCandidates && !isArchived && !isEnded ? (
+        <CandidateList customer={customer} conditionId={condition.conditionId} />
+      ) : null}
     </li>
   );
 }

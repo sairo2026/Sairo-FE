@@ -1,4 +1,5 @@
 import { TEXT_LIMITS, countCodePoints } from "@/shared/lib/format";
+import type { TaskImportance } from "./importance";
 
 export type TaskFormValues = {
   title: string;
@@ -8,6 +9,8 @@ export type TaskFormValues = {
   relatedCustomerId: string;
   relatedPropertyId: string;
   memo: string;
+  /** 빈 값이면 서버가 중요도를 알려 주지 않은 업무라 고치지 않는다. */
+  importance: TaskImportance | "";
 };
 
 export const TASK_MEMO_LIMIT = 500;
@@ -21,6 +24,7 @@ export function emptyTaskForm(assigneeMembershipId: string, dueDate: string): Ta
     relatedCustomerId: "",
     relatedPropertyId: "",
     memo: "",
+    importance: "NORMAL",
   };
 }
 

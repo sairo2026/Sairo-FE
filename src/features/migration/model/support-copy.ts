@@ -13,7 +13,10 @@ export const EXPORT_COPY = {
   creating: "내보내기를 만들고 있습니다. 완료되면 이 화면에서 내려받을 수 있습니다.",
   completed: "내보내기가 완료되었습니다.",
   download: "파일 내려받기",
-  downloadNote: "이 주소는 10분 뒤 만료됩니다. 만료되면 이력에서 새 주소를 받을 수 있습니다.",
+  downloadNote:
+    "파일을 받을 때마다 현재 권한과 유효 기간을 확인합니다. 내려받은 ZIP 안에는 표별 CSV가 들어 있습니다.",
+  failedFullHint:
+    "사진과 계약 서류가 많으면 전체 자료를 한 파일로 만들지 못할 수 있습니다. 급한 자료는 '표 선택'으로 먼저 내보내 주세요.",
   failed: (reason: string | null | undefined) =>
     `내보내기를 만들지 못했습니다.${reason ? ` ${reason}` : ""} 다시 만들어 주세요.`,
   expired: "내보내기 파일이 만료되어 삭제되었습니다. 다시 만들어 주세요.",
@@ -21,7 +24,7 @@ export const EXPORT_COPY = {
   historyTitle: "최근 내보내기",
   historyEmpty: "최근 24시간 안에 만든 내보내기가 없습니다.",
   historyNote: "파일은 24시간 뒤 삭제되므로 이력에는 삭제 전 파일만 보입니다.",
-  openLink: "내려받기 주소 받기",
+  openLink: "파일 상태 보기",
   policyTitle: "직원에게 허용할 표",
   policyIntro:
     "선택한 표만 직원이 내려받을 수 있습니다. 저장하면 선택한 목록이 허용 목록 전체를 대신합니다.",

@@ -73,11 +73,16 @@ export function toSubmitSlots(slots: SlotDraft[]) {
 }
 
 export const SLOT_MINUTES = 30;
+/** 서버가 받는 시각의 격자(5분). 고른 시간은 이 칸으로 기억해 시간 단위를 바꿔도 그대로 남긴다. */
+export const BLOCK_MINUTES = 5;
+/** 고객이 고를 수 있는 시간 단위(분). */
+export const SLOT_STEPS = [60, 30, 10] as const;
+export type SlotStep = (typeof SLOT_STEPS)[number];
 export const SELECT_START_MINUTES = 9 * 60;
 export const SELECT_END_MINUTES = 21 * 60;
 const MAX_WINDOW_DAYS = 62;
 
-/** 날짜(YYYY-MM-DD)별로 고른 30분 칸의 시작 분(0시 기준). */
+/** 날짜(YYYY-MM-DD)별로 고른 칸의 시작 분(0시 기준). 칸의 크기는 만들 때 쓴 단위(unit)다. */
 export type SelectedBlocks = Record<string, number[]>;
 
 const WEEKDAY_LABELS = ["일", "월", "화", "수", "목", "금", "토"] as const;
@@ -97,10 +102,53 @@ export function listWindowDates(window: { startDate: string; endDate: string }):
   return dates;
 }
 
-export function slotStartTimes(): number[] {
+export function slotStartTimes(step: number = SLOT_MINUTES): number[] {
   const starts: number[] = [];
-  for (let m = SELECT_START_MINUTES; m < SELECT_END_MINUTES; m += SLOT_MINUTES) starts.push(m);
+  for (let m = SELECT_START_MINUTES; m < SELECT_END_MINUTES; m += step) starts.push(m);
   return starts;
+}
+
+export function slotStepLabel(step: number): string {
+  return step % 60 === 0 ? `${step / 60}시간` : `${step}분`;
+}
+
+/** 이미 고른 시간을 빠짐없이 보여 줄 수 있는 단위. 30분에 맞지 않는 시각이 있으면 10분으로 연다. */
+export function initialSlotStep(blocks: SelectedBlocks): SlotStep {
+  const aligned = blocksToDrafts(blocks, BLOCK_MINUTES).every((draft) =>
+    [draft.start, draft.end].every((time) => timeToMinutes(time) % SLOT_MINUTES === 0),
+  );
+  return aligned ? 30 : 10;
+}
+
+/** 시간 칩 하나([start, start + step))에서 고른 정도. */
+export function chipSelection(
+  chosen: ReadonlySet<number>,
+  start: number,
+  step: number,
+): "all" | "some" | "none" {
+  let count = 0;
+  for (let m = start; m < start + step; m += BLOCK_MINUTES) if (chosen.has(m)) count += 1;
+  if (count === 0) return "none";
+  return count * BLOCK_MINUTES === step ? "all" : "some";
+}
+
+/** 5분 칸으로 기억한 선택에서 [start, end) 구간을 더하거나 뺀다. */
+export function setRange(
+  blocks: SelectedBlocks,
+  date: string,
+  start: number,
+  end: number,
+  isOn: boolean,
+): SelectedBlocks {
+  const set = new Set(blocks[date] ?? []);
+  for (let m = start; m < end; m += BLOCK_MINUTES) {
+    if (isOn) set.add(m);
+    else set.delete(m);
+  }
+  const next = { ...blocks };
+  if (set.size === 0) delete next[date];
+  else next[date] = [...set].sort((a, b) => a - b);
+  return next;
 }
 
 export function minutesToTime(minutes: number): string {
@@ -114,27 +162,27 @@ function timeToMinutes(time: string): number {
   return hour * 60 + minute;
 }
 
-/** 서버에 저장된 구간을 30분 칸으로 나눈다. 칸에 맞지 않는 시각은 바깥으로 넓혀 맞춘다. */
-export function rangesToBlocks(slots: Array<{ date: string; start: string; end: string }>) {
+/** 서버에 저장된 구간을 칸으로 나눈다. 칸에 맞지 않는 시각은 바깥으로 넓혀 맞춘다. */
+export function rangesToBlocks(
+  slots: Array<{ date: string; start: string; end: string }>,
+  unit: number = SLOT_MINUTES,
+) {
   const blocks: SelectedBlocks = {};
   for (const slot of slots) {
     const start = Math.max(
       SELECT_START_MINUTES,
-      Math.floor(timeToMinutes(slot.start) / SLOT_MINUTES) * SLOT_MINUTES,
+      Math.floor(timeToMinutes(slot.start) / unit) * unit,
     );
-    const end = Math.min(
-      SELECT_END_MINUTES,
-      Math.ceil(timeToMinutes(slot.end) / SLOT_MINUTES) * SLOT_MINUTES,
-    );
+    const end = Math.min(SELECT_END_MINUTES, Math.ceil(timeToMinutes(slot.end) / unit) * unit);
     const set = new Set(blocks[slot.date] ?? []);
-    for (let m = start; m < end; m += SLOT_MINUTES) set.add(m);
+    for (let m = start; m < end; m += unit) set.add(m);
     if (set.size > 0) blocks[slot.date] = [...set].sort((a, b) => a - b);
   }
   return blocks;
 }
 
 /** 이어진 칸은 하나의 구간으로 합쳐 제출 형식으로 바꾼다. */
-export function blocksToDrafts(blocks: SelectedBlocks): SlotDraft[] {
+export function blocksToDrafts(blocks: SelectedBlocks, unit: number = SLOT_MINUTES): SlotDraft[] {
   const drafts: SlotDraft[] = [];
   for (const date of Object.keys(blocks).sort()) {
     const starts = [...(blocks[date] ?? [])].sort((a, b) => a - b);
@@ -146,11 +194,11 @@ export function blocksToDrafts(blocks: SelectedBlocks): SlotDraft[] {
         key: drafts.length,
         date,
         start: minutesToTime(runStart),
-        end: minutesToTime(previous + SLOT_MINUTES),
+        end: minutesToTime(previous + unit),
       });
     };
     for (const start of starts) {
-      if (runStart !== null && start !== previous + SLOT_MINUTES) {
+      if (runStart !== null && start !== previous + unit) {
         close();
         runStart = null;
       }
@@ -160,6 +208,11 @@ export function blocksToDrafts(blocks: SelectedBlocks): SlotDraft[] {
     close();
   }
   return drafts;
+}
+
+/** 기본 방문 시간(30분)보다 짧아 일정에 쓰이지 못할 수 있는 시간대가 있는지. */
+export function hasShortDraft(drafts: SlotDraft[]): boolean {
+  return drafts.some((draft) => timeToMinutes(draft.end) - timeToMinutes(draft.start) < 30);
 }
 
 /** "10월 18일 10:00~12:00, 14:00~14:30" 형태의 요약. */

@@ -85,7 +85,7 @@ export async function verifyPhotoParts(page: Page, propertyId: number) {
         expect(headers["idempotency-key"] === key && Boolean(headers["x-xsrf-token"])).toBe(true);
       }
       expect(response.request().postDataJSON()).toEqual({ size, sha256 });
-      // 작은 원본에서 tEXt만 제거한다. 10 MiB 원본은 저장 후에도 완전히 동일해야 한다.
+      // 작은 원본의 부가 청크는 고정한 서버 버전의 보존 규칙과 대조한다. 10 MiB 원본은 저장 후에도 완전히 동일해야 한다.
       const sanitized = readFileSync(join(dir, `${size}.expected`), "utf8");
       const stored = readFileSync(join(dir, `stored-${photoId}`), "utf8");
       expect(stored).toBe(sanitized);
@@ -99,5 +99,35 @@ export async function verifyPhotoParts(page: Page, propertyId: number) {
       page.off("request", track);
     }
   }
+  await verifyBrokenPart(page, propertyId, join(dir, "10485760.png"), expected);
   console.log("SAIRO-EVIDENCE PHOTO-PARTS original=2 storage=2 list=3 db=3");
+}
+
+/** 두 번째 조각을 보내다 연결이 끊기면 사진이 생기지 않고, 완료를 부르지 않으며, 보낸 조각을 취소한다. */
+async function verifyBrokenPart(page: Page, propertyId: number, file: string, expected: Photo[]) {
+  const root = `/api/properties/${propertyId}/photos/uploads`;
+  const sent: string[] = [];
+  let isBreaking = true;
+  // 가로채기를 풀면(unroute) 그때 오가던 요청이 두 번 처리될 수 있어, 확인이 끝나면 풀지 않고 지나가게만 한다.
+  await page.route(`**${root}/**`, async (route) => {
+    if (!isBreaking) return route.fallback();
+    const step = new URL(route.request().url()).pathname.slice(root.length + 1);
+    sent.push(step);
+    if (step === "parts/1") await route.abort("connectionreset");
+    else await route.fallback();
+  });
+  const cancelled = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === `${root}/cancel`,
+  );
+  await page.getByLabel("사진 파일 선택").setInputFiles(file);
+  expect((await cancelled).ok()).toBe(true);
+  await expect(
+    page.getByText(/사진의 저장 여부가 확인되지 않았습니다|올리지 못했습니다/).first(),
+  ).toBeVisible();
+  isBreaking = false;
+  expect(sent).toEqual(["parts/0", "parts/1", "cancel"]);
+  expect(
+    sqlRows<Photo>(`SELECT id AS "photoId", object_key AS "objectKey", sort_order AS "sortOrder"
+            FROM property_photo WHERE property_id = ${propertyId} ORDER BY sort_order, id`),
+  ).toEqual(expected);
 }

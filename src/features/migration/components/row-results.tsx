@@ -8,6 +8,7 @@ import {
   subscribeSessionChanges,
   type SessionChange,
 } from "@/shared/session/session-broadcast";
+import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
 import { ApiError } from "@/shared/api/api-error";
 import { FormAlert } from "@/shared/components/feedback/form-frame";
@@ -17,12 +18,21 @@ import { Button } from "@/shared/components/ui/button";
 import { Pagination } from "@/shared/components/ui/pagination";
 import { Tabs } from "@/shared/components/ui/tabs";
 import { saveBlob } from "@/shared/lib/save-blob";
+import { SelectField } from "@/shared/components/ui/select-field";
 import { TextAreaField } from "@/shared/components/ui/textarea-field";
 import { TextField } from "@/shared/components/ui/text-field";
 import { correctImportRow, fetchFailedRowsCsv } from "../api/migration.api";
 import type { FailedRowsPurpose, RowOutcome } from "../api/migration.api";
 import type { ImportBatchDetail, ImportRow } from "../api/wire";
 import { migrationKeys, useImportRows } from "../hooks/migration-queries";
+import {
+  CONTRACT_ENDED,
+  CONTRACT_ENDED_DATE,
+  contractEndProblem,
+  editsContractEnd,
+  isEndField,
+} from "../model/contract-end";
+import { rowCodeGuide } from "../model/contract-import";
 import { ROW_SKIP_REASON_LABEL } from "../model/labels";
 import {
   EXTRA_ISSUE_FIX,
@@ -34,6 +44,7 @@ import {
   describeMigrationError,
   isExtraField,
 } from "../model/messages";
+import { ContractEndDates } from "./contract-end-dates";
 
 const PAGE_SIZE = 25;
 
@@ -42,6 +53,7 @@ type Counts = NonNullable<ImportBatchDetail["counts"]>;
 const OPEN_LINK: Record<string, { base: string; label: string }> = {
   CUSTOMER: { base: "/customers/", label: "고객 보기" },
   PROPERTY: { base: "/properties/", label: "매물 보기" },
+  CONTRACT: { base: "/contracts/", label: "계약 보기" },
 };
 
 function RowName({ row }: { row: ImportRow }) {
@@ -55,9 +67,82 @@ function RowName({ row }: { row: ImportRow }) {
 }
 
 function TargetLink({ targetType, id }: { targetType: string; id: number | null | undefined }) {
+  const { role } = useOfficeAccess();
   const link = OPEN_LINK[targetType];
-  if (!link || id === null || id === undefined) return null;
+  // 중개보조원은 고객·매물 상세를 열 수 없다.
+  if (role === "DEPUTY" || !link || id === null || id === undefined) return null;
   return <TextLink href={`${link.base}${id}`}>{link.label}</TextLink>;
+}
+
+/** 서버가 제안한 값. 고치기 전과 후를 보여 주고, 사용자가 누른 이 줄만 저장한다. */
+function SuggestedFix({
+  field,
+  rowNumber,
+  isPending,
+  onApply,
+}: {
+  field: ImportRow["fields"][number] & { suggestedValue: string };
+  rowNumber: number;
+  isPending: boolean;
+  onApply: () => void;
+}) {
+  return (
+    <div className="flex flex-col gap-3 rounded-control border border-line bg-surface p-4">
+      <p className="text-caption text-ink">{IMPORT_COPY.suggestedNow}</p>
+      <dl className="grid gap-2 text-caption sm:grid-cols-2">
+        <div>
+          <dt className="text-ink-2">지금 {field.label}</dt>
+          <dd className="break-all text-ink">{field.value ?? "(비어 있음)"}</dd>
+        </div>
+        <div>
+          <dt className="text-ink-2">고친 {field.label}</dt>
+          <dd className="break-all font-semibold text-ink">{field.suggestedValue}</dd>
+        </div>
+      </dl>
+      <div>
+        <Button
+          size="sm"
+          variant="outlined"
+          guardDoubleClick
+          isLoading={isPending}
+          aria-label={`파일 ${rowNumber}행 ${field.label} 이 값으로 고치기`}
+          onClick={onApply}
+        >
+          이 값으로 고치기
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** 서버가 읽는 두 답만 고르게 한다. 파일에 다른 말이 적혀 있으면 그 값을 그대로 보여 준다. */
+function EndedField({
+  label,
+  value,
+  disabled,
+  onValueChange,
+}: {
+  label: string;
+  value: string;
+  disabled: boolean;
+  onValueChange: (value: string) => void;
+}) {
+  const answers = ["예", "아니오"];
+  const written = value !== "" && !answers.includes(value) ? [value] : [];
+  return (
+    <SelectField
+      label={label}
+      layout="block"
+      value={value}
+      placeholder="골라 주세요"
+      options={[
+        ...answers.map((answer) => ({ value: answer, label: answer })),
+        ...written.map((text) => ({ value: text, label: `${text} (파일에 적힌 값)` })),
+      ]}
+      disabled={disabled}
+      onValueChange={onValueChange}
+    />
+  );
 }
 
 function FailedRow({
@@ -73,17 +158,24 @@ function FailedRow({
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [error, setError] = useState<string>();
   const fixable = new Set(row.issues.filter((issue) => issue.correctable).map((i) => i.field));
+  const editsEnd = editsContractEnd(row);
   // 보존 열(extra:열이름)은 오류 코드와 무관하게 서버가 내려 준 칸을 열 단위로 고칠 수 있게 보여 준다.
   // 합친 메모 자체 입력칸이 응답에 없으면 그 칸은 나오지 않으므로 열별 수정만 제공된다.
   const fields = row.fields.filter(
-    (field) => fixable.has(field.field) || isExtraField(field.field),
+    (field) =>
+      fixable.has(field.field) ||
+      isExtraField(field.field) ||
+      (editsEnd && isEndField(field.field)),
   );
   const isHidden = (value: string | null | undefined) => value === HIDDEN_VALUE_TEXT;
   const mutation = useMutation({
     mutationFn: correctImportRow,
-    onSuccess: async () => {
+    onSuccess: async (_, { values }) => {
       setError(undefined);
-      setDrafts({});
+      // 저장한 칸만 비워, 다른 칸에 입력하던 값을 지우지 않는다.
+      setDrafts((current) =>
+        Object.fromEntries(Object.entries(current).filter(([field]) => !(field in values))),
+      );
       await queryClient.invalidateQueries({ queryKey: migrationKeys.rowsAll(batchId) });
     },
     onError: (caught) => {
@@ -107,6 +199,8 @@ function FailedRow({
   const changed = Object.entries(drafts).filter(
     ([field, value]) => value !== (fields.find((item) => item.field === field)?.value ?? ""),
   );
+  const valueNow = (field: string) =>
+    drafts[field] ?? fields.find((item) => item.field === field)?.value ?? "";
 
   return (
     <li className="flex flex-col gap-3 rounded-control border border-line bg-white p-4">
@@ -132,12 +226,35 @@ function FailedRow({
                 {issue.message}
               </span>
               <span className="text-ink-2">
-                고치는 방법: {EXTRA_ISSUE_FIX[issue.code] ?? issue.fix}
+                고치는 방법:{" "}
+                {EXTRA_ISSUE_FIX[issue.code] ??
+                  (issue.code === "CONTRACT_VALUE_MISMATCH" && issue.field === CONTRACT_ENDED_DATE
+                    ? rowCodeGuide(issue.code, issue.field)
+                    : issue.fix)}
               </span>
             </li>
           ))}
         </ul>
       )}
+      {isLocked || row.readyToRetry
+        ? null
+        : fields.map(({ suggestedValue, ...field }) =>
+            suggestedValue && !field.corrected && suggestedValue !== field.value ? (
+              <SuggestedFix
+                key={field.field}
+                field={{ ...field, suggestedValue }}
+                rowNumber={row.rowNumber}
+                isPending={mutation.isPending}
+                onApply={() =>
+                  mutation.mutate({
+                    batchId,
+                    rowNumber: row.rowNumber,
+                    values: { [field.field]: suggestedValue },
+                  })
+                }
+              />
+            ) : null,
+          )}
       {fields.length > 0 && !isLocked ? (
         <form
           className="flex flex-col gap-3"
@@ -151,6 +268,13 @@ function FailedRow({
               setError(IMPORT_COPY.hiddenValueRefused);
               return;
             }
+            const endProblem = editsEnd
+              ? contractEndProblem(valueNow(CONTRACT_ENDED), valueNow(CONTRACT_ENDED_DATE))
+              : undefined;
+            if (endProblem) {
+              setError(endProblem);
+              return;
+            }
             mutation.mutate({
               batchId,
               rowNumber: row.rowNumber,
@@ -158,7 +282,8 @@ function FailedRow({
             });
           }}
         >
-          <div className="grid gap-3 sm:grid-cols-2">
+          {/* 열 폭을 정해 두지 않으면 좁은 화면에서 입력칸의 기본 폭만큼 칸이 커져 카드를 넘는다. */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {fields.map((field) => {
               const hidden = isHidden(field.value);
               return (
@@ -175,9 +300,24 @@ function FailedRow({
                       }}
                       disabled={mutation.isPending}
                     />
+                  ) : field.field === CONTRACT_ENDED ? (
+                    <EndedField
+                      label={field.label}
+                      value={valueNow(CONTRACT_ENDED)}
+                      onValueChange={(value) => {
+                        setError(undefined);
+                        setDrafts((before) => ({ ...before, [CONTRACT_ENDED]: value }));
+                      }}
+                      disabled={mutation.isPending}
+                    />
                   ) : (
                     <TextField
                       label={correctionFieldLabel(field.field, field.label)}
+                      hint={
+                        field.field === CONTRACT_ENDED_DATE
+                          ? "2026-05-01처럼 실제로 끝난 날짜를 적어 주세요."
+                          : undefined
+                      }
                       value={drafts[field.field] ?? (hidden ? "" : (field.value ?? ""))}
                       onValueChange={(value) => {
                         setError(undefined);
@@ -256,6 +396,9 @@ function OutcomeList({
         }
         return (
           <div className="flex flex-col gap-4">
+            {outcome === "FAILED" && batch.targetType === "CONTRACT" && !isLocked ? (
+              <ContractEndDates key={page} batchId={batch.batchId} rows={data.rows} />
+            ) : null}
             {outcome === "FAILED" ? (
               <ul aria-label="실패한 줄" className="flex flex-col gap-3">
                 {data.rows.map((row) => (
@@ -403,10 +546,13 @@ export function RowResults({
   batch,
   counts,
   isLocked,
+  isRetryClosed = false,
 }: {
   batch: ImportBatchDetail;
   counts: Counts;
   isLocked: boolean;
+  /** 서버가 다시 처리할 수 없다고 알린 경우. 고쳐도 다시 처리하지 못하므로 고치는 칸을 보이지 않는다. */
+  isRetryClosed?: boolean;
 }) {
   const [active, setActive] = useState<RowOutcome | "">("");
   const defaultKey: RowOutcome =
@@ -415,7 +561,10 @@ export function RowResults({
   const tab = (key: RowOutcome, label: string, count: number) => ({
     key,
     label: `${label} ${count}건`,
-    panel: key === current ? <OutcomeList batch={batch} outcome={key} isLocked={isLocked} /> : null,
+    panel:
+      key === current ? (
+        <OutcomeList batch={batch} outcome={key} isLocked={isLocked || isRetryClosed} />
+      ) : null,
   });
   return (
     <section aria-label="줄별 결과" className="flex flex-col gap-4">
@@ -429,7 +578,9 @@ export function RowResults({
       </p>
       {counts.failed > 0 ? (
         <div className="flex flex-col gap-2 rounded-control border border-line bg-surface p-4">
-          <p className="text-caption text-ink">{IMPORT_COPY.failedGuide}</p>
+          {isRetryClosed ? null : (
+            <p className="text-caption text-ink">{IMPORT_COPY.failedGuide}</p>
+          )}
           <FailedRowsDownload key={batch.batchId} batchId={batch.batchId} />
         </div>
       ) : null}

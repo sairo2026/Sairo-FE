@@ -80,8 +80,12 @@ async function readyRetryButton() {
 
 /** 결과를 모르는 결제는 다시 확인해도 잠겨 있어야 한다. 서버가 실패로 닫은 청구서도 뒤늦게 승인될 수 있다. */
 async function expectStillLocked(client: ReturnType<typeof show>["queryClient"], name: string) {
-  const check = screen.queryByRole("button", { name: "결제 결과 다시 확인" });
-  if (check) await userEvent.setup().click(check);
+  const verifying = screen.queryByText(/결제사에 확인하고 있어 지금은 다시 결제할 수 없습니다/);
+  // 진행 중에는 저절로 다시 조회한다. 그 밖에는 직접 확인할 단추가 있어야 한다.
+  if (!verifying)
+    await userEvent
+      .setup()
+      .click(await screen.findByRole("button", { name: "결제 결과 다시 확인" }));
   await waitFor(() => expect(client.isMutating()).toBe(0));
   await waitFor(() => expect(client.isFetching()).toBe(0));
   const pay = screen.getByRole("button", { name });
@@ -101,6 +105,66 @@ async function expectStillLocked(client: ReturnType<typeof show>["queryClient"],
 }
 
 describe("구독 현황", () => {
+  it.each(["PRE_PAYMENT", "ACTIVE", "PAST_DUE_GRACE", "ENDED"] as const)(
+    "앱 내 %s에서 구매와 재결제는 닫고 조회 및 해지 권리를 보존한다",
+    async (status) => {
+      window.__SAIRO_APP__ = { platform: "ios" };
+      billingState.subscription = buildSubscription({
+        status,
+        currentPeriodEnd: "2099-03-01T00:00:00+09:00",
+        isInReturnPeriod: status === "ENDED",
+        returnPeriodEndsAt: status === "ENDED" ? "2099-03-31T00:00:00+09:00" : null,
+        canRetryPayment: true,
+        outstandingAmount: status === "PAST_DUE_GRACE" ? 59000 : 0,
+        ...(status === "ACTIVE"
+          ? { nextChargeAt: "2099-03-01T00:00:00+09:00", nextChargeAmount: 59000 }
+          : {}),
+        ...(status === "PAST_DUE_GRACE"
+          ? {
+              pastDueSince: "2099-02-01T09:00:00+09:00",
+              latestInvoice: {
+                invoiceId: 47,
+                status: "FAILED" as const,
+                lastFailureCategory: "CARD_UNUSABLE" as const,
+              },
+            }
+          : {}),
+        readiness: { hasBillingKey: true, hasValidConsent: true },
+      });
+      try {
+        show();
+        await screen.findByRole("link", { name: "결제 내역" });
+        expect(screen.getByRole("link", { name: "환불 신청 내역" })).toBeTruthy();
+        expect(screen.getByRole("link", { name: "자료 반환과 보관 안내" })).toBeTruthy();
+        expect(
+          screen.queryByRole("button", { name: /지금 결제|지금 재결제|다시 구독하기|첫 결제하기/ }),
+        ).toBeNull();
+        expect(
+          screen.queryByRole("link", { name: /요금제 안내|구독 구매 동의|카드 등록/ }),
+        ).toBeNull();
+        if (status === "ACTIVE") {
+          expect(screen.getByRole("button", { name: "해지 예약" })).toBeTruthy();
+          expect(
+            screen.getByText("다음 결제일 2099-03-01 · 예정 금액 59,000원(부가세 포함)"),
+          ).toBeTruthy();
+        }
+        if (status === "PAST_DUE_GRACE") {
+          expect(screen.getByText("밀린 금액").parentElement?.textContent).toContain("59,000원");
+          expect(screen.getByText("2099-02-01 09:00")).toBeTruthy();
+          expect(screen.getByText(/유예 기간에는 지금처럼 이용하실 수 있습니다/)).toBeTruthy();
+          expect(screen.queryByText(/카드 교체|다른 카드로 교체/)).toBeNull();
+        }
+        if (status === "ENDED") {
+          expect(screen.getByText("2099-03-31까지 자료를 내보낼 수 있습니다.")).toBeTruthy();
+          expect(
+            screen.getByRole("link", { name: "자료 내보내기 안내 보기" }).getAttribute("href"),
+          ).toBe("/billing/return-guide");
+        }
+      } finally {
+        delete window.__SAIRO_APP__;
+      }
+    },
+  );
   it.each([
     "동일 청구서",
     "함께 바뀐 금액",
@@ -327,6 +391,326 @@ describe("구독 현황", () => {
     },
   );
   it.each([
+    ["NEW_CONSENT_REQUIRED", /새로 동의해야 합니다/, "구독 구매 동의하기"],
+    ["BILLING_DAY_CHANGED", /동의하신 결제일이 지나/, "고객지원에 문의해 주세요."],
+    ["CONSENT_NOT_RENEWABLE", /결제 동의를 새로 받을 수 없어/, "고객지원에 문의해 주세요."],
+    ["SEAT_LIMIT_EXCEEDED", /정원보다 많아/, "구성원 보기"],
+  ])("재결제가 막힌 까닭(%s)과 할 일을 알리고 단추를 숨긴다", async (reason, copy, link) => {
+    for (const outstandingAmount of [0, 59000]) {
+      billingState.subscription = buildSubscription({
+        ...readyRetry(),
+        status: "PAST_DUE_GRACE",
+        canRetryPayment: false,
+        outstandingAmount,
+        retryPeriod: null,
+        readiness: {
+          hasBillingKey: true,
+          hasValidConsent: true,
+          cardRegistrationAvailable: true,
+          retryBlockedReason: reason,
+        },
+      });
+      const { unmount } = show();
+      expect(await screen.findByText(copy)).not.toBeNull();
+      expect(screen.getByRole("link", { name: link })).not.toBeNull();
+      expect(screen.queryByRole("button", { name: "지금 재결제" })).toBeNull();
+      expect(screen.queryByText(/다시 결제하지 마세요/)).toBeNull();
+      if (reason !== "NEW_CONSENT_REQUIRED")
+        expect(screen.queryByRole("link", { name: /구매 동의하기/ })).toBeNull();
+      unmount();
+    }
+  });
+
+  it("재결제 단추 옆에 이용할 기간과 다음 결제일을 알리고 지난 결제일은 쓰지 않는다", async () => {
+    billingState.subscription = buildSubscription({
+      ...readyRetry(),
+      status: "PAST_DUE_GRACE",
+      canRetryPayment: true,
+      outstandingAmount: 59900,
+      nextChargeAt: "2027-03-20T10:00:00+09:00",
+      retryPeriod: {
+        startsAt: "2027-03-20T10:00:00+09:00",
+        endsAt: "2027-04-20T10:00:00+09:00",
+        nextChargeAt: "2027-04-20T10:00:00+09:00",
+      },
+    });
+    show();
+    const note = await screen.findByText(/지금 결제하면 .*부터/);
+    expect(note.textContent).toContain("2027-03-20부터 2027-04-20까지");
+    expect(note.textContent).toContain("다음 결제일은 2027-04-20");
+    expect(screen.getByRole("button", { name: "지금 재결제" })).not.toBeNull();
+  });
+
+  it.each([
+    ["NEW_CONSENT_REQUIRED", true],
+    [null, false],
+  ])("재결제가 막혔으면(%s) 남은 자동 재시도도 되지 않는다고 알린다", async (reason, blocked) => {
+    billingState.subscription = buildSubscription({
+      ...readyRetry(),
+      status: "PAST_DUE_GRACE",
+      canRetryPayment: !blocked,
+      outstandingAmount: 59900,
+      latestInvoice: {
+        invoiceId: 9,
+        status: "FAILED",
+        nextRetryAt: "2099-02-09T00:00:00+09:00",
+      },
+      readiness: {
+        hasBillingKey: true,
+        hasValidConsent: true,
+        cardRegistrationAvailable: true,
+        retryBlockedReason: reason,
+      },
+    });
+    show();
+    const note = await screen.findByText(/다음 자동 재시도 2099-02-09 00:00/);
+    expect(note.textContent?.includes("사유가 남아 있으면 재시도되지 않습니다")).toBe(blocked);
+  });
+
+  it("해지한 뒤 구독을 다시 읽지 못하면 지금 결제하면 이용할 기간을 보이지 않는다", async () => {
+    billingState.subscription = buildSubscription({
+      ...readyRetry(),
+      status: "PAST_DUE_GRACE",
+      canRetryPayment: true,
+      outstandingAmount: 59900,
+      retryPeriod: {
+        startsAt: "2027-03-20T10:00:00+09:00",
+        endsAt: "2027-04-20T10:00:00+09:00",
+        nextChargeAt: "2027-04-20T10:00:00+09:00",
+      },
+    });
+    const user = userEvent.setup();
+    show();
+    await screen.findByText(/지금 결제하면 .*부터/);
+    await user.click(await screen.findByRole("button", { name: "구독 해지" }));
+    const dialog = await screen.findByRole("dialog");
+    server.use(http.get("/api/subscriptions/current", () => HttpResponse.error()));
+    await user.click(within(dialog).getByRole("button", { name: "지금 해지" }));
+    await screen.findByText(/언제 종료되는지는 아직 확인하지 못했습니다/, {}, { timeout: 15_000 });
+    expect(screen.queryByText(/지금 결제하면 .*부터/)).toBeNull();
+  }, 30_000);
+
+  it("첫 결제 완료 응답을 받았는데 구독이 아직 결제 전이면 본문도 결제 완료 기록을 알린다", async () => {
+    const before = buildSubscription({ status: "PRE_PAYMENT", ...READY });
+    server.use(
+      http.get("/api/subscriptions/current", () => HttpResponse.json(before)),
+      http.post("/api/subscriptions/first-payment", () =>
+        HttpResponse.json({ status: "ACTIVE", invoiceId: 601, paymentStatus: "PAID" }),
+      ),
+    );
+    const user = userEvent.setup();
+    show();
+    const pay = await screen.findByRole("button", { name: "지금 결제" });
+    await waitFor(() => expect(pay.getAttribute("aria-disabled")).toBeNull());
+    await user.click(pay);
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "결제하기" }));
+    expect(await screen.findByText(/결제 완료 기록이 확인됐습니다/)).not.toBeNull();
+    expect(screen.queryByText(/승인됐을 수 있으니/)).toBeNull();
+  });
+
+  it("앞선 실패 청구서가 남은 결제 전 사무소도 결제 완료 응답을 받으면 본문이 결제 완료를 알린다", async () => {
+    const before = buildSubscription({
+      status: "PRE_PAYMENT",
+      ...READY,
+      latestInvoice: { invoiceId: 600, status: "FAILED" },
+    });
+    server.use(
+      http.get("/api/subscriptions/current", () => HttpResponse.json(before)),
+      http.post("/api/subscriptions/first-payment", () =>
+        HttpResponse.json({ status: "ACTIVE", invoiceId: 601, paymentStatus: "PAID" }),
+      ),
+    );
+    const user = userEvent.setup();
+    show();
+    expect(await screen.findByText(/앞선 청구 기록이 있으니/)).not.toBeNull();
+    const pay = await screen.findByRole("button", { name: "지금 결제" });
+    await waitFor(() => expect(pay.getAttribute("aria-disabled")).toBeNull());
+    await user.click(pay);
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "결제하기" }));
+    expect(await screen.findByText(/결제 완료 기록이 확인됐습니다/)).not.toBeNull();
+    expect(screen.queryByText(/구독이 아직 시작되지 않았습니다/)).toBeNull();
+  });
+
+  it("앞선 실패 청구서가 남은 채 결제 결과를 확인하는 중이면 완료가 아니라 확인 중으로 안내한다", async () => {
+    const before = buildSubscription({
+      status: "PRE_PAYMENT",
+      ...READY,
+      latestInvoice: { invoiceId: 600, status: "FAILED" },
+    });
+    server.use(
+      http.get("/api/subscriptions/current", () => HttpResponse.json(before)),
+      http.post("/api/subscriptions/first-payment", () =>
+        HttpResponse.json({ status: "PRE_PAYMENT", invoiceId: 601, paymentStatus: "VERIFYING" }),
+      ),
+    );
+    const user = userEvent.setup();
+    show();
+    const pay = await screen.findByRole("button", { name: "지금 결제" });
+    await waitFor(() => expect(pay.getAttribute("aria-disabled")).toBeNull());
+    await user.click(pay);
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "결제하기" }));
+    expect(await screen.findByText(/보낸 결제의 결과를 확인하고 있습니다/)).not.toBeNull();
+    expect(screen.queryByText(/결제 완료 기록이 확인됐습니다/)).toBeNull();
+  });
+
+  it.each([
+    {
+      name: "무료 이용 중이면 자동 첫 결제 예정 시각",
+      subscription: {
+        status: "TRIAL",
+        currentPeriodEnd: "2099-03-01T00:00:00+09:00",
+        firstBillingScheduledAt: "2099-03-01T00:00:00+09:00",
+      },
+      shown: /^첫 결제 예정 2099-03-01 00:00/,
+      hidden: /카드 등록|구독 구매 동의/,
+    },
+    {
+      name: "결제 전이면 이용 기간이 아니라 결제 기한",
+      subscription: { status: "PRE_PAYMENT", currentPeriodEnd: "2099-03-01T00:00:00+09:00" },
+      shown: /^결제 기한 2099-03-01 00:00\. 기한까지 결제되지 않으면 구독이 종료됩니다\.$/,
+      hidden: /현재 이용 기간 종료일/,
+    },
+    {
+      name: "무료 이용 중에 해지를 예약했으면 첫 결제가 아니라 해지 예정일",
+      subscription: {
+        status: "TRIAL",
+        firstBillingScheduledAt: "2099-03-01T00:00:00+09:00",
+        cancellationEffectiveAt: "2099-03-01T00:00:00+09:00",
+      },
+      shown: /^해지 예정일 2099-03-01$/,
+      hidden: /^첫 결제 예정/,
+    },
+    {
+      name: "인증 중단이면 자동결제가 멈춘 것",
+      subscription: { status: "SUSPENDED", currentPeriodEnd: "2099-03-01T00:00:00+09:00" },
+      shown: /^사무소 인증이 중단되어 자동결제가 멈췄습니다\.$/,
+      hidden: /현재 이용 기간 종료일/,
+    },
+    {
+      name: "해지를 예약했으면 다음 결제가 없는 것",
+      subscription: {
+        status: "ACTIVE",
+        cancellationEffectiveAt: "2099-03-01T00:00:00+09:00",
+        nextChargeAt: null,
+      },
+      shown: /구독이 끝납니다\. 다음 결제는 진행되지 않습니다/,
+      hidden: /자동결제 준비가 끝나지 않아|해지 예정일/,
+    },
+    {
+      name: "새 업무가 제한된 미납이면 금액과 계속 할 수 있는 일",
+      subscription: {
+        status: "PAST_DUE_RESTRICTED",
+        outstandingAmount: 59000,
+        pastDueSince: "2099-02-01T09:00:00+09:00",
+        latestInvoice: { invoiceId: 47, status: "FAILED" },
+      },
+      shown: /자료 조회와 내보내기, 해지는 계속 가능합니다/,
+      hidden: /내보내기, 결제, 해지/,
+    },
+  ] as const)("앱에서도 $name을 알린다", async ({ subscription, shown, hidden }) => {
+    window.__SAIRO_APP__ = { platform: "ios" };
+    billingState.subscription = buildSubscription(subscription);
+    try {
+      show();
+      expect(await screen.findByText(shown)).not.toBeNull();
+      expect(screen.queryByText(hidden)).toBeNull();
+      expect(
+        screen.queryByRole("link", { name: /요금제 안내|구독 구매 동의|카드 등록|카드 교체/ }),
+      ).toBeNull();
+      // 확정한 계약이 없으면 계약 기록 자리는 비어 있다.
+      expect(screen.queryByText(/유료 정액 계약/)).toBeNull();
+    } finally {
+      delete window.__SAIRO_APP__;
+    }
+  });
+
+  it("앱에서도 이미 확정한 정액 계약의 기록을 보고, 조회에 실패하면 다시 확인할 수 있다", async () => {
+    window.__SAIRO_APP__ = { platform: "android" };
+    billingState.subscription = buildSubscription({ status: "ACTIVE" });
+    const contract = {
+      contractId: "018d7680-8fa2-7af1-8b91-d96dca04eff1",
+      kind: "GENERAL_FIRST_PAID",
+      quoteId: "018d7680-8fa2-7af1-8b91-d96dca04eff2",
+      planCode: "PRO",
+      priceRevision: 1,
+      memberLimit: 3,
+      occupiedSeats: 2,
+      monthlyAmountWon: 59000,
+      vatAmountWon: 5364,
+      vatIncluded: true,
+      termsVersion: "TEST-V1",
+      termsContentHash: "a".repeat(64),
+      firstChargeEligibleAt: null,
+      confirmedAt: "2026-12-20T10:00:00+09:00",
+      statementVersion: "FLAT_RATE_CONTRACT_V2",
+      statement: "합성 계약 확정 문구",
+      statementHash: "b".repeat(64),
+      status: "AWAITING_CHARGE_APPROVAL",
+      chargeEnabled: false,
+    };
+    let fails = true;
+    server.use(
+      http.get("/api/subscriptions/flat-rate-contract", () =>
+        fails
+          ? HttpResponse.error()
+          : HttpResponse.json({ enabled: false, chargeEnabled: false, contract, offer: null }),
+      ),
+    );
+    try {
+      show();
+      const retry = await screen.findByRole("button", { name: "계약 기록 다시 확인" });
+      fails = false;
+      await userEvent.setup().click(retry);
+      expect(await screen.findByText("합성 계약 확정 문구")).not.toBeNull();
+      expect(screen.getByText("2026-12-20 10:00")).not.toBeNull();
+      expect(screen.queryByRole("button", { name: /확정 기록|견적/ })).toBeNull();
+      expect(screen.queryByRole("link", { name: /요금제 안내|구독 구매 동의/ })).toBeNull();
+    } finally {
+      delete window.__SAIRO_APP__;
+    }
+  });
+
+  it("모르는 막힘 까닭과 읽을 수 없는 기간은 기존 안내를 그대로 보인다", async () => {
+    billingState.subscription = buildSubscription({
+      ...readyRetry(),
+      status: "PAST_DUE_GRACE",
+      canRetryPayment: true,
+      outstandingAmount: 59900,
+      readiness: {
+        hasBillingKey: true,
+        hasValidConsent: true,
+        cardRegistrationAvailable: true,
+        retryBlockedReason: "SOMETHING_NEW",
+      },
+    });
+    Object.assign(billingState.subscription, { retryPeriod: { startsAt: "언젠가" } });
+    show();
+    expect(await screen.findByRole("button", { name: "지금 재결제" })).not.toBeNull();
+    expect(screen.queryByText(/지금 결제하면/)).toBeNull();
+  });
+
+  it("청구서 없는 미납은 다시 결제하지 말라고 하지 않고, 단추 대신 문의를 안내한다", async () => {
+    billingState.subscription = buildSubscription({
+      status: "PAST_DUE_GRACE",
+      canRetryPayment: true,
+      outstandingAmount: 0,
+      latestInvoice: null,
+      retryPeriod: {
+        startsAt: "2027-03-25T14:30:00+09:00",
+        endsAt: "2027-04-25T14:30:00+09:00",
+        nextChargeAt: "2027-04-25T14:30:00+09:00",
+      },
+    });
+    show();
+    expect(await screen.findByRole("link", { name: "다시 결제하는 방법 문의하기" })).not.toBeNull();
+    expect(screen.queryByText(/다시 결제하지 마세요/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "지금 재결제" })).toBeNull();
+  });
+
+  it.each([
     "기존 결제 완료",
     "현재 청구 없음",
     "미납 2건 합계",
@@ -423,59 +807,67 @@ describe("구독 현황", () => {
     },
   );
 
-  it.each(["처리 중", "확인 중", "결제 완료", "미납 합계 변경", "청구서 금액 변경", "환불 기록"])(
-    "재결제가 409로 거절된 뒤 새로 읽은 청구서가 %s이면 잠금을 풀지 않는다",
-    async (reason) => {
-      billingState.subscription = buildSubscription({
-        ...readyRetry(),
-        status: "PAST_DUE_RESTRICTED",
-        canRetryPayment: true,
-        outstandingAmount: 59900,
-      });
-      const post = vi.fn();
-      server.use(
-        http.post("/api/subscriptions/retry-payment/confirmed", () => {
-          post();
-          const status = { "처리 중": "PROCESSING", "확인 중": "VERIFYING", "결제 완료": "PAID" }[
-            reason
+  // 마지막은 청구서가 그대로 미결제여도 서버가 결제사를 부르기 전에 거절했다고 볼 수 없는 답이다.
+  it.each([
+    "처리 중",
+    "확인 중",
+    "결제 완료",
+    "미납 합계 변경",
+    "청구서 금액 변경",
+    "환불 기록",
+    "그대로인데 모르는 409",
+  ])("재결제가 409로 거절된 뒤 새로 읽은 청구서가 %s이면 잠금을 풀지 않는다", async (reason) => {
+    billingState.subscription = buildSubscription({
+      ...readyRetry(),
+      status: "PAST_DUE_RESTRICTED",
+      canRetryPayment: true,
+      outstandingAmount: 59900,
+    });
+    const post = vi.fn();
+    server.use(
+      http.post("/api/subscriptions/retry-payment/confirmed", () => {
+        post();
+        const status = { "처리 중": "PROCESSING", "확인 중": "VERIFYING", "결제 완료": "PAID" }[
+          reason
+        ];
+        if (status) {
+          billingState.subscription.latestInvoice = { invoiceId: 47, status };
+          billingState.invoices = [buildInvoiceItem({ invoiceId: 47, status })];
+        } else if (reason === "미납 합계 변경") {
+          billingState.subscription.outstandingAmount = 119800;
+        } else if (reason === "그대로인데 모르는 409") {
+          return errorResponse(409, "VERSION_CONFLICT", "확인 필요");
+        } else {
+          billingState.invoices = [
+            buildInvoiceItem({
+              invoiceId: 47,
+              status: "FAILED",
+              ...(reason === "환불 기록" ? { refundedAmount: 100 } : { amount: 79000 }),
+            }),
           ];
-          if (status) {
-            billingState.subscription.latestInvoice = { invoiceId: 47, status };
-            billingState.invoices = [buildInvoiceItem({ invoiceId: 47, status })];
-          } else if (reason === "미납 합계 변경") {
-            billingState.subscription.outstandingAmount = 119800;
-          } else {
-            billingState.invoices = [
-              buildInvoiceItem({
-                invoiceId: 47,
-                status: "FAILED",
-                ...(reason === "환불 기록" ? { refundedAmount: 100 } : { amount: 79000 }),
-              }),
-            ];
-          }
-          return errorResponse(409, "INVALID_TRANSITION", "확인 필요");
-        }),
-      );
-      const user = userEvent.setup();
-      const { queryClient } = show();
-      await user.click(await readyRetryButton());
-      await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
-      const settled = () =>
-        waitFor(() => expect(queryClient.isFetching() + queryClient.isMutating()).toBe(0));
-      await settled();
-      const check = screen.queryByRole("button", { name: "결제 결과 다시 확인" });
-      if (check) await user.click(check);
-      await settled();
-      await delay(400);
-      const retry = screen.queryByRole("button", { name: "지금 재결제" });
-      if (retry) {
-        expect(retry.getAttribute("aria-disabled")).toBe("true");
-        await user.click(retry);
-      }
-      expect(post).toHaveBeenCalledTimes(1);
-      expect(screen.queryByText(/결제를 시작하지 못했습니다/)).toBeNull();
-    },
-  );
+        }
+        return errorResponse(409, "INVALID_TRANSITION", "확인 필요");
+      }),
+    );
+    const user = userEvent.setup();
+    const { queryClient } = show();
+    await user.click(await readyRetryButton());
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    const settled = () =>
+      waitFor(() => expect(queryClient.isFetching() + queryClient.isMutating()).toBe(0));
+    await settled();
+    const check = screen.queryByRole("button", { name: "결제 결과 다시 확인" });
+    if (check) await user.click(check);
+    await settled();
+    await delay(400);
+    const retry = screen.queryByRole("button", { name: "지금 재결제" });
+    if (retry) {
+      expect(retry.getAttribute("aria-disabled")).toBe("true");
+      await user.click(retry);
+    }
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/결제를 시작하지 못했습니다/)).toBeNull();
+  });
 
   it.each([
     ["단일 미납", "PAST_DUE_GRACE", true, 39900, 39900, true],
@@ -1534,7 +1926,99 @@ describe("구독 현황", () => {
     expect(await screen.findByText("청구서에서 결제 완료를 확인했습니다.")).not.toBeNull();
   });
 
-  it("첫 결제가 결제 시스템 응답 불가 503이면 결제 여부를 단정하지 않고 다시 요청하지 않는다", async () => {
+  it.each(["첫 결제", "재결제"])(
+    "%s를 결제사에 보내지 않았다는 503이면 결제되지 않았음을 알리고 직접 다시 누를 수 있게 한다",
+    async (kind) => {
+      const first = kind === "첫 결제";
+      billingState.subscription = first
+        ? buildSubscription({
+            status: "PRE_PAYMENT",
+            readiness: { hasBillingKey: true, hasValidConsent: true },
+          })
+        : buildSubscription({
+            ...readyRetry(),
+            status: "PAST_DUE_GRACE",
+            canRetryPayment: true,
+            outstandingAmount: 59_900,
+          });
+      let attempts = 0;
+      server.use(
+        http.post(/\/api\/subscriptions\/(first-payment|retry-payment\/confirmed)$/, () => {
+          attempts += 1;
+          return errorResponse(503, "PAYMENT_SYSTEM_UNAVAILABLE", "결제 시스템 오류");
+        }),
+      );
+      const user = userEvent.setup();
+      show();
+      if (first) {
+        await user.click(await screen.findByRole("button", { name: "지금 결제" }));
+        await user.click(
+          within(await screen.findByRole("dialog")).getByRole("button", { name: "결제하기" }),
+        );
+      } else {
+        await user.click(await readyRetryButton());
+      }
+      expect(await screen.findByText(/이번 요청으로 결제된 금액은 없습니다/)).not.toBeNull();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(attempts).toBe(1);
+      expect(screen.queryByText(/결제 결과를 확인하고 있습니다/)).toBeNull();
+      // 단추가 실제로 다시 눌려 새 요청이 나가는지까지 본다.
+      if (first) {
+        await user.click(await screen.findByRole("button", { name: "지금 결제" }));
+        await user.click(
+          within(await screen.findByRole("dialog")).getByRole("button", { name: "결제하기" }),
+        );
+      } else {
+        await user.click(await readyRetryButton());
+      }
+      await waitFor(() => expect(attempts).toBe(2));
+    },
+  );
+
+  it.each(["조회 실패", "확인 중", "결제 완료", "이용 중"])(
+    "보내지 않았다는 503 뒤 새로 읽은 상태가 %s이면 다시 결제하라고 권하지 않는다",
+    async (after) => {
+      const before = buildSubscription({
+        status: "PRE_PAYMENT",
+        readiness: { hasBillingKey: true, hasValidConsent: true },
+      });
+      billingState.subscription = before;
+      let attempts = 0;
+      server.use(
+        http.post("/api/subscriptions/first-payment", () => {
+          attempts += 1;
+          if (after === "조회 실패")
+            server.use(http.get("/api/subscriptions/current", () => mockErrors.server()));
+          else if (after === "이용 중")
+            billingState.subscription = buildSubscription({ status: "ACTIVE" });
+          else
+            billingState.subscription = {
+              ...before,
+              latestInvoice: { invoiceId: 88, status: after === "확인 중" ? "VERIFYING" : "PAID" },
+            };
+          return errorResponse(503, "PAYMENT_SYSTEM_UNAVAILABLE", "결제 시스템 오류");
+        }),
+      );
+      const user = userEvent.setup();
+      show();
+      await user.click(await screen.findByRole("button", { name: "지금 결제" }));
+      await user.click(
+        within(await screen.findByRole("dialog")).getByRole("button", { name: "결제하기" }),
+      );
+      expect(await screen.findByText(/앞선 결제가 처리됐을 수 있으니/)).not.toBeNull();
+      expect(screen.queryByText(/잠시 뒤에 다시 시도/)).toBeNull();
+      const pay = screen.queryByRole<HTMLButtonElement>("button", { name: "지금 결제" });
+      if (pay) await user.click(pay);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(attempts).toBe(1);
+    },
+  );
+
+  it.each([
+    [502, "BAD_GATEWAY"],
+    [503, "SERVICE_UNAVAILABLE"],
+    [504, "GATEWAY_TIMEOUT"],
+  ])("첫 결제가 %s %s이면 결제 여부를 단정하지 않고 다시 요청하지 않는다", async (status, code) => {
     billingState.subscription = buildSubscription({
       status: "PRE_PAYMENT",
       readiness: { hasBillingKey: true, hasValidConsent: true },
@@ -1543,7 +2027,7 @@ describe("구독 현황", () => {
     server.use(
       http.post("/api/subscriptions/first-payment", () => {
         attempts += 1;
-        return errorResponse(503, "PAYMENT_SYSTEM_UNAVAILABLE", "결제 시스템 오류");
+        return errorResponse(status, code, "서버 오류");
       }),
     );
     const user = userEvent.setup();
@@ -3602,6 +4086,38 @@ describe("구독 흐름 보완", () => {
     expect(screen.getByRole("button", { name: "지금 결제" }).getAttribute("aria-disabled")).toBe(
       "true",
     );
+    await user.click(screen.getByRole("button", { name: "구독 해지" }));
+    const cancel = await screen.findByRole("dialog", { name: /해지하시겠습니까/ });
+    expect(within(cancel).getByText(/구독에 아직 반영되지 않았습니다/)).not.toBeNull();
+    expect(within(cancel).queryByText(/승인될 수 있습니다/)).toBeNull();
+  });
+
+  it("첫 결제 응답이 알려 준 청구서와 다른 청구서의 완료로는 확인을 끝내지 않는다", async () => {
+    billingState.subscription = buildSubscription({ status: "PRE_PAYMENT", ...READY });
+    server.use(
+      http.post("/api/subscriptions/first-payment", () =>
+        HttpResponse.json({ status: "PRE_PAYMENT", invoiceId: 9, paymentStatus: "VERIFYING" }),
+      ),
+    );
+    const user = userEvent.setup();
+    const { queryClient } = show();
+    await user.click(await screen.findByRole("button", { name: "지금 결제" }));
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: "결제하기" }),
+    );
+    await screen.findByText(/결제사에 결제 결과를 확인하고 있습니다/);
+    const settle = async (invoiceId: number) => {
+      billingState.subscription = buildSubscription({
+        status: "ACTIVE",
+        latestInvoice: { invoiceId, status: "PAID" },
+      });
+      await queryClient.invalidateQueries({ queryKey: billingKeys.subscription });
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    };
+    await settle(8);
+    expect(screen.queryByText("청구서에서 결제 완료를 확인했습니다.")).toBeNull();
+    await settle(9);
+    expect(await screen.findByText("청구서에서 결제 완료를 확인했습니다.")).not.toBeNull();
   });
 
   it("결제 응답이 PAID이면 완료로 안내한다", async () => {
@@ -3662,6 +4178,10 @@ describe("구독 흐름 보완", () => {
     expect(dialog.textContent).toContain("구독이 지금 바로 종료됩니다");
     expect(dialog.textContent).toContain("아직 결제되지 않은 청구서는 취소 처리");
     expect(within(dialog).queryByRole("link", { name: "지금 바로 종료" })).toBeNull();
+    expect(within(dialog).getByRole("link", { name: "자료 내보내기" }).getAttribute("href")).toBe(
+      "/exports",
+    );
+    expect(dialog.textContent).toContain("지금 받지 않아도 해지할 수 있습니다");
     await user.click(within(dialog).getByRole("button", { name: "지금 해지" }));
     expect(await screen.findByText(/구독이 종료됐습니다. 종료 후 30일 동안/)).not.toBeNull();
   });

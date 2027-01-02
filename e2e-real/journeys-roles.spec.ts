@@ -1,6 +1,18 @@
-import type { Page, Response } from "@playwright/test";
+import type { APIRequestContext, Browser, Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
-import { loginViaUi, pageApi, PASSWORD, type Member } from "./support/flows";
+import { clockOffsetMs } from "./support/env";
+import {
+  confirmLegalNotice,
+  loginViaUi,
+  newMember,
+  openPublicPage,
+  pageApi,
+  passStepUpIfAsked,
+  PASSWORD,
+  signupViaUi,
+  type Member,
+} from "./support/flows";
+import { ensureSubprocessingConsent } from "./support/subprocessing-consent";
 import { addMember } from "./support/office-setup";
 import {
   captureEvidence,
@@ -39,22 +51,124 @@ function settled(page: Page, method: string, path: string) {
   );
 }
 
-/** The FE asks for the password again when the API answers 401 STEP_UP_REQUIRED. */
-async function passStepUpIfAsked(page: Page) {
-  const dialog = page.getByRole("dialog", { name: "본인 확인이 필요합니다" });
-  const asked = await dialog
-    .waitFor({ state: "visible", timeout: 5_000 })
-    .then(() => true)
-    .catch(() => false);
-  if (!asked) return false;
-  await dialog.getByLabel("비밀번호", { exact: true }).fill(PASSWORD);
-  await dialog.getByRole("button", { name: "확인", exact: true }).click();
-  return true;
-}
-
 async function expectForbiddenScreen(page: Page, path: string) {
   await page.goto(path);
-  await expect(page.getByRole("heading", { name: FORBIDDEN_TITLE })).toBeVisible();
+  await expect(page.getByRole("heading", { name: FORBIDDEN_TITLE }), path).toBeVisible();
+}
+
+async function checkImportIsolation(browser: Browser, request: APIRequestContext, agentPage: Page) {
+  const owner = await loginAs(browser, world.a.owner.email);
+  const deputy = await loginAs(browser, world.deputy.email);
+  try {
+    // 격리된 업무 여정은 다른 사무소의 CSV 시험보다 먼저 실행될 수도 있다.
+    // 직원이 아니라 이 사무소의 합성 대표가 시험용 필수 문서를 확인한다.
+    expect(["localhost", "127.0.0.1"]).toContain(new URL(owner.page.url()).hostname);
+    const access = async (page: Page) => {
+      const result = await pageApi<{
+        enabled: boolean;
+        open: boolean;
+        canManage: boolean;
+        restricted: boolean;
+      }>(page, "GET", "/api/offices/current/subprocessing-consent?view=access");
+      expect(result.status).toBe(200);
+      return result.body;
+    };
+    const initial = await access(owner.page);
+    expect(initial.canManage).toBe(true);
+    console.log(
+      `SAIRO-EVIDENCE STAFF before enabled=${initial.enabled} open=${initial.open} restricted=${initial.restricted}`,
+    );
+    if (initial.enabled) {
+      await ensureSubprocessingConsent(owner.page, browser, request, "StaffImport", (_, status) =>
+        console.log(`SAIRO-EVIDENCE STAFF test notice HTTP ${status}`),
+      );
+    }
+    const permissions = async (member: Member) => {
+      await owner.page.goto("/members");
+      const href = await owner.page
+        .getByRole("link", { name: member.name + " 상세" })
+        .getAttribute("href");
+      if (!href || !/^\/members\/\d+$/.test(href)) throw new Error("소속 조회 실패");
+      return "/api/import-permissions/" + href.split("/").at(-1);
+    };
+    const change = async (path: string, allowed: boolean) => {
+      const update = await pageApi<{ allowed: boolean }>(owner.page, "PUT", path, { allowed });
+      expect(update.status).toBe(200);
+      expect(update.body.allowed).toBe(allowed);
+    };
+    const upload = async (page: Page, tag: string) => {
+      await page.goto("/import");
+      const status = await access(page);
+      expect(status.canManage).toBe(page === owner.page);
+      expect(status.restricted).toBe(false);
+      if (status.enabled) expect(status.open).toBe(true);
+      await page.getByLabel("가져올 자료").selectOption("CUSTOMER");
+      await page.locator("#import-file").setInputFiles({
+        name: tag + ".csv",
+        mimeType: "text/csv",
+        buffer: Buffer.from("고객번호,고객명\n" + tag + ",합성검수\n"),
+      });
+      await expect(page.getByLabel("가져올 자료")).toHaveValue("CUSTOMER");
+      await expect(page.locator("#import-missing")).toHaveCount(0);
+      console.log("SAIRO-EVIDENCE STAFF sending " + tag);
+      const sent = responseFor(page, "POST", "/api/import-batches");
+      await page.getByRole("button", { name: "올리고 매핑하러 가기" }).click();
+      const response = await sent;
+      expect(response.ok()).toBe(true);
+      const { batchId } = (await response.json()) as { batchId: number };
+      expect(Number.isSafeInteger(batchId) && batchId > 0).toBe(true);
+      await expect(page).toHaveURL(new RegExp("/import/" + batchId + "$"));
+      return batchId;
+    };
+    const detail = async (page: Page, id: number) =>
+      (await pageApi(page, "GET", "/api/import-batches/" + id)).status;
+    const ownOnly = async (page: Page, id: number) => {
+      const list = await pageApi<{ items: { batchId: number }[] }>(
+        page,
+        "GET",
+        "/api/import-batches",
+      );
+      expect(list.status).toBe(200);
+      expect(list.body.items.map((item) => item.batchId)).toEqual([id]);
+      expect(await detail(page, id)).toBe(200);
+    };
+    const revoked = async (page: Page, id: number) => {
+      const result = await pageApi<{ allowed: boolean }>(page, "GET", "/api/import-permissions/me");
+      expect(result.status).toBe(200);
+      expect(result.body.allowed).toBe(false);
+      expect(await detail(page, id)).toBe(403);
+      expect((await pageApi(page, "GET", "/api/import-batches")).status).toBe(403);
+      await expectForbiddenScreen(page, "/import");
+    };
+    const staffPath = await permissions(agent);
+    const deputyPath = await permissions(world.deputy);
+    expect(staffPath === deputyPath).toBe(false);
+    expect((await pageApi(agentPage, "PUT", deputyPath, { allowed: true })).status).toBe(403);
+    const primary = await upload(owner.page, "office");
+    const mine = await upload(agentPage, "agent");
+    await ownOnly(agentPage, mine);
+    expect(await detail(agentPage, primary)).toBe(404);
+    expect(await detail(owner.page, mine)).toBe(200);
+    await change(deputyPath, true);
+    const third = await upload(deputy.page, "assistant");
+    await ownOnly(deputy.page, third);
+    await ownOnly(agentPage, mine);
+    expect(await detail(deputy.page, primary)).toBe(404);
+    expect(await detail(agentPage, third)).toBe(404);
+    expect(await detail(deputy.page, mine)).toBe(404);
+    expect((await pageApi(deputy.page, "GET", "/api/exports")).status).toBe(403);
+    await change(deputyPath, false);
+    await revoked(deputy.page, third);
+    await change(staffPath, false);
+    await revoked(agentPage, mine);
+    expect(await detail(owner.page, third)).toBe(200);
+    console.log(
+      "SAIRO-EVIDENCE STAFF three uploads, own list and detail, grant and revocations verified",
+    );
+  } finally {
+    await deputy.context.close();
+    await owner.context.close();
+  }
 }
 
 test.beforeAll(async ({ browser, request }) => {
@@ -87,6 +201,15 @@ test("여정 7 중개보조원과 소속공인중개사는 대표 전용 화면�
   await test.step("중개보조원: 대표 전용·중개사 전용 화면은 권한 없음 화면이다", async () => {
     const { context, page } = await loginAs(browser, world.deputy.email);
     try {
+      if (process.env.E2E_IMPORT_GRANTS === "1") {
+        const access = await pageApi<{ allowed: boolean }>(
+          page,
+          "GET",
+          "/api/import-permissions/me",
+        );
+        expect(access.status).toBe(200);
+        expect(access.body.allowed).toBe(false);
+      }
       const menu = page.getByRole("navigation", { name: "주요 메뉴" });
       await expect(menu.getByRole("link")).toHaveText([
         "홈 (오늘 할 일)",
@@ -144,19 +267,27 @@ test("여정 7 중개보조원과 소속공인중개사는 대표 전용 화면�
   await test.step("소속공인중개사: 대표 전용은 막히고 매물·고객·계약·내보내기 화면은 열린다", async () => {
     const { context, page } = await loginAs(browser, agent.email);
     try {
-      // 새 서버는 소속공인중개사의 가져오기를 기본으로 허용한다. 화면과 목록 API가 서버의 판단과 같은지 본다.
-      const grant = await pageApi<{ allowed?: boolean }>(page, "GET", "/api/import-permissions/me");
-      const canImport = grant.status === 200 && grant.body.allowed === true;
-      console.log(`SAIRO-EVIDENCE AGENT import HTTP ${grant.status} allowed=${canImport}`);
-      expect((await pageApi(page, "GET", "/api/import-batches")).status).toBe(
-        canImport ? 200 : 403,
-      );
-      if (canImport) {
+      const importDefault = process.env.E2E_AGENT_IMPORT_DEFAULT === "1";
+      if (process.env.E2E_IMPORT_GRANTS === "1") {
+        const access = await pageApi<{ allowed: boolean }>(
+          page,
+          "GET",
+          "/api/import-permissions/me",
+        );
+        expect(access.status).toBe(200);
+        expect(access.body.allowed).toBe(importDefault);
+      }
+      if (importDefault) {
         await page.goto("/import");
         await expect(page.getByLabel("가져올 자료")).toBeVisible();
         await expect(page.getByRole("heading", { name: FORBIDDEN_TITLE })).toHaveCount(0);
+        const own = await pageApi<{ items: unknown[] }>(page, "GET", "/api/import-batches");
+        expect(own.status).toBe(200);
+        expect(own.body.items).toHaveLength(0);
+        await checkImportIsolation(browser, request, page);
       } else {
         await expectForbiddenScreen(page, "/import");
+        expect((await pageApi(page, "GET", "/api/import-batches")).status).toBe(403);
       }
       for (const path of ["/members/requests", "/billing", "/office/close"]) {
         await expectForbiddenScreen(page, path);
@@ -186,6 +317,26 @@ test("여정 7 중개보조원과 소속공인중개사는 대표 전용 화면�
       }
       await page.goto("/exports");
       await captureEvidence(page, "j07-agent-exports.png");
+
+      // 공동 대표 기능이 없거나 꺼진 서버에서는 직원 화면에 권한 확인 실패 안내도 공동 대표 영역도 보이지 않는다.
+      const coOwners = page.waitForResponse(
+        (r) => new URL(r.url()).pathname === "/api/offices/current/co-owners",
+      );
+      await page.goto("/members");
+      const answer = await coOwners;
+      console.log(`SAIRO-EVIDENCE STAFF co-owners HTTP ${answer.status()}`);
+      expect([200, 404]).toContain(answer.status());
+      if (answer.status() === 200) expect((await answer.json()).enabled).toBe(false);
+      await expect(
+        page.getByText("사무소에 속한 구성원의 이름과 역할을 확인합니다."),
+      ).toBeVisible();
+      await expect(page.getByText(agent.name).first()).toBeVisible();
+      // 응답을 화면이 반영한 뒤에 본다. 반영 전에는 안내가 없는 것이 당연하다.
+      await page.waitForLoadState("networkidle");
+      await page.waitForTimeout(500);
+      await expect(page.getByText(/대표가 맡긴 권한이 있는지 확인하지 못했습니다/)).toHaveCount(0);
+      await expect(page.getByText("공동 대표")).toHaveCount(0);
+      await expect(page.getByRole("link", { name: "참여 요청·초대" })).toHaveCount(0);
     } finally {
       await context.close();
     }
@@ -414,6 +565,106 @@ test("여정 32 접속 중인 구성원의 역할을 낮추고 내보내면 다�
       ).toBe(true);
     });
 
+    await test.step("직원 계정으로는 운영자 화면과 API를 열 수 없다", async () => {
+      for (const path of ["/api/ops/me", "/api/ops/home", "/api/ops/members"]) {
+        expect([401, 403], path).toContain((await pageApi(member.page, "GET", path)).status);
+      }
+      await member.page.goto("/ops");
+      await expect(member.page).toHaveURL(/\/ops\/login/);
+    });
+
+    await test.step("접근을 정지하면 바로 자료를 볼 수 없고 해제하면 다시 일한다", async () => {
+      await owner.page.goto(`/members/${agentMembershipId}`);
+      await owner.page.getByRole("button", { name: "접근 정지" }).click();
+      const dialog = owner.page.getByRole("dialog", { name: "접근 정지" });
+      await dialog.getByLabel("사유").fill("여정 시험의 접근 정지");
+      await dialog.getByRole("button", { name: "정지", exact: true }).click();
+      await passStepUpIfAsked(owner.page);
+      await expect(owner.page.getByText("접근을 정지했습니다.")).toBeVisible();
+      for (const path of ["/api/home", "/api/customers", "/api/properties"]) {
+        expect([401, 403], path).toContain((await pageApi(member.page, "GET", path)).status);
+      }
+      await member.page.goto("/customers");
+      await expect(member.page).not.toHaveURL(/\/customers/);
+
+      await owner.page.getByRole("button", { name: "정지 해제" }).click();
+      await owner.page
+        .getByRole("dialog", { name: "접근 정지를 해제하시겠습니까" })
+        .getByRole("button", { name: "해제", exact: true })
+        .click();
+      await passStepUpIfAsked(owner.page);
+      await expect(owner.page.getByText("접근 정지를 해제했습니다.")).toBeVisible();
+      await member.context.clearCookies();
+      await loginViaUi(member.page, agent.email, /\/home$/);
+      expect((await pageApi(member.page, "GET", "/api/home")).status).toBe(200);
+    });
+
+    await test.step("대표가 업무를 넘기면 이전 담당자에게서 빠지고 받는 사람에게 보인다", async () => {
+      const title = `여정 인계 업무 ${Date.now().toString(36).slice(-5)}`;
+      const created = await pageApi<{ taskId: number }>(owner.page, "POST", "/api/tasks", {
+        title,
+        assigneeMembershipId: agentMembershipId,
+        dueDate: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(
+          Date.now() + clockOffsetMs(),
+        ),
+      });
+      expect([200, 201]).toContain(created.status);
+      const { taskId } = created.body;
+      const tasksOf = async (page: Page, assignee: number | null) => {
+        const query = assignee === null ? "" : `&assigneeMembershipId=${assignee}`;
+        const list = await pageApi<{ items: { taskId: number; assigneeMembershipId: number }[] }>(
+          page,
+          "GET",
+          `/api/tasks?status=TODO&page=0&size=100${query}`,
+        );
+        expect(list.status).toBe(200);
+        return list.body.items.map((item) => item.taskId);
+      };
+      expect(await tasksOf(member.page, null)).toContain(taskId);
+      const members = await pageApi<{ items: { membershipId: number; role: string }[] }>(
+        owner.page,
+        "GET",
+        "/api/offices/current/memberships",
+      );
+      const ownerId = members.body.items.find((item) => item.role === "OWNER")?.membershipId ?? 0;
+      expect(ownerId).toBeGreaterThan(0);
+
+      await owner.page.goto(`/members/${agentMembershipId}`);
+      await owner.page.getByLabel(/받을 사람/).selectOption(String(ownerId));
+      const handedOver = settled(
+        owner.page,
+        "POST",
+        `/api/offices/current/memberships/${agentMembershipId}/work-handover`,
+      );
+      await owner.page.getByRole("button", { name: "업무 넘기기" }).click();
+      await owner.page
+        .getByRole("dialog")
+        .getByRole("button", { name: "넘기기", exact: true })
+        .click();
+      await passStepUpIfAsked(owner.page);
+      const response = await handedOver;
+      expect(response.status()).toBe(200);
+      expect(((await response.json()) as { handedOver: { TASK?: number } }).handedOver.TASK).toBe(
+        1,
+      );
+      await expect(owner.page.getByText(/업무 1건을 넘겼습니다/)).toBeVisible();
+
+      // 기존 담당자가 다시 읽어도 목록과 화면에 남지 않고, 대표의 목록에만 있다.
+      expect(await tasksOf(member.page, null)).not.toContain(taskId);
+      expect(await tasksOf(owner.page, agentMembershipId)).not.toContain(taskId);
+      expect(await tasksOf(owner.page, ownerId)).toContain(taskId);
+      const listed = member.page.waitForResponse((r: Response) => {
+        const { pathname } = new URL(r.url());
+        return pathname === "/api/tasks" || pathname === "/api/tasks/slice";
+      });
+      await member.page.goto("/tasks");
+      expect((await listed).status()).toBe(200);
+      await expect(
+        member.page.getByRole("heading", { name: "업무", exact: true }).first(),
+      ).toBeVisible();
+      await expect(member.page.getByText(title)).toHaveCount(0);
+    });
+
     await test.step("대표가 구성원을 내보낸다", async () => {
       await owner.page.goto(`/members/${agentMembershipId}`);
       await owner.page.getByRole("button", { name: "내보내기" }).click();
@@ -497,6 +748,55 @@ test("여정 34 한 사용자는 두 사무소에 동시에 소속될 수 없고
   } finally {
     await ownerB.context.close();
     await deputy.context.close();
+  }
+});
+
+test("직원이 사무소를 찾아 직접 참여를 요청하면 승인 전과 거절 뒤에는 업무 자료를 볼 수 없다", async ({
+  browser,
+  request,
+}) => {
+  const applicant = newMember("여정직접신청");
+  const { context, page } = await openPublicPage(browser);
+  const ownerB = await loginAs(browser, world.b.owner.email);
+  const expectNoWork = async () => {
+    for (const path of ["/api/home", "/api/customers", "/api/properties", "/api/contracts"]) {
+      expect((await pageApi(page, "GET", path)).status, path).toBe(403);
+    }
+    await page.goto("/customers");
+    await expect(page).not.toHaveURL(/\/customers/);
+  };
+  try {
+    await signupViaUi(page, request, applicant);
+    await page.goto("/office/join");
+    await page.getByRole("radio", { name: "사무소명과 지역" }).click();
+    await page.getByLabel("사무소명", { exact: true }).fill(world.b.officeName);
+    await page.getByRole("button", { name: "검색", exact: true }).click();
+    await page.getByRole("button", { name: `${world.b.officeName} 참여 신청` }).click();
+    await confirmLegalNotice(page);
+    const sent = responseFor(page, "POST", `/api/offices/${world.b.officeId}/memberships`);
+    await page.getByRole("button", { name: "참여 요청", exact: true }).click();
+    expect([200, 201]).toContain((await sent).status());
+    const done = page.getByRole("dialog", { name: /사무소 참여 요청이 완료되었습니다/ });
+    await done.getByRole("button", { name: "확인", exact: true }).click();
+    await expect(page).toHaveURL(/\/office\/membership$/);
+
+    await test.step("승인 전에는 업무 화면과 API가 막힌다", expectNoWork);
+
+    await test.step("대표가 요청을 거절하면 신청자에게 거절로 보이고 계속 막힌다", async () => {
+      await ownerB.page.goto("/members/requests");
+      await ownerB.page.getByRole("button", { name: `${applicant.name} 거절` }).click();
+      const dialog = ownerB.page.getByRole("dialog", { name: "참여 요청 거절" });
+      await dialog.getByLabel("거절 사유").fill("여정 시험의 참여 거절");
+      await dialog.getByRole("button", { name: "거절", exact: true }).click();
+      await passStepUpIfAsked(ownerB.page);
+      await expect(ownerB.page.getByText("참여 요청을 거절했습니다.")).toBeVisible();
+      await page.goto("/office/membership");
+      await expect(page.getByText("참여 요청이 거절되었습니다.").first()).toBeVisible();
+      await expectNoWork();
+    });
+  } finally {
+    await ownerB.context.close();
+    await context.close();
   }
 });
 

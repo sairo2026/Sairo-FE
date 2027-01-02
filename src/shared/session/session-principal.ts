@@ -63,13 +63,44 @@ export function rememberSessionPrincipal(
 
 // 이 탭이 세션 조회로 직접 확인한 주체. 브라우저 전체가 공유하는 저장소와 달리 다른 탭의 로그인에 영향을 받지 않는다.
 const confirmedInTab: Partial<Record<SessionScope, SessionPrincipal>> = {};
-
 /** 이 탭이 세션 조회로 확인한 주체를 기억한다. */
 export function confirmSessionPrincipalInTab(
   scope: SessionScope,
   principal: SessionPrincipal,
 ): void {
+  verifying.delete(scope);
   confirmedInTab[scope] = principal;
+  notifyPrincipal(scope);
+}
+
+const principalListeners: Record<SessionScope, Set<() => void>> = {
+  member: new Set(),
+  operator: new Set(),
+};
+
+function notifyPrincipal(scope: SessionScope): void {
+  for (const listener of [...principalListeners[scope]]) listener();
+}
+
+/** 이 탭이 확인한 주체가 새로 확인되거나 지워질 때마다 알린다. 지워질 때만 필요하면 subscribeTabPrincipalEpoch를 쓴다. */
+export function subscribeConfirmedSessionPrincipal(
+  scope: SessionScope,
+  listener: () => void,
+): () => void {
+  principalListeners[scope].add(listener);
+  return () => {
+    principalListeners[scope].delete(listener);
+  };
+}
+
+// 같은 사용자의 재조회는 화면과 입력을 버릴 이유가 아니다. 확인 전에는 과거 주체를 근거로 사용하지 않는다.
+const verifying = new Set<SessionScope>();
+export function pauseSessionPrincipalCheck(scope: SessionScope): void {
+  verifying.add(scope);
+  delete confirmedInTab[scope];
+}
+export function isSessionPrincipalPending(scope: SessionScope): boolean {
+  return verifying.has(scope);
 }
 
 // 이 탭이 확인한 주체를 무효화한 횟수. 주체 확인 요청을 보낸 뒤 이 값이 바뀌었다면 세션이 바뀐 것이므로 응답을 쓰지 않는다.
@@ -95,9 +126,11 @@ export function subscribeTabPrincipalEpoch(scope: SessionScope, listener: () => 
 
 /** 이 탭이 확인해 둔 주체를 지운다. 로그아웃·세션 만료·주체 전환 때 이전 주체가 새 세션에 쓰이지 않게 한다. */
 export function forgetConfirmedSessionPrincipalInTab(scope: SessionScope): void {
+  verifying.delete(scope);
   tabPrincipalEpoch[scope] += 1;
   delete confirmedInTab[scope];
   for (const listener of [...epochListeners[scope]]) listener();
+  notifyPrincipal(scope);
 }
 
 /** 이 탭이 직접 확인한 주체를 읽는다. 확인한 적이 없으면 null이다(다른 탭이 기록한 값은 쓰지 않는다). */
@@ -105,8 +138,19 @@ export function readConfirmedSessionPrincipal(scope: SessionScope): SessionPrinc
   return confirmedInTab[scope] ?? null;
 }
 
+/** 이 브라우저가 마지막으로 본 주체를 읽는다. 이 탭의 확인이 끝나기 전에 미리 가릴 때만 쓰고 확인값으로 쓰지 않는다. */
+export function readRememberedSessionPrincipal(scope: SessionScope): SessionPrincipal | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return parsePrincipal(window.localStorage.getItem(storageKey(scope)));
+  } catch {
+    return null;
+  }
+}
+
 /** 시험에서 탭 상태를 비운다. */
 export function resetConfirmedSessionPrincipalsForTest(): void {
+  verifying.clear();
   delete confirmedInTab.member;
   delete confirmedInTab.operator;
 }

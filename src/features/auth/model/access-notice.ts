@@ -15,6 +15,18 @@ export type AccessNotice = {
   moreActions?: AccessNoticeAction[];
 };
 
+const OVERDUE_TITLE = {
+  UNPAID: "결제하지 못한 이용료가 있어 읽기만 가능합니다",
+  SUBSCRIPTION_ENDED: "구독이 끝나 읽기만 가능합니다",
+  UNKNOWN: "사무소 업무는 읽기만 가능합니다",
+} as const;
+
+const OVERDUE_GUIDE = {
+  UNPAID: "구독·결제에서 미납 금액을 확인해 주세요.",
+  SUBSCRIPTION_ENDED: "필요한 자료는 반환 기간 안에 내려받아 주세요.",
+  UNKNOWN: "구독·결제에서 구독 종료 여부와 실제 미납 금액을 확인해 주세요.",
+} as const;
+
 const ACCOUNT_ACTIONS: AccessNoticeAction[] = [
   { label: "내 계정", href: AUTH_ROUTES.account },
   { label: "지원 문의", href: AUTH_ROUTES.support },
@@ -149,9 +161,9 @@ export function describeAccess(context: AuthContextResponse): AccessNotice | nul
       };
     case "PAYMENT_OVERDUE":
       return {
-        title: "사무소 업무는 읽기만 가능합니다",
+        title: OVERDUE_TITLE[context.overdueReason ?? "UNKNOWN"],
         description: isOwner
-          ? "기존 자료 조회와 허용된 내보내기가 가능합니다. 구독·결제에서 구독 종료 여부와 실제 미납 금액을 확인해 주세요."
+          ? `기존 자료 조회와 허용된 내보내기가 가능합니다. ${OVERDUE_GUIDE[context.overdueReason ?? "UNKNOWN"]}`
           : "기존 자료 조회와 허용된 내보내기가 가능합니다. 이용 상태는 사무소 대표에게 확인해 주세요.",
         details: context.returnPeriodEndsAt
           ? [`반환 기간 종료: ${formatSeoulDate(context.returnPeriodEndsAt)}`]
@@ -177,6 +189,17 @@ export function describeAccess(context: AuthContextResponse): AccessNotice | nul
 }
 
 /** 구독이 정상이지만 미납 유예 중일 때 업무 화면 위에 띄우는 안내 문구. */
+/** 읽기 전용일 때 화면 위에 계속 보이는 안내. 까닭을 모르면 이용 상태를 확인하도록 적는다. */
+export function describeOverdueBanner(context: AuthContextResponse): string {
+  if (context.overdueReason === "UNPAID") {
+    return "결제하지 못한 이용료가 있어 사무소 업무는 읽기만 가능합니다. 대표가 구독·결제에서 미납 금액을 확인해 주세요.";
+  }
+  if (context.overdueReason === "SUBSCRIPTION_ENDED") {
+    return "구독이 끝나 사무소 업무는 읽기만 가능합니다. 대표가 구독·결제에서 구독 상태와 자료를 내려받을 수 있는 기간을 확인해 주세요.";
+  }
+  return "현재 사무소 업무는 읽기만 가능합니다. 대표가 구독·결제에서 이용 상태를 확인해 주세요.";
+}
+
 export function describeGrace(context: AuthContextResponse): string | null {
   if (context.accessCondition !== "ACTIVE" || !context.graceUntil) return null;
   return `결제가 확인되지 않았습니다. ${formatSeoulDateTime(context.graceUntil)}까지 결제를 마치지 않으면 읽기만 가능해집니다.`;

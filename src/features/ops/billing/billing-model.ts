@@ -109,6 +109,10 @@ const HELD_PAYMENT_REASON_COPY: Record<string, string> = {
     "그사이 대사 기록이 바뀌어 해결로 기록하지 않았습니다. 창을 닫고 새로 불러온 목록에서 바뀐 내용을 확인한 뒤 다시 처리해 주세요.",
   RELEASE_DISABLED:
     "결과를 모르는 결제를 푸는 기능이 꺼져 있어 해결로 기록하지 않았습니다. 다시 청구하지 말고 기능이 켜진 뒤 처리해 주세요.",
+  AUTOMATIC_CHARGE_MAY_FOLLOW:
+    "해결로 기록하면 자동 결제로 이어질 수 있는 구독이라 해결로 기록하지 않았습니다. 결제 전이거나 종료된 구독만 처리할 수 있으니 개발 담당에게 알려 주세요.",
+  INQUIRY_UNFINISHED:
+    "앞선 결제 조회가 끝나지 않아 해결로 기록하지 않았습니다. 다시 청구하지 말고 몇 분 뒤 이 항목을 다시 확인해 주세요. 계속되면 개발 담당에게 알려 주세요.",
 };
 
 export function describeResolveError(error: unknown): string {

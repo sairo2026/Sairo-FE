@@ -1,10 +1,11 @@
 "use client";
 
+import { OfficeConsent } from "./office-consent";
 import { OfficeBillingAccess } from "./office-billing-access";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
-import { PLAN_LABEL } from "@/features/billing/model/labels";
+import { MEMBER_BAND_LABEL, PLAN_LABEL } from "@/features/billing/model/labels";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
@@ -285,7 +286,18 @@ function BasicInfo({ detail }: { detail: Detail }) {
 function SubscriptionInfo({ detail }: { detail: Detail }) {
   const { subscription, returnGrant, archiveGrant } = detail;
   const plan = subscription?.plan;
-  const planLabel = plan && (Object.hasOwn(PLAN_LABEL, plan) ? PLAN_LABEL[plan] : "확인 필요");
+  // 결제 전 구독에는 서버가 기본값(SOLO)을 넣어 두므로 고른 요금제로 읽히지 않게 한다.
+  const planLabel =
+    subscription?.status === "PRE_PAYMENT"
+      ? "결제 전이라 확정되지 않음"
+      : plan && Object.hasOwn(MEMBER_BAND_LABEL, plan)
+        ? // 서버가 이용 인원으로 계산한 구간이라 계약한 요금제 이름으로 적지 않는다. 종료·정지 상태에서는 저장된 값을 준다.
+          `${MEMBER_BAND_LABEL[plan]} 구간(${
+            subscription?.status === "ENDED" || subscription?.status === "SUSPENDED"
+              ? "마지막 기록"
+              : "현재 이용 인원 기준"
+          })`
+        : plan && (Object.hasOwn(PLAN_LABEL, plan) ? PLAN_LABEL[plan] : "확인 필요");
   return (
     <Card title="구독과 반환·보관" tone="flat">
       <OpsDetailList
@@ -423,6 +435,7 @@ function OfficeDetailBody({ detail }: { detail: Detail }) {
       <BasicInfo detail={detail} />
       <RevokeAction detail={detail} />
       <SubscriptionInfo detail={detail} />
+      <OfficeConsent officeId={officeId} />
       <Card tone="flat">
         <Tabs
           label="사무소 상세"
@@ -450,7 +463,13 @@ function OfficeDetailLoader({ officeId }: { officeId: number }) {
   });
   return (
     <QueryGate query={query} loadingLabel="사무소 정보를 불러오는 중입니다.">
-      {(detail) => <OfficeDetailBody detail={detail} />}
+      {(detail) =>
+        detail.officeId === officeId ? (
+          <OfficeDetailBody key={officeId} detail={detail} />
+        ) : (
+          <p role="alert">사무소 정보를 확인할 수 없습니다.</p>
+        )
+      }
     </QueryGate>
   );
 }

@@ -11,7 +11,12 @@ import {
 } from "./support/flows";
 import { publishConsentDocuments } from "./support/consent-docs";
 import { ensureWorld, loginAs, type JourneyWorld } from "./support/journey-world";
-import { sqlExec } from "./support/tenancy-db";
+import {
+  buildConsentView,
+  GuestLinkConsentSchema,
+  privacyConsentFields,
+} from "../src/features/visit/model/guest-link-consent";
+import { DB_CONTAINER, DB_NAME, sqlExec } from "./support/tenancy-db";
 import { clockOffsetMs } from "./support/env";
 
 // 재위탁 제한 정책(RESTRICT_NEW_CUSTOMER_DATA_WRITES)을 켠 격리 BE(E2E_PRIVACY_RESTRICTION=1)에서만 도는 시험이다.
@@ -52,7 +57,6 @@ type OfficeConsent = {
   open: boolean;
   graceEndsOn: string | null;
   graceActive: boolean;
-  postGracePolicy: string | null;
   restricted: boolean;
   effectiveOn: string | null;
   canManage: boolean;
@@ -88,13 +92,39 @@ function seoulAt(days: number, time: string) {
   return `${day}T${time}:00+09:00`;
 }
 
+const approverConditions = "/api/public/approver-property-links/access/conditions";
+const customerVisit = "/api/public/customer-visit-links/access";
+async function fixtureNotice(page: Page, audience: "customer" | "approver", token: string) {
+  expect(DB_CONTAINER).toBe("sairo-launch-postgres");
+  expect(DB_NAME).toBe("sairo_launch_e2e");
+  // 최초 등록 전에는 활성 조건이 없어 조건 조회가 404다. 화면과 같이 방문 요청 목록의 현 고지를 읽는다.
+  const base =
+    audience === "customer"
+      ? customerVisit
+      : "/api/public/approver-property-links/access/visit-requests";
+  const result = await pageApi<{ privacyNotice: { noticeVersion: string; consent?: unknown } }>(
+    page,
+    "POST",
+    base + "/read",
+    { token },
+  );
+  evidence(audience + " 격리 링크 고지", result.status);
+  expect(result.status).toBe(200);
+  const { noticeVersion, consent } = result.body.privacyNotice;
+  if (!noticeVersion?.trim()) throw new Error("격리 링크에 고지 버전이 없습니다.");
+  const view =
+    consent === undefined || consent === null
+      ? null
+      : buildConsentView(audience, GuestLinkConsentSchema.parse(consent));
+  if (view && (!view.ok || !view.copyVersion?.trim())) throw new Error("격리 고지 원문 대조 실패");
+  return { acknowledgedNoticeVersion: noticeVersion, ...privacyConsentFields(view) };
+}
+
 async function prepareExistingVisit(page: Page, coordinationId: number, customerToken: string) {
   const prefix = `/api/visit-coordinations/${coordinationId}`;
-  const conditions = await pageApi(
-    page,
-    "PUT",
-    `/api/public/approver-property-links/${approverToken}/conditions`,
-    {
+  const conditions = await pageApi(page, "PUT", approverConditions, {
+    token: approverToken,
+    payload: {
       appliesFrom: seoulAt(0, "00:00"),
       appliesUntil: seoulAt(30, "23:00"),
       windows: [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({
@@ -105,19 +135,19 @@ async function prepareExistingVisit(page: Page, coordinationId: number, customer
         isException: false,
       })),
       impactAcknowledged: false,
-      acknowledgedNoticeVersion: "1.0",
+      ...(await fixtureNotice(page, "approver", approverToken)),
     },
-  );
+  });
+  evidence("제한 전 승인자 조건", conditions.status);
   expect(conditions.status).toBeLessThan(300);
-  const times = await pageApi(
-    page,
-    "POST",
-    `/api/public/customer-visit-links/${customerToken}/available-times`,
-    {
-      acknowledgedNoticeVersion: "1.0",
+  const times = await pageApi(page, "POST", customerVisit + "/available-times", {
+    token: customerToken,
+    payload: {
+      ...(await fixtureNotice(page, "customer", customerToken)),
       timeSlots: [{ startsAt: seoulAt(2, "10:00"), endsAt: seoulAt(2, "12:00") }],
     },
-  );
+  });
+  evidence("제한 전 방문 가능 시간", times.status);
   expect(times.status).toBeLessThan(300);
   const detail = await pageApi<{
     candidateProperties: { candidatePropertyId: number }[];
@@ -294,7 +324,6 @@ test("제한 전: 서버가 restricted=false면 동의가 없어도 제한 안�
       open: true,
       graceEndsOn: FAR_DATE,
       graceActive: true,
-      postGracePolicy: "RESTRICT_NEW_CUSTOMER_DATA_WRITES",
       restricted: false,
       effectiveOn: FAR_DATE,
       canManage: true,
@@ -362,9 +391,8 @@ test("제한 전: 서버가 restricted=false면 동의가 없어도 제한 안�
     await page.getByRole("button", { name: "고객 링크 발급" }).click();
     await expect(page.getByLabel("발급된 링크")).toBeVisible();
     evidence("제한 전 고객 링크 발급", (await linkIssued).status());
-    const customerToken = new URL(await page.getByLabel("발급된 링크").inputValue()).pathname
-      .split("/")
-      .at(-1);
+    const issuedUrl = new URL(await page.getByLabel("발급된 링크").inputValue());
+    const customerToken = issuedUrl.hash.slice(1) || issuedUrl.pathname.split("/").at(-1);
     if (!customerToken) throw new Error("Missing customer token");
     const coordinationId = Number(coordinationPath.split("/").at(-1));
     await prepareExistingVisit(page, coordinationId, customerToken);
@@ -461,11 +489,7 @@ test("제한 중(신규 승인 사무소): 서버 값으로 제한 안내를 보
     await issued.getByRole("button", { name: "닫기" }).first().click();
     // 화면이 보낸 재발급 요청은 한 번뿐이다(아래 409 확인은 시험이 직접 보내는 요청이라 따로 센다).
     expect(reissueRequests).toHaveLength(1);
-    const old = await pageApi(
-      page,
-      "GET",
-      `/api/public/approver-property-links/${approverToken}/conditions`,
-    );
+    const old = await pageApi(page, "POST", approverConditions + "/read", { token: approverToken });
     expect(old.status).toBe(404);
     const stale = await pageApi<{ code: string }>(
       page,
@@ -479,9 +503,9 @@ test("제한 중(신규 승인 사무소): 서버 값으로 제한 안내를 보
     evidence("기존 승인자 링크 교체 및 폐기", replacement.status());
 
     // 재발급 요청 주소에는 링크 ID만 있고 토큰은 없다. 새 토큰은 브라우저 저장소에 남지 않는다.
-    const newToken = new URL(newLink.publicUrl).pathname.split("/").at(-1) ?? "";
-    expect(newToken).not.toBe("");
-    expect(newToken).not.toBe(approverToken);
+    const issuedUrl = new URL(newLink.publicUrl);
+    const newToken = issuedUrl.hash.slice(1) || issuedUrl.pathname.split("/").at(-1) || "";
+    expect(newToken.length > 0 && newToken !== approverToken).toBe(true);
     expect(
       reissueRequests.every((sent) => !sent.includes(newToken) && !sent.includes(approverToken)),
     ).toBe(true);
@@ -494,39 +518,47 @@ test("제한 중(신규 승인 사무소): 서버 값으로 제한 안내를 보
     const approverContext = await browser.newContext();
     try {
       const approverPage = await approverContext.newPage();
-      for (const [token, expected] of [
-        [newToken, 200],
-        [approverToken, 404],
+      for (const [token, expected, fresh] of [
+        [newToken, 200, true],
+        [approverToken, 404, false],
+        [approverToken, 404, true],
       ] as const) {
-        const read = approverPage.waitForResponse(
+        // 같은 문서에서 해시만 바꾸면 새 문서 응답은 없다. 폐기 링크는 새 탭에서도 따로 확인한다.
+        const target = fresh && expected === 404 ? await approverContext.newPage() : approverPage;
+        const read = target.waitForResponse(
           (response) =>
             response.request().method() === "POST" &&
             new URL(response.url()).pathname ===
               "/api/public/approver-property-links/access/conditions/read",
           { timeout: 25_000 },
         );
-        const document = await approverPage.goto(`/approver/${token}`);
-        expect(document?.headers()["referrer-policy"]).toBe("no-referrer");
-        expect(document?.headers()["cache-control"]).toContain("no-store");
-        const response = await read;
+        const [response, document] = await Promise.all([read, target.goto(`/approver#${token}`)]);
+        if (fresh) {
+          expect(document?.headers()["referrer-policy"]).toBe("no-referrer");
+          expect(document?.headers()["cache-control"]).toContain("no-store");
+        } else {
+          expect(document === null).toBe(true);
+        }
         expect(response.status()).toBe(expected);
         expect(new URL(response.url()).search).toBe("");
-        expect(response.request().postDataJSON()).toEqual({ token });
+        const body = response.request().postDataJSON();
+        expect(Object.keys(body)).toEqual(["token"]);
+        expect(body.token === token).toBe(true);
         if (expected === 404) {
           await expect(
-            approverPage.getByRole("heading", { name: "링크를 열 수 없습니다" }),
+            target.getByRole("heading", { name: "링크를 열 수 없습니다" }),
           ).toBeVisible();
         } else {
-          await expect(
-            approverPage.getByRole("heading", { name: "링크를 열 수 없습니다" }),
-          ).toHaveCount(0);
+          await expect(target.getByRole("heading", { name: "링크를 열 수 없습니다" })).toHaveCount(
+            0,
+          );
         }
-        const approverStorage = await approverPage.evaluate(() =>
+        const approverStorage = await target.evaluate(() =>
           JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage)]),
         );
         expect(approverStorage.includes(token)).toBe(false);
         evidence(
-          `승인자 공개 링크 진입(${expected === 200 ? "새 링크" : "이전 링크"})`,
+          `승인자 공개 링크 진입(${expected === 200 ? "새 링크" : fresh ? "이전 링크 새 탭" : "이전 링크 같은 탭"})`,
           response.status(),
         );
       }

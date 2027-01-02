@@ -12,6 +12,7 @@ import {
 } from "@/mocks/handlers/migration";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
+import workbook from "../model/workbook.json";
 import { ImportBatchScreen } from "./import-batch-screen";
 
 vi.mock("next/navigation", () => ({
@@ -52,6 +53,117 @@ function captureMapping() {
 }
 
 describe("미연결 열 보존(서버가 지원할 때)", () => {
+  it("표준 제목에서 사용자가 빈 연결을 채워도 확정 전에는 저장하지 않는다", async () => {
+    const data = mockSuggestion("PROPERTY");
+    const fields = [
+      "propertySourceId",
+      "propertyName",
+      "propertyAddress",
+      "propertyAddressDetail",
+      "exclusiveAreaSqm",
+      "commonAreaSqm",
+      "supplyAreaSqm",
+      "landAreaSqm",
+      "grossFloorAreaSqm",
+      "moveInDate",
+      "moveInNegotiable",
+      "maintenanceFeeAmount",
+      "maintenanceFeeItems",
+      "occupancyStatus",
+      "propertyDescription",
+      "propertyMemo",
+    ];
+    const response = {
+      ...data,
+      sourceColumns: workbook.매물.map((name) => ({
+        name,
+        sampleValues: [],
+        mappedTargetField: null,
+      })),
+      availableTargetFields: fields.map((field, i) => ({
+        field,
+        label: workbook.매물[i],
+        type: "string",
+        required: field === "propertyName",
+      })),
+      suggestedMappings: [],
+    };
+    server.use(
+      http.get("/api/import-batches/:batchId/mapping-suggestion", () =>
+        HttpResponse.json(response),
+      ),
+    );
+    const seen = captureMapping();
+    const user = userEvent.setup();
+    openBatch(302);
+    const fill = await screen.findByRole("button", { name: "표준 양식의 미연결 열 채우기" });
+    expect(screen.getByText(/기본주소에 연결한 열이 없습니다/)).toBeTruthy();
+    await user.click(fill);
+    expect(screen.queryByText(/기본주소에 연결한 열이 없습니다/)).toBeNull();
+    expect(
+      (screen.getByLabelText("매물번호 열에 연결할 사이로 항목") as HTMLSelectElement).value,
+    ).toBe("propertySourceId");
+    expect(screen.queryByText("표준 양식의 미연결 열 채우기")).toBeNull();
+    expect(seen).toHaveLength(0);
+  });
+
+  it("열 연결 조회가 실패하면 저장된 미리보기가 있어도 실행을 막는다", async () => {
+    const batch = buildMockBatch({
+      batchId: 380,
+      targetType: "PROPERTY",
+      status: "MAPPING",
+      version: 2,
+    });
+    batch.mappingSaved = true;
+    migrationState.batches.push(batch);
+    server.use(
+      http.get(
+        "/api/import-batches/380/mapping-suggestion",
+        () => new HttpResponse(null, { status: 503 }),
+      ),
+    );
+    openBatch(380);
+    const run = await screen.findByRole("button", { name: "가져오기 실행" });
+    await screen.findByText(/열 연결과 출처를 확인하고/);
+    expect(run.hasAttribute("disabled")).toBe(true);
+  });
+
+  it("미리보기 후 연결을 바꾸면 이전 내용으로 실행할 수 없다", async () => {
+    const user = userEvent.setup();
+    openBatch(302);
+    await fillSourceSystem(user);
+    await user.click(screen.getByRole("button", { name: "매핑 확정하고 미리보기" }));
+    const run = await screen.findByRole("button", { name: "가져오기 실행" });
+    await waitFor(() => expect(run.hasAttribute("disabled")).toBe(false));
+    await user.selectOptions(screen.getByLabelText("건물명 열에 연결할 사이로 항목"), "EXTRA_INFO");
+    expect(run.hasAttribute("disabled")).toBe(true);
+  });
+
+  it("모든 열이 보존인 경우 시트와 헤더를 안내하고 전송하지 않는다", async () => {
+    const data = mockSuggestion("PROPERTY");
+    data.sourceColumns.forEach((col) => {
+      col.mappedTargetField = null;
+    });
+    data.suggestedMappings = [];
+    server.use(
+      http.get("/api/import-batches/:batchId/mapping-suggestion", () => HttpResponse.json(data)),
+    );
+    const seen = captureMapping();
+    const user = userEvent.setup();
+    openBatch(302);
+    await fillSourceSystem(user);
+    expect(await screen.findByText(/매물 시트와 첫 행/)).toBeTruthy();
+    const save = screen.getByRole("button", { name: "매핑 확정하고 미리보기" });
+    expect(save.hasAttribute("disabled")).toBe(true);
+    await user.click(save);
+    expect(seen).toHaveLength(0);
+    await user.selectOptions(
+      screen.getByLabelText("건물명 열에 연결할 사이로 항목"),
+      "propertyName",
+    );
+    expect(save.hasAttribute("disabled")).toBe(false);
+  });
+
   it("급매·주차·수리 상태를 기본으로 추가 정보로 보내고 비고는 메모에 연결한다", async () => {
     const seen = captureMapping();
     const user = userEvent.setup();
@@ -77,9 +189,9 @@ describe("미연결 열 보존(서버가 지원할 때)", () => {
   it("매물 파일이면 연결할 수 없는 거래 항목을 알리고 서버가 준 항목만 안내에서 뺀다", async () => {
     const { unmount } = openBatch(302);
     expect(
-      (await screen.findByText(/거래유형, 매매가, 보증금, 월세, 담당자는 연결할 항목이 없습니다/))
+      (await screen.findByText(/거래유형, 매매가, 보증금, 월세, 담당자는 따로 저장할 항목이 없어/))
         .textContent,
-    ).toMatch(/메모에 남습니다[\s\S]*매물 수정에서/);
+    ).toMatch(/메모에만 남고[\s\S]*검색에는 나오지 않습니다[\s\S]*매물 수정에서/);
     unmount();
     const suggestion = mockSuggestion("PROPERTY");
     const offer = (field: string, label: string) =>
@@ -93,7 +205,7 @@ describe("미연결 열 보존(서버가 지원할 때)", () => {
     // 매매가 하나만 생겨도 나머지 안내는 남아야 한다.
     const second = openBatch(302);
     expect(
-      await screen.findByText(/^거래유형, 보증금, 월세, 담당자는 연결할 항목이 없습니다/),
+      await screen.findByText(/^거래유형, 보증금, 월세, 담당자는 따로 저장할 항목이 없어/),
     ).not.toBeNull();
     second.unmount();
     offer("dealType", "거래유형");
@@ -102,7 +214,7 @@ describe("미연결 열 보존(서버가 지원할 때)", () => {
     offer("manager", "담당자");
     openBatch(302);
     await screen.findByRole("rowheader", { name: "급매" });
-    expect(screen.queryByText(/연결할 항목이 없습니다/)).toBeNull();
+    expect(screen.queryByText(/따로 저장할 항목이 없어/)).toBeNull();
   });
 
   it("제외를 고르면 사유를 고르게 하고 EXCLUDED:사유코드로 보낸다", async () => {

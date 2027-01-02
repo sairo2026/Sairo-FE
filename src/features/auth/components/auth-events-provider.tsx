@@ -15,14 +15,17 @@ import {
 } from "@/shared/api/auth-events";
 import { WORK_HOME_PATH } from "@/shared/lib/app-paths";
 import {
+  notifyMemberSessionExpiry,
   subscribeLocalSessionChanges,
   subscribeSessionChanges,
 } from "@/shared/session/session-broadcast";
 import type { SessionScope } from "@/shared/session/session-broadcast";
 import {
+  forgetConfirmedSessionPrincipalInTab,
   markSessionChangeAnnounced,
   readConfirmedSessionPrincipal,
 } from "@/shared/session/session-principal";
+import { clearUnconfirmedHandovers } from "@/shared/session/unconfirmed-handover";
 import { OpsStepUpDialog } from "@/features/ops/components/common/ops-step-up-dialog";
 import { recoverOperatorSession } from "@/features/ops/trusted-device/trusted-device-api";
 import { authContextQueryKey, operatorQueryKey } from "../hooks/use-auth-context";
@@ -84,6 +87,7 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     return subscribeApiAuthEvents((event) => {
       const isOps = isOpsPath(pathnameRef.current);
+      if (event.scope && (event.scope === "operator") !== isOps) return;
       if (event.type === "session-expired") {
         if (!isOps) clearSignupDraftForSessionChange();
         if (sessionExpiryRef.current) return;
@@ -94,6 +98,7 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
           if (pathnameRef.current !== loginRoute) {
             // 다시 로그인한 뒤 이 화면으로 돌아올 수 있게 경로만 탭 안에 잠시 둔다(운영 콘솔 제외).
             if (!isOps) {
+              notifyMemberSessionExpiry();
               saveReturnPath(pathnameRef.current, readConfirmedSessionPrincipal("member"));
             }
             updateSessionExpiry({ scope: isOps ? "operator" : "member", destination: null });
@@ -142,19 +147,34 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
   // 로그아웃 시 로그인 화면으로 보내고, 나머지는 첫 화면에서 현재 서버 권한을 다시 확인한다.
   useEffect(() => {
     return subscribeSessionChanges((change) => {
-      if (change.scope === "member") clearSignupDraftForSessionChange();
+      if (change.scope === "member") {
+        clearSignupDraftForSessionChange();
+        // 로그인 알림은 같은 계정일 수 있으므로 계정을 확인한 뒤에 다른 계정 것만 지운다.
+        if (change.type === "signed-out") clearUnconfirmedHandovers();
+      }
       const isOps = isOpsPath(pathnameRef.current);
       if ((change.scope === "operator") !== isOps) return;
       const wasSignedIn =
         queryClient.getQueryData(isOps ? operatorQueryKey : authContextQueryKey) !== undefined;
       const expiry = sessionExpiryRef.current;
-      if (!wasSignedIn && expiry?.scope !== change.scope) return;
+      if (!wasSignedIn && expiry?.scope !== change.scope) {
+        // 첫 확인이 아직 캐시에 없어도 이전 요청은 진행 중일 수 있다. 공개 화면은 이동시키지 않는다.
+        forgetConfirmedSessionPrincipalInTab(change.scope);
+        const queryKey = isOps ? operatorQueryKey : authContextQueryKey;
+        const state = queryClient.getQueryState(queryKey);
+        if (state && state.fetchStatus !== "idle") {
+          if (change.type === "signed-in") markSessionChangeAnnounced(change.scope);
+          void queryClient.resetQueries({ queryKey, exact: true });
+        }
+        return;
+      }
       // 이 탭이 이동한 화면에서 새 주체를 확인해도 다른 탭은 이미 알고 있으므로 다시 알리지 않는다.
       if (change.type === "signed-in") markSessionChangeAnnounced(change.scope);
       const loginRoute = isOps ? AUTH_ROUTES.opsLogin : AUTH_ROUTES.login;
       const homeRoute = isOps ? AUTH_ROUTES.opsHome : WORK_HOME_PATH;
       const destination = change.type === "signed-out" ? loginRoute : homeRoute;
-      if (expiry) {
+      // 다른 탭의 로그아웃도 이동 완료 전에 기존 화면을 제거한다.
+      if (expiry || change.type === "signed-out") {
         updateSessionExpiry(
           destination === pathnameRef.current ? null : { scope: change.scope, destination },
         );
@@ -163,8 +183,7 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
       setHasStepUpNotice(false);
       setConsentRequired(null);
       queryClient.clear();
-      // 로그아웃은 로그인 화면으로 옮기며 화면이 바뀐다. 로그인은 보던 화면과 도착할 화면이 같을 수 있다.
-      if (change.type === "signed-in") setScreenVersion((version) => version + 1);
+      setScreenVersion((version) => version + 1);
       router.replace(destination);
     });
   }, [finishStepUp, queryClient, router, updateSessionExpiry]);
@@ -210,7 +229,23 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
     },
     [finishStepUp, queryClient, router],
   );
-  useSessionPrincipalSync(queryClient, resetForNewPrincipal, resetForNewOffice);
+  const [legacyCheck, setLegacyCheck] = useState<"idle" | "pending" | "failed">("idle");
+  const handleLegacyCheck = useCallback(
+    (step: "idle" | "pending" | "failed") => {
+      if (step !== "idle" && isOpsPath(pathnameRef.current)) return;
+      if (step === "failed") {
+        finishStepUp(stepUpRequestRef.current, false);
+        clearSignupDraftForSessionChange();
+        setConsentRequired(null);
+        setHasStepUpNotice(false);
+        queryClient.clear();
+        setScreenVersion((version) => version + 1);
+      }
+      setLegacyCheck(step);
+    },
+    [finishStepUp, queryClient],
+  );
+  useSessionPrincipalSync(queryClient, resetForNewPrincipal, resetForNewOffice, handleLegacyCheck);
 
   // 운영 콘솔에서 만료된 세션은 이 브라우저가 신뢰 기기로 등록된 같은 운영자일 때만 서버의 갱신으로 되살린다.
   // 이미 만료 안내가 떠 있으면 되살리지 않고 #701의 화면 보호를 그대로 따른다.
@@ -226,7 +261,9 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
   }, [queryClient]);
 
   useEffect(() => {
-    setStepUpHandler(() => {
+    setStepUpHandler((scope) => {
+      if (scope && (scope === "operator") !== isOpsPath(pathnameRef.current))
+        return Promise.resolve(false);
       if (sessionExpiryRef.current) return Promise.resolve(false);
       if (pendingStepUp.current) return pendingStepUp.current;
       const operatorId = isOpsPath(pathnameRef.current)
@@ -265,46 +302,80 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
 
   const hidePreviousScreen = sessionExpiry !== null && sessionExpiry.destination !== pathname;
 
+  const checking = legacyCheck === "pending" && !hidePreviousScreen && !isOpsPath(pathname);
+  if (legacyCheck === "failed" && !hidePreviousScreen && !isOpsPath(pathname)) {
+    return (
+      <section role="alert" className="mx-auto flex max-w-lg flex-col gap-4 p-6">
+        <p>현재 로그인한 계정을 확인하지 못해 이전 화면을 닫았습니다.</p>
+        <button
+          className="rounded-control bg-primary p-3 text-white"
+          type="button"
+          onClick={() => window.location.reload()}
+        >
+          계정 다시 확인
+        </button>
+      </section>
+    );
+  }
   return (
     <>
-      {hidePreviousScreen ? null : <Fragment key={screenVersion}>{children}</Fragment>}
-      {hidePreviousScreen ? <SessionExpiredDialog onConfirm={confirmSessionExpired} /> : null}
-      {!hidePreviousScreen && consentRequired ? (
-        <ConsentRequiredDialog
-          isOwner={consentRequired.isOwner}
-          allowedTasks={consentRequired.allowedTasks}
-          onClose={() => setConsentRequired(null)}
-        />
-      ) : null}
-      {!hidePreviousScreen && hasStepUpNotice ? (
-        <div
-          role="status"
-          className="fixed right-4 bottom-4 left-4 z-[60] flex items-center justify-between gap-3 rounded-control border border-primary bg-primary px-4 py-3 text-caption font-medium text-white shadow-popup sm:left-auto"
-        >
-          <span>카카오로 본인 확인을 마쳤습니다. 10분 안에 하던 작업을 다시 진행해 주세요.</span>
-          <button
-            type="button"
-            aria-label="본인 확인 알림 닫기"
-            onClick={() => setHasStepUpNotice(false)}
-            className="flex size-6 shrink-0 items-center justify-center text-current"
+      {checking ? <AccountCheckScreen /> : null}
+      <div className={checking ? "hidden" : "contents"} hidden={checking} inert={checking}>
+        {hidePreviousScreen ? null : <Fragment key={screenVersion}>{children}</Fragment>}
+        {hidePreviousScreen ? <SessionExpiredDialog onConfirm={confirmSessionExpired} /> : null}
+        {!hidePreviousScreen && consentRequired ? (
+          <ConsentRequiredDialog
+            isOwner={consentRequired.isOwner}
+            allowedTasks={consentRequired.allowedTasks}
+            onClose={() => setConsentRequired(null)}
+          />
+        ) : null}
+        {!hidePreviousScreen && hasStepUpNotice ? (
+          <div
+            role="status"
+            className="fixed right-4 bottom-[calc(1rem+var(--bottom-bar))] left-4 z-[60] flex items-center justify-between gap-3 rounded-control border border-primary bg-primary px-4 py-3 text-caption font-medium text-white shadow-popup sm:left-auto"
           >
-            ×
-          </button>
-        </div>
-      ) : null}
-      {!hidePreviousScreen && stepUp && isOpsPath(pathname) ? (
-        <OpsStepUpDialog
-          expectedOperatorId={stepUp.operatorId}
-          onSuccess={() => finishStepUp(stepUp, true)}
-          onCancel={() => finishStepUp(stepUp, false)}
-        />
-      ) : null}
-      {!hidePreviousScreen && stepUp && !isOpsPath(pathname) ? (
-        <StepUpDialog
-          onSuccess={() => finishStepUp(stepUp, true)}
-          onCancel={() => finishStepUp(stepUp, false)}
-        />
-      ) : null}
+            <span>카카오로 본인 확인을 마쳤습니다. 10분 안에 하던 작업을 다시 진행해 주세요.</span>
+            <button
+              type="button"
+              aria-label="본인 확인 알림 닫기"
+              onClick={() => setHasStepUpNotice(false)}
+              className="flex size-6 shrink-0 items-center justify-center text-current"
+            >
+              ×
+            </button>
+          </div>
+        ) : null}
+        {!hidePreviousScreen && stepUp && isOpsPath(pathname) ? (
+          <OpsStepUpDialog
+            expectedOperatorId={stepUp.operatorId}
+            onSuccess={() => finishStepUp(stepUp, true)}
+            onCancel={() => finishStepUp(stepUp, false)}
+          />
+        ) : null}
+        {!hidePreviousScreen && stepUp && !isOpsPath(pathname) ? (
+          <StepUpDialog
+            onSuccess={() => finishStepUp(stepUp, true)}
+            onCancel={() => finishStepUp(stepUp, false)}
+          />
+        ) : null}
+      </div>
     </>
+  );
+}
+
+// 포털에 떠 있는 알림과 대화상자도 확인이 끝날 때까지 가리고 입력을 막는다.
+function AccountCheckScreen() {
+  return (
+    <dialog
+      ref={(node) => {
+        if (node && !node.open) node.showModal?.();
+      }}
+      onCancel={(event) => event.preventDefault()}
+      aria-label="계정 확인 중"
+      className="m-auto bg-white p-6 backdrop:bg-white"
+    >
+      <p role="status">현재 로그인한 계정을 확인하는 중입니다.</p>
+    </dialog>
   );
 }

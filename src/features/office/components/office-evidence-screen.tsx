@@ -11,14 +11,17 @@ import { LegalNoticeBox } from "@/shared/legal-notices/legal-notice-box";
 import { LEGAL_NOTICE_MODE } from "@/shared/legal-notices/mode";
 import { OFFICE_REGISTER_NOTICE } from "@/shared/legal-notices/notices";
 import { useLegalNoticeGate } from "@/shared/legal-notices/use-legal-notice-gate";
+import { uploadDocumentParts } from "@/shared/api/upload-document-parts";
 import { cn } from "@/shared/lib/cn";
 import { submitEvidence } from "../api/office.api";
 import { useRefreshOfficeState } from "../hooks/office-queries";
-import { ENTITY_TYPE_LABEL } from "../model/labels";
+import { ENTITY_TYPE_LABEL, LICENSE_FORMAT_NOTICE } from "../model/labels";
 import type { EvidenceType } from "../model/labels";
 import { describeOfficeError, fieldErrorMap, isApiCode } from "../model/messages";
 import {
+  EVIDENCE_LIMIT_COPY,
   evidenceTotalProblem,
+  exceedsEvidenceRequest,
   missingEvidence,
   requiredEvidenceTypes,
   validateEvidenceFile,
@@ -32,6 +35,33 @@ const [retentionSummary, ...retentionDetails] = EVIDENCE_NOTICE_COPY.retention.s
 function formatSize(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)}MB`;
   return `${Math.max(1, Math.round(bytes / 1024))}KB`;
+}
+
+class SameEvidenceError extends Error {}
+
+/** 한 요청에 담을 수 없으면 모든 증빙을 나눠 보낸 뒤 번호로 제출한다. 서버는 파일과 번호를 섞어 받지 않는다. */
+async function appendEvidence(
+  form: FormData,
+  registrationId: number,
+  entityType: EntityType,
+  files: Partial<Record<EvidenceType, File>>,
+) {
+  const selected = requiredEvidenceTypes(entityType).flatMap(({ type }) => {
+    const file = files[type];
+    return file ? [{ type, file }] : [];
+  });
+  for (const { type } of selected) form.append("evidenceType", type);
+  if (!exceedsEvidenceRequest(files)) {
+    for (const { file } of selected) form.append("file", file);
+    return;
+  }
+  const uploadIds = await uploadDocumentParts(
+    `/api/office-registrations/${registrationId}/evidence-uploads`,
+    selected.map(({ file }) => file),
+  );
+  // 내용이 같은 파일은 서버가 같은 번호로 돌려준다.
+  if (new Set(uploadIds).size !== uploadIds.length) throw new SameEvidenceError();
+  for (const id of uploadIds) form.append("uploadId", String(id));
 }
 
 function FolderUploadIcon() {
@@ -122,12 +152,14 @@ export type OfficeEvidenceScreenProps = {
   registrationId: number | null;
   entity: EntityType;
   warning?: string | null;
+  licenseNotice?: string | null;
 };
 
 export function OfficeEvidenceScreen({
   registrationId,
   entity,
   warning,
+  licenseNotice,
 }: OfficeEvidenceScreenProps) {
   const router = useRouter();
   const refresh = useRefreshOfficeState();
@@ -142,8 +174,9 @@ export function OfficeEvidenceScreen({
   const showNotice = noticeGate.mode === LEGAL_NOTICE_MODE.CONFIRM_REQUIRED;
 
   const mutation = useMutation({
-    mutationFn: (form: FormData) => {
+    mutationFn: async (form: FormData) => {
       if (registrationId === null) throw new Error("신청 번호가 없습니다.");
+      await appendEvidence(form, registrationId, entityType, files);
       return submitEvidence(registrationId, form);
     },
     onSuccess: async () => {
@@ -161,9 +194,11 @@ export function OfficeEvidenceScreen({
       if (isApiCode(caught, "INVALID_TRANSITION")) setReviewLink(true);
       const hasFieldMessage = Object.keys(next).length > 0;
       setFormError(
-        hasFieldMessage
-          ? "파일을 확인해 주세요. 형식이나 용량이 맞지 않거나 가려지지 않은 개인정보가 있을 수 있습니다."
-          : describeOfficeError(caught, "증빙을 제출하지 못했습니다. 다시 시도해 주세요."),
+        caught instanceof SameEvidenceError
+          ? "서로 다른 증빙에 같은 파일을 선택했습니다. 종류마다 해당 파일을 선택해 주세요."
+          : hasFieldMessage
+            ? "파일을 확인해 주세요. 형식이나 용량이 맞지 않거나 가려지지 않은 개인정보가 있을 수 있습니다."
+            : describeOfficeError(caught, "증빙을 제출하지 못했습니다. 다시 시도해 주세요."),
       );
     },
   });
@@ -220,12 +255,6 @@ export function OfficeEvidenceScreen({
       return;
     }
     const form = new FormData();
-    for (const item of requiredEvidenceTypes(entityType)) {
-      const file = files[item.type];
-      if (!file) continue;
-      form.append("evidenceType", item.type);
-      form.append("file", file);
-    }
     // 서버가 카탈로그에서 준 값을 그대로 돌려보낸다. 이미 연결된 신청이면 서버가 무시한다.
     const confirmation = noticeGate.requireConfirmation();
     if (confirmation) {
@@ -247,9 +276,7 @@ export function OfficeEvidenceScreen({
         }}
       >
         <div className="flex flex-col gap-2">
-          <MutedNote>
-            PDF, JPG, PNG 파일을 한 장당 최대 4MB, 모두 합해 4MB까지 올릴 수 있습니다.
-          </MutedNote>
+          <MutedNote>{EVIDENCE_LIMIT_COPY}</MutedNote>
           <div className="text-caption text-ink-2">
             <p>{EVIDENCE_NOTICE_COPY.masking}</p>
             <details className="mt-2">
@@ -293,6 +320,11 @@ export function OfficeEvidenceScreen({
               확인합니다.
             </FormNotice>
           ) : null}
+          {licenseNotice === "CHECK_FORMAT" ? (
+            <FormNotice>
+              신청한 개설등록번호가 흔한 형식과 다릅니다. {LICENSE_FORMAT_NOTICE}
+            </FormNotice>
+          ) : null}
           {formError ? (
             <div className="flex flex-col gap-2">
               <FormAlert>{formError}</FormAlert>
@@ -301,7 +333,11 @@ export function OfficeEvidenceScreen({
           ) : null}
         </div>
         <ButtonRow>
-          <Button variant="cancel" onClick={() => router.push("/office/review")}>
+          <Button
+            variant="cancel"
+            disabled={mutation.isPending}
+            onClick={() => router.push("/office/review")}
+          >
             나중에 하기
           </Button>
           <Button type="submit" isLoading={mutation.isPending} disabled={!noticeGate.canProceed}>

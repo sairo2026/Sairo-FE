@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/shared/api/api-error";
@@ -7,9 +7,15 @@ import { emitApiAuthEvent } from "@/shared/api/auth-events";
 import { createQueryClient } from "@/shared/api/query-client";
 import { SESSION_CHANNEL_NAME, announceSessionChange } from "@/shared/session/session-broadcast";
 import {
+  readTabPrincipalEpoch,
   SESSION_PRINCIPAL_STORAGE_PREFIX,
   consumeSessionChangeAnnounced,
 } from "@/shared/session/session-principal";
+import {
+  clearUnconfirmedHandovers,
+  readUnconfirmedHandoverRaw,
+  rememberUnconfirmedHandover,
+} from "@/shared/session/unconfirmed-handover";
 import { authContextQueryKey, operatorQueryKey } from "../hooks/use-auth-context";
 import type * as AccountApi from "../api/account.api";
 import { loadSignupDraft, saveSignupDraft } from "../model/signup-draft";
@@ -45,6 +51,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   for (const channel of channels.splice(0)) channel.close();
 });
 
@@ -141,6 +148,179 @@ describe("가입 입력의 세션 경계", () => {
   });
 });
 
+describe("결과를 모르는 인계의 세션 경계", () => {
+  const first = { userId: 1, officeId: 12 };
+  const second = { userId: 2, officeId: 12 };
+
+  function remember(principal: typeof first) {
+    rememberUnconfirmedHandover(principal, 2, {
+      request: { toMembershipId: 1, kinds: ["TASK"] },
+      key: "handover-key",
+      sentAt: new Date().getTime(),
+    });
+  }
+
+  afterEach(() => clearUnconfirmedHandovers());
+
+  it("이 탭에서 로그아웃하면 지운다", () => {
+    remember(first);
+    act(() => announceSessionChange({ type: "signed-out", scope: "member" }));
+    expect(readUnconfirmedHandoverRaw(first, 2)).toBeNull();
+  });
+
+  it("다른 탭에서 로그아웃하면 지운다", async () => {
+    renderProvider(() => {});
+    remember(first);
+    sendFromOtherTab("signed-out", "member");
+    await vi.waitFor(() => expect(readUnconfirmedHandoverRaw(first, 2)).toBeNull());
+  });
+
+  it("로그인한 계정을 확인하면 다른 계정 것만 지운다", async () => {
+    remember(first);
+    remember(second);
+    account.userId = 2;
+    renderProvider((client) => client.setQueryData(authContextQueryKey, memberContext(12)));
+    await vi.waitFor(() => expect(readUnconfirmedHandoverRaw(first, 2)).toBeNull());
+    expect(readUnconfirmedHandoverRaw(second, 2)).not.toBeNull();
+  });
+});
+
+describe("앱 회원 세션 만료", () => {
+  it("회원 화면에서 운영자 요청의 만료가 도착해도 새 세션을 유지한다", () => {
+    const sessionExpired = vi.fn();
+    vi.stubGlobal("__sairoShell", { sessionExpired });
+    const client = renderProvider(seedMember);
+    act(() =>
+      emitApiAuthEvent({
+        type: "session-expired",
+        scope: "operator",
+        error: new ApiError(401, { code: "UNAUTHENTICATED", message: "로그인 필요" }),
+      }),
+    );
+    expect(sessionExpired).not.toHaveBeenCalled();
+    expect(client.getQueryData(authContextQueryKey)).toBeDefined();
+    expect(screen.queryByText("화면")).not.toBeNull();
+  });
+  function expire() {
+    emitApiAuthEvent({
+      type: "session-expired",
+      error: new ApiError(401, { code: "UNAUTHENTICATED", message: "로그인 필요" }),
+    });
+  }
+  it("기존 회원에게 만료를 한 번만 알리고 복귀 안내와 캐시 정리를 유지한다", () => {
+    const sessionExpired = vi.fn();
+    const sessionChanged = vi.fn();
+    vi.stubGlobal("__sairoShell", { sessionExpired, sessionChanged });
+    const client = renderProvider(seedMember);
+    act(expire);
+    act(expire);
+    expect(sessionExpired.mock.calls).toEqual([[]]);
+    expect(sessionChanged).not.toHaveBeenCalled();
+    expect(client.getQueryData(authContextQueryKey)).toBeUndefined();
+    expect(screen.getByRole("dialog", { name: "로그인 시간이 끝났습니다" })).not.toBeNull();
+    expect(screen.queryByText("화면")).toBeNull();
+  });
+  it("앱 통로가 닫혀도 만료 화면으로 전환한다", () => {
+    vi.stubGlobal("__sairoShell", {
+      sessionExpired() {
+        throw new Error("closed");
+      },
+    });
+    const client = renderProvider(seedMember);
+    act(expire);
+    expect(client.getQueryData(authContextQueryKey)).toBeUndefined();
+    expect(screen.queryByText("화면")).toBeNull();
+  });
+  it.each(["/login", "/ops/offices", "/signup"])("%s에서는 회원 만료를 보내지 않는다", (path) => {
+    const sessionExpired = vi.fn();
+    vi.stubGlobal("__sairoShell", { sessionExpired });
+    navigation.pathname = path;
+    renderProvider((client) => {
+      if (path === "/login") seedMember(client);
+      if (path.startsWith("/ops/")) client.setQueryData(operatorQueryKey, { operatorId: 12 });
+    });
+    act(expire);
+    expect(sessionExpired).not.toHaveBeenCalled();
+  });
+});
+
+describe("최초 조회 중 다른 탭의 세션 전환", () => {
+  it.each(["signed-in", "signed-out"] as const)(
+    "%s 때 첫 응답을 폐기하고 새 세션을 한 번 조회한다",
+    async (type) => {
+      const client = renderProvider(() => {});
+      let finish!: (context: ReturnType<typeof memberContext>) => void;
+      const first = new Promise<ReturnType<typeof memberContext>>((resolve) => {
+        finish = resolve;
+      });
+      const queryFn = vi.fn().mockReturnValueOnce(first).mockResolvedValue(memberContext(20));
+      const observer = new QueryObserver(client, {
+        queryKey: authContextQueryKey,
+        queryFn,
+        retry: false,
+      });
+      const stop = observer.subscribe(() => {});
+      try {
+        expect(queryFn).toHaveBeenCalledTimes(1);
+        const epoch = readTabPrincipalEpoch("member");
+        sendFromOtherTab(type, "member");
+        await vi.waitFor(() => expect(readTabPrincipalEpoch("member")).toBeGreaterThan(epoch));
+        await vi.waitFor(() =>
+          expect(client.getQueryData(authContextQueryKey)).toMatchObject({ officeId: 20 }),
+        );
+        finish(memberContext(10));
+        await settle();
+        expect(queryFn).toHaveBeenCalledTimes(2);
+        expect(client.getQueryData(authContextQueryKey)).toMatchObject({ officeId: 20 });
+        expect(navigation.replace).not.toHaveBeenCalled();
+      } finally {
+        finish(memberContext(10));
+        stop();
+      }
+    },
+  );
+  it("첫 조회 중 로그아웃되면 새 401로 확인을 끝내고 계속 불러오지 않는다", async () => {
+    const client = renderProvider(() => {});
+    const late = Promise.withResolvers<ReturnType<typeof memberContext>>();
+    const signedOut = new ApiError(401, { code: "UNAUTHENTICATED", message: "로그인 필요" });
+    const queryFn = vi.fn().mockReturnValueOnce(late.promise).mockRejectedValue(signedOut);
+    const observer = new QueryObserver(client, {
+      queryKey: authContextQueryKey,
+      queryFn,
+      retry: false,
+    });
+    const stop = observer.subscribe(() => {});
+    try {
+      sendFromOtherTab("signed-out", "member");
+      await vi.waitFor(() =>
+        expect(observer.getCurrentResult()).toMatchObject({
+          status: "error",
+          fetchStatus: "idle",
+          error: signedOut,
+        }),
+      );
+      late.resolve(memberContext(10));
+      await settle();
+      expect(queryFn).toHaveBeenCalledTimes(2);
+      expect(client.getQueryData(authContextQueryKey)).toBeUndefined();
+      expect(observer.getCurrentResult().status).toBe("error");
+    } finally {
+      late.resolve(memberContext(10));
+      stop();
+    }
+  });
+  it("로그인 화면의 직접 확인도 캐시가 비어 있으면 무효화한다", async () => {
+    navigation.pathname = "/login";
+    renderProvider(() => {});
+    const epoch = readTabPrincipalEpoch("member");
+    const operator = readTabPrincipalEpoch("operator");
+    sendFromOtherTab("signed-out", "member");
+    await vi.waitFor(() => expect(readTabPrincipalEpoch("member")).toBeGreaterThan(epoch));
+    expect(readTabPrincipalEpoch("operator")).toBe(operator);
+    expect(navigation.replace).not.toHaveBeenCalled();
+  });
+});
+
 describe("다른 탭의 로그인·로그아웃 반영", () => {
   it("만료된 홈에서 다른 탭의 로그인을 받아도 이후 만료를 다시 처리한다", async () => {
     navigation.pathname = "/home";
@@ -168,6 +348,9 @@ describe("다른 탭의 로그인·로그아웃 반영", () => {
     const queryClient = renderProvider(seedMember);
     sendFromOtherTab("signed-out", "member");
     await vi.waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/login"));
+    // router.replace가 끝나지 않아도 이전 화면은 즉시 제거한다.
+    expect(screen.queryByText("화면")).toBeNull();
+    expect(screen.getByRole("dialog", { name: "로그인 시간이 끝났습니다" })).not.toBeNull();
     expect(queryClient.getQueryData(authContextQueryKey)).toBeUndefined();
     expect(queryClient.getQueryData(["properties", "list"])).toBeUndefined();
   });
@@ -208,6 +391,9 @@ describe("다른 탭의 로그인·로그아웃 반영", () => {
 
     sendFromOtherTab("signed-out", "operator");
     await vi.waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/ops/login"));
+    // router.replace가 끝나지 않아도 이전 화면은 즉시 제거한다.
+    expect(screen.queryByText("화면")).toBeNull();
+    expect(screen.getByRole("dialog", { name: "로그인 시간이 끝났습니다" })).not.toBeNull();
     expect(queryClient.getQueryData(operatorQueryKey)).toBeUndefined();
   });
 });

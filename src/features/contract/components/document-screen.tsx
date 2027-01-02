@@ -4,7 +4,8 @@ import { useCustomerIntake } from "@/shared/components/feedback/launch-availabil
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { UPLOAD_MAX_LABEL } from "@/shared/lib/upload-limit";
+import { uploadDocumentParts } from "@/shared/api/upload-document-parts";
+import { UPLOAD_MAX_BYTES } from "@/shared/lib/upload-limit";
 import type { ContractDetailResponse } from "@/lib/api/contracts/contract.schema";
 import { CONTRACT_ENTRY_COPY } from "@/shared/legal/notice-copy";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -24,7 +25,7 @@ import {
   uploadDocumentRevision,
 } from "../api/contract-extra.api";
 import { contractKeys, useRevisions } from "../hooks/contract-queries";
-import { toDocumentForm, validateDocumentForm } from "../model/document";
+import { DOCUMENT_MAX_LABEL, toDocumentForm, validateDocumentForm } from "../model/document";
 import type { DocumentFormValues } from "../model/document";
 import { DOCUMENT_TYPE_LABEL, RETENTION_NOTE, labelOf } from "../model/labels";
 import { describeContractError } from "../model/messages";
@@ -65,11 +66,20 @@ function UploadDialog({
     setValues((current) => ({ ...current, [key]: value }));
 
   const mutation = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       if (!file || detail.currentRevisionId === null || detail.currentRevisionId === undefined) {
         throw new Error("업로드할 수 없는 상태입니다.");
       }
-      const form = toDocumentForm(values, file, detail.currentRevisionId, target === null);
+      const source =
+        file.size > UPLOAD_MAX_BYTES
+          ? (
+              await uploadDocumentParts(`/api/contracts/${detail.contractId}/document-uploads`, [
+                file,
+              ])
+            )[0]
+          : file;
+      if (source === undefined) throw new Error("업로드 번호가 없습니다.");
+      const form = toDocumentForm(values, source, detail.currentRevisionId, target === null);
       return target
         ? uploadDocumentRevision(detail.contractId, target.documentId, form)
         : uploadDocument(detail.contractId, form);
@@ -136,7 +146,7 @@ function UploadDialog({
         )}
         <FileField
           id="document-file"
-          label={`파일 (PDF, JPG, PNG, ${UPLOAD_MAX_LABEL} 이하)`}
+          label={`파일 (PDF, JPG, PNG, ${DOCUMENT_MAX_LABEL} 이하)`}
           accept="application/pdf,image/jpeg,image/png"
           file={file}
           error={errors.file}

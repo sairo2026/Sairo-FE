@@ -1,4 +1,5 @@
 "use client";
+import { useCanOfferWebPurchase } from "@/shared/lib/native-app";
 
 import { CardRegistrationNotice } from "./card-registration-notice";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -67,6 +68,7 @@ function CardView({
   launcher: BillingAuthLauncher;
 }) {
   const queryClient = useQueryClient();
+  const purchase = useCanOfferWebPurchase();
   const notice = useCardNotice();
   const [accepted, setAccepted] = useState<{ version: string; updatedAt: number }>();
   const [removing, setRemoving] = useState(false);
@@ -207,96 +209,106 @@ function CardView({
           <p className="text-body text-ink-2">등록된 카드가 없습니다.</p>
         )}
       </Card>
-      <Card title={card ? "다른 카드로 교체" : "카드 등록"}>
-        <p className="mb-4 text-body text-ink">
-          {date
-            ? COPY.regTopWithDate(date)
-            : hasStartedPaying(subscription.status)
-              ? COPY.regTopStarted
-              : COPY.regTop}
-        </p>
-        <CardRegistrationNotice />
-        {registrationClosed ? (
-          <FormAlert>
-            {cardRegistrationClosedCopy(
-              registrationRejected ? "FEATURE_NOT_OPEN" : cardRegistrationBlockedReason,
-            )}{" "}
-            <TextLink href="/support">고객지원에 이용 가능 시점 문의하기</TextLink>
-          </FormAlert>
-        ) : cardRegistrationAvailable === true ? (
-          <p className="mb-4 text-caption leading-6 text-ink-2">
-            이 사무소는 카드 등록이 가능합니다. 안내를 확인하고 대표 본인 확인을 진행해 주세요.
-          </p>
-        ) : (
-          <p className="mb-4 text-caption leading-6 text-ink-2">
-            지금은 카드 등록 가능 여부를 미리 확인할 수 없습니다. 등록을 요청하면 대표 본인 확인 후
-            사무소별 이용 가능 여부를 확인합니다. 등록창이 열리지 않으면 구독 현황을 확인하거나
-            고객지원에 문의해 주세요.
-          </p>
-        )}
-        {registrationClosed ? (
-          <div className="my-4">
-            <Button
-              variant="outlined"
-              size="sm"
-              isLoading={recheck.isPending}
-              onClick={() => recheck.mutate()}
-            >
-              카드 등록 가능 여부 다시 확인
-            </Button>
-          </div>
-        ) : null}
-        {notice.isError ? (
-          <FormAlert>카드 등록 안내를 불러오지 못했습니다. 잠시 뒤에 다시 시도해 주세요.</FormAlert>
-        ) : null}
-        {notice.isSuccess && !noticeItem ? (
-          <FormAlert>시행 중인 카드 등록 안내가 없어 지금은 카드를 등록할 수 없습니다.</FormAlert>
-        ) : null}
-        <div className="mb-4 rounded-control bg-surface px-4 py-4">
-          <p className="whitespace-pre-line text-caption text-ink-2">
-            {breakSentences(CARD_NOTICE_COPY.body)}
-          </p>
-        </div>
-        <Checkbox
-          disabled={!activeVersion || registrationClosed || open.isPending}
-          checked={confirmed}
-          onCheckedChange={(checked) => {
-            setAccepted(
-              checked && activeVersion
-                ? { version: activeVersion, updatedAt: notice.dataUpdatedAt }
-                : undefined,
-            );
-            setError(undefined);
-          }}
-          label={CARD_NOTICE_COPY.checkLabel}
-          requirement="required"
-        />
-        {error ? <FormAlert>{error}</FormAlert> : null}
-        {info ? <FormNotice>{info}</FormNotice> : null}
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <Button
-            isLoading={open.isPending}
-            disabled={!activeVersion || registrationClosed}
-            onClick={() => {
-              if (!activeVersion || registrationClosed) return;
-              setInfo(undefined);
-              if (!confirmed) {
-                setError(CARD_NOTICE_COPY.uncheckedError);
-                return;
-              }
-              setError(undefined);
-              if (opening.current) return;
-              opening.current = true;
-              open.mutate(activeVersion);
-            }}
-          >
-            카드 등록
-          </Button>
-          <TextLink href="/billing">구독 현황으로</TextLink>
-        </div>
-      </Card>
-      <CommerceNotice />
-      <SellerNotice />
+      {!purchase && error && <FormAlert>{error}</FormAlert>}
+      {!purchase && info && <FormNotice>{info}</FormNotice>}
+      {purchase && (
+        <>
+          <Card title={card ? "다른 카드로 교체" : "카드 등록"}>
+            <p className="mb-4 text-body text-ink">
+              {date
+                ? COPY.regTopWithDate(date)
+                : hasStartedPaying(subscription.status)
+                  ? COPY.regTopStarted
+                  : COPY.regTop}
+            </p>
+            <CardRegistrationNotice />
+            {registrationClosed ? (
+              <FormAlert>
+                {cardRegistrationClosedCopy(
+                  registrationRejected ? "FEATURE_NOT_OPEN" : cardRegistrationBlockedReason,
+                )}{" "}
+                <TextLink href="/support">고객지원에 이용 가능 시점 문의하기</TextLink>
+              </FormAlert>
+            ) : cardRegistrationAvailable === true ? (
+              <p className="mb-4 text-caption leading-6 text-ink-2">
+                이 사무소는 카드 등록이 가능합니다. 안내를 확인하고 대표 본인 확인을 진행해 주세요.
+              </p>
+            ) : (
+              <p className="mb-4 text-caption leading-6 text-ink-2">
+                지금은 카드 등록 가능 여부를 미리 확인할 수 없습니다. 등록을 요청하면 대표 본인 확인
+                후 사무소별 이용 가능 여부를 확인합니다. 등록창이 열리지 않으면 구독 현황을
+                확인하거나 고객지원에 문의해 주세요.
+              </p>
+            )}
+            {registrationClosed ? (
+              <div className="my-4">
+                <Button
+                  variant="outlined"
+                  size="sm"
+                  isLoading={recheck.isPending}
+                  onClick={() => recheck.mutate()}
+                >
+                  카드 등록 가능 여부 다시 확인
+                </Button>
+              </div>
+            ) : null}
+            {notice.isError ? (
+              <FormAlert>
+                카드 등록 안내를 불러오지 못했습니다. 잠시 뒤에 다시 시도해 주세요.
+              </FormAlert>
+            ) : null}
+            {notice.isSuccess && !noticeItem ? (
+              <FormAlert>
+                시행 중인 카드 등록 안내가 없어 지금은 카드를 등록할 수 없습니다.
+              </FormAlert>
+            ) : null}
+            <div className="mb-4 rounded-control bg-surface px-4 py-4">
+              <p className="whitespace-pre-line text-caption text-ink-2">
+                {breakSentences(CARD_NOTICE_COPY.body)}
+              </p>
+            </div>
+            <Checkbox
+              disabled={!activeVersion || registrationClosed || open.isPending}
+              checked={confirmed}
+              onCheckedChange={(checked) => {
+                setAccepted(
+                  checked && activeVersion
+                    ? { version: activeVersion, updatedAt: notice.dataUpdatedAt }
+                    : undefined,
+                );
+                setError(undefined);
+              }}
+              label={CARD_NOTICE_COPY.checkLabel}
+              requirement="required"
+            />
+            {error ? <FormAlert>{error}</FormAlert> : null}
+            {info ? <FormNotice>{info}</FormNotice> : null}
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <Button
+                isLoading={open.isPending}
+                disabled={!activeVersion || registrationClosed}
+                onClick={() => {
+                  if (!activeVersion || registrationClosed) return;
+                  setInfo(undefined);
+                  if (!confirmed) {
+                    setError(CARD_NOTICE_COPY.uncheckedError);
+                    return;
+                  }
+                  setError(undefined);
+                  if (opening.current) return;
+                  opening.current = true;
+                  open.mutate(activeVersion);
+                }}
+              >
+                카드 등록
+              </Button>
+              <TextLink href="/billing">구독 현황으로</TextLink>
+            </div>
+          </Card>
+          <CommerceNotice />
+          <SellerNotice />
+        </>
+      )}
       <ConfirmDialog
         isOpen={removing}
         title="카드 해제"
@@ -320,12 +332,17 @@ export function CardScreen({
   launcher?: BillingAuthLauncher;
 }) {
   const query = useSubscription();
+  const purchase = useCanOfferWebPurchase();
   const isOtherOffice = useIsOtherOffice(query.data);
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        title="카드 등록"
-        description="자동결제에 쓸 카드를 등록합니다. 등록은 결제 준비이며 청구가 아닙니다."
+        title={purchase ? "카드 등록" : "카드 관리"}
+        description={
+          purchase
+            ? "자동결제에 쓸 카드를 등록합니다. 등록은 결제 준비이며 청구가 아닙니다."
+            : "등록된 카드를 확인하거나 해제할 수 있습니다."
+        }
       />
       {isOtherOffice ? (
         <OtherOfficeNotice />

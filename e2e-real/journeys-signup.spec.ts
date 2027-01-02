@@ -40,6 +40,28 @@ async function openLink(page: Page, path: string) {
   return verified;
 }
 
+const LINK_PROBLEM = {
+  REPLACED: "더 최근에 보낸 인증 메일이 있습니다. 가장 최근에 받은 메일의 링크를 눌러 주세요.",
+  ALREADY_USED: /^이미 인증에 쓴 링크입니다\./,
+};
+
+/** 새 서버는 링크를 쓸 수 없는 이유까지 주고 화면도 그 이유를 안내한다. 이전 서버에서는 하나로 안내한다. */
+async function expectLinkProblem(
+  page: Page,
+  response: Response,
+  reason: keyof typeof LINK_PROBLEM,
+) {
+  expect(response.status()).toBe(422);
+  const body = (await response.json()) as { code: string; reason?: string | null };
+  expect(body.code).toBe("TOKEN_INVALID");
+  if (process.env.E2E_WORK_FEATURES === "1") {
+    expect(body.reason).toBe(reason);
+    await expect(page.getByText(LINK_PROBLEM[reason])).toBeVisible();
+  } else {
+    await expect(page.getByText(/더 이상 쓸 수 없는 인증 링크입니다/)).toBeVisible();
+  }
+}
+
 test("여정 1·2 첫 화면에서 가입으로 들어가 재발송·만료 링크 오류를 거쳐 이메일 가입을 마친다", async ({
   page,
   browser,
@@ -101,9 +123,7 @@ test("여정 1·2 첫 화면에서 가입으로 들어가 재발송·만료 링�
     expect(secondLink).not.toBe(firstLink);
 
     const superseded = await openLink(page, firstLink);
-    expect(superseded.status()).toBe(422);
-    expect(await superseded.json()).toMatchObject({ code: "TOKEN_INVALID" });
-    await expect(page.getByText(/더 이상 쓸 수 없는 인증 링크입니다/)).toBeVisible();
+    await expectLinkProblem(page, superseded, "REPLACED");
     await expect(page.getByLabel(/^이름/)).toHaveCount(0);
     await expect(page.getByLabel(/^휴대폰 번호/)).toHaveCount(0);
     await expect(page.getByRole("checkbox")).toHaveCount(0);
@@ -122,9 +142,7 @@ test("여정 1·2 첫 화면에서 가입으로 들어가 재발송·만료 링�
     const { context, page: other } = await openPublicPage(browser);
     try {
       const reused = await openLink(other, secondLink);
-      expect(reused.status()).toBe(422);
-      expect(await reused.json()).toMatchObject({ code: "TOKEN_INVALID" });
-      await expect(other.getByText(/더 이상 쓸 수 없는 인증 링크입니다/)).toBeVisible();
+      await expectLinkProblem(other, reused, "ALREADY_USED");
       await expect(other.getByLabel(/^이름/)).toHaveCount(0);
       await expect(other.getByLabel(/^휴대폰 번호/)).toHaveCount(0);
       await expect(other.getByRole("checkbox")).toHaveCount(0);
@@ -132,6 +150,7 @@ test("여정 1·2 첫 화면에서 가입으로 들어가 재발송·만료 링�
       const forged = await openLink(other, "/signup/verify-email?token=forged-token-value-0000");
       expect(forged.status()).toBe(422);
       expect(await forged.json()).toMatchObject({ code: "TOKEN_INVALID" });
+      await expect(other.getByText(/더 이상 쓸 수 없는 인증 링크입니다/)).toBeVisible();
     } finally {
       await context.close();
     }
@@ -165,5 +184,51 @@ test("여정 1·2 첫 화면에서 가입으로 들어가 재발송·만료 링�
     expect((await pageApi(page, "GET", "/api/auth/context")).status).toBe(401);
     await loginViaUi(page, member.email, /\/office\/start$/);
     console.log(`J1 email=${member.email}`);
+  });
+
+  await test.step("비밀번호를 다시 만들면 기존 비밀번호와 로그인해 둔 기기는 쓸 수 없고 링크는 한 번만 통한다", async () => {
+    const renewed = "Renewed123!";
+    const { context, page: recovery } = await openPublicPage(browser);
+    try {
+      await recovery.goto("/password/forgot");
+      await recovery.getByLabel("가입한 이메일 주소").fill(member.email);
+      await recovery.getByRole("button", { name: "재설정 링크 받기" }).click();
+      await expect(recovery.getByText(/재설정 링크를 보냈습니다/)).toBeVisible();
+      const { body } = await capturedMessage(request, "mail", member.email, {
+        match: /\/password\/reset\?token=/,
+      });
+      const found = body.match(/https?:\/\/\S+\/password\/reset\?token=[^\s]+/)?.[0];
+      if (!found) throw new Error("reset link is missing from the captured mail");
+      const link = new URL(found);
+      // 재설정하기 전에는 먼저 로그인한 기기를 그대로 쓸 수 있다.
+      expect((await pageApi(page, "GET", "/api/auth/context")).status).toBe(200);
+      await recovery.goto(link.pathname + link.search);
+      await recovery.getByLabel("새 비밀번호", { exact: true }).fill(renewed);
+      await recovery.getByLabel("새 비밀번호 확인", { exact: true }).fill(renewed);
+      await recovery.getByRole("button", { name: "비밀번호 변경" }).click();
+      await expect(recovery.getByText(/모든 기기에서 로그아웃되었습니다/)).toBeVisible();
+      expect((await pageApi(page, "GET", "/api/auth/context")).status).toBe(401);
+
+      await recovery.goto("/login/email");
+      await recovery.getByLabel(/^이메일/).fill(member.email);
+      await recovery.getByLabel(/^비밀번호/).fill(PASSWORD);
+      const refused = recovery.waitForResponse(
+        (r) => r.request().method() === "POST" && /\/api\/auth\/login/.test(r.url()),
+      );
+      await recovery.getByRole("button", { name: "로그인하기", exact: true }).click();
+      expect((await refused).status()).toBe(401);
+      await expect(recovery).toHaveURL(/\/login/);
+      await loginViaUi(recovery, member.email, /\/office\/start$/, renewed);
+
+      await recovery.goto(link.pathname + link.search);
+      await recovery.getByLabel("새 비밀번호", { exact: true }).fill("Another123!");
+      await recovery.getByLabel("새 비밀번호 확인", { exact: true }).fill("Another123!");
+      await recovery.getByRole("button", { name: "비밀번호 변경" }).click();
+      await expect(
+        recovery.getByRole("heading", { name: "링크를 사용할 수 없습니다" }),
+      ).toBeVisible();
+    } finally {
+      await context.close();
+    }
   });
 });

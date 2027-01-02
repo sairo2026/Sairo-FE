@@ -5,7 +5,9 @@ import { z } from "zod";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import { server, startMockServer } from "@/mocks/server";
 import { ApiContractError, ApiError, ApiNetworkError } from "./api-error";
-import { setStepUpHandler, subscribeApiAuthEvents } from "./auth-events";
+import { forgetConfirmedSessionPrincipalInTab } from "@/shared/session/session-principal";
+import { announceSessionChange } from "@/shared/session/session-broadcast";
+import { setSessionRecoveryHandler, setStepUpHandler, subscribeApiAuthEvents } from "./auth-events";
 import type { ApiAuthEvent } from "./auth-events";
 import { apiFetch, createRequestId, parseRetryAfter, withQuery } from "./client";
 import { toErrorScreenKind } from "./error-kind";
@@ -19,6 +21,7 @@ beforeAll(() => {
 afterEach(() => {
   server.resetHandlers();
   setStepUpHandler(null);
+  setSessionRecoveryHandler(null);
   document.cookie = "XSRF-TOKEN=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
 });
 
@@ -311,6 +314,90 @@ describe("공통 오류 응답 파싱", () => {
   });
 });
 
+describe("요청 뒤 세션 전환", () => {
+  it.each(["사무소", "다시 로그인"])(
+    "%s 후 도착한 401이 새 화면을 만료시키지 않는다",
+    async (change) => {
+      const listener = vi.fn();
+      const stop = subscribeApiAuthEvents(listener);
+      server.use(
+        http.get("/api/work", () => {
+          if (change === "사무소") forgetConfirmedSessionPrincipalInTab("member");
+          else announceSessionChange({ type: "signed-in", scope: "member" });
+          return mockErrors.unauthenticated();
+        }),
+      );
+      try {
+        await expect(apiFetch("/api/work")).rejects.toMatchObject({ status: 401 });
+        expect(listener).not.toHaveBeenCalled();
+      } finally {
+        stop();
+      }
+    },
+  );
+  it("다른 영역의 로그인은 원래 요청의 만료를 가리지 않는다", async () => {
+    const listener = vi.fn();
+    const stop = subscribeApiAuthEvents(listener);
+    server.use(
+      http.get("/api/ops/work", () => {
+        forgetConfirmedSessionPrincipalInTab("member");
+        return mockErrors.unauthenticated();
+      }),
+    );
+    try {
+      await expect(apiFetch("/api/ops/work")).rejects.toMatchObject({ status: 401 });
+      expect(listener).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "session-expired", scope: "operator" }),
+      );
+    } finally {
+      stop();
+    }
+  });
+  it.each(["member", "operator"] as const)(
+    "%s 본인 확인 중 세션이 바뀌면 쓰기 요청을 반복하지 않는다",
+    async (scope) => {
+      const path = scope === "operator" ? "/api/ops/work" : "/api/work";
+      let sends = 0;
+      server.use(
+        http.post(path, () => {
+          sends++;
+          return scope === "operator" ? mockErrors.unauthenticated() : mockErrors.stepUpRequired();
+        }),
+      );
+      const handle = vi.fn(async () => {
+        forgetConfirmedSessionPrincipalInTab(scope);
+        return true;
+      });
+      if (scope === "member") setStepUpHandler(handle);
+      else setSessionRecoveryHandler(handle);
+      const listener = vi.fn();
+      const stop = subscribeApiAuthEvents(listener);
+      try {
+        await expect(apiFetch(path, { method: "POST" })).rejects.toMatchObject({ status: 401 });
+        expect(handle).toHaveBeenCalledTimes(1);
+        expect(sends).toBe(1);
+        expect(listener).not.toHaveBeenCalled();
+      } finally {
+        stop();
+      }
+    },
+  );
+  it("새 회원의 세션에서 이전 회원의 일시 오류를 재시도하지 않는다", async () => {
+    let sends = 0;
+    server.use(
+      http.get("/api/work", () => {
+        sends++;
+        forgetConfirmedSessionPrincipalInTab("member");
+        return new HttpResponse(null, { status: 503 });
+      }),
+    );
+    await expect(apiFetch("/api/work", { retry: FAST_RETRY })).rejects.toMatchObject({
+      status: 503,
+    });
+    expect(sends).toBe(1);
+  });
+});
+
 describe("전역 인증 이벤트", () => {
   it("401 UNAUTHENTICATED는 세션 만료 이벤트를 알린다", async () => {
     const events: ApiAuthEvent[] = [];
@@ -379,6 +466,30 @@ describe("재인증(STEP_UP_REQUIRED) 처리", () => {
     });
     expect(handler).toHaveBeenCalledTimes(1);
     expect(calls).toBe(2);
+  });
+
+  it("재인증 뒤 다시 보낼 때 본문과 If-Match, 요청 ID를 그대로 유지한다", async () => {
+    const sent: { body: unknown; ifMatch: string | null; requestId: string | null }[] = [];
+    server.use(
+      http.post("/api/ops/import-support-requests/7/execute", async ({ request }) => {
+        sent.push({
+          body: await request.json(),
+          ifMatch: request.headers.get("If-Match"),
+          requestId: request.headers.get("X-Request-Id"),
+        });
+        return sent.length === 1 ? mockErrors.stepUpRequired() : HttpResponse.json({ ok: true });
+      }),
+    );
+    setStepUpHandler(vi.fn().mockResolvedValue(true));
+    await apiFetch("/api/ops/import-support-requests/7/execute", {
+      method: "POST",
+      body: { reason: "확인" },
+      headers: { "If-Match": "3" },
+    });
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).toMatchObject({ body: { reason: "확인" }, ifMatch: "3" });
+    expect(sent[0]?.requestId).toMatch(/^[\w-]{8,}$/);
+    expect(sent[1]).toEqual(sent[0]);
   });
 
   it("재인증을 취소하면 원래 오류를 던진다", async () => {

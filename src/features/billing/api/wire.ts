@@ -15,9 +15,17 @@ import {
 /** 일회성 청구서는 구독 이용기간이 없어 청구기간 시작이 비어 있다. */
 const invoicePeriodStart = z.iso.datetime({ offset: true }).nullable();
 
+// 구형 응답은 두 필드가 없다. 잘못된 시각은 미제공과 구분하고 나머지 청구 내역은 유지한다.
+const serviceTime = z.iso.datetime({ offset: true }).nullish().catch("");
+const firstPaidPeriod = {
+  firstPaidServiceStart: serviceTime,
+  firstPaidServiceEnd: serviceTime,
+};
+
 export const InvoiceListWireSchema = BillingInvoiceListResponseSchema.extend({
   items: z.array(
     BillingInvoiceListResponseSchema.shape.items.element.extend({
+      ...firstPaidPeriod,
       periodStart: invoicePeriodStart,
     }),
   ),
@@ -26,6 +34,7 @@ export type InvoiceList = z.infer<typeof InvoiceListWireSchema>;
 
 export const InvoiceDetailWireSchema = BillingInvoiceDetailResponseSchema.extend({
   periodStart: invoicePeriodStart,
+  ...firstPaidPeriod,
   attempts: z.array(
     BillingInvoiceDetailResponseSchema.shape.attempts.element.extend({
       receiptUrl: z.string().nullable().optional(),
@@ -70,12 +79,23 @@ export const TaxRecipientWireSchema = TaxRecipientResponseSchema;
 export type TaxRecipient = z.infer<typeof TaxRecipientWireSchema>;
 
 export const SubscriptionWireSchema = SubscriptionCurrentResponseSchema.extend({
-  officeId: z.number().optional(),
+  officeId: z.number().nullish(),
   readiness: SubscriptionCurrentResponseSchema.shape.readiness.extend({
     // 이전 서버는 사무소별 카드 등록 가능 여부를 알려 주지 않는다.
     cardRegistrationAvailable: z.boolean().optional(),
     cardRegistrationBlockedReason: z.string().nullish(),
+    // 미납 뒤 다시 결제할 수 없는 까닭. 값이 늘어날 수 있어 모르는 값도 받는다.
+    retryBlockedReason: z.string().nullish(),
   }),
+  // 지금 재결제하면 이용하게 될 기간. 읽을 수 없으면 기간만 보이지 않고 구독 화면은 계속 쓴다.
+  retryPeriod: z
+    .object({
+      startsAt: z.iso.datetime({ offset: true }),
+      endsAt: z.iso.datetime({ offset: true }),
+      nextChargeAt: z.iso.datetime({ offset: true }),
+    })
+    .nullish()
+    .catch(null),
   startCustomer: z
     .object({
       agreementId: z.number(),

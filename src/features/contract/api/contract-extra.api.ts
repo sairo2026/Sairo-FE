@@ -31,6 +31,7 @@ export function uploadDocument(contractId: number, form: FormData) {
   return apiFetch(`/api/contracts/${contractId}/documents`, {
     method: "POST",
     body: form,
+    timeoutMs: 60_000,
     schema: ContractDocumentResponseSchema,
   });
 }
@@ -39,6 +40,7 @@ export function uploadDocumentRevision(contractId: number, documentId: number, f
   return apiFetch(`/api/contracts/${contractId}/documents/${documentId}/revision`, {
     method: "POST",
     body: form,
+    timeoutMs: 60_000,
     schema: ContractDocumentRevisionResponseSchema,
   });
 }

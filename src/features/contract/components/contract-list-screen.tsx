@@ -7,7 +7,7 @@ import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { Badge } from "@/shared/components/ui/badge";
 import { CreateLink } from "@/shared/components/ui/create-link";
 import { Toggle } from "@/shared/components/ui/select-field";
-import { DataTable } from "@/shared/components/ui/data-table";
+import { ArrangedTable } from "@/shared/view-preferences/arranged-table";
 import type { PageSize } from "@/shared/components/ui/data-table";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { Tabs } from "@/shared/components/ui/tabs";
@@ -132,7 +132,9 @@ function ContractTable({ tab }: { tab: string }) {
           중복 제외 포함
         </span>
       </div>
-      <DataTable
+      <ArrangedTable
+        viewKey="contracts.table"
+        fixedKeys={["address"]}
         caption="계약 목록"
         rows={query.data?.items ?? []}
         getRowId={(row) => String(row.contractId)}

@@ -15,6 +15,11 @@ export const PAGE_SIZE_OPTIONS = [25, 50, 100] as const;
 const WIDE_TABLE_COLUMNS = 4;
 export type PageSize = (typeof PAGE_SIZE_OPTIONS)[number];
 
+/** 주소에서 읽은 쪽 크기를 확인한다. 서버가 받지 않는 값이면 25를 쓴다. */
+export function readPageSize(value: number): PageSize {
+  return PAGE_SIZE_OPTIONS.find((size) => size === value) ?? 25;
+}
+
 export type SortDirection = "asc" | "desc";
 export type SortState = { key: string; direction: SortDirection };
 
@@ -298,8 +303,8 @@ export function DataTable<Row>({
           )}
           {countAction}
         </div>
-        <div className="flex items-center gap-3">
-          <label className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex items-center gap-2 whitespace-nowrap">
             페이지당
             <select
               value={pageSize}

@@ -195,6 +195,36 @@ describe("로그인 방식 연결", () => {
     await waitFor(() => expect(assign).toHaveBeenCalledWith("/api/me/login-methods/kakao/start"));
   });
 
+  it("다른 탭에서 이미 카카오를 연결했으면 이동하지 않고 알린다", async () => {
+    const assign = vi.fn();
+    vi.stubGlobal("location", { ...window.location, assign });
+    const stepUp = vi.fn(async () => true);
+    setStepUpHandler(stepUp);
+    const user = userEvent.setup();
+    renderWithQuery(<LoginMethodsScreen />);
+    const button = await screen.findByRole("button", { name: "카카오 연결" });
+    setMockMe(BOTH);
+    await user.click(button);
+    expect(await screen.findByText(/이미 카카오 로그인이 연결되어 있습니다/)).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "카카오 연결" })).toBeNull();
+    expect(stepUp).not.toHaveBeenCalled();
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it("본인 확인을 하는 동안 다른 탭에서 카카오를 연결했으면 이동하지 않고 알린다", async () => {
+    const assign = vi.fn();
+    vi.stubGlobal("location", { ...window.location, assign });
+    setStepUpHandler(async () => {
+      setMockMe(BOTH);
+      return true;
+    });
+    const user = userEvent.setup();
+    renderWithQuery(<LoginMethodsScreen />);
+    await user.click(await screen.findByRole("button", { name: "카카오 연결" }));
+    expect(await screen.findByText(/이미 카카오 로그인이 연결되어 있습니다/)).not.toBeNull();
+    expect(assign).not.toHaveBeenCalled();
+  });
+
   it("재인증을 취소하면 이동하지 않는다", async () => {
     const assign = vi.fn();
     vi.stubGlobal("location", { ...window.location, assign });
@@ -259,19 +289,19 @@ describe("카카오 연결 결과", () => {
       "",
       "/settings/login-methods/kakao-callback?code=abc&state=xyz",
     );
-    render(<KakaoLinkCallback code="abc" state="xyz" hasError={false} />);
+    renderWithQuery(<KakaoLinkCallback code="abc" state="xyz" hasError={false} />);
     expect(screen.getByText("카카오 로그인을 연결하는 중입니다.")).not.toBeNull();
     expect(await screen.findByText("카카오 로그인을 연결했습니다")).not.toBeNull();
     expect(window.location.search).toBe("");
   });
 
   it("이미 다른 계정에 연결된 카카오 계정이면 알린다", async () => {
-    render(<KakaoLinkCallback code="taken-code" state="xyz" hasError={false} />);
+    renderWithQuery(<KakaoLinkCallback code="taken-code" state="xyz" hasError={false} />);
     expect((await screen.findByRole("alert")).textContent).toContain("이미 다른 계정에 연결된");
   });
 
   it("카카오가 오류로 돌려보냈거나 값이 없으면 실패 안내를 보여준다", () => {
-    render(<KakaoLinkCallback code={null} state={null} hasError />);
+    renderWithQuery(<KakaoLinkCallback code={null} state={null} hasError />);
     expect(screen.getByRole("alert").textContent).toContain("연결에 실패했습니다");
   });
 });

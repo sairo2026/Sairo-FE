@@ -37,8 +37,11 @@ export const mockErrors = {
   forbidden: () => errorResponse(403, "FORBIDDEN", "권한이 없습니다."),
   reconsentRequired: () => errorResponse(403, "RECONSENT_REQUIRED", "약관 재동의가 필요합니다."),
   notFound: () => errorResponse(404, "RESOURCE_NOT_FOUND", "대상을 찾을 수 없습니다."),
-  versionConflict: (currentVersion: number) =>
-    errorResponse(409, "VERSION_CONFLICT", "다른 사용자가 먼저 수정했습니다.", { currentVersion }),
+  /** 대상이 이미 없어 지금 버전이 없는 충돌에서는 서버가 `currentVersion`을 보내지 않는다. */
+  versionConflict: (currentVersion?: number) =>
+    errorResponse(409, "VERSION_CONFLICT", "다른 사용자가 먼저 수정했습니다.", {
+      ...(currentVersion === undefined ? {} : { currentVersion }),
+    }),
   rateLimited: (retryAfterSeconds: number) =>
     errorResponse(429, "RATE_LIMITED", "요청이 너무 많습니다.", { retryAfterSeconds }),
   loginLocked: (retryAfterSeconds: number) =>

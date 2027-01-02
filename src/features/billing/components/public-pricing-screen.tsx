@@ -18,16 +18,55 @@ import { LaunchOfferCatalog } from "./launch-offer-catalog";
 import { isPaidPromotionFull } from "./paid-promotion-summary";
 import type { PublicLaunchOffer } from "@/lib/api/contracts/billing.schema";
 import { usePublicLaunchOffer } from "../hooks/billing-queries";
+import { useIsNativeApp } from "@/shared/lib/native-app";
 import { breakSentences } from "@/shared/lib/sentences";
 import type { LegalCompanyInfo } from "@/shared/legal/use-legal-values";
 
-export function PublicPricingScreen({
-  initialCompanyInfo,
-  initialOffer,
-}: {
+type PublicPricingProps = {
   initialCompanyInfo?: LegalCompanyInfo;
   initialOffer?: PublicLaunchOffer;
-}) {
+};
+
+/** 앱 안에서는 새 구독을 팔지 않는다. 주소로 직접 열어도 금액과 가입 단추 대신 이용 중인 구독 안내만 보인다. */
+export function PublicPricingScreen(props: PublicPricingProps) {
+  return useIsNativeApp() ? (
+    <AppPricingNotice initialCompanyInfo={props.initialCompanyInfo} />
+  ) : (
+    <PricingContent {...props} />
+  );
+}
+
+function AppPricingNotice({ initialCompanyInfo }: Pick<PublicPricingProps, "initialCompanyInfo">) {
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title="구독 안내"
+        descriptionSize="caption"
+        description="앱에서는 새 구독을 신청할 수 없습니다."
+      />
+      <Card title="이용 중인 구독" tone="panel">
+        <p className="text-body text-ink">
+          사무소 대표는 로그인한 뒤 구독·결제 화면에서 구독 상태와 결제 내역을 확인하고 해지와
+          환불을 신청할 수 있습니다.
+        </p>
+        <p className="mt-3 flex flex-wrap gap-x-4 gap-y-2">
+          <Link href="/billing" className="font-semibold text-primary underline clickable-link">
+            구독·결제 화면으로 이동
+          </Link>
+          <Link
+            href="/legal/refund-policy"
+            className="font-semibold text-primary underline clickable-link"
+          >
+            {COPY.pricingRefundLink}
+          </Link>
+        </p>
+      </Card>
+      <CommerceNotice initialData={initialCompanyInfo} />
+    </div>
+  );
+}
+
+function PricingContent({ initialCompanyInfo, initialOffer }: PublicPricingProps) {
   const launchOffer = usePublicLaunchOffer(initialOffer);
   const offer = launchOffer.isSuccess && launchOffer.data?.published ? launchOffer.data : null;
   const paymentNoticeShown = Boolean(

@@ -1,5 +1,6 @@
 import type { AuthContextResponse } from "@/lib/api/contracts/common.schema";
 import type { OfficeRole } from "@/shared/session/office-access-context";
+import { isImportStaff } from "@/shared/session/import-access";
 import { canJoinAfterResigning } from "@/shared/session/office-membership";
 import { AUTH_ROUTES } from "./routes";
 
@@ -37,6 +38,9 @@ const BUSINESS_ROUTE_ROLES: ReadonlyArray<readonly [string, readonly OfficeRole[
   ["/work-status", ["OWNER"]],
   ["/contracts", ["OWNER", "AGENT"]],
   ["/settlements", ["OWNER", "AGENT"]],
+  ["/quick-records", ["OWNER", "AGENT"]],
+  ["/tasks/open", ["OWNER", "AGENT"]],
+  ["/members/delegations", ["OWNER"]],
 ];
 
 function matchesPrefix(pathname: string, prefix: string): boolean {
@@ -125,7 +129,7 @@ export function decideAccess(
     }
     case "business":
       if (accessCondition === "ACTIVE" || accessCondition === "PAYMENT_OVERDUE") {
-        const staffImport = canImport && role === "AGENT" && isStaffImportPath(pathname);
+        const staffImport = canImport && isImportStaff(role) && isStaffImportPath(pathname);
         if (!staffImport && !canUseBusinessRoute(pathname, role)) return { kind: "forbidden" };
         return { kind: "allow", isReadOnly: accessCondition === "PAYMENT_OVERDUE" };
       }

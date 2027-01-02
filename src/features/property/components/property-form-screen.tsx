@@ -13,12 +13,12 @@ import { useEffect, useRef, useState } from "react";
 import { PhotoUploadStopped, uncertainPhotoWrite, usePhotoUpload } from "./use-photo-upload";
 import type { ReactNode } from "react";
 import { createOwnerOccupant } from "@/features/customer/api/customer.api";
-import type { PropertyDetailResponse } from "@/lib/api/contracts/property.schema";
 import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
 import { useUnsavedChangesGuard } from "@/shared/hooks/use-unsaved-changes-guard";
 import { isWriteOutcomeUnknown } from "@/shared/lib/write-outcome";
 import { cn } from "@/shared/lib/cn";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
+import { RecordEditGate } from "@/shared/components/feedback/record-permission";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { ManagerInviteAdd } from "@/shared/components/manager-invite-add";
 import { Button } from "@/shared/components/ui/button";
@@ -41,6 +41,10 @@ import { usePropertyBuildingLookup } from "./property-building-lookup";
 import { usePropertyAddressInput } from "./property-address-field";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { useRecordPermission } from "@/shared/session/record-permission";
+import { useRecordScope } from "@/shared/session/record-scope";
+import { OVERLAP_NOTICE, describeScopeDenied } from "@/shared/lib/record-scope-copy";
+import { useWorkFeature } from "@/shared/session/work-features";
 import {
   changePropertyCategory,
   checkDuplicateProperty,
@@ -49,18 +53,22 @@ import {
   deletePhoto,
   fetchProperty,
   putFieldValue,
+  setCoverPhoto,
   updatePhoto,
   updateProperty,
 } from "../api/property.api";
+import type { PropertyDetail } from "../api/property.api";
 import {
   propertyKeys,
   useFieldDefinitions,
   usePropertyCategories,
   usePropertyDetail,
 } from "../hooks/property-queries";
+import { coverPhotoIdOf } from "../model/cover-photo";
 import {
   EMPTY_PROPERTY_FORM,
   activeOfferOf,
+  buildingNameRequest,
   fieldRawFromValue,
   formFromDetail,
   toCreateRequest,
@@ -85,6 +93,7 @@ import {
 } from "../model/labels";
 import { describePropertyError, fieldErrorMap, isApiCode } from "../model/messages";
 import { CustomFieldsSection } from "./custom-fields-section";
+import { PropertyVisibilityNote } from "./property-visibility-note";
 import {
   CategoryQuickAdd,
   CustomerNamePicker,
@@ -129,6 +138,7 @@ const INPUT_SCOPES: ReadonlyArray<{ key: InputScope; label: string }> = [
 /** 필수만 보기에서도 보이는 기본 정보·거래 조건 카드의 항목. 중복 확인 사유는 별도 확인 창에서 받는다. */
 const REQUIRED_SCOPE_FIELDS: ReadonlySet<string> = new Set<PropertyFormField>([
   "name",
+  "buildingName",
   "categoryId",
   "address",
   "addressDetail",
@@ -232,6 +242,7 @@ function InputScopeToggle({
 
 function DuplicateDialog({
   matches,
+  isOverlapped,
   reason,
   error,
   isPending,
@@ -240,6 +251,7 @@ function DuplicateDialog({
   onClose,
 }: {
   matches: DuplicateMatch[];
+  isOverlapped: boolean;
   reason: string;
   error?: string;
   isPending: boolean;
@@ -251,7 +263,11 @@ function DuplicateDialog({
     <Modal
       size="notice"
       isOpen
-      title="중복된 주소와 유형의 매물이 이미 등록되어 있습니다."
+      title={
+        matches.length > 0
+          ? "중복된 주소와 유형의 매물이 이미 등록되어 있습니다."
+          : "다른 담당자의 기록과 겹칩니다"
+      }
       onClose={onClose}
       footer={
         <>
@@ -265,6 +281,7 @@ function DuplicateDialog({
       }
     >
       <div className="flex flex-col gap-4">
+        {isOverlapped ? <p>{OVERLAP_NOTICE}</p> : null}
         <ul className="flex flex-col gap-2">
           {matches.map((match) => (
             <li key={match.propertyId} className="flex items-center justify-between gap-3">
@@ -381,7 +398,7 @@ type FormProps =
   | { mode: "create" }
   | {
       mode: "edit";
-      detail: PropertyDetailResponse;
+      detail: PropertyDetail;
       initialNotice?: string;
       onReload: (notice?: string) => void;
     };
@@ -392,6 +409,12 @@ export function PropertyForm(props: FormProps) {
   const { isReadOnly, role } = useOfficeAccess();
   const isEdit = props.mode === "edit";
   const detail = props.mode === "edit" ? props.detail : null;
+  const { isNarrowed } = useRecordScope();
+  const permission = useRecordPermission(
+    "PROPERTY",
+    detail?.propertyId ?? null,
+    detail?.managingMembershipId,
+  );
 
   const [values, setValues] = useState<PropertyFormValues>(() =>
     detail ? formFromDetail(detail) : EMPTY_PROPERTY_FORM,
@@ -407,6 +430,7 @@ export function PropertyForm(props: FormProps) {
   );
   const [isConflict, setIsConflict] = useState(false);
   const [duplicates, setDuplicates] = useState<DuplicateMatch[] | null>(null);
+  const [isOverlapped, setIsOverlapped] = useState(false);
   const [duplicateError, setDuplicateError] = useState<string>();
   const [isCategoryDialogOpen, setIsCategoryDialogOpen] = useState(false);
   const [isCategoryEntryOpen, setIsCategoryEntryOpen] = useState(false);
@@ -457,6 +481,10 @@ export function PropertyForm(props: FormProps) {
   const definitions = useFieldDefinitions(categoryId);
   const live = usePropertyDetail(detail?.propertyId ?? 0);
   const current = live.data ?? detail;
+  const canChooseCover = useWorkFeature("coverPhoto").status === "on";
+  const acceptsBuildingName = useWorkFeature("propertyBuildingName").status === "on";
+  // 수정할 때는 지금 값을 받은 경우에만 보낸다. 받지 못한 채 보내면 적혀 있던 건물명을 지울 수 있다.
+  const hasBuildingName = acceptsBuildingName && (!detail || detail.buildingName !== undefined);
   const activeOffer = current ? activeOfferOf(current) : null;
   const isOfferLocked = activeOffer !== null;
 
@@ -540,7 +568,10 @@ export function PropertyForm(props: FormProps) {
       if (detail) {
         const updated = await updateProperty(
           detail.propertyId,
-          toUpdateRequest(submitValues, input.activate, detail.commonAreaSqm),
+          {
+            ...toUpdateRequest(submitValues, input.activate, detail.commonAreaSqm),
+            ...buildingNameRequest(submitValues, hasBuildingName),
+          },
           editVersion ?? detail.version,
         );
         let version = updated.version;
@@ -575,7 +606,10 @@ export function PropertyForm(props: FormProps) {
         }
         return { propertyId: detail.propertyId, partial: false };
       }
-      const request = toCreateRequest(submitValues);
+      const request = {
+        ...toCreateRequest(submitValues),
+        ...buildingNameRequest(submitValues, hasBuildingName),
+      };
       const created = await createProperty(request, createKeys.keyFor(request));
       photoUpload.ensureCurrent();
       createKeys.discard();
@@ -629,7 +663,7 @@ export function PropertyForm(props: FormProps) {
         await queryClient.invalidateQueries({ queryKey: propertyKeys.all });
         if (!photoUpload.isCurrent()) return;
         if (partial.completed !== undefined && partial.version !== undefined) {
-          const cached = queryClient.getQueryState<PropertyDetailResponse>(
+          const cached = queryClient.getQueryState<PropertyDetail>(
             propertyKeys.detail(partial.propertyId),
           );
           const verified =
@@ -678,7 +712,8 @@ export function PropertyForm(props: FormProps) {
         if (Object.keys(mapped).some((key) => !REQUIRED_SCOPE_FIELDS.has(key))) setScope("all");
       }
       setFormError(
-        describePropertyError(caught, "매물을 저장하지 못했습니다. 다시 시도해 주세요."),
+        (isEdit ? describeScopeDenied(caught, isNarrowed) : undefined) ??
+          describePropertyError(caught, "매물을 저장하지 못했습니다. 다시 시도해 주세요."),
       );
     },
   });
@@ -712,6 +747,7 @@ export function PropertyForm(props: FormProps) {
         );
       }
       void queryClient.invalidateQueries({ queryKey: ["property", "slice"] });
+      void queryClient.invalidateQueries({ queryKey: propertyKeys.buildings });
     },
     onError: (caught) => {
       if (!photoUpload.isCurrent()) {
@@ -731,6 +767,11 @@ export function PropertyForm(props: FormProps) {
             ? "사진 변경 결과가 확인되지 않았습니다. 목록을 확인한 뒤 진행해 주세요."
             : describePropertyError(caught, "사진을 처리하지 못했습니다."),
       );
+      if (isApiCode(caught, "VERSION_CONFLICT")) {
+        // 다른 사람이 바꾼 사진을 바로 보여 주되, 입력 중인 내용은 사용자가 최신 내용을 불러올 때까지 둔다.
+        setIsConflict(true);
+        void live.refetch();
+      }
     },
   });
 
@@ -783,7 +824,9 @@ export function PropertyForm(props: FormProps) {
             values.address.trim(),
             values.addressDetail.trim(),
           );
-          if (result.matches.length > 0) {
+          const overlapped = result.otherManagerOverlap === true;
+          if (result.matches.length > 0 || overlapped) {
+            setIsOverlapped(overlapped);
             setDuplicates(result.matches);
             return;
           }
@@ -870,6 +913,22 @@ export function PropertyForm(props: FormProps) {
     }
   }
 
+  function chooseCover(propertyId: number, version: number, photoId: number) {
+    photoMutation.mutate(async () => {
+      try {
+        const result = await setCoverPhoto(propertyId, photoId, version);
+        return result.version === version ? 0 : 1;
+      } catch (caught) {
+        if (!uncertainPhotoWrite(caught)) throw caught;
+        // 같은 요청을 다시 보내도 안전하므로 목록 확인을 거치지 않고 바로 다시 누를 수 있게 둔다.
+        throw new PhotoUploadStopped(
+          "대표 사진이 바뀌었는지 확인하지 못했습니다. 그대로이면 대표 사진으로 지정을 다시 눌러 주세요.",
+          false,
+        );
+      }
+    });
+  }
+
   function renderPhotos(part: PhotoPart) {
     if (detail) {
       return (
@@ -912,6 +971,15 @@ export function PropertyForm(props: FormProps) {
                 return 1;
               }),
             )
+          }
+          cover={
+            canChooseCover
+              ? {
+                  photoId: coverPhotoIdOf(current?.photos ?? []),
+                  onChange: (photoId) =>
+                    chooseCover(detail.propertyId, editVersion ?? detail.version, photoId),
+                }
+              : undefined
           }
         />
       );
@@ -1022,6 +1090,7 @@ export function PropertyForm(props: FormProps) {
           </summary>
           <p className="mt-1 pb-1 text-ink-2">{PROPERTY_ENTRY_COPY.responsibilityDetails}</p>
         </details>
+        <PropertyVisibilityNote />
         {isReadOnly ? (
           <FormNotice>
             지금은 읽기만 가능합니다. 저장하려면 사무소의 구독·결제 상태를 확인해 주세요.
@@ -1060,6 +1129,17 @@ export function PropertyForm(props: FormProps) {
                   error={errors.addressDetail}
                 />
               </div>
+              {hasBuildingName ? (
+                <TextField
+                  label="건물명 (선택)"
+                  placeholder="예: 행복타워"
+                  hint="주소와 따로 적어 두는 이름입니다. 매물 목록에 보이고 건물명으로도 검색할 수 있습니다."
+                  value={values.buildingName}
+                  maxLength={100}
+                  onValueChange={(value) => setField("buildingName", value)}
+                  error={errors.buildingName}
+                />
+              ) : null}
               {lookupAvailable ? <div>{building.button}</div> : null}
               <div className={FORM_GRID_CLASS}>
                 {isEdit ? (
@@ -1137,6 +1217,7 @@ export function PropertyForm(props: FormProps) {
                       if (value !== DIRECT_ENTRY) setField("managingMembershipId", value);
                     }}
                     error={errors.managingMembershipId}
+                    disabled={!permission.canManage}
                   />
                   {canInviteManager ? (
                     <p className="text-caption text-ink-2">{DIRECT_ENTRY_HINT}</p>
@@ -1529,6 +1610,7 @@ export function PropertyForm(props: FormProps) {
         {duplicates ? (
           <DuplicateDialog
             matches={duplicates}
+            isOverlapped={isOverlapped}
             reason={values.duplicateOverrideReason}
             error={duplicateError}
             isPending={saveMutation.isPending}
@@ -1605,6 +1687,11 @@ export function PropertyCreateScreen() {
 
 export function PropertyEditScreen({ propertyId }: { propertyId: number }) {
   const query = usePropertyDetail(propertyId);
+  const permission = useRecordPermission(
+    "PROPERTY",
+    query.data ? propertyId : null,
+    query.data?.managingMembershipId,
+  );
   const [resetKey, setResetKey] = useState(0);
   const [reloadNotice, setReloadNotice] = useState<string>();
   const [reloading, setReloading] = useState(false);
@@ -1619,24 +1706,26 @@ export function PropertyEditScreen({ propertyId }: { propertyId: number }) {
             </Link>
           </FormAlert>
         ) : (
-          <PropertyForm
-            key={`${propertyId}-${resetKey}`}
-            mode="edit"
-            detail={detail}
-            initialNotice={reloadNotice}
-            onReload={async (notice) => {
-              if (reloading) return;
-              setReloading(true);
-              try {
-                const result = await query.refetch();
-                if (!result.isSuccess || result.isFetching || result.isPaused) return;
-                setReloadNotice(notice);
-                setResetKey((value) => value + 1);
-              } finally {
-                setReloading(false);
-              }
-            }}
-          />
+          <RecordEditGate permission={permission} backHref={`/properties/${propertyId}`}>
+            <PropertyForm
+              key={`${propertyId}-${resetKey}`}
+              mode="edit"
+              detail={detail}
+              initialNotice={reloadNotice}
+              onReload={async (notice) => {
+                if (reloading) return;
+                setReloading(true);
+                try {
+                  const result = await query.refetch();
+                  if (!result.isSuccess || result.isFetching || result.isPaused) return;
+                  setReloadNotice(notice);
+                  setResetKey((value) => value + 1);
+                } finally {
+                  setReloading(false);
+                }
+              }}
+            />
+          </RecordEditGate>
         )
       }
     </QueryGate>

@@ -111,3 +111,6 @@ export function labelOf(table: Record<string, string>, key: string | null | unde
   if (key && key in table) return table[key] ?? key;
   return key ?? "-";
 }
+
+/** 번호를 거절하지 않고 한 번 더 보게 하는 안내. 서버가 흔한 형식이 아니라고 알려 준 때만 쓴다. */
+export const LICENSE_FORMAT_NOTICE = "등록증에 적힌 번호와 같은지 한 번 더 확인해 주세요.";

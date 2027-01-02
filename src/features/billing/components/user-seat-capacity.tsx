@@ -66,10 +66,15 @@ export function UserSeatCapacity() {
           },
           { label: "이용 중", value: `${data.occupiedSeats}명` },
           { label: "최대 정원", value: data.memberLimit === null ? null : `${data.memberLimit}명` },
-          {
-            label: "남은 정원",
-            value: data.remainingSeats === null ? null : `${data.remainingSeats}명`,
-          },
+          // 계약이 끝나면 자리가 남아 있어도 사용자를 더 활성화할 수 없어 숫자를 보이지 않는다.
+          ...(data.contractStatus === "EXPIRED"
+            ? []
+            : [
+                {
+                  label: "남은 정원",
+                  value: data.remainingSeats === null ? null : `${data.remainingSeats}명`,
+                },
+              ]),
         ]}
       />
       <p className="mt-4 text-caption text-ink-2">

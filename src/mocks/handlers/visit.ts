@@ -44,6 +44,8 @@ export type VisitMockState = {
   customerTokens: Record<string, number>;
   /** 지금 화면을 쓰는 사무소. 허용한 사무소와 허용받은 사무소를 번갈아 시험할 때만 바뀐다. */
   actingOfficeId: number;
+  /** 다녀온 방문을 직접 기록하는 기능이 켜진 서버인지. */
+  directRecordEnabled: boolean;
 };
 
 export function buildMockCoordination(
@@ -166,6 +168,7 @@ function initialState(): VisitMockState {
     itemLinks: {},
     customerTokens: {},
     actingOfficeId: 12,
+    directRecordEnabled: false,
   };
 }
 
@@ -329,10 +332,16 @@ function candidateFor(
   });
 }
 
+/** 직접 기록한 방문에 고객을 아직 연결하지 않았으면 서버는 고객 번호를 null로 준다. */
+function customerIdOf(item: MockCoordination): number | null {
+  return item.directRecord?.customers.length === 0 ? null : item.customerId;
+}
+
 function toListItem(item: MockCoordination) {
   return {
     coordinationId: item.coordinationId,
-    customerId: item.customerId,
+    customerId: customerIdOf(item),
+    ...(item.directRecord ? { directlyRecorded: true } : {}),
     customerName: item.customerName,
     candidatePropertyCount: item.candidateProperties.length,
     managerName: item.managerName,
@@ -424,6 +433,7 @@ export const visitHandlers = [
     return HttpResponse.json({
       ...pageOf(filtered.map(toListItem), url),
       statusCounts: counts,
+      ...(state.directRecordEnabled ? { directRecordEnabled: true } : {}),
       ...(state.legacyListCustomerFilter
         ? {}
         : { filteredCustomerId: customerId ? Number(customerId) : null }),
@@ -514,6 +524,7 @@ export const visitHandlers = [
       : undefined;
     return HttpResponse.json({
       ...found,
+      customerId: customerIdOf(found),
       candidateProperties: found.candidateProperties.map((candidate) => {
         const grantState =
           candidate.grantId === null || candidate.grantId === undefined

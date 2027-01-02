@@ -30,6 +30,7 @@ export function invalidateVisitSchedule(queryClient: QueryClient) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: visitKeys.all }),
     queryClient.invalidateQueries({ queryKey: ["home", "summary"] }),
+    queryClient.invalidateQueries({ queryKey: ["home", "overview"] }),
     queryClient.invalidateQueries({ queryKey: ["home", "calendar"] }),
   ]);
 }

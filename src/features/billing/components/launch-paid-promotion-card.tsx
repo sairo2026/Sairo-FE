@@ -1,11 +1,12 @@
 "use client";
+import { useCanOfferWebPurchase } from "@/shared/lib/native-app";
 
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { supportsFirstPurchaseMonths } from "../model/promotion-period";
 import { useEffect, useState } from "react";
 import { PaymentEmailNotice } from "./payment-email-notice";
-import { useOfficePayment, usePaymentUnresolved } from "./use-office-payment";
+import { useOfficePayment, useUnsettledPayment } from "./use-office-payment";
 import { trackMemberSession, useRequestScope } from "../hooks/use-request-scope";
 import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -63,6 +64,7 @@ import { PLAN_LABEL } from "../model/labels";
 import {
   PAYMENT_LOCKED_COPY,
   PAYMENT_RESULT_UNKNOWN_COPY,
+  WITHDRAW_WHILE_PAID_COPY,
   WITHDRAW_WHILE_UNRESOLVED_COPY,
   applicationJustClosedCopy,
   isStalePromotionError,
@@ -1168,7 +1170,8 @@ function WithdrawAction({ contract }: { contract: PromotionContract }) {
   const client = useQueryClient();
   const refresh = useRefreshPromotion();
   const keys = useIdempotencyKeyHolder();
-  const paymentUnresolved = usePaymentUnresolved();
+  const unsettled = useUnsettledPayment();
+  const purchase = useCanOfferWebPurchase();
   const [open, setOpen] = useState(false);
   const withdraw = useMutation({
     mutationFn: () =>
@@ -1216,12 +1219,14 @@ function WithdrawAction({ contract }: { contract: PromotionContract }) {
       >
         <div className="flex flex-col gap-2">
           <p>철회하면 신청과 결제 조건 동의가 함께 취소됩니다.</p>
-          {paymentUnresolved ? (
-            <FormAlert variant="notice">{WITHDRAW_WHILE_UNRESOLVED_COPY}</FormAlert>
+          {unsettled ? (
+            <FormAlert variant="notice">
+              {unsettled === "paid" ? WITHDRAW_WHILE_PAID_COPY : WITHDRAW_WHILE_UNRESOLVED_COPY}
+            </FormAlert>
           ) : null}
           <p className="text-caption text-ink-2">
-            철회한 사무소는 이 출시 프로모션을 다시 신청할 수 없습니다. 이용을 시작하려면 구독
-            현황의 기존 결제 안내를 따라 주세요.
+            철회한 사무소는 이 출시 프로모션을 다시 신청할 수 없습니다.
+            {purchase ? " 이용을 시작하려면 구독 현황의 기존 결제 안내를 따라 주세요." : null}
           </p>
           {withdraw.error ? (
             <FormAlert variant="notice">{promotionErrorCopy(withdraw.error, "withdraw")}</FormAlert>
@@ -1321,12 +1326,15 @@ function BenefitPeriod({ data }: { data: LaunchPaidPromotion }) {
 }
 
 function RenewalConsentNotice({
+  readOnly = false,
   isChecking,
   data,
   schedule,
   outstanding,
   nextCharge,
 }: {
+  /** 앱처럼 구매 동의를 받지 않는 곳에서는 상태와 기한만 알린다. */
+  readOnly?: boolean;
   /** 동의 상태를 다시 확인하는 중이면 기한 안내만 남기고 동의는 받지 않는다. */
   isChecking: boolean;
   nextCharge: NextCharge;
@@ -1367,6 +1375,16 @@ function RenewalConsentNotice({
   // 할 수 없는 동의를 요청하지 않는다.
   if (isRenewalStopped(data)) {
     return <FormNotice>예정된 정상 요금 자동결제가 없습니다.</FormNotice>;
+  }
+  if (readOnly) {
+    return (
+      <FormNotice>
+        확인된 정상 요금 전환 동의 기록이 없습니다. 전환 동의 기간은{" "}
+        {formatSeoulDateTime(schedule.renewalConsentOpensAt)}부터{" "}
+        {formatSeoulDateTime(schedule.renewalConsentExpiresAt)} 전까지입니다. 동의가 없으면
+        자동결제가 진행되지 않고 무료 기간이 끝날 때 구독이 종료됩니다.
+      </FormNotice>
+    );
   }
   return (
     <div className="flex flex-col gap-3">
@@ -1412,6 +1430,7 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
     query.dataUpdatedAt,
   );
   const officeId = useOfficeAccess().context.officeId ?? null;
+  const purchase = useCanOfferWebPurchase();
   const [eligibleOfficeId, setEligibleOfficeId] = useState<number | null>(null);
   if (data?.state === "ELIGIBLE" && eligibleOfficeId !== officeId) setEligibleOfficeId(officeId);
   if (!data) {
@@ -1420,7 +1439,7 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
       eligibleOfficeId !== null &&
       eligibleOfficeId === officeId &&
       query.data?.unavailableReason === "APPLICATION_CLOSED";
-    return justClosed ? (
+    return purchase && justClosed ? (
       <FormAlert variant="notice">
         {applicationJustClosedCopy(
           subscription.status === "PRE_PAYMENT" && !subscription.latestInvoice,
@@ -1466,6 +1485,41 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
     !renewalPending &&
     (state === "PAID_PERIOD" || state === "FREE_PERIOD" || state === "NORMAL_BILLING");
 
+  if (!purchase) {
+    if (!contract) return null;
+    return (
+      <Card title="프로모션 이용내역" tone="panel">
+        <div className="flex flex-col gap-4">
+          <ContractSummary contract={contract} />
+          {withdrawn && <p>신청을 철회했습니다.</p>}
+          {!withdrawn && state !== "NOT_AVAILABLE" && schedule && (
+            <ScheduleView
+              schedule={schedule}
+              monthly={contract.monthlyAmountWon}
+              // 해지를 예약했으면 정상 요금 결제가 시작되지 않는다.
+              renewalStopped={
+                isRenewalStopped(data) || Boolean(subscription.cancellationEffectiveAt)
+              }
+            />
+          )}
+          {!withdrawn &&
+            state !== "NOT_AVAILABLE" &&
+            schedule &&
+            !subscription.cancellationEffectiveAt && (
+              <RenewalConsentNotice
+                readOnly
+                isChecking={Boolean(checkingRenewal)}
+                data={data}
+                schedule={schedule}
+                outstanding={outstanding}
+                nextCharge={nextCharge}
+              />
+            )}
+          {canWithdraw && <WithdrawAction contract={contract} />}
+        </div>
+      </Card>
+    );
+  }
   return (
     <Card title="출시 프로모션" tone="panel">
       <div className="flex flex-col gap-4">

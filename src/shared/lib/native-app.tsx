@@ -11,13 +11,35 @@ declare global {
 
 const subscribe = () => () => {};
 
-/** 사이로 앱 안에서 열렸는지. 서버가 그린 화면과 맞추기 위해 첫 그림에서는 항상 거짓이다. */
-export function useIsNativeApp(): boolean {
+function nativeShell() {
+  // 원점과 권한은 서버와 셸에서 별도로 확인한다. 초기 문서 표식이 누락돼도 앱 UA를 인식한다.
+  return (
+    window.__SAIRO_APP__ !== undefined || /(?:^|\s)SairoApp\//i.test(window.navigator.userAgent)
+  );
+}
+
+/** 서버 렌더와 첫 수화 동안에는 구매 조작을 만들지 않는다. */
+export function useCanOfferWebPurchase(): boolean {
   return useSyncExternalStore(
     subscribe,
-    () => window.__SAIRO_APP__ !== undefined,
+    () => !nativeShell(),
     () => false,
   );
+}
+
+export function WebPurchaseOnly({
+  children,
+  fallback = null,
+}: {
+  children: ReactNode;
+  fallback?: ReactNode;
+}) {
+  return useCanOfferWebPurchase() ? children : fallback;
+}
+
+/** 사이로 앱 안에서 열렸는지. 서버가 그린 화면과 맞추기 위해 첫 그림에서는 항상 거짓이다. */
+export function useIsNativeApp(): boolean {
+  return useSyncExternalStore(subscribe, nativeShell, () => false);
 }
 
 /** 브라우저에서만 의미가 있는 설치 안내를 앱 안에서는 숨긴다. */

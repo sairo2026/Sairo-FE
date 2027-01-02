@@ -18,7 +18,7 @@ import { workSharingHandlers } from "@/mocks/handlers/work-sharing";
 import { server, startMockServer } from "@/mocks/server";
 import { assignableMembersKey } from "@/shared/session/assignable-members";
 import { renderOffice } from "@/shared/testing/office-render";
-import { parseTaskListPreset } from "../model/work-scope";
+import { readMemberFilter, readWorkView } from "../model/work-scope";
 import { SharedCustomersScreen } from "./shared-customers-screen";
 import { TaskListScreen } from "./task-list-screen";
 import { WorkStatusScreen } from "./work-status-screen";
@@ -145,21 +145,20 @@ describe("업무 구분과 검색", () => {
     await waitFor(() => expect(screen.queryByText("내 업무 하나")).toBeNull());
     expect(await screen.findByText("함께 할 업무")).not.toBeNull();
     expect(window.location.href).not.toContain(encodeURIComponent("열쇠"));
+    expect(decodeURIComponent(window.location.href)).not.toContain("열쇠");
     await user.clear(screen.getByLabelText("업무 검색"));
     expect(await screen.findByText("내 업무 하나")).not.toBeNull();
   });
 
   it("주소로 받은 조건은 번호와 정해진 구분만 쓴다", () => {
-    expect(parseTaskListPreset({ assignee: "3", view: "SHARED", participant: "2" })).toEqual({
-      assignee: "3",
-      view: "SHARED",
-      participant: "2",
-    });
-    expect(parseTaskListPreset({ assignee: "김대표", view: "ALL", participant: "2" })).toEqual({
-      assignee: "",
-      view: "",
-      participant: "",
-    });
+    expect(["3", "me", "김대표", "0", "1.5"].map(readMemberFilter)).toEqual([
+      "3",
+      "me",
+      "",
+      "",
+      "",
+    ]);
+    expect(["SHARED", "ALL", ""].map(readWorkView)).toEqual(["SHARED", "", ""]);
   });
 });
 

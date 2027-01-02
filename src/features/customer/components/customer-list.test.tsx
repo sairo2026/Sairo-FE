@@ -387,7 +387,7 @@ describe("고객 목록", () => {
     expect(within(row).getByRole("checkbox").hasAttribute("disabled")).toBe(true);
   });
 
-  it("대표가 두 고객을 고르면 병합 링크가 나타나고 세 번째 선택은 막힌다", async () => {
+  it("대표가 두 고객을 고르면 병합 링크가 나타나고 세 번째를 고르면 병합 링크만 사라진다", async () => {
     const user = userEvent.setup();
     renderOffice(<CustomerListScreen />, { role: "OWNER" });
     await screen.findByRole("link", { name: "박법인" });
@@ -396,14 +396,28 @@ describe("고객 목록", () => {
     await user.click(screen.getAllByRole("checkbox", { name: "김수요 선택" })[1] as HTMLElement);
     const merge = await screen.findByRole("link", { name: "선택한 두 고객 병합" });
     expect(merge.getAttribute("href")).toBe("/customers/merge?primary=301&merged=302");
-    expect(screen.getByRole("checkbox", { name: "박법인 선택" }).hasAttribute("disabled")).toBe(
-      true,
-    );
+    await user.click(screen.getByRole("checkbox", { name: "박법인 선택" }));
+    expect(screen.getByText("3명 선택")).not.toBeNull();
+    expect(screen.queryByRole("link", { name: "선택한 두 고객 병합" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "선택 해제" }));
+    expect(screen.queryByText("3명 선택")).toBeNull();
   });
 
-  it("대표가 아니면 병합 선택 칸이 없다", async () => {
+  it("중개사는 담당자를 바꿀 고객을 고를 수 있지만 병합은 할 수 없다", async () => {
+    const user = userEvent.setup();
     renderOffice(<CustomerListScreen />, { role: "AGENT" });
     await screen.findByRole("link", { name: "박법인" });
+    for (const box of screen.getAllByRole("checkbox", { name: "김수요 선택" })) {
+      await user.click(box);
+    }
+    expect(screen.getByText("2명 선택")).not.toBeNull();
+    expect(screen.queryByRole("link", { name: "선택한 두 고객 병합" })).toBeNull();
+  });
+
+  it("중개보조원에게는 선택 칸과 담당자 변경이 없다", async () => {
+    renderOffice(<CustomerListScreen />, { role: "DEPUTY" });
+    await screen.findByRole("link", { name: "박법인" });
     expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "담당자 변경" })).toBeNull();
   });
 });

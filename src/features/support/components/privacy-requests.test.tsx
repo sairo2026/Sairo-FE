@@ -147,7 +147,7 @@ describe("권리 요청 처리 상태", () => {
     open(true);
     expect(await screen.findByText(/요청을 접수했습니다. 처리 상태와 기한은/)).not.toBeNull();
     expect(screen.getByText("법정 처리 기한")).not.toBeNull();
-    expect(screen.getByText("내부 목표 기한")).not.toBeNull();
+    expect(screen.queryByText("내부 목표 기한")).toBeNull();
     expect(screen.getByText("본인 확인 중")).not.toBeNull();
     expect(screen.getByText("사이로가 직접 처리합니다.")).not.toBeNull();
   });

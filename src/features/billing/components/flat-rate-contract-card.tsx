@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
 import { ApiError } from "@/shared/api/client";
+import { Button } from "@/shared/components/ui/button";
 import { DetailList, TextLink } from "@/shared/components/feedback/page-parts";
 import { FormAlert } from "@/shared/components/feedback/form-frame";
 import { Card } from "@/shared/components/ui/card";
@@ -203,6 +204,29 @@ export function FlatRateContractCard({
   });
 
   const data = status.data;
+  // 기록만 보이는 자리에서 조회에 실패하면 확정한 계약이 없는 것처럼 보이지 않게 한다. 404는 기능이 없는 서버다.
+  if (
+    recordOnly &&
+    !data &&
+    status.isError &&
+    !(status.error instanceof ApiError && status.error.status === 404)
+  ) {
+    return (
+      <Card title="유료 정액 계약 기록">
+        <p role="alert" className="mb-3 text-caption text-ink-2">
+          확정한 계약이 있는지 확인하지 못했습니다. 다시 확인해 주세요.
+        </p>
+        <Button
+          variant="outlined"
+          size="sm"
+          isLoading={status.isFetching}
+          onClick={() => void status.refetch()}
+        >
+          계약 기록 다시 확인
+        </Button>
+      </Card>
+    );
+  }
   if (!data) return null;
   const { contract, offer } = data;
   if (recordOnly && !contract) return null;

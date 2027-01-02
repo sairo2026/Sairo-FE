@@ -1,3 +1,4 @@
+import type { TaskImportance } from "../model/importance";
 import {
   NotificationListResponseSchema,
   TaskCreateResponseSchema,
@@ -8,7 +9,13 @@ import { TaskListWithScopeResponseSchema } from "@/lib/api/contracts/work-sharin
 import type { WorkView } from "@/lib/api/contracts/work-sharing.schema";
 import type { PageSize } from "@/lib/api/contracts/pagination";
 import { apiFetch, withQuery } from "@/shared/api/client";
-import { HomeCalendarWireSchema, HomeSummaryWireSchema } from "./wire";
+import {
+  HomeCalendarWireSchema,
+  HomeOverviewWireSchema,
+  HomeSummaryWireSchema,
+  TaskDetailWireSchema,
+  TaskSliceWireSchema,
+} from "./wire";
 
 export type TaskListParams = {
   status?: string;
@@ -31,6 +38,27 @@ export const HOME_TODAY_VISIT_LIMIT = 20;
 export function getHomeSummary() {
   return apiFetch(withQuery("/api/home", { todayVisitLimit: HOME_TODAY_VISIT_LIMIT }), {
     schema: HomeSummaryWireSchema,
+  });
+}
+
+/** 홈 첫 화면에 필요한 것만 한 번에 받는다. 서버에 기능(homeOverview)이 있을 때만 부른다. */
+export function getHomeOverview(mine: boolean, signal?: AbortSignal) {
+  return apiFetch(withQuery("/api/home/overview", { mine: mine ? true : undefined }), {
+    schema: HomeOverviewWireSchema,
+    signal,
+  });
+}
+
+export type RecentTargetType = "CUSTOMER" | "PROPERTY" | "CONTRACT" | "VISIT";
+
+/** 최근 연 항목으로 남긴다. 보조 요청이라 실패해도 로그인 만료 같은 전역 처리를 일으키지 않는다. */
+export function recordRecentView(targetType: RecentTargetType, targetId: number) {
+  return apiFetch("/api/home/recent", {
+    method: "POST",
+    body: { targetType, targetId },
+    retry: false,
+    skipAuthEvents: true,
+    skipStepUp: true,
   });
 }
 
@@ -63,15 +91,61 @@ export function listTasks(params: TaskListParams, signal?: AbortSignal) {
   });
 }
 
-export function createTask(request: TaskCreateRequest) {
+export type TaskSliceParams = {
+  criteria: {
+    status?: string;
+    assigneeMembershipId?: number;
+    view?: WorkView;
+    participantMembershipId?: number;
+    sourceType?: string;
+    q?: string;
+    dueFrom?: string;
+    dueTo?: string;
+  };
+  sort: string;
+  cursor: string | null;
+  size: number;
+};
+
+/** 상세 조건으로 거른 업무. 서버에 기능(listFilters)이 있을 때만 부른다. */
+export function listTaskSlice(params: TaskSliceParams, signal?: AbortSignal) {
+  return apiFetch("/api/tasks/slice", {
+    method: "POST",
+    body: params,
+    cache: "no-store",
+    retry: false,
+    schema: TaskSliceWireSchema,
+    signal,
+  });
+}
+
+/** 업무 한 건. 서버에 기능(taskDetail)이 있을 때만 부른다. 볼 수 없거나 없는 업무는 모두 404다. */
+export function getTask(taskId: number, signal?: AbortSignal) {
+  return apiFetch(`/api/tasks/${taskId}`, { schema: TaskDetailWireSchema, signal });
+}
+
+/** taskKind(재연락)는 연락 정보를 받는 서버(contactDetails)에만 넣는다. 이전 서버는 null이어도 거절한다. */
+export type TaskCreateBody = TaskCreateRequest & {
+  taskKind?: "RECONTACT";
+  /** 중요도를 받는 서버(taskImportance)에만 넣는다. */
+  importance?: TaskImportance;
+};
+
+/** 멱등 키를 아직 읽지 않는 서버도 있어, 키를 보냈더라도 결과를 모르는 등록을 자동으로 다시 보내지 않는다. */
+export function createTask(request: TaskCreateBody, idempotencyKey?: string) {
   return apiFetch("/api/tasks", {
     method: "POST",
     body: request,
+    idempotencyKey,
     schema: TaskCreateResponseSchema,
   });
 }
 
-export function updateTask(taskId: number, version: number, request: TaskUpdateRequest) {
+export function updateTask(
+  taskId: number,
+  version: number,
+  request: TaskUpdateRequest & { importance?: TaskImportance },
+) {
   return apiFetch(`/api/tasks/${taskId}`, {
     method: "PATCH",
     body: request,

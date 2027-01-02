@@ -85,6 +85,8 @@ export const PropertyDuplicateCheckResponseSchema = z.object({
       registrationStage: z.string(),
     }),
   ),
+  /** 볼 수 없는 기록과 겹치는지. 업무 범위를 좁힌 사무소의 직원에게만 온다. */
+  otherManagerOverlap: z.boolean().nullish(),
 });
 export type PropertyDuplicateCheckResponse = z.infer<typeof PropertyDuplicateCheckResponseSchema>;
 
@@ -176,8 +178,22 @@ export const PropertyDetailResponseSchema = z.object({
       scheduledStartAt: z.iso.datetime({ offset: true }).nullable().optional(),
       result: z.enum(["COMPLETED", "NO_SHOW", "CANCELLED"]),
       actualVisitedAt: z.iso.datetime({ offset: true }).nullable().optional(),
+      directlyRecorded: z.boolean().optional(),
     }),
   ),
+  /** 고객을 연결하지 않은 방문. 고객을 연결하면 visits로 옮겨 간다. 이전 서버에는 없다. */
+  unlinkedVisits: z
+    .array(
+      z.object({
+        scheduleItemId: z.number(),
+        coordinationId: z.number(),
+        scheduledStartAt: z.iso.datetime({ offset: true }).nullable().optional(),
+        result: z.string(),
+        actualVisitedAt: z.iso.datetime({ offset: true }).nullable().optional(),
+        directlyRecorded: z.boolean().optional(),
+      }),
+    )
+    .optional(),
   contracts: z.array(
     z.object({
       contractId: z.number(),

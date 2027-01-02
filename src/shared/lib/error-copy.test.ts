@@ -25,6 +25,7 @@ function apiError(
   extra: {
     retryAfterSeconds?: number;
     traceId?: string;
+    reason?: string;
     fieldErrors?: Array<{ field: string; code?: string; message: string }>;
   } = {},
 ) {
@@ -120,6 +121,12 @@ describe("describeApiError", () => {
       "요청이 너무 많습니다. 잠시 뒤에 다시 시도해 주세요.",
     );
     expect(describeApiError(apiError(429, "NOT_IN_DICTIONARY"))).toContain("요청이 너무 많습니다.");
+    // 동의를 저장하지 못한 것은 요청이 많아서가 아니다.
+    expect(
+      describeApiError(
+        apiError(429, "RATE_LIMITED", { reason: "CONSENT_NOT_SAVED", retryAfterSeconds: 3 }),
+      ),
+    ).toBe("저장하지 못했습니다. 3초 뒤에 다시 시도해 주세요.");
     expect(describeApiError(apiError(500, "NOT_IN_DICTIONARY"))).toBe(SERVER_ERROR_COPY);
     expect(describeApiError(apiError(429, "MFA_LOCKED"))).toBe(ERROR_CODE_COPY.MFA_LOCKED);
     expect(describeApiError(apiError(503, "PAYMENT_SYSTEM_UNAVAILABLE"))).toBe(
@@ -170,6 +177,12 @@ describe("필드 오류 문구", () => {
       other: "입력한 내용을 확인해 주세요.",
     });
     expect(fieldErrorSummary(error)).not.toContain(SERVER_MESSAGE);
+  });
+
+  it.each(["phone", "secondaryPhone"])("%s 형식 오류는 앞의 0까지 안내한다", (field) => {
+    expect(describeFieldError({ field, code: "INVALID_FORMAT" })).toBe(
+      "연락처 형식이 올바르지 않습니다. 휴대전화는 010처럼 앞의 0까지 입력해 주세요.",
+    );
   });
 
   it("비밀번호 항목은 기준을 알려 주는 문구를 쓴다", () => {

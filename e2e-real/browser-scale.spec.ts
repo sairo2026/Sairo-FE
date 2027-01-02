@@ -1,4 +1,4 @@
-import type { Locator, Page, Request } from "@playwright/test";
+import type { Locator, Page, Request, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
 import { ensureWorld, loginAs } from "./support/journey-world";
 import { ensureSubprocessingConsent } from "./support/subprocessing-consent";
@@ -146,7 +146,7 @@ async function measure(
 }
 
 /** 조작 직후 나가는 다음 목록 요청(건수 요청 제외)의 응답. 이전 화면에 남은 행으로 시간을 재지 않게 한다. */
-function nextList(page: Page, base: "customers" | "properties") {
+function nextList(page: Page, base: "customers" | "properties", keyword?: string) {
   return page.waitForResponse(
     (response) => {
       const path = new URL(response.url()).pathname;
@@ -154,11 +154,68 @@ function nextList(page: Page, base: "customers" | "properties") {
         (path === `/api/${base}` ||
           path === `/api/${base}/search` ||
           path === `/api/${base}/slice`) &&
+        (keyword === undefined ||
+          (response.request().method() === "POST" &&
+            response.request().postDataJSON()?.criteria?.keyword === keyword)) &&
         response.status() === 200
       );
     },
     { timeout: 60_000 },
   );
+}
+
+/** Playwright의 일부 요청은 시작 시각으로 -1을 반환한다. 같은 문서의 실제 네트워크 항목을 사용한다. */
+async function networkTiming(response: Response, since: number) {
+  const failure = await response.finished();
+  if (failure) throw failure;
+  const frame = response.frame();
+  const entries = await frame.evaluate(
+    ({ url, since }) => {
+      if (new URL(url).origin !== location.origin) return [];
+      return (performance.getEntriesByName(url, "resource") as PerformanceResourceTiming[])
+        .filter((e) => e.startTime >= since)
+        .map((e) => ({
+          startTime: performance.timeOrigin,
+          requestStart: e.requestStart,
+          responseStart: e.responseStart,
+          responseEnd: e.responseEnd,
+        }));
+    },
+    { url: response.url(), since },
+  );
+  expect(entries).toHaveLength(1);
+  const timing = entries[0];
+  if (!timing) throw new Error("리소스 측정값을 찾지 못했습니다.");
+  expect(timing.requestStart).toBeGreaterThan(0);
+  expect(timing.responseStart).toBeGreaterThanOrEqual(timing.requestStart);
+  expect(timing.responseEnd).toBeGreaterThanOrEqual(timing.responseStart);
+  return timing;
+}
+
+/** 응답 원문과 검색어는 남기지 않고, 동일 요청의 브라우저 네트워크 구간만 기록한다. */
+async function searchTiming(response: Response, started: number, visibleAt: number, since: number) {
+  const req = response.request();
+  const timing = await networkTiming(response, since);
+  const params = req.postDataJSON();
+  const { criteria, size, page } = params;
+  expect(page).toBe(0);
+  expect(size).toBe(25);
+  const { startTime, requestStart, responseStart, responseEnd } = timing;
+  expect(requestStart).toBeGreaterThanOrEqual(0);
+  expect(responseStart).toBeGreaterThanOrEqual(requestStart);
+  expect(responseEnd).toBeGreaterThanOrEqual(responseStart);
+  return {
+    size,
+    page,
+    keywordLength: criteria.keyword.length,
+    defaultSort: !criteria.sort,
+    slice: new URL(req.url()).pathname.endsWith("/slice"),
+    beforeSend: Math.round(startTime + requestStart - started),
+    firstByte: Math.round(responseStart - requestStart),
+    download: Math.round(responseEnd - responseStart),
+    // Playwright의 표시 확인 대기와 브라우저 처리가 모두 들어간다.
+    afterDownload: Math.round(visibleAt - startTime - responseEnd),
+  };
 }
 
 async function search(page: Page, path: string, label: string, keyword: string) {
@@ -169,12 +226,13 @@ async function search(page: Page, path: string, label: string, keyword: string) 
     timeout: 60_000,
   });
   const field = page.getByLabel(label);
+  const since = await page.evaluate(() => performance.now());
   await field.fill(keyword);
-  const listed = nextList(page, path === "/customers" ? "customers" : "properties");
+  const listed = nextList(page, path === "/customers" ? "customers" : "properties", keyword);
   const started = Date.now();
   await field.press("Enter");
-  await listed;
-  return started;
+  const response = await listed;
+  return { started, response, since };
 }
 
 test("대규모 사무소에서 목록·검색·필터·깊은 페이지가 실제 자료를 보여주는 시간", async ({
@@ -250,19 +308,56 @@ test("대규모 사무소에서 목록·검색·필터·깊은 페이지가 실�
       ["매물 넓은 검색", "/properties", "매물 검색", "규모매물", PROPERTY_ROW],
     ] as const) {
       const runsMs: number[] = [];
+      const timings = [];
       for (let i = 0; i <= REPEATS; i++) {
-        const started = await search(page, path, label, keyword);
+        const counted = page
+          .waitForResponse(
+            (r) => {
+              const req = r.request();
+              return (
+                new URL(r.url()).pathname === "/api" + path + "/count" &&
+                req.method() === "POST" &&
+                req.postDataJSON().criteria.keyword === keyword
+              );
+            },
+            { timeout: 90000 },
+          )
+          .catch(() => null);
+        const { started, response, since } = await search(page, path, label, keyword);
         // 검색 결과 행: 좁은 검색은 그 이름이 정확히 보여야 한다.
         const target = keyword.endsWith(` ${NARROW}`)
           ? page.locator(`${row}:has-text('${keyword}')`)
           : page.locator(row);
         await expect(target.first()).toBeVisible({ timeout: 60_000 });
-        if (i > 0) runsMs.push(Date.now() - started);
+        const visibleAt = Date.now();
+        const body = await response.json();
+        const firstId = body.items[0][path === "/customers" ? "customerId" : "propertyId"];
+        expect(Number.isSafeInteger(firstId) && firstId > 0).toBe(true);
+        await expect(
+          page.locator(`main a[href="${path}/${firstId}"]:visible`).first(),
+        ).toBeVisible();
+        const checked = Date.now() - started;
+        const count = await counted;
+        if (!count) throw new Error("동일 검색 조건 건수 응답 없음");
+        expect(count.status()).toBe(200);
+        expect(count.request().postDataJSON().limit).toBe(10000);
+        const c = await networkTiming(count, since);
+        expect(c.responseEnd).toBeGreaterThanOrEqual(c.requestStart);
+        if (i > 0) {
+          runsMs.push(visibleAt - started);
+          timings.push({
+            ...(await searchTiming(response, started, visibleAt, since)),
+            checked,
+            countFirstByte: Math.round(c.responseStart - c.requestStart),
+            countDone: Math.round(c.startTime + c.responseEnd - started),
+          });
+        }
       }
+      evidence(name + " 요청 구간(ms)", { timings });
       const sorted = [...runsMs].sort((a, b) => a - b);
       evidence(name, { runsMs, medianMs: sorted[2], maxMs: sorted.at(-1) });
     }
-    const wide = await search(page, "/customers", "고객 검색", "규모고객");
+    const { started: wide } = await search(page, "/customers", "고객 검색", "규모고객");
     await expect(page.getByText("10,000명 이상")).toBeVisible({ timeout: 60_000 });
     evidence("고객 넓은 검색 상한 건수 안내", { ms: Date.now() - wide });
     // 넓은 검색의 정확한 건수는 작업(count-jobs)으로 센다. 모든 행이 일치하므로 규모 이상이어야 한다.

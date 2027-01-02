@@ -1,11 +1,8 @@
 import {
   CandidatePropertyFilterResponseSchema,
   CustomerConsultationCreateResponseSchema,
-  CustomerConsultationListResponseSchema,
-  CustomerConsultationRevisionListResponseSchema,
   CustomerConsultationUpdateResponseSchema,
   CustomerCreateResponseSchema,
-  CustomerListResponseSchema,
   CustomerMergeResponseSchema,
   CustomerRestoreResponseSchema,
   DemandConditionCreateResponseSchema,
@@ -17,8 +14,6 @@ import {
   PropertyInterestUpdateResponseSchema,
 } from "@/lib/api/contracts/customer.schema";
 import type {
-  CustomerConsultationCreateRequest,
-  CustomerConsultationUpdateRequest,
   CustomerCreateRequest,
   CustomerMergeRequest,
   CustomerUpdateRequest,
@@ -32,12 +27,19 @@ import type {
 import { PropertyCategoryListResponseSchema } from "@/lib/api/contracts/property.schema";
 import { apiFetch, withQuery } from "@/shared/api/client";
 import { buildSliceBody } from "@/shared/api/slice";
+import type { ExpectedEffect } from "@/shared/deletion-effect/deletion-effect";
+import type { toCustomerCriteria } from "../model/customer-filter";
 import {
+  ConsultationListWireSchema,
+  ConsultationRevisionListWireSchema,
   CustomerCountWireSchema,
   CustomerDetailWireSchema,
+  CustomerFilterWireSchema,
+  CustomerListWireSchema,
   CustomerSliceWireSchema,
   CustomerUpdateWireSchema,
 } from "./wire";
+import type { ConsultationCreateBody, ConsultationUpdateBody } from "./wire";
 
 export type CustomerListParams = {
   role?: string;
@@ -69,12 +71,12 @@ export function listCustomers(
       body: { criteria, page, size },
       cache: "no-store",
       retry: false,
-      schema: CustomerListResponseSchema,
+      schema: CustomerListWireSchema,
       signal,
     });
   }
   return apiFetch(withQuery("/api/customers", { ...params }), {
-    schema: CustomerListResponseSchema,
+    schema: CustomerListWireSchema,
     signal,
   });
 }
@@ -88,6 +90,25 @@ export function listCustomerSlice(
     body: buildSliceBody(criteria, size, { page, cursor, edge }),
     cache: "no-store",
     schema: CustomerSliceWireSchema,
+    signal,
+  });
+}
+
+export type CustomerFilterParams = {
+  criteria: ReturnType<typeof toCustomerCriteria> &
+    Pick<CustomerListParams, "role" | "keyword" | "archived">;
+  cursor: string | null;
+  size: number;
+};
+
+/** 담당자·희망 조건으로 거른 고객. 최근 수정 순이며 서버에 기능(listFilters)이 있을 때만 부른다. */
+export function filterCustomers(params: CustomerFilterParams, signal?: AbortSignal) {
+  return apiFetch("/api/customers/filter", {
+    method: "POST",
+    body: params,
+    cache: "no-store",
+    retry: false,
+    schema: CustomerFilterWireSchema,
     signal,
   });
 }
@@ -146,8 +167,10 @@ export function updateCustomer(
   });
 }
 
-export function deleteCustomer(customerId: number) {
-  return apiFetch(`/api/customers/${customerId}`, { method: "DELETE" });
+export function deleteCustomer(customerId: number, expectedEffect?: ExpectedEffect) {
+  return apiFetch(withQuery(`/api/customers/${customerId}`, { expectedEffect }), {
+    method: "DELETE",
+  });
 }
 
 export function restoreCustomer(customerId: number) {
@@ -168,11 +191,11 @@ export function mergeCustomers(request: CustomerMergeRequest, primaryVersion: nu
 
 export function listConsultations(customerId: number) {
   return apiFetch(`/api/customers/${customerId}/consultations`, {
-    schema: CustomerConsultationListResponseSchema,
+    schema: ConsultationListWireSchema,
   });
 }
 
-export function createConsultation(customerId: number, request: CustomerConsultationCreateRequest) {
+export function createConsultation(customerId: number, request: ConsultationCreateBody) {
   return apiFetch(`/api/customers/${customerId}/consultations`, {
     method: "POST",
     body: request,
@@ -182,7 +205,7 @@ export function createConsultation(customerId: number, request: CustomerConsulta
 
 export function updateConsultation(
   consultationId: number,
-  request: CustomerConsultationUpdateRequest,
+  request: ConsultationUpdateBody,
   version: number,
 ) {
   return apiFetch(`/api/customer-consultations/${consultationId}`, {
@@ -195,7 +218,7 @@ export function updateConsultation(
 
 export function listConsultationRevisions(consultationId: number) {
   return apiFetch(`/api/customer-consultations/${consultationId}/revisions`, {
-    schema: CustomerConsultationRevisionListResponseSchema,
+    schema: ConsultationRevisionListWireSchema,
   });
 }
 
@@ -259,6 +282,30 @@ export function updateDemandCondition(
     body: request,
     headers: ifMatch(version),
     schema: DemandConditionUpdateResponseSchema,
+  });
+}
+
+export function endDemandCondition(conditionId: number, reason: string, version: number) {
+  return apiFetch(`/api/demand-conditions/${conditionId}/end`, {
+    method: "POST",
+    body: { reason },
+    headers: ifMatch(version),
+    schema: DemandConditionUpdateResponseSchema,
+  });
+}
+
+export function reopenDemandCondition(conditionId: number, version: number) {
+  return apiFetch(`/api/demand-conditions/${conditionId}/reopen`, {
+    method: "POST",
+    headers: ifMatch(version),
+    schema: DemandConditionUpdateResponseSchema,
+  });
+}
+
+export function deleteDemandCondition(conditionId: number, version: number) {
+  return apiFetch(`/api/demand-conditions/${conditionId}`, {
+    method: "DELETE",
+    headers: ifMatch(version),
   });
 }
 

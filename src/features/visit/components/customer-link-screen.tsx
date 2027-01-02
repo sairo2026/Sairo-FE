@@ -4,7 +4,16 @@ import { OfficePhoneLink } from "@/shared/components/ui/call-link";
 
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import {
+  createContext,
+  useContext,
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type {
   AvailableTimesSubmitRequest,
   PublicConfirmedVisitResponse,
@@ -61,7 +70,11 @@ import {
 import type { LinkNoticeContext } from "../model/legal-copy";
 import { describeVisitError, isApiCode } from "../model/messages";
 import { describeEmailCodeVerifyError, EMAIL_CODE_COPY } from "../model/email-code-copy";
-import { isEmailConsentBlocking, useGuestConsentStatus } from "../hooks/guest-consent-queries";
+import {
+  findPurpose,
+  isEmailConsentBlocking,
+  useGuestConsentStatus,
+} from "../hooks/guest-consent-queries";
 import {
   keepsFormOnRefetchError,
   queryFreshness,
@@ -82,10 +95,13 @@ import {
 } from "./link-legal-notices";
 import { kstParts, todayKst } from "../model/time";
 import {
+  BLOCK_MINUTES,
+  SLOT_MINUTES,
   blocksToDrafts,
   listWindowDates,
   parseSubmittedSlots,
   rangesToBlocks,
+  setRange,
   slotStartTimes,
   toSubmitSlots,
   acceptsCustomerResponse,
@@ -176,6 +192,7 @@ function initialBlocks(link: PublicVisitLinkResponse): SelectedBlocks {
       const end = kstParts(slot.endsAt);
       return { date: start.date, start: start.time, end: end.time };
     }),
+    BLOCK_MINUTES,
   );
 }
 
@@ -205,49 +222,50 @@ function describeSendError(error: unknown): string {
   return "인증번호를 보내지 못했습니다. 잠시 후 다시 시도하거나 사무소에 문의해 주세요.";
 }
 
-function CustomerPortalPanel({
-  token,
-  contact,
-  onReuse,
-  onApplyPreference,
-}: {
+type CustomerPortalProps = {
   token: string;
   /** 사무소 연락처. 이메일 인증 없이 계속할 때 직접 문의할 곳으로 안내한다. */
   contact?: string | null;
   onReuse?: (slots: ReusableSlot[]) => void;
   onApplyPreference?: (preference: CustomerPreference) => void;
-}) {
-  const queryClient = useQueryClient();
-  const [code, setCode] = useState("");
-  const [continuedWithout, setContinuedWithout] = useState(false);
-  const resend = useCountdown();
-  // 재발송을 누르거나 재발송이 실패해도 이미 받은 번호를 입력할 수 있도록 마지막 발송 결과를 따로 둔다.
-  const [sent, setSent] = useState<Awaited<ReturnType<typeof sendCustomerPortalCode>> | null>(null);
-  const consent = useGuestConsentStatus(token);
+};
+
+function useCodeDispatch(token: string) {
   const scope = useGuestLinkScope();
-  const portalKey = ["customer-visit-portal", scope] as const;
-  const consentBlocking = isEmailConsentBlocking(consent.data);
-  const existing = useQuery({
-    queryKey: portalKey,
-    queryFn: ({ signal }) => fetchCustomerPortalRequests(token, signal),
-    retry: false,
-    gcTime: 0,
-  });
-  const preference = useQuery({
-    queryKey: ["customer-visit-preference", scope],
-    queryFn: ({ signal }) => fetchCustomerLinkPreference(token, signal),
-    enabled: Boolean(onReuse) && existing.data?.verified === true,
-    retry: false,
-    gcTime: 0,
-  });
-  const availability = useLaunchAvailability();
-  const emailAllowed =
-    availability.data?.customerEmailVerification === true && !availability.isError;
+  const queryClient = useQueryClient();
+  const consent = useGuestConsentStatus(token);
+  const email = findPurpose(consent.data, "CUSTOMER_EMAIL_VERIFICATION");
+  const revision = JSON.stringify([
+    scope,
+    consent.data?.enabled,
+    isEmailConsentBlocking(consent.data),
+    email?.recordedAt,
+  ]);
+  // 탭 전환 중에는 발송 결과와 서버 대기만 유지한다. 코드 입력은 해당 화면에서만 다룬다.
+  const resend = useCountdown();
+  const [delivery, setDelivery] = useState<{
+    revision: string;
+    result: Awaited<ReturnType<typeof sendCustomerPortalCode>>;
+  } | null>(null);
+  if (delivery && delivery.revision !== revision) setDelivery(null);
   const send = useMutation({
-    mutationFn: () => sendCustomerPortalCode(token),
+    gcTime: 0,
+    mutationFn: (requested: string) => {
+      if (
+        requested !== revision ||
+        !consent.data ||
+        consent.isError ||
+        isEmailConsentBlocking(consent.data) ||
+        queryClient.isFetching({ queryKey: consent.queryKey, exact: true }) ||
+        queryClient.getQueryData(consent.queryKey) !== consent.data
+      ) {
+        throw new Error("이메일 인증 동의를 다시 확인해 주세요.");
+      }
+      return sendCustomerPortalCode(token);
+    },
     // 다시 받을 수 있는 시간은 서버가 준 값만 쓴다. 없으면 대기를 걸지 않는다.
-    onSuccess: (result) => {
-      setSent(result);
+    onSuccess: (result, requested) => {
+      setDelivery({ revision: requested, result });
       if (result.resendAvailableInSeconds) resend.start(result.resendAvailableInSeconds);
     },
     onError: (caught) => {
@@ -265,20 +283,95 @@ function CustomerPortalPanel({
       }
     },
   });
+
+  return {
+    consent,
+    revision,
+    resend,
+    send,
+    sent: delivery?.revision === revision ? delivery.result : null,
+    clear: () => setDelivery(null),
+  };
+}
+const PortalDispatch = createContext<ReturnType<typeof useCodeDispatch> | null>(null);
+
+function PortalProvider({ token, children }: { token: string; children: ReactNode }) {
+  const dispatch = useCodeDispatch(token);
+  return <PortalDispatch.Provider value={dispatch}>{children}</PortalDispatch.Provider>;
+}
+function CustomerPortalPanel(props: CustomerPortalProps) {
+  const dispatch = useContext(PortalDispatch);
+  if (!dispatch) throw new Error("방문 링크 인증 상태가 없습니다.");
+  return <PortalVerification key={dispatch.revision} {...props} dispatch={dispatch} />;
+}
+function PortalVerification({
+  token,
+  contact,
+  onReuse,
+  onApplyPreference,
+  dispatch,
+}: CustomerPortalProps & { dispatch: ReturnType<typeof useCodeDispatch> }) {
+  const { consent, resend, send, sent, revision, clear } = dispatch;
+  const queryClient = useQueryClient();
+  const [code, setCode] = useState("");
+  const [continuedWithout, setContinuedWithout] = useState(false);
+  const active = useRef(false);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
+  const scope = useGuestLinkScope();
+  const portalKey = ["customer-visit-portal", scope, revision] as const;
+  const consentBlocking = isEmailConsentBlocking(consent.data);
+  const existing = useQuery({
+    queryKey: portalKey,
+    refetchOnWindowFocus: "always",
+    refetchOnMount: "always",
+    queryFn: ({ signal }) => fetchCustomerPortalRequests(token, signal),
+    retry: false,
+    gcTime: 0,
+  });
+  const consentKnown = consent.data !== undefined && !consent.isError && !consent.isFetching;
+  const verified =
+    existing.data?.verified === true &&
+    !existing.isFetching &&
+    !existing.isError &&
+    consentKnown &&
+    !consentBlocking;
+  const preference = useQuery({
+    queryKey: ["customer-visit-preference", scope, revision],
+    refetchOnWindowFocus: "always",
+    queryFn: ({ signal }) => fetchCustomerLinkPreference(token, signal),
+    enabled: Boolean(onReuse) && verified,
+    retry: false,
+    gcTime: 0,
+  });
+  const availability = useLaunchAvailability();
+  const emailAllowed =
+    availability.data?.customerEmailVerification === true && !availability.isError;
   const loadTimes = useMutation({
     mutationFn: () => previewCustomerPortalTimes(token),
-    onSuccess: (result) => onReuse?.(result.timeSlots),
+    onSuccess: (result) => {
+      if (active.current) onReuse?.(result.timeSlots);
+    },
   });
   const verify = useMutation({
     mutationFn: async () => {
       await verifyCustomerPortalCode(token, code);
+      if (!active.current) return;
       const requests = await fetchCustomerPortalRequests(token);
-      const reusable = onReuse
-        ? await previewCustomerPortalTimes(token).catch(() => ({ timeSlots: [] }))
-        : { timeSlots: [] };
+      if (!active.current) return;
+      const reusable =
+        onReuse && requests.verified
+          ? await previewCustomerPortalTimes(token).catch(() => ({ timeSlots: [] }))
+          : { timeSlots: [] };
       return { requests, reusable };
     },
-    onSuccess: ({ requests, reusable }) => {
+    onSuccess: (response) => {
+      if (!active.current || !response) return;
+      const { requests, reusable } = response;
       queryClient.removeQueries({
         queryKey: ["customer-visit-portal"],
         predicate: (query) => query.queryKey[1] !== scope,
@@ -286,26 +379,28 @@ function CustomerPortalPanel({
       queryClient.removeQueries({ queryKey: ["customer-visit-portal-index"] });
       queryClient.removeQueries({ queryKey: ["customer-portal-request"] });
       queryClient.removeQueries({ queryKey: ["customer-visit-preference"] });
+      // 인증 전에 시작된 목록 응답이 이후의 확인 결과를 덮어쓰지 않게 한다.
+      void queryClient.cancelQueries({ queryKey: portalKey, exact: true });
       queryClient.setQueriesData({ queryKey: portalKey, exact: true }, requests);
-      onReuse?.(reusable.timeSlots);
+      if (requests.verified) onReuse?.(reusable.timeSlots);
+      clear();
       setCode("");
     },
   });
   const leave = useMutation({
     mutationFn: () => logoutCustomerPortal(token),
     onSuccess: () => {
+      if (!active.current) return;
       queryClient.removeQueries({ queryKey: ["customer-visit-portal"] });
       queryClient.removeQueries({ queryKey: ["customer-visit-portal-index"] });
       queryClient.removeQueries({ queryKey: ["customer-portal-request"] });
-      queryClient.removeQueries({ queryKey: ["customer-visit-portal-index"] });
       queryClient.removeQueries({ queryKey: ["customer-visit-preference"] });
+      clear();
       setCode("");
     },
   });
   // 동의 기능이 켜져 있는데 이메일 인증 동의가 유효하지 않으면 인증된 상태 화면도 보이지 않는다.
-  const consentKnown = consent.data !== undefined && !consent.isError;
-  const items =
-    existing.data?.verified && consentKnown && !consentBlocking ? existing.data.items : undefined;
+  const items = verified ? existing.data?.items : undefined;
   if (!existing.data?.available) return null;
   return (
     <div className="rounded-control border border-line bg-surface px-3.5 py-3">
@@ -338,7 +433,7 @@ function CustomerPortalPanel({
           </ul>
           {onReuse ? (
             <>
-              {preference.data?.exists ? (
+              {preference.data?.exists && !preference.isFetching && !preference.isError ? (
                 <div className="space-y-2 text-caption text-ink-2">
                   <p>
                     저장한 기본 선호:{" "}
@@ -415,7 +510,9 @@ function CustomerPortalPanel({
           {continuedWithout ? (
             <FormNotice>{GUEST_EMAIL_GATE_COPY.continued(contact ?? null)}</FormNotice>
           ) : null}
-          {send.isError ? <FormAlert>{describeSendError(send.error)}</FormAlert> : null}
+          {send.isError && send.variables === revision ? (
+            <FormAlert>{describeSendError(send.error)}</FormAlert>
+          ) : null}
         </div>
       ) : emailAllowed ? (
         <div className="mt-3 flex flex-col gap-2">
@@ -424,7 +521,7 @@ function CustomerPortalPanel({
             variant="outlined"
             isLoading={send.isPending}
             disabled={resend.remaining > 0}
-            onClick={() => send.mutate()}
+            onClick={() => send.mutate(revision)}
           >
             {resend.remaining > 0
               ? EMAIL_CODE_COPY.resendWaiting(resend.remaining)
@@ -462,7 +559,9 @@ function CustomerPortalPanel({
               </Button>
             </>
           ) : null}
-          {send.isError ? <FormAlert>{describeSendError(send.error)}</FormAlert> : null}
+          {send.isError && send.variables === revision ? (
+            <FormAlert>{describeSendError(send.error)}</FormAlert>
+          ) : null}
           {verify.isError ? (
             <FormAlert>{describeEmailCodeVerifyError(verify.error)}</FormAlert>
           ) : null}
@@ -599,7 +698,7 @@ export function TimeForm({
       setFormError(undefined);
       setReuseNotice(
         Object.keys(blocks).length > 0
-          ? "표시 가능한 이전 시간을 현재 선택에 추가했습니다. 일부 시간은 단위가 달라 제외될 수 있습니다. 확인·수정한 뒤 제출해 주세요."
+          ? "표시 가능한 이전 시간을 현재 선택에 추가했습니다. 화면에서 고를 수 없는 시간은 제외될 수 있습니다. 확인·수정한 뒤 제출해 주세요."
           : "이번 방문 기간에 화면에서 재사용할 수 있는 시간이 없습니다. 새 시간을 선택해 주세요.",
       );
     },
@@ -608,7 +707,7 @@ export function TimeForm({
       setReuseNotice(undefined);
     },
   });
-  const drafts = blocksToDrafts(selected);
+  const drafts = blocksToDrafts(selected, BLOCK_MINUTES);
   const mutation = useMutation({
     mutationFn: (request: AvailableTimesSubmitRequest) =>
       trackConsentRequest(request, () =>
@@ -651,17 +750,9 @@ export function TimeForm({
   });
   const isWithdrawAll = isResubmit && drafts.length === 0;
 
-  function toggle(date: string, minutes: number) {
+  function changeRange(date: string, start: number, end: number, isOn: boolean) {
     userChangedTimes.current = true;
-    setSelected((current) => {
-      const set = new Set(current[date] ?? []);
-      if (set.has(minutes)) set.delete(minutes);
-      else set.add(minutes);
-      const next = { ...current };
-      if (set.size === 0) delete next[date];
-      else next[date] = [...set].sort((x, y) => x - y);
-      return next;
-    });
+    setSelected((current) => setRange(current, date, start, end, isOn));
     setErrors([]);
     setFormError(undefined);
   }
@@ -756,8 +847,12 @@ export function TimeForm({
     }
     const blocks: SelectedBlocks = {};
     for (const date of matching) {
-      const available = slotStartTimes().filter(
-        (minute) => minute >= start && minute + 30 <= end && !isPast(date, minute),
+      // 고를 때 30분 칩이 이미 지났으면 그 칩의 시간은 넣지 않는다. 제출 전에 지나 거절되는 일을 줄인다.
+      const available = slotStartTimes(BLOCK_MINUTES).filter(
+        (minute) =>
+          minute >= start &&
+          minute + BLOCK_MINUTES <= end &&
+          !isPast(date, minute - (minute % SLOT_MINUTES)),
       );
       if (available.length > 0) blocks[date] = available;
     }
@@ -878,7 +973,7 @@ export function TimeForm({
             setActiveDate(date);
           }}
           selected={selected}
-          onToggle={toggle}
+          onChange={changeRange}
           isPast={isPast}
           isDisabled={isClosed}
           drafts={drafts}
@@ -1247,32 +1342,34 @@ function CustomerLinkContent({ token: normalized }: { token: string }) {
         retentionDays={link.privacyNotice.retentionDays}
         noticeVersion={link.privacyNotice.noticeVersion}
       />
-      <Tabs
-        label="방문 안내"
-        activeKey={tab}
-        onActiveKeyChange={setTab}
-        items={[
-          {
-            key: "times",
-            label: "가능한 시간",
-            panel: <TimeForm token={normalized} link={link} linkState={linkState} />,
-          },
-          {
-            key: "confirmed",
-            label: "확정 일정",
-            panel: (
-              <ConfirmedTab
-                token={normalized}
-                contact={link.officeContactPhone}
-                isPartial={!isConfirmed}
-              />
-            ),
-          },
-        ]}
-      />
-      {isConfirmed || isArranging ? (
-        <CustomerPortalPanel token={normalized} contact={link.officeContactPhone} />
-      ) : null}
+      <PortalProvider token={normalized}>
+        <Tabs
+          label="방문 안내"
+          activeKey={tab}
+          onActiveKeyChange={setTab}
+          items={[
+            {
+              key: "times",
+              label: "가능한 시간",
+              panel: <TimeForm token={normalized} link={link} linkState={linkState} />,
+            },
+            {
+              key: "confirmed",
+              label: "확정 일정",
+              panel: (
+                <ConfirmedTab
+                  token={normalized}
+                  contact={link.officeContactPhone}
+                  isPartial={!isConfirmed}
+                />
+              ),
+            },
+          ]}
+        />
+        {isConfirmed || isArranging ? (
+          <CustomerPortalPanel token={normalized} contact={link.officeContactPhone} />
+        ) : null}
+      </PortalProvider>
       <GuestConsentSection
         token={normalized}
         requiredConsentActive={Boolean(link.privacyNotice.consent)}

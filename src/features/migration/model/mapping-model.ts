@@ -31,7 +31,20 @@ export function isSensitiveColumn(data: MappingSuggestionWire, name: string): bo
 }
 
 /** 서버가 '원본열명: 값'으로 합쳐 저장하는 메모 성격의 항목. 여러 원본 열을 연결할 수 있다. */
-const MEMO_TARGETS = ["customerMemo", "propertyMemo", "propertyDescription"];
+const MEMO_TARGETS = ["customerMemo", "propertyMemo", "propertyDescription", "contractMemo"];
+
+/** 매물의 거래 조건과 담당자. 연결하면 메모에 남던 줄이 오류가 될 수 있어 사용자가 고르기 전에는 연결하지 않는다. */
+const DEAL_TARGETS = [
+  "propertyDealType",
+  "propertySalePrice",
+  "propertyDepositAmount",
+  "propertyMonthlyRentAmount",
+  "propertyManagerName",
+];
+
+export function isDealTarget(field: string): boolean {
+  return DEAL_TARGETS.includes(field);
+}
 
 /** 추천이 이 값보다 낮으면 서버가 확인 필요라고 알려 주지 않아도 직접 확인을 요청한다. */
 export const CONFIRM_BELOW = 0.8;
@@ -101,7 +114,8 @@ export function isMemoTarget(field: string): boolean {
   return MEMO_TARGETS.includes(field);
 }
 
-export function initialState(data: MappingSuggestionWire): MappingState {
+/** isSaved는 이 연결이 서버의 추천이 아니라 사용자가 확정해 저장한 것인지다. */
+export function initialState(data: MappingSuggestionWire, isSaved = false): MappingState {
   const preserve = supportsExtraInfo(data);
   const selection: Record<string, string> = {};
   const excludeReasons: Record<string, ExcludeReasonCode> = {};
@@ -116,7 +130,7 @@ export function initialState(data: MappingSuggestionWire): MappingState {
       } else {
         selection[column.name] = UNMAPPED;
       }
-    } else if (column.mappedTargetField) {
+    } else if (column.mappedTargetField && (isSaved || !isDealTarget(column.mappedTargetField))) {
       selection[column.name] = column.mappedTargetField;
     } else {
       selection[column.name] = preserve ? EXTRA_INFO : UNMAPPED;
@@ -152,7 +166,8 @@ export function rowStatus(
   const suggestion = data.suggestedMappings.find(
     (item) => item.sourceColumn === columnName && item.targetField === value,
   );
-  if (suggestion) {
+  // 거래 조건과 담당자는 사용자가 직접 골라야만 연결되므로 추천을 확인하라고 다시 묻지 않는다.
+  if (suggestion && !isDealTarget(value)) {
     const needsConfirmation = suggestion.needsConfirmation ?? suggestion.confidence < CONFIRM_BELOW;
     if (needsConfirmation || isRowNumberLike(columnName, value)) return "CONFIRM";
     return isMemoTarget(value) ? "MEMO" : "AUTO";

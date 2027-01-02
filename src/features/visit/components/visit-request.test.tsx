@@ -825,6 +825,31 @@ describe("확정 방문 변경과 재승인", () => {
     expect(getMockVisitRequestState().notices[0]?.noticeType).toBe("REAPPROVAL_REQUESTED");
   });
 
+  it("변경 신청은 확정 일정을 옮기지 않으므로 홈 캘린더는 다시 받지 않고 홈 요약만 다시 받는다", async () => {
+    confirmed(true);
+    const user = userEvent.setup();
+    const { queryClient } = renderOffice(<CoordinationDetailScreen coordinationId={801} />, {
+      role: "AGENT",
+    });
+    const calendar = ["home", "calendar", "2026-11-13"];
+    queryClient.setQueryData(["home", "summary"], { todayScheduledVisits: [] });
+    queryClient.setQueryData(calendar, { pages: [], pageParams: [] });
+    queryClient.setQueryData(["home", "overview", false], { items: [] });
+    const section = await screen.findByRole("region", { name: "확정 방문 변경과 재승인" });
+    const middle = within(
+      required(
+        within(section).getByText("가운데 매물", { exact: true }).closest("li") ?? undefined,
+      ),
+    );
+    await user.click(middle.getByRole("button", { name: /이 변경안으로 재승인 요청/ }));
+    expect(await middle.findByText(/변경 신청을 올렸습니다/)).not.toBeNull();
+    await waitFor(() =>
+      expect(queryClient.getQueryState(["home", "summary"])?.isInvalidated).toBe(true),
+    );
+    expect(queryClient.getQueryState(["home", "overview", false])?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(calendar)?.isInvalidated).toBe(false);
+  });
+
   it("대안이 없으면 방문 제외 안내를 보여준다", async () => {
     confirmed(false);
     renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "AGENT" });

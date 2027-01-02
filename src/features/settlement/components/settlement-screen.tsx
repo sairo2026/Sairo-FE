@@ -100,11 +100,12 @@ function SettlementDownloads({ yearMonth }: { yearMonth: string }) {
 
   return (
     <div className="ml-auto flex flex-col items-end gap-1">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2">
         {(Object.keys(EXPORT_FORMATS) as ExportFormat[]).map((format) => (
           <Button
             key={format}
             variant="ghost"
+            className="whitespace-nowrap max-sm:px-4"
             isLoading={pendingFormat === format}
             disabled={pendingFormat !== undefined && pendingFormat !== format}
             onClick={() => void download(format)}
@@ -184,10 +185,10 @@ function SettlementBody({ yearMonth }: { yearMonth: string }) {
                       key={def.key}
                       href={detailHref(def.key)}
                       aria-label={`${def.label} ${formatValue(def, data[def.key])} 상세 내역`}
-                      className="flex items-baseline justify-between gap-3 rounded-control px-2 py-1 hover:bg-primary-soft"
+                      className="flex flex-wrap items-baseline justify-between gap-x-3 rounded-control px-2 py-1 hover:bg-primary-soft"
                     >
-                      <span className="text-body text-ink-2">{def.label}</span>
-                      <span className="shrink-0 whitespace-nowrap text-h3 font-bold text-primary">
+                      <span className="break-keep text-body text-ink-2">{def.label}</span>
+                      <span className="ml-auto shrink-0 whitespace-nowrap text-h3 font-bold text-primary">
                         {formatValue(def, data[def.key])}
                       </span>
                     </Link>

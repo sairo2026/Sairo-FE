@@ -6,13 +6,11 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLayoutEffect, useRef, useState } from "react";
-import type { ImportBatchListResponse } from "@/lib/api/contracts/migration.schema";
 import { ApiContractError, ApiError, ApiNetworkError } from "@/shared/api/client";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { PageSkeleton } from "@/shared/components/feedback/skeleton";
-import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { DataTable } from "@/shared/components/ui/data-table";
 import type { PageSize } from "@/shared/components/ui/data-table";
@@ -21,9 +19,13 @@ import { PageHeader } from "@/shared/components/ui/page-header";
 import { SelectField } from "@/shared/components/ui/select-field";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import { DataMigrationUploadNotice } from "@/shared/legal/data-rights-notices";
+import { canUseImport, isImportStaff } from "@/shared/session/import-access";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { ImportUploadAccessError, uploadImportFile } from "../api/migration.api";
+import type { ImportBatchItem, LargeUploadLimits } from "../api/wire";
+import { BatchStatusBadge } from "./batch-status-badge";
 import { ImportPermissions } from "./import-permissions";
+import { ImportSessionsSection } from "./import-sessions-section";
 import { ImportGuide } from "./import-guide";
 import { migrationKeys, useImportBatches } from "../hooks/migration-queries";
 import {
@@ -31,25 +33,38 @@ import {
   type ImportUploadSession,
 } from "../hooks/use-import-upload-session";
 import {
-  BATCH_STATUS,
   IMPORT_ACCEPTED_EXTENSIONS,
   IMPORT_MAX_FILE_BYTES,
   IMPORT_UPLOAD_RECEIPT_WINDOW_MS,
+  CONTRACT_TARGET_TYPE,
   TARGET_TYPES,
   targetTypeLabel,
 } from "../model/labels";
-import { IMPORT_COPY, describeMigrationError } from "../model/messages";
+import {
+  CONTRACT_IMPORT_COPY,
+  canHandleTarget,
+  supportsContractImport,
+} from "../model/contract-import";
+import { canSplit, largeUploadHint, sessionFileProblem } from "../model/import-session-copy";
+import { IMPORT_COPY, describeMigrationError, remainingRuns } from "../model/messages";
 
-type Item = ImportBatchListResponse["items"][number];
+type Item = ImportBatchItem;
 
-function validateFile(file: File | null): string | undefined {
+function validateFile(
+  file: File | null,
+  largeUpload: LargeUploadLimits | null,
+): string | undefined {
   if (!file) return IMPORT_COPY.fileRequired;
   const lower = file.name.toLowerCase();
   if (!IMPORT_ACCEPTED_EXTENSIONS.some((extension) => lower.endsWith(extension))) {
     return IMPORT_COPY.extension;
   }
   if (file.size === 0) return IMPORT_COPY.emptyFile;
-  if (file.size > IMPORT_MAX_FILE_BYTES) return IMPORT_COPY.tooLarge;
+  if (file.size > IMPORT_MAX_FILE_BYTES) {
+    return canSplit(file, largeUpload)
+      ? IMPORT_COPY.largeInSession
+      : sessionFileProblem(file, largeUpload);
+  }
   return undefined;
 }
 
@@ -62,7 +77,20 @@ type PendingFile = {
 
 type UploadReceipt = { name: string; batchId: number };
 
-function UploadForm({ remaining, session }: { remaining: number; session: ImportUploadSession }) {
+function UploadForm({
+  remaining,
+  session,
+  contracts,
+  largeUpload,
+}: {
+  /** 서버가 이 사용자의 계약 가져오기를 받는지. */
+  contracts: boolean;
+  /** 이번 달 남은 실행 횟수. 월 제한이 없는 서버면 null, 아직 모르면 undefined다. */
+  remaining: number | null | undefined;
+  session: ImportUploadSession;
+  /** 서버가 큰 파일을 나누어 받을 때만 있다. */
+  largeUpload: LargeUploadLimits | null;
+}) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { context, role, isReadOnly } = useOfficeAccess();
@@ -127,7 +155,7 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
             targetType: target,
             signal,
             idempotencyKey: receipt.key,
-            asStaff: role === "AGENT",
+            asStaff: isImportStaff(role),
           },
           (loaded, total) => {
             if (!signal.aborted && attempt.current?.file === file && total > 0) {
@@ -190,14 +218,14 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
 
   function submit() {
     if (isReadOnly || !canStartUpload() || mutation.isPending) return;
-    const invalid = queue.find(({ file }) => validateFile(file));
+    const invalid = queue.find(({ file }) => validateFile(file, largeUpload));
     const nextFileError =
       queue.length === 0
         ? IMPORT_COPY.fileRequired
         : invalid
           ? queue.length === 1
-            ? validateFile(invalid.file)
-            : `${invalid.file.name} · ${validateFile(invalid.file)}`
+            ? validateFile(invalid.file, largeUpload)
+            : `${invalid.file.name} · ${validateFile(invalid.file, largeUpload)}`
           : undefined;
     const nextTargetError = (queue.length ? queue.some(({ target }) => !target) : !targetType)
       ? IMPORT_COPY.targetRequired
@@ -224,7 +252,11 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
   }
 
   const disabled = isReadOnly || mutation.isPending;
-  const options = TARGET_TYPES.map((item) => ({ value: item.value, label: item.label }));
+  const largeHint = largeUploadHint(largeUpload);
+  const options = [...TARGET_TYPES, ...(contracts ? [CONTRACT_TARGET_TYPE] : [])].map((item) => ({
+    value: item.value,
+    label: item.label,
+  }));
   const multiple = queue.length > 1;
   const noTarget = queue.length ? queue.some(({ target }) => !target) : !targetType;
   const missing =
@@ -267,7 +299,9 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
       <h2 id="import-upload-title" className="text-h3 font-semibold text-ink">
         파일 올리기
       </h2>
-      {remaining <= 0 ? <FormNotice>{IMPORT_COPY.quotaExhausted}</FormNotice> : null}
+      {typeof remaining === "number" && remaining <= 0 ? (
+        <FormNotice>{IMPORT_COPY.quotaExhausted}</FormNotice>
+      ) : null}
       <div className="grid gap-4 lg:grid-cols-[minmax(12rem,1fr)_minmax(0,2fr)]">
         <SelectField
           label="가져올 자료"
@@ -290,7 +324,12 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
         <FileField
           id="import-file"
           label="파일 (XLS, XLSX, CSV · 최대 4MB)"
-          hint={<span role="status">{IMPORT_COPY.quota(remaining)}</span>}
+          hint={
+            // 안내가 나중에 나타나도 보조 기기가 읽도록 상태 영역은 항상 그려 둔다.
+            <span role="status">
+              {typeof remaining === "number" ? IMPORT_COPY.quota(remaining) : null}
+            </span>
+          }
           accept={IMPORT_ACCEPTED_EXTENSIONS.join(",")}
           multiple
           clearAfterSelect
@@ -300,11 +339,24 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
           error={fileError}
         />
       </div>
+      {largeHint && !isReadOnly ? (
+        <p className="text-caption text-ink-2">
+          {largeHint}{" "}
+          <a className="underline" href="#import-sessions-title">
+            여러 파일 묶음으로 이동
+          </a>
+        </p>
+      ) : null}
       <p className="text-caption text-ink-2">
-        파일을 올려도 고객·매물이 바로 만들어지지 않습니다. 미리보기에서 확인한 뒤 직접 실행할
-        때마다 1회씩 사용합니다.
+        파일을 올려도 {contracts ? "고객·매물·계약이" : "고객·매물이"} 바로 만들어지지 않습니다.
+        미리보기에서 확인한 뒤 직접 실행
+        {typeof remaining === "number" ? "할 때마다 1회씩 사용합니다." : "해 주세요."}
       </p>
-      {queue.length > remaining && remaining > 0 ? (
+      {contracts &&
+      (targetType === "CONTRACT" || queue.some(({ target }) => target === "CONTRACT")) ? (
+        <FormNotice>{CONTRACT_IMPORT_COPY.order}</FormNotice>
+      ) : null}
+      {typeof remaining === "number" && queue.length > remaining && remaining > 0 ? (
         <FormNotice>
           선택한 파일 수가 이번 달 남은 실행 횟수보다 많습니다. 실행할 파일을 먼저 정해 주세요.
         </FormNotice>
@@ -428,43 +480,8 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
           </p>
         ) : null}
       </div>
-      <ImportGuide targetType={targetType} />
+      <ImportGuide targetType={targetType} contracts={contracts} />
     </section>
-  );
-}
-
-function BatchStatusBadge({ item }: { item: Item }) {
-  const label = BATCH_STATUS[item.status];
-  const complete = item.status === "COMPLETED";
-  const failed = item.failedCount ?? 0;
-  const review =
-    complete && (failed > 0 || item.succeededCount === null || item.succeededCount === undefined);
-  return (
-    <div className="flex flex-col items-start gap-1">
-      <Badge
-        tone={review ? "amber" : (label?.tone ?? "gray")}
-        statusGroup={review ? "warning" : (label?.group ?? "neutral")}
-      >
-        {review
-          ? failed > 0
-            ? "일부 실패"
-            : "결과 확인 필요"
-          : (label?.label ?? "상태 확인 필요")}
-      </Badge>
-      {(complete || item.status === "FAILED" || item.status === "EXECUTING") && (
-        <span className="text-caption text-ink-2">
-          {item.succeededCount === null || item.succeededCount === undefined
-            ? "상세에서 확인"
-            : `성공 ${item.succeededCount}건`}
-          {item.failedCount !== null &&
-            item.failedCount !== undefined &&
-            ` · 실패 ${item.failedCount}건`}
-          {item.skippedDuplicateCount !== null &&
-            item.skippedDuplicateCount !== undefined &&
-            ` · 중복 제외 ${item.skippedDuplicateCount}건`}
-        </span>
-      )}
-    </div>
   );
 }
 
@@ -519,7 +536,7 @@ function History({ items }: { items: Item[] }) {
 
 export function ImportUploadScreen() {
   const { context, role, canImport } = useOfficeAccess();
-  if (role !== "OWNER" && !(role === "AGENT" && canImport)) return <ErrorScreen kind="forbidden" />;
+  if (!canUseImport(role, canImport)) return <ErrorScreen kind="forbidden" />;
   return <ImportWorkspace key={`${context.officeId}:${role}:${context.accessCondition}`} />;
 }
 
@@ -527,6 +544,8 @@ function ImportWorkspace() {
   const { role } = useOfficeAccess();
   const intake = useCustomerIntake();
   const query = useImportBatches();
+  const remaining = remainingRuns(query);
+  const contracts = supportsContractImport(query.data, role);
   const session = useImportUploadSession();
   if (session.checkingSession) {
     return <PageSkeleton label="변경된 세션의 자료 가져오기 권한을 확인하는 중입니다." />;
@@ -538,11 +557,15 @@ function ImportWorkspace() {
         title={IMPORT_COPY.uploadTitle}
         description={
           role === "OWNER"
-            ? IMPORT_COPY.uploadDescription
-            : "고객과 매물 자료를 가져옵니다. 직원은 본인이 올린 파일만 확인할 수 있습니다."
+            ? contracts
+              ? CONTRACT_IMPORT_COPY.ownerDescription
+              : IMPORT_COPY.uploadDescription
+            : contracts
+              ? CONTRACT_IMPORT_COPY.staffDescription
+              : "고객과 매물 자료를 가져옵니다. 직원은 본인이 올린 파일만 확인할 수 있습니다."
         }
       />
-      <DataMigrationUploadNotice />
+      <DataMigrationUploadNotice hasMonthlyLimit={typeof remaining === "number"} />
       <QueryGate query={query} loadingLabel="가져오기 이력을 불러오는 중입니다.">
         {(data) =>
           // 가능 범위 확인이 끝나기 전에 짧은 안내를 먼저 보였다가 업로드 양식으로 바꾸면 아래 가져오기 이력이
@@ -552,10 +575,22 @@ function ImportWorkspace() {
           ) : (
             <>
               {intake.allowed ? (
-                <UploadForm remaining={data.remainingThisMonth} session={session} />
+                <UploadForm
+                  remaining={remaining}
+                  session={session}
+                  contracts={contracts}
+                  largeUpload={data.sessions === true ? (data.largeUpload ?? null) : null}
+                />
               ) : (
                 <FormNotice>{intake.notice}</FormNotice>
               )}
+              {data.sessions === true ? (
+                <ImportSessionsSection
+                  canCreate={intake.allowed}
+                  contracts={contracts}
+                  largeUpload={data.largeUpload ?? null}
+                />
+              ) : null}
               <section aria-labelledby="import-history-title" className="flex flex-col gap-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <h2 id="import-history-title" className="text-h3 font-semibold text-ink">
@@ -570,13 +605,17 @@ function ImportWorkspace() {
                     이력 새로고침
                   </Button>
                 </div>
-                {!intake.allowed && <p>{IMPORT_COPY.quota(data.remainingThisMonth)}</p>}
+                {!intake.allowed && typeof remaining === "number" && (
+                  <p>{IMPORT_COPY.quota(remaining)}</p>
+                )}
                 {data.items.some((item) => item.status === "EXECUTING") && (
                   <p role="status" className="text-caption text-ink-2">
                     실행 중인 파일이 있습니다. 처리가 끝나면 다음 파일을 실행할 수 있습니다.
                   </p>
                 )}
-                <History items={data.items} />
+                <History
+                  items={data.items.filter((item) => canHandleTarget(role, item.targetType))}
+                />
               </section>
               {role === "OWNER" && <ImportPermissions />}
             </>

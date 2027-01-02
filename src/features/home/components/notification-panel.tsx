@@ -1,4 +1,5 @@
 "use client";
+import { useCanOfferWebPurchase } from "@/shared/lib/native-app";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
@@ -41,7 +42,8 @@ export function NotificationPanel({ onClose, onNavigate }: NotificationPanelProp
   const { role, isReadOnly } = useOfficeAccess();
   const isOwner = role === "OWNER";
   const isEmptyOffice = useIsEmptyOffice(isOwner && !isReadOnly);
-  const needsCard = useNeedsCardNotice(isOwner);
+  const purchase = useCanOfferWebPurchase();
+  const needsCard = useNeedsCardNotice(isOwner && purchase);
   const query = useNotifications({ unreadOnly: false, page: 0, size: 25 });
   const read = useMutation({
     mutationFn: (notificationId: number) => markNotificationRead(notificationId),
@@ -109,7 +111,7 @@ export function NotificationPanel({ onClose, onNavigate }: NotificationPanelProp
         </div>
         <h2 className="text-h3 font-semibold text-ink">알림</h2>
       </div>
-      {needsCard && !isEmptyOffice ? (
+      {purchase && needsCard && !isEmptyOffice ? (
         <div
           role="status"
           className="rounded-control bg-primary-soft px-5 py-4 text-caption text-ink-2"

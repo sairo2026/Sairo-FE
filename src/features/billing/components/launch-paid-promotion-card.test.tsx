@@ -334,6 +334,27 @@ describe("출시 유료 프로모션 카드", () => {
       );
     });
 
+    it("보내기 전에 카드가 바뀐 것을 읽으면 문구가 같아도 체크를 푼다", async () => {
+      const user = userEvent.setup();
+      prePayment(true);
+      const state = serveConsent("2026-12-30T09:00:00.123456+09:00");
+      const { queryClient } = show();
+      const card = within(await promotionCard());
+      const agree = () => card.findByRole("checkbox", { name: /동의 문구를 확인했고 동의합니다/ });
+      await user.click(await agree());
+      // 같은 카드로 다시 읽으면 확인한 내용을 유지한다.
+      await act(() => queryClient.refetchQueries({ queryKey: launchPaidPromotionKeys.all }));
+      expect(await agree()).toHaveProperty("checked", true);
+      state.card = "2026-12-30T10:00:00.654321+09:00";
+      await act(() => queryClient.refetchQueries({ queryKey: launchPaidPromotionKeys.all }));
+      await waitFor(async () => expect(await agree()).toHaveProperty("checked", false));
+      expect(card.getByRole("button", { name: "결제 조건 동의 기록" })).toHaveProperty(
+        "disabled",
+        true,
+      );
+      expect(state.bodies).toEqual([]);
+    });
+
     it("등록 시각을 주지 않는 이전 서버에는 새 값을 보내지 않는다", async () => {
       const user = userEvent.setup();
       prePayment(true);
@@ -347,6 +368,38 @@ describe("출시 유료 프로모션 카드", () => {
       await waitFor(() => expect(state.bodies).toHaveLength(1));
       expect(state.bodies[0]).not.toHaveProperty("expectedCardRegisteredAt");
     });
+  });
+
+  it.each([
+    [3, true],
+    [0, false],
+  ])("정책과 견적의 무료 기간이 %i개월로 같을 때 신청 가능: %s", async (freeMonths, open) => {
+    const user = userEvent.setup();
+    prePayment(true);
+    openMockPaidPromotion();
+    const response = must(await readLaunchPaidPromotion("PRO"));
+    const policy = { ...must(response.policy), freeMonths };
+    const offer = {
+      ...must(response.offer),
+      statementVersion: "LAUNCH_PAID_PROMOTION_CONTRACT_V2",
+      freeMonths,
+    };
+    server.use(
+      http.get("/api/subscriptions/launch-paid-promotion", ({ request }) =>
+        HttpResponse.json(
+          new URL(request.url).searchParams.has("planCode")
+            ? { ...response, policy, offer }
+            : { ...response, policy, offer: null, schedule: null },
+        ),
+      ),
+    );
+    show();
+    const card = within(await promotionCard());
+    await user.click(card.getByRole("radio", { name: /프로/ }));
+    if (open) expect(await card.findByLabelText("신청 확정 문구")).not.toBeNull();
+    else expect(await card.findByRole("button", { name: "신청 조건 다시 확인" })).not.toBeNull();
+    expect(card.queryByLabelText("신청 확정 문구") !== null).toBe(open);
+    expect(card.queryByRole("button", { name: "신청 조건 다시 확인" }) !== null).toBe(!open);
   });
 
   it.each(["마감 후 미개방", "정책 교체", "할인 변경", "무료 기간 변경", "지원 밖 기간"])(
@@ -673,6 +726,35 @@ describe("출시 유료 프로모션 카드", () => {
       expect(await screen.findByText(applicationJustClosedCopy(false))).not.toBeNull();
       expect(screen.queryByText(JUST_CLOSED)).toBeNull();
     });
+
+    it.each(["PROCESSING", "VERIFYING"])(
+      "결제 결과를 확인하는 중(%s)에 사무소의 프로모션이 닫혀도 결제 단추를 열지 않고 문의할 곳을 남긴다",
+      async (status) => {
+        prePayment(true);
+        openMockPaidPromotion();
+        setMockPaidPromotion({ policyStatus: "CLOSED" });
+        billingState.subscription = {
+          ...billingState.subscription,
+          latestInvoice: { invoiceId: 501, status },
+          readiness: { hasValidConsent: true, hasBillingKey: true },
+        };
+        const { queryClient } = show();
+        await waitFor(() =>
+          expect(
+            queryClient.getQueryData<LaunchPaidPromotion>(launchPaidPromotionKeys.status(null))
+              ?.state,
+          ).toBe("NOT_AVAILABLE"),
+        );
+        expect(await screen.findByRole("heading", { name: "결제수단" })).not.toBeNull();
+        await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+        for (const button of screen.queryAllByRole("button", { name: /지금 결제|결제하기$/ })) {
+          expect(
+            button.getAttribute("aria-disabled") === "true" || button.hasAttribute("disabled"),
+          ).toBe(true);
+        }
+        expect(screen.getAllByRole("link", { name: /문의/ }).length).toBeGreaterThan(0);
+      },
+    );
 
     it("처음부터 신청 기간이 끝나 있던 사무소에는 마감 안내를 따로 보이지 않는다", async () => {
       prePayment(false);
@@ -1570,6 +1652,55 @@ describe("출시 유료 프로모션 카드", () => {
     expect(card.queryByText(/전환 동의를 기록해 주세요/)).toBeNull();
     expect(card.queryByRole("button", { name: "정상 요금 전환 동의 기록" })).toBeNull();
     expect(card.queryByText(/동의 문구를 불러오지 못했습니다/)).toBeNull();
+    cleanup();
+
+    window.__SAIRO_APP__ = { platform: "ios" };
+    try {
+      show();
+      expect(await screen.findByText("예정된 정상 요금 자동결제가 없습니다.")).not.toBeNull();
+      expect(screen.getByText("확정 일정")).not.toBeNull();
+      expect(screen.queryByText("정상 요금 결제 시작")).toBeNull();
+      cleanup();
+      server.resetHandlers();
+      show();
+      expect(await screen.findByText(/확인된 정상 요금 전환 동의 기록이 없습니다/)).not.toBeNull();
+      expect(screen.getByText("정상 요금 결제 시작")).not.toBeNull();
+      expect(screen.getByText(/무료 기간이 끝날 때 구독이 종료됩니다/)).not.toBeNull();
+      expect(screen.queryByText(/전환 동의를 기록해 주세요/)).toBeNull();
+      expect(screen.queryByRole("button", { name: "정상 요금 전환 동의 기록" })).toBeNull();
+      cleanup();
+      billingState.subscription = {
+        ...billingState.subscription,
+        cancellationEffectiveAt: new Date(Date.now() + 5 * DAY_MS).toISOString(),
+      };
+      show();
+      expect(await screen.findByText("확정 일정")).not.toBeNull();
+      expect(screen.queryByText("정상 요금 결제 시작")).toBeNull();
+      expect(screen.queryByText(/전환 동의 기간은/)).toBeNull();
+    } finally {
+      delete window.__SAIRO_APP__;
+    }
+  });
+
+  it("앱에서 프로모션을 신청할 수 있는 결제 전 사무소에는 일반 결제 기한에 구독이 끝난다고 하지 않는다", async () => {
+    window.__SAIRO_APP__ = { platform: "ios" };
+    try {
+      prePayment(true);
+      billingState.subscription = {
+        ...billingState.subscription,
+        currentPeriodEnd: "2099-03-01T00:00:00+09:00",
+      };
+      show();
+      expect(await screen.findByText(/기한까지 결제되지 않으면 구독이 종료됩니다/)).not.toBeNull();
+      cleanup();
+      openMockPaidPromotion();
+      const { queryClient } = show();
+      expect(await screen.findByText(/앱에서는 구독 상태와 이용 내역을/)).not.toBeNull();
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      expect(screen.queryByText(/기한까지 결제되지 않으면/)).toBeNull();
+    } finally {
+      delete window.__SAIRO_APP__;
+    }
   });
 
   it.each([false, true])(

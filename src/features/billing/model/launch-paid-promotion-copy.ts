@@ -94,6 +94,10 @@ export const PAYMENT_RESULT_UNKNOWN_COPY =
 export const PAYMENT_LOCKED_COPY =
   "중복 결제를 막기 위해 결과가 확정될 때까지 이 화면에서 다시 결제할 수 없습니다. 결제 내역에 실패로 보이더라도 뒤늦게 승인될 수 있습니다. 상태가 그대로이면 고객지원으로 문의해 주세요.";
 
+/** 결제는 끝났고 구독 반영만 남았을 때 신청을 철회하려는 대표에게 보이는 안내. */
+export const WITHDRAW_WHILE_PAID_COPY =
+  "방금 결제한 금액이 구독에 아직 반영되지 않았습니다. 철회하기 전에 결제 내역을 확인해 주세요. 오래 걸리면 고객지원으로 문의해 주세요.";
+
 /** 결과를 모르는 결제가 있을 때 신청을 철회하려는 대표에게 보이는 안내. */
 export const WITHDRAW_WHILE_UNRESOLVED_COPY =
   "진행 중인 결제의 결과를 확인하고 있습니다. 철회한 뒤에도 그 결제가 승인될 수 있습니다. 철회한 뒤 결제 내역을 확인하고, 결제됐으면 고객지원으로 문의해 주세요.";
@@ -126,6 +130,20 @@ const REFUSED_BEFORE_CHARGE = new Set([
   "FORBIDDEN",
   "RECONSENT_REQUIRED",
 ]);
+
+/** 서버가 이번 결제 요청을 결제사에 보내지 않았다고 알린 503인지. 코드가 없는 503(프록시·배포 중)은 결과를 모르는 것으로 둔다. */
+export function isPaymentNotSent(error: unknown): boolean {
+  return (
+    error instanceof ApiError && error.status === 503 && error.code === "PAYMENT_SYSTEM_UNAVAILABLE"
+  );
+}
+
+export const PAYMENT_NOT_SENT_COPY =
+  "결제 시스템에 연결하지 못해 결제를 보내지 않았습니다. 이번 요청으로 결제된 금액은 없습니다. 잠시 뒤에 다시 시도해 주세요.";
+
+/** 이번 요청은 보내지 않았지만 앞선 결제가 남았을 수 있을 때. 다시 결제하라고 권하지 않는다. */
+export const PAYMENT_NOT_SENT_CHECK_COPY =
+  "이번 결제 요청은 보내지 않았습니다. 앞선 결제가 처리됐을 수 있으니 구독 상태와 결제 내역을 먼저 확인해 주세요.";
 
 /** 이번 요청이 결제사에 가지 않은 것이 확실한 거절인지. 앞선 결제의 결과까지 알려 주지는 않는다. */
 export function isRefusedBeforeCharge(error: unknown): boolean {

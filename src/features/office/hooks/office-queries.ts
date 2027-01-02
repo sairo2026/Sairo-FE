@@ -5,7 +5,9 @@ import type { OfficeRegistrationStatusResponse } from "@/lib/api/contracts/offic
 import { ApiError } from "@/shared/api/api-error";
 import { isRetryEligible } from "@/shared/api/error-kind";
 import { authContextQueryKey } from "@/shared/session/auth-context-key";
+import { ASSIGNMENT_CACHE_KEYS } from "@/shared/session/assignment-caches";
 import {
+  countHandoverTasks,
   fetchCurrentOffice,
   fetchCurrentTransfer,
   fetchExpiryNoticePolicy,
@@ -19,6 +21,7 @@ import {
   listRoster,
 } from "../api/office.api";
 import type { MembershipListParams } from "../api/office.api";
+import { fetchContractNoticeTimings } from "../api/contract-notice.api";
 
 const REVIEW_POLL_MS = 30_000;
 
@@ -29,6 +32,7 @@ export const officeKeys = {
   registration: ["office", "registration"] as const,
   current: ["office", "current"] as const,
   expiryNoticePolicy: ["office", "expiry-notice-policy"] as const,
+  contractNoticeTimings: ["office", "contract-notice-timings"] as const,
   changeRequests: (page: number, size: number) =>
     ["office", "change-requests", page, size] as const,
   myMembership: ["office", "my-membership"] as const,
@@ -78,6 +82,14 @@ export function useExpiryNoticePolicy() {
   return useQuery({
     queryKey: officeKeys.expiryNoticePolicy,
     queryFn: fetchExpiryNoticePolicy,
+  });
+}
+
+export function useContractNoticeTimings(enabled: boolean) {
+  return useQuery({
+    queryKey: officeKeys.contractNoticeTimings,
+    queryFn: ({ signal }) => fetchContractNoticeTimings(signal),
+    enabled,
   });
 }
 
@@ -142,4 +154,13 @@ export function useRefreshOfficeState() {
       queryClient.invalidateQueries({ queryKey: officeKeys.all }),
     ]);
   };
+}
+
+/** 업무 목록과 같은 접두를 써서 담당이 바뀌면 함께 다시 센다. */
+export function useHandoverTaskCount(membershipId: number) {
+  return useQuery({
+    queryKey: [...ASSIGNMENT_CACHE_KEYS.home, "handover-task-count", membershipId],
+    queryFn: ({ signal }) => countHandoverTasks(membershipId, signal),
+    refetchOnMount: "always",
+  });
 }

@@ -4,7 +4,7 @@ import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { SESSION_CHANNEL_NAME } from "@/shared/session/session-broadcast";
 import { SESSION_PRINCIPAL_STORAGE_PREFIX } from "@/shared/session/session-principal";
-import { BrowserOnly } from "./native-app";
+import { BrowserOnly, WebPurchaseOnly } from "./native-app";
 
 afterEach(() => {
   cleanup();
@@ -25,6 +25,42 @@ describe("사이로 앱 안에서 연 화면", () => {
     render(page);
     expect(screen.queryByText("설치 안내")).toBeNull();
   });
+
+  it("구매 동작은 서버에 노출하지 않고 브라우저가 확인된 뒤에만 연다", () => {
+    const guarded = (
+      <WebPurchaseOnly fallback={<p>상태</p>}>
+        <button>구매</button>
+      </WebPurchaseOnly>
+    );
+    expect(renderToString(guarded)).not.toContain("구매");
+    render(guarded);
+    expect(screen.getByRole("button", { name: "구매" })).toBeTruthy();
+  });
+
+  it.each(["android", "ios"])(
+    "문서 표식이 없어도 %s 앱에서는 구매 동작과 설치 안내를 만들지 않는다",
+    (os) => {
+      Object.defineProperty(navigator, "userAgent", {
+        configurable: true,
+        value: "Mozilla/5.0 SairoApp/1.0.0-internal-test (" + os + "; shell/1)",
+      });
+      try {
+        render(
+          <>
+            {page}
+            <WebPurchaseOnly fallback={<p>상태</p>}>
+              <button>구매</button>
+            </WebPurchaseOnly>
+          </>,
+        );
+        expect(screen.getByText("상태")).toBeTruthy();
+        expect(screen.queryByRole("button")).toBeNull();
+        expect(screen.queryByText("설치 안내")).toBeNull();
+      } finally {
+        Reflect.deleteProperty(navigator, "userAgent");
+      }
+    },
+  );
 
   it("앱이 로그아웃과 계정 변경을 알아차리는 이름을 바꾸지 않는다", () => {
     // Sairo-Mobile이 같은 이름을 읽는다. 바꾸려면 앱을 먼저 고쳐야 한다.

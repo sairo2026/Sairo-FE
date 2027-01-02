@@ -9,6 +9,7 @@ import { PageHeader } from "@/shared/components/ui/page-header";
 import { formatBillingPeriod, formatKrw } from "@/shared/lib/format";
 import type { InvoiceList } from "../api/wire";
 import { useInvoices } from "../hooks/billing-queries";
+import { firstPaidPeriodItem } from "../model/invoice-period";
 import { serverSplitOf, splitText } from "../model/amount-breakdown";
 import { INVOICE_STATUS, labelOf } from "../model/labels";
 import { describeBillingError } from "../model/messages";
@@ -57,14 +58,25 @@ export function InvoicesScreen() {
           {
             key: "period",
             header: "청구기간",
-            render: (row) => (
-              <Link
-                href={`/billing/invoices/${row.invoiceId}`}
-                className="font-semibold text-primary hover:underline"
-              >
-                {formatBillingPeriod(row.periodStart, row.periodEnd)}
-              </Link>
-            ),
+            render: (row) => {
+              const paid = firstPaidPeriodItem(row);
+              return (
+                <div className="whitespace-normal">
+                  <Link
+                    href={`/billing/invoices/${row.invoiceId}`}
+                    className="font-semibold text-primary hover:underline"
+                  >
+                    {formatBillingPeriod(row.periodStart, row.periodEnd)}
+                  </Link>
+                  {paid && (
+                    <div className="text-caption text-ink-2">
+                      <span className="block">{paid.label}</span>
+                      <span>{paid.value}</span>
+                    </div>
+                  )}
+                </div>
+              );
+            },
           },
           { key: "members", header: "인원", render: (row) => `${row.memberCount}명` },
           {

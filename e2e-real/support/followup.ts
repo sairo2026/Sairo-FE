@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, type BrowserContext, type Page } from "@playwright/test";
-import { API_ORIGIN, FRONT_ORIGIN } from "./env";
+import { API_ORIGIN, clockOffsetMs, FRONT_ORIGIN } from "./env";
 import { pickVisitCandidate, pickVisitCustomer } from "./flows";
 import { sqlValue } from "./tenancy-db";
 
@@ -48,7 +48,7 @@ export async function guardLoopback(context: BrowserContext, extra: string[] = [
 
 export function seoulDate(offsetDays: number): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(
-    new Date(Date.now() + offsetDays * 86_400_000),
+    new Date(Date.now() + clockOffsetMs() + offsetDays * 86_400_000),
   );
 }
 
@@ -61,13 +61,15 @@ export function dashed(phone: string) {
   return `${phone.slice(0, 3)}-${phone.slice(3, 7)}-${phone.slice(7)}`;
 }
 
+let addressSerial = 0;
+
 export async function createProperty(page: Page, name: string, manager: string) {
+  // 같은 주소가 이미 있으면 중복 확인 창이 떠서 등록이 멈춘다. 시각과 차례로 번지를 정해 겹치지 않게 한다.
+  const lot = `${Date.now() % 1_000_000}-${(addressSerial += 1)}`;
   await page.goto("/properties/new");
   await page.getByLabel(/^매물명/).fill(name);
   await page.getByRole("combobox", { name: "건물 카테고리" }).selectOption({ label: "아파트" });
-  await page
-    .getByLabel("매물 주소")
-    .fill(`서울특별시 종로구 검증로 ${Math.floor(Math.random() * 900 + 10)}`);
+  await page.getByLabel("매물 주소").fill(`서울특별시 종로구 검증로 ${lot}`);
   await page.getByLabel("담당자").selectOption({ label: manager });
   await page.getByRole("button", { name: "활성 등록" }).click();
   await expect(page).toHaveURL(/\/properties\/\d+$/, { timeout: 20_000 });
@@ -103,8 +105,8 @@ export async function createCoordination(page: Page, customer: string, property:
   await expect(page).toHaveURL(/\/coordinations\/\d+$/);
   const path = new URL(page.url()).pathname;
   await page.getByRole("button", { name: "고객 링크 발급" }).click();
-  const link = new URL(await page.getByLabel("발급된 링크").inputValue()).pathname;
-  return { path, token: link.split("/").at(-1) ?? "" };
+  const link = new URL(await page.getByLabel("발급된 링크").inputValue());
+  return { path, token: link.hash.slice(1) || link.pathname.split("/").at(-1) || "" };
 }
 
 export async function issueApproval(
@@ -127,7 +129,8 @@ export async function issueApproval(
   const linkDialog = page.getByRole("dialog", { name: "승인자 링크" });
   const value = await linkDialog.getByLabel("발급된 링크").inputValue();
   await linkDialog.getByRole("button", { name: "닫기" }).first().click();
-  return new URL(value).pathname.split("/").at(-1) ?? "";
+  const link = new URL(value);
+  return link.hash.slice(1) || link.pathname.split("/").at(-1) || "";
 }
 
 export function officeIdOf(email: string): number {

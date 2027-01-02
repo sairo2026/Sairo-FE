@@ -9,6 +9,7 @@ import type { ContractDetailResponse } from "@/lib/api/contracts/contract.schema
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { FormNotice } from "@/shared/components/feedback/form-frame";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
+import { CallLink } from "@/shared/components/ui/call-link";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button, ButtonLink } from "@/shared/components/ui/button";
 import { cn } from "@/shared/lib/cn";
@@ -16,6 +17,10 @@ import { daysUntil } from "@/features/property/model/format";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { formatKrw, formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { useCanOpenRecords } from "@/shared/session/record-permission";
+import { useRecordScope } from "@/shared/session/record-scope";
+import { HIDDEN_PROPERTY_NAME } from "@/shared/lib/hidden-record";
+import { isApiStatus } from "@/shared/lib/api-messages";
 import { useContract, useContractProperty, useRevisions } from "../hooks/contract-queries";
 import {
   CONTRACT_STATUS_LABEL,
@@ -69,9 +74,12 @@ function leaseEndDistanceText(days: number | null, isMatured: boolean): string |
 function PartyCard({
   title,
   parties,
+  canOpenCustomer,
 }: {
   title: string;
   parties: ContractDetailResponse["sellerLandlordParties"];
+  /** 당사자 이름은 언제나 보이지만, 볼 수 없는 고객의 상세로는 링크를 걸지 않는다. */
+  canOpenCustomer: (customerId: number) => boolean;
 }) {
   return (
     <div className={cn(INSET_CLASS, "flex min-w-0 flex-col gap-1 p-4")}>
@@ -84,7 +92,7 @@ function PartyCard({
             <li key={party.partyId} className="flex min-w-0 flex-col gap-1">
               <span className="flex flex-wrap items-center gap-x-2">
                 <span className="text-body font-bold text-ink">{party.name}</span>
-                {party.customerId ? (
+                {party.customerId && canOpenCustomer(party.customerId) ? (
                   <Link
                     href={`/customers/${party.customerId}`}
                     className="text-caption font-semibold text-primary hover:underline"
@@ -93,7 +101,12 @@ function PartyCard({
                   </Link>
                 ) : null}
               </span>
-              {party.phone ? <span className="text-body text-ink">{party.phone}</span> : null}
+              {party.phone ? (
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="break-all text-body text-ink">{party.phone}</span>
+                  <CallLink phone={party.phone} name={party.name} />
+                </div>
+              ) : null}
             </li>
           ))}
         </ul>
@@ -244,6 +257,13 @@ function DetailBody({ detail }: { detail: ContractDetailResponse }) {
   const intake = useCustomerIntake();
   const [dialog, setDialog] = useState<Dialog>(null);
   const property = useContractProperty(detail.propertyId);
+  const canOpenCustomer = useCanOpenRecords(
+    "CUSTOMER",
+    [...detail.sellerLandlordParties, ...detail.buyerTenantParties].flatMap((party) =>
+      party.customerId ? [party.customerId] : [],
+    ),
+  );
+  const isPropertyHidden = useRecordScope().isNarrowed && isApiStatus(property.error, 404);
   const revisions = useRevisions(detail.contractId, detail.contractStatus !== "DRAFT");
   const revisionNumbers = revisionNumberMap(revisions.data?.items ?? []);
   const isDraft = detail.contractStatus === "DRAFT";
@@ -349,13 +369,18 @@ function DetailBody({ detail }: { detail: ContractDetailResponse }) {
       <PageHeader
         layout="detail"
         breadcrumb={[{ label: "계약 관리", href: "/contracts" }, { label: "계약 상세" }]}
-        title={property.data?.name ?? `계약 ${detail.contractId}`}
+        title={
+          property.data?.name ??
+          `계약 ${detail.contractId}${isPropertyHidden ? ` · ${HIDDEN_PROPERTY_NAME}` : ""}`
+        }
         description={`${labelOf(DEAL_TYPE_LABEL, detail.dealType)} 계약${property.data?.address ? ` · ${property.data.address}` : ""}`}
         actions={
           <>
-            <ButtonLink href={`/properties/${detail.propertyId}`} variant="neutral" size="action">
-              매물 보기
-            </ButtonLink>
+            {isPropertyHidden ? null : (
+              <ButtonLink href={`/properties/${detail.propertyId}`} variant="neutral" size="action">
+                매물 보기
+              </ButtonLink>
+            )}
             {isDraft && intake.allowed ? (
               <ButtonLink href={`${base}/edit`} variant="submit" size="action">
                 초안 수정
@@ -526,8 +551,16 @@ function DetailBody({ detail }: { detail: ContractDetailResponse }) {
             <div className="h-px bg-line" aria-hidden="true" />
             <h3 className="text-body font-bold text-ink">계약 당사자</h3>
             <div className="grid gap-4 sm:grid-cols-2">
-              <PartyCard title="매도·임대인" parties={detail.sellerLandlordParties} />
-              <PartyCard title="매수·임차인" parties={detail.buyerTenantParties} />
+              <PartyCard
+                title="매도·임대인"
+                parties={detail.sellerLandlordParties}
+                canOpenCustomer={canOpenCustomer}
+              />
+              <PartyCard
+                title="매수·임차인"
+                parties={detail.buyerTenantParties}
+                canOpenCustomer={canOpenCustomer}
+              />
             </div>
           </section>
           <section

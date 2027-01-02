@@ -29,6 +29,26 @@ describe("공통 오류 본문 스키마", () => {
     expect(parsed.fieldErrors?.[0]?.code).toBe("OUT_OF_RANGE");
   });
 
+  it("합치기 정보는 그대로 전달하고 형식이 다르면 그 값만 버린다", () => {
+    const merge = {
+      mergeTicket: "ticket-1",
+      mergeTicketExpiresAt: "2026-12-30T11:40:00+09:00",
+      mergeAccount: { maskedName: "홍*동", joinedOn: "2026-12-02" },
+    };
+    const base = { code: "KAKAO_ALREADY_LINKED", message: "m" };
+    expect(ApiErrorBodySchema.parse({ ...base, ...merge })).toMatchObject(merge);
+    const broken = ApiErrorBodySchema.parse({
+      ...base,
+      mergeTicket: 1,
+      mergeTicketExpiresAt: "곧",
+      mergeAccount: { maskedName: "홍*동" },
+    });
+    expect(broken.code).toBe("KAKAO_ALREADY_LINKED");
+    expect(broken.mergeTicket ?? broken.mergeTicketExpiresAt ?? broken.mergeAccount).toBe(
+      undefined,
+    );
+  });
+
   it("코드와 메시지가 없으면 거절한다", () => {
     expect(ApiErrorBodySchema.safeParse({ message: "m" }).success).toBe(false);
     expect(ApiErrorBodySchema.safeParse({ code: "C" }).success).toBe(false);

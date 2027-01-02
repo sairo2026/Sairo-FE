@@ -108,15 +108,28 @@ export function MiniCalendar({ days, visits, tasks, onOpenTask }: CalendarProps)
   // 더 보기에 있던 초점을 받은 뒤 되돌린다. 마지막 쪽이라 버튼이 사라지면 새로 붙은 첫 방문으로 옮긴다.
   const listRef = useRef<HTMLUListElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
-  const focusAfterMore = useRef<number | null>(null);
+  const focusAfterMore = useRef<{ date: string; from: number } | null>(null);
+  // 더 보기로 받은 건수를 화면 읽기 프로그램에 알린다. 누른 날과 그때 보이던 건수를 기억한다.
+  const [moreFrom, setMoreFrom] = useState<{ date: string; from: number } | null>(null);
   const isFetchingCalendar = calendar.isFetching;
   useEffect(() => {
-    const from = focusAfterMore.current;
-    if (from === null || isFetchingCalendar) return;
+    const pending = focusAfterMore.current;
+    if (pending === null || isFetchingCalendar) return;
     focusAfterMore.current = null;
+    // 기다리는 동안 다른 날을 고르거나 초점을 다른 곳으로 옮겼으면 되돌리지 않는다.
+    if (pending.date !== selectedDate) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== moreRef.current) return;
     if (moreRef.current) moreRef.current.focus();
-    else listRef.current?.querySelectorAll<HTMLElement>("li > a")[from]?.focus();
-  }, [isFetchingCalendar, selectedVisits.length]);
+    else listRef.current?.querySelectorAll<HTMLElement>("li > a")[pending.from]?.focus();
+  }, [isFetchingCalendar, selectedDate, selectedVisits.length]);
+  const moreAnnouncement =
+    moreFrom &&
+    moreFrom.date === selectedDate &&
+    !calendar.isLoadingMoreVisits &&
+    selectedVisits.length > moreFrom.from
+      ? `방문 ${(selectedVisits.length - moreFrom.from).toLocaleString("ko-KR")}건을 더 불러왔습니다.`
+      : "";
   const hiddenVisits =
     visitTotal === undefined
       ? Math.max(0, (selectedCounts?.visitCount ?? 0) - selectedVisits.length)
@@ -313,9 +326,9 @@ export function MiniCalendar({ days, visits, tasks, onOpenTask }: CalendarProps)
             disabled={calendar.isFetching}
             onClick={(event) => {
               if (calendar.isFetching) return;
-              if (document.activeElement === event.currentTarget) {
-                focusAfterMore.current = selectedVisits.length;
-              }
+              const from = { date: selectedDate, from: selectedVisits.length };
+              if (document.activeElement === event.currentTarget) focusAfterMore.current = from;
+              setMoreFrom(from);
               void calendar.loadMoreVisits();
             }}
           >
@@ -324,6 +337,9 @@ export function MiniCalendar({ days, visits, tasks, onOpenTask }: CalendarProps)
               : `방문 더 보기 (${selectedVisits.length.toLocaleString("ko-KR")}/${(visitTotal ?? 0).toLocaleString("ko-KR")}건)`}
           </button>
         ) : null}
+        <p role="status" className="sr-only">
+          {moreAnnouncement}
+        </p>
         {calendar.incomplete ? (
           <p role="status" className="mt-2 text-caption text-ink-2">
             불러오는 사이 일정이 바뀌어 빠진 방문이 있을 수 있습니다.{" "}

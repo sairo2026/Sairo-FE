@@ -78,8 +78,8 @@ export function CustomerPicker({
         emptyGuide={`${CUSTOMER_SEARCH_AGAIN} 등록한 적이 없는 고객만 새로 등록해 주세요.`}
       />
       {readOnly ? null : (
-        <p className="text-caption text-ink-2">
-          찾는 고객이 없나요?{" "}
+        <p className="flex flex-wrap gap-x-3 gap-y-1 text-caption text-ink-2">
+          <span>찾는 고객이 없나요?</span>
           <Link
             href="/customers"
             className={EMPTY_LINK_CLASS}
@@ -87,7 +87,7 @@ export function CustomerPicker({
             rel="noopener noreferrer"
           >
             고객 목록에서 확인
-          </Link>{" "}
+          </Link>
           <Link href="/customers/new" className={EMPTY_LINK_CLASS}>
             고객 등록하기
           </Link>
@@ -200,8 +200,8 @@ export function CandidatePicker({
         error={error}
       />
       {readOnly ? null : (
-        <p className="text-caption text-ink-2">
-          찾는 매물이 없나요?{" "}
+        <p className="flex flex-wrap gap-x-3 gap-y-1 text-caption text-ink-2">
+          <span>찾는 매물이 없나요?</span>
           <Link
             href="/properties"
             className={EMPTY_LINK_CLASS}
@@ -209,7 +209,7 @@ export function CandidatePicker({
             rel="noopener noreferrer"
           >
             매물 목록에서 확인
-          </Link>{" "}
+          </Link>
           <Link href="/properties/new" className={EMPTY_LINK_CLASS}>
             매물 등록하기
           </Link>

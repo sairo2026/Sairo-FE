@@ -112,7 +112,7 @@ function DemoBadgePill({ active, pathname }: { active: string; pathname: string 
       {isPaymentPath(pathname) ? (
         <p
           role="status"
-          className="pointer-events-none fixed bottom-14 left-3 z-[45] max-w-[min(22rem,calc(100vw-1.5rem))] rounded-control border border-status-warning-text/40 bg-status-warning-bg px-3 py-1 text-caption font-medium text-status-warning-text shadow-sm"
+          className="pointer-events-none fixed bottom-[calc(3.5rem+var(--bottom-bar))] left-3 z-[45] max-w-[min(22rem,calc(100vw-1.5rem))] rounded-control border border-status-warning-text/40 bg-status-warning-bg px-3 py-1 text-caption font-medium text-status-warning-text shadow-sm"
         >
           시연 화면입니다. 실제 결제는 일어나지 않습니다.
         </p>
@@ -128,7 +128,7 @@ function DemoBadgeBar({ active }: { active: string }) {
       role="note"
       aria-label={DEMO_BADGE_LABEL}
       data-demo-badge={DEMO_MARKER}
-      className="pointer-events-none fixed bottom-3 left-3 z-[45] flex items-center gap-1 rounded-full border border-status-warning-text/40 bg-status-warning-bg px-3 py-1 text-caption font-medium text-status-warning-text shadow-sm"
+      className="pointer-events-none fixed bottom-[calc(0.75rem+var(--bottom-bar))] left-3 z-[45] flex items-center gap-1 rounded-full border border-status-warning-text/40 bg-status-warning-bg px-3 py-1 text-caption font-medium text-status-warning-text shadow-sm"
     >
       <span className="select-none">시연 데이터</span>
       <span aria-hidden="true" className="px-1">

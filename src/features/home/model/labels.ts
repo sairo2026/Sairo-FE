@@ -9,6 +9,8 @@ export const TASK_SOURCE_LABEL: Record<string, string> = {
   VISIT: "방문 일정",
   CONTRACT_BALANCE: "잔금 예정",
   CONTRACT_MATURITY: "임대 만기",
+  CONTRACT_INTERIM: "중도금 예정",
+  CONTRACT_MOVE_IN: "입주 예정",
 };
 
 export const TASK_STATUS_LABEL: Record<string, string> = {
@@ -30,6 +32,7 @@ export function isAutoTask(sourceType: string): boolean {
 export const NOTIFICATION_TYPE_LABEL: Record<string, string> = {
   OFFICE_REVIEW: "사무소 심사",
   MEMBERSHIP_APPROVAL_NEEDED: "참여 승인",
+  MEMBERSHIP_RESULT: "참여 결과",
   INVITATION: "초대",
   ASSIGNEE_CHANGED: "담당 변경",
   VISIT_SCHEDULED: "방문 일정",
@@ -48,18 +51,29 @@ export const NOTIFICATION_TYPE_LABEL: Record<string, string> = {
   TERMS_CHANGED: "약관·방침 변경",
   CONTRACT_EXPIRY: "임대 만기",
   OWNER_TRANSFER: "대표 이전",
+  EXPORT_SCHEDULE: "정기 내보내기",
+  PRIVACY_REQUEST: "개인정보 요청",
+  CONTRACT_SCHEDULE_DUE: "계약 일정",
+  COBROKERAGE: "공동중개",
 };
 
 /** 대표 이전 알림은 이동 대상 종류가 NONE이라 알림 종류로 이동 화면을 정한다. */
 export const OWNER_TRANSFER_HREF = "/members/owner-transfer";
 
-/** 계약에서 생긴 업무(잔금·만기)의 원천 번호는 계약 ID라서 그 계약으로 보낸다. 그 외는 null이다. */
+/** 받은 공동중개 제안 알림은 이동 대상이 없어 알림 종류로 정한다. 보낸 제안의 결과는 매물로 간다. */
+const COBROKERAGE_HREF = "/granted-properties";
+
+/** 계약의 중도금·잔금·입주·만기에서 자동으로 만들어진 업무. */
+export function isContractTask(sourceType: string): boolean {
+  return sourceType.startsWith("CONTRACT_");
+}
+
+/** 계약에서 생긴 업무의 원천 번호는 계약 ID라서 그 계약으로 보낸다. 그 외는 null이다. */
 export function taskContractHref(
   sourceType: string,
   sourceId: number | null | undefined,
 ): string | null {
-  const isContractSource = sourceType === "CONTRACT_BALANCE" || sourceType === "CONTRACT_MATURITY";
-  return isContractSource && sourceId ? `/contracts/${sourceId}` : null;
+  return isContractTask(sourceType) && sourceId ? `/contracts/${sourceId}` : null;
 }
 
 export function notificationLink(
@@ -68,6 +82,8 @@ export function notificationLink(
   targetId: number | null | undefined,
 ): string | null {
   if (type === "OWNER_TRANSFER") return OWNER_TRANSFER_HREF;
+  if (type === "EXPORT_SCHEDULE") return "/exports";
+  if (type === "COBROKERAGE" && targetType === "NONE") return COBROKERAGE_HREF;
   return notificationHref(targetType, targetId);
 }
 
@@ -123,6 +139,7 @@ const NOTIFICATION_TYPE_TONE: Record<string, BadgeTone> = {
   RETURN_SCHEDULED: "amber",
   TERMS_CHANGED: "amber",
   CONTRACT_EXPIRY: "amber",
+  CONTRACT_SCHEDULE_DUE: "amber",
   VISIT_COMPLETION_PENDING: "amber",
   VISIT_CONFIRMED: "green",
   VISIT_SCHEDULED: "teal",
