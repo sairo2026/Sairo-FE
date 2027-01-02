@@ -26,8 +26,7 @@ const STOPPED_REASON: Record<string, string> = {
   FILE_CHANGED: "확인한 뒤 파일이 바뀌어 그 파일부터 저장하지 않고 멈췄습니다.",
   CANNOT_START: "파일의 상태가 바뀌어 멈췄습니다. 파일별 상태를 확인해 주세요.",
   STOPPED: "요청에 따라 다음 파일부터 멈췄습니다.",
-  INTERRUPTED:
-    "처리 중 오류가 나 일부 줄을 저장하지 못했습니다. 그 파일의 결과에서 처리하지 못한 줄을 확인해 주세요.",
+  INTERRUPTED: "일부 줄을 처리하지 못한 파일이 있습니다. 파일별 결과에서 남은 줄을 확인해 주세요.",
   OFFICE_WRITE_RESTRICTED: "사무소가 읽기만 가능한 상태라 멈췄습니다. 이용 상태를 확인해 주세요.",
   SUBPROCESSING_CONSENT_REQUIRED: "필수 동의가 없어 멈췄습니다. 대표가 동의 상태를 확인해 주세요.",
 };
@@ -164,7 +163,7 @@ export function earlierUploadText(upload: ImportUpload, fileName: string): strin
       ? "이름과 크기가 같은 파일"
       : `크기가 같은 파일(${upload.fileName})`;
   if (upload.status === "COMPLETED" || (leftoverText(upload) && !partlyCreated(upload))) {
-    return `${which}을 이 묶음에 이미 넣었습니다. 같은 파일일 수 있습니다. 같은 파일이면 이 줄을 빼 주세요. ${OVERLAP_GUIDE}`;
+    return `${which}을 이 묶음에 이미 넣었습니다. 같은 파일일 수 있습니다. 같은 자료를 그대로 또 올리는 것이면 이 줄을 빼 주세요. ${OVERLAP_GUIDE}`;
   }
   const twice = "다시 올리면 처음부터 만들어 같은 자료가 두 번 들어갈 수 있습니다.";
   if (upload.status === "SPLITTING") {
