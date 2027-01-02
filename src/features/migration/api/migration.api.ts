@@ -258,11 +258,15 @@ export function retryFailedImport(
   );
 }
 
-/** 실행 중인 가져오기를 멈춘다. 저장한 줄은 그대로 남는다. 옛 서버에는 이 경로가 없어 404가 온다. */
-export function stopImport(batchId: number) {
+/**
+ * 실행 중인 가져오기를 멈춘다. 저장한 줄은 그대로 남는다. 옛 서버에는 이 경로가 없어 404가 온다.
+ * version은 확인을 받을 때 본 값이다. 그사이 끝나고 다시 시작한 실행은 서버가 409로 거절하고 계속한다.
+ */
+export function stopImport(batchId: number, version?: number) {
   return apiFetch(`/api/import-batches/${batchId}/stop`, {
     method: "POST",
     retry: false,
+    ...(version === undefined ? {} : { headers: { "If-Match": String(version) } }),
     schema: ImportExecuteResponseSchema,
   });
 }

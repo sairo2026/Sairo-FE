@@ -225,6 +225,25 @@ describe("큰 파일 조각 올리기", () => {
     expect(partCalls().map(({ path }) => path.slice(-1))).toEqual(["0", "0", "0", "1"]);
   });
 
+  it("자리가 없어 거절된 조각은 서버가 알려 준 시간 뒤 같은 조각부터 다시 보내고, 시간이 없으면 멈춘다", async () => {
+    let busy = 3;
+    reply = ({ method, path }) => {
+      if (path.endsWith("/parts/0") && busy-- > 0) {
+        return Response.json(
+          { code: "RATE_LIMITED", message: "잠시 뒤", retryAfterSeconds: 0.001 },
+          { status: 429 },
+        );
+      }
+      if (path.endsWith("/parts/1")) {
+        return Response.json({ code: "RATE_LIMITED", message: "요청이 많음" }, { status: 429 });
+      }
+      if (method === "PUT") return new Response(null, { status: 204 });
+      return Response.json(upload());
+    };
+    await expect(send()).rejects.toMatchObject({ status: 429 });
+    expect(partCalls().map(({ path }) => path.slice(-1))).toEqual(["0", "0", "0", "0", "1"]);
+  });
+
   it("이어 올릴 때는 상태부터 읽고, 이미 끝난 파일은 새로 올리지 않는다", async () => {
     reply = () => Response.json(upload({ status: "COMPLETED", receivedParts: [0, 1, 2] }));
     const result = await send({ uploadId: 31 });

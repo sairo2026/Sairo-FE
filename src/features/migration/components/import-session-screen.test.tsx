@@ -2103,6 +2103,61 @@ describe("큰 파일", () => {
     expect(screen.getByText("여러시트.xlsx · 파일 3개 중 1개만 준비됐습니다.")).not.toBeNull();
   });
 
+  it("일부만 만들고 멈춘 엑셀을 다시 고르면 같은 시트일 때만 앞서 만든 파일을 빼라고 한다", async () => {
+    addMockSession();
+    addMockUpload({
+      fileName: "큰고객.csv",
+      size: 4_000_001,
+      status: "CANCELLED",
+      totalFiles: 3,
+      createdFiles: 1,
+      selectedSheetName: "A",
+      expiresAt: null,
+    });
+    const user = userEvent.setup();
+    open();
+    await pick(user, [large()]);
+    await press(user, "올리기");
+    const row = screen.getByRole("list", { name: "올릴 파일" });
+    expect(
+      await within(row).findByText(
+        /같은 시트를 처음부터 다시 가져올 때만 .*다른 시트나 내용이 다른 파일이면 앞서 만든 파일은 그대로 두고/,
+      ),
+    ).not.toBeNull();
+  });
+
+  it("아직 처리하지 않은 줄이 있으면 다시 처리할 때 그 줄도 가져온다고 알린다", async () => {
+    const session = addMockSession();
+    addMockSessionFile(session, {
+      fileName: "매물.csv",
+      status: "FAILED",
+      counts: { total: 1000, succeeded: 100, failed: 2, skippedDuplicate: 0, unprocessed: 898 },
+    });
+    open();
+    expect(await screen.findByRole("button", { name: "실패한 줄과 남은 줄 처리" })).not.toBeNull();
+    expect(
+      screen.getByText(/실패한 2줄과 함께 아직 처리하지 않은 898줄도 가져옵니다/),
+    ).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "실패한 줄 다시 시도" })).toBeNull();
+  });
+
+  it("확인창을 연 뒤 다시 시작한 파일의 실행은 멈추지 않는다", async () => {
+    const session = addMockSession();
+    const file = addMockSessionFile(session, {
+      fileName: "고객.csv",
+      status: "EXECUTING",
+      counts: { total: 9000, succeeded: 0, failed: 0, skippedDuplicate: 0, unprocessed: 9000 },
+    });
+    const user = userEvent.setup();
+    open();
+    await press(user, "고객.csv 멈추기");
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    file.detail.version += 1;
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "멈추기" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(file.detail.status).toBe("EXECUTING");
+  });
+
   it("크기가 같은 앞선 올리기가 여럿이면 하나씩 확인한 뒤 접수한다", async () => {
     addMockSession();
     const source = { size: 4_000_001, status: "COMPLETED", createdFiles: 2, expiresAt: null };

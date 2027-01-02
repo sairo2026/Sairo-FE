@@ -151,6 +151,9 @@ function waitFor(milliseconds: number, signal: AbortSignal): Promise<void> {
 /** 같은 조각은 다시 보내도 되므로 잠깐 끊긴 연결은 이 간격으로 두 번 더 보낸다. 그래도 안 되면 사용자가 이어 올린다. */
 export const PART_RETRY_DELAYS_MS = [1_000, 3_000];
 
+/** 서버가 자리가 없다고 할 때(429) 알려 준 시간만큼 기다린 합이 이만큼을 넘으면 멈추고 알린다. 받은 조각은 서버에 남는다. */
+const MAX_BUSY_WAIT_SECONDS = 180;
+
 async function sendPart(upload: ImportUpload, file: File, index: number, signal: AbortSignal) {
   const start = index * upload.partBytes;
   const body = file.slice(
@@ -158,7 +161,9 @@ async function sendPart(upload: ImportUpload, file: File, index: number, signal:
     Math.min(file.size, start + upload.partBytes),
     "application/octet-stream",
   );
-  for (let attempt = 0; ; attempt += 1) {
+  let attempt = 0;
+  let waited = 0;
+  for (;;) {
     signal.throwIfAborted();
     try {
       await apiFetch(`${base}/${upload.uploadId}/parts/${index}`, {
@@ -170,8 +175,16 @@ async function sendPart(upload: ImportUpload, file: File, index: number, signal:
       });
       return;
     } catch (error) {
+      const busy =
+        error instanceof ApiError && error.status === 429 ? (error.retryAfterSeconds ?? 0) : 0;
+      if (busy > 0 && waited + busy <= MAX_BUSY_WAIT_SECONDS) {
+        waited += busy;
+        await waitFor(busy * 1000, signal);
+        continue;
+      }
       const delay = PART_RETRY_DELAYS_MS[attempt];
       if (delay === undefined || !isTransient(error)) throw error;
+      attempt += 1;
       await waitFor(delay, signal);
     }
   }

@@ -89,7 +89,7 @@ export function leftoverText(upload: ImportUpload): string | undefined {
   if (!made) return `파일 ${upload.createdFiles}개가 모두 묶음에 들어 있으니 다시 올리지 마세요.`;
   return upload.status === "FAILED" && upload.retryable === true
     ? `${made}만 묶음에 넣었습니다. 이어서 나누면 남은 파일만 만듭니다.`
-    : `${made}만 묶음에 들어 있습니다. 이 원본을 다시 올리려면 아래 파일 목록에서 그 파일을 먼저 빼 주세요. 이미 실행해 뺄 수 없으면 넣지 못한 줄만 남긴 파일을 올려 주세요. 그대로 올리면 같은 자료가 두 번 들어갈 수 있습니다.`;
+    : `${made}만 묶음에 들어 있습니다. 같은 시트를 처음부터 다시 올릴 때만 아래 파일 목록에서 그 파일을 먼저 빼 주세요. 이미 실행해 뺄 수 없으면 넣지 못한 줄만 남긴 파일을 올려 주세요. 그대로 올리면 같은 자료가 두 번 들어갈 수 있습니다. 다른 시트를 올릴 때는 빼지 마세요.`;
 }
 
 /**
@@ -173,7 +173,7 @@ export function earlierUploadText(upload: ImportUpload, fileName: string): strin
   return `${stopped} ${twice} ${
     upload.status === "FAILED" && upload.retryable === true
       ? "이 줄은 빼고, 큰 파일 올리기에서 이어서 나눠 주세요."
-      : "앞서 만든 파일을 아래 목록에서 먼저 뺀 뒤 그대로 올려 주세요."
+      : "같은 시트를 처음부터 다시 가져올 때만 앞서 만든 파일을 아래 목록에서 먼저 빼 주세요. 다른 시트나 내용이 다른 파일이면 앞서 만든 파일은 그대로 두고 올려 주세요."
   }`;
 }
 
@@ -324,6 +324,9 @@ export function describeSessionUploadError(
       return "이 묶음에는 파일을 더할 수 없습니다. 묶음을 만든 사람만 더할 수 있고, 가져오기 권한도 있어야 합니다.";
     }
     if (exceededLimit(error) === "" && sessionFull) return SESSION_FULL;
+    if (large && error.status === 429 && error.retryAfterSeconds) {
+      return "올리는 파일이 몰려 잠시 멈췄습니다. 받은 내용은 그대로 있으니 잠시 뒤 다시 시도하면 이어서 올립니다.";
+    }
     if (large && error.status === 429) {
       return "사무소에서 이미 큰 파일을 올리고 있습니다. 끝나거나 취소된 뒤 다시 시도해 주세요.";
     }

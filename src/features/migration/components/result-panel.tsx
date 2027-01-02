@@ -26,6 +26,8 @@ import {
   describeMigrationError,
   isOutcomeUncertain,
   remainingRuns,
+  retryRowsLabel,
+  retryRowsNotice,
 } from "../model/messages";
 
 type Props = {
@@ -240,7 +242,7 @@ export function ResultPanel({ batch, isManaged, isLocked, isInputLocked }: Props
   // 멈추기 경로가 없는 서버(404)로 확인되면 버튼을 숨긴다.
   const [stopUnavailable, setStopUnavailable] = useState(false);
   const stopMutation = useMutation({
-    mutationFn: stopImport,
+    mutationFn: (batchId: number) => stopImport(batchId),
     onSuccess: async () => {
       setError(undefined);
       setMessage("실행을 멈췄습니다. 저장한 줄은 그대로 있습니다.");
@@ -280,7 +282,7 @@ export function ResultPanel({ batch, isManaged, isLocked, isInputLocked }: Props
     !isManaged &&
     (isCompleted || isFailed) &&
     (counts?.failed ?? 0) + (counts?.unprocessed ?? 0) > 0;
-  const onlyUnprocessed = tellsRetryable && counts?.failed === 0 && counts.unprocessed > 0;
+  const retryNotice = canRetryRows && counts ? retryRowsNotice(counts) : undefined;
   const execution = useImportExecutionOptions(
     batch.batchId,
     batch.targetType === "PROPERTY",
@@ -430,6 +432,7 @@ export function ResultPanel({ batch, isManaged, isLocked, isInputLocked }: Props
           </FormNotice>
         ) : null}
         {execution.options}
+        {retryNotice ? <p className="text-caption text-ink-2">{retryNotice}</p> : null}
         {isCompleted || isFailed ? (
           <div className="flex flex-wrap gap-3">
             {canRetryRows ? (
@@ -448,7 +451,7 @@ export function ResultPanel({ batch, isManaged, isLocked, isInputLocked }: Props
                     });
                 }}
               >
-                {onlyUnprocessed ? "남은 줄 이어서 처리" : "실패한 줄만 다시 처리"}
+                {retryRowsLabel(counts)}
               </Button>
             ) : null}
             {isCompleted || canCancel ? (

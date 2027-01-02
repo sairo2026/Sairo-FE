@@ -85,6 +85,8 @@ import {
   describeMigrationError,
   isOutcomeUncertain,
   remainingRuns,
+  retryRowsLabel,
+  retryRowsNotice,
 } from "../model/messages";
 import { BatchStatusBadge } from "./batch-status-badge";
 import { ManagerPicker } from "./import-execution-options";
@@ -529,7 +531,7 @@ function SessionBody({
         return applyImportSessionMapping(request);
       }
       if (kind === "remove") await removeImportSessionFile(request);
-      else await stopImport(request.batchId);
+      else await stopImport(request.batchId, file.batch.version);
       return undefined;
     },
     onMutate: () => {
@@ -642,6 +644,14 @@ function SessionBody({
     contracts.length > 0 &&
     priorFiles.length + contracts.length === ready.length;
   const retryable = files.filter(isRetryable);
+  const retryRows = retryable.reduce(
+    (sum, { batch }) => ({
+      failed: sum.failed + (batch.failedCount ?? 0),
+      unprocessed: sum.unprocessed + (batch.unprocessedCount ?? 0),
+    }),
+    { failed: 0, unprocessed: 0 },
+  );
+  const retryNotice = retryRowsNotice(retryRows);
   // 한 묶음의 파일 수 한도와 같아 보통은 넘지 않는다. 넘으면 일부를 빼고 보내지 않고 이유를 알린다.
   const overLimit = running
     ? []
@@ -839,7 +849,7 @@ function SessionBody({
                   actionMutation.mutate({ action: "retry-failed", targets: retryable })
                 }
               >
-                실패한 줄 다시 시도
+                {retryRows.unprocessed > 0 ? retryRowsLabel(retryRows) : "실패한 줄 다시 시도"}
               </Button>
             ) : null}
           </div>
@@ -854,6 +864,9 @@ function SessionBody({
                 ? "열 연결을 마친 파일이 있으면 실행할 수 있습니다."
                 : "열 연결을 마친 파일을 고객, 매물, 계약 순서로 하나씩 실행합니다."}
           </p>
+          {!running && retryNotice ? (
+            <p className="text-caption text-ink-2">{retryNotice}</p>
+          ) : null}
           {!running && retryable.some(({ batch }) => batch.targetType !== "CUSTOMER") ? (
             <p className="text-caption text-ink-2">
               다시 시도한 줄은 처음 실행할 때의 담당자를 그대로 씁니다. 그 사람이 더는 담당할 수

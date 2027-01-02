@@ -138,9 +138,9 @@ export const IMPORT_COPY = {
   cancelExpired: "취소할 수 있는 기간이 지났습니다.",
   resultHeadline: (total: number, succeeded: number, failed: number, skipped: number) =>
     `전체 ${total}건 중 성공 ${succeeded}건, 실패 ${failed}건, 제외 ${skipped}건입니다.`,
-  failedGuide:
-    "실패한 줄은 아래에서 원인을 보고 값을 고쳐 저장한 뒤 '실패한 줄만 다시 처리'를 눌러 주세요. 이미 성공한 줄은 다시 만들지 않습니다. 파일 전체를 다시 올리면 이미 가져온 고객·매물이 중복될 수 있으니 올리지 마세요.",
-  readyToRetry: "고친 값을 저장했습니다. 위의 '실패한 줄만 다시 처리'를 누르면 이 줄을 가져옵니다.",
+  failedGuide: (retryLabel: string) =>
+    `실패한 줄은 아래에서 원인을 보고 값을 고쳐 저장한 뒤 '${retryLabel}'를 눌러 주세요. 이미 성공한 줄은 다시 만들지 않습니다. 파일 전체를 다시 올리면 이미 가져온 고객·매물이 중복될 수 있으니 올리지 마세요.`,
+  readyToRetry: "고친 값을 저장했습니다. 위의 처리 버튼을 누르면 이 줄을 가져옵니다.",
   /** 실행 전에는 제안만 보인다. 서버는 제안값을 스스로 저장하지 않는다. */
   suggestedLater: (value: string) =>
     `이 줄은 지금 가져오지 않습니다. 실행한 뒤 실패한 줄에서 ${value}로 고칠지 확인할 수 있습니다.`,
@@ -333,3 +333,23 @@ export const EXTRA_ISSUE_FIX: Record<string, string> = {
     "주민등록번호·카드·계좌번호처럼 저장할 수 없는 정보로 보입니다. 아래 칸에서 값을 지우거나 바꿔 저장하세요. 가려진 문구는 그대로 저장되지 않습니다.",
   EXTRA_INFO_HTML: "'<', '>' 같은 태그 문자를 지우고 일반 글자만 입력해 주세요.",
 };
+
+/** 서버는 다시 처리할 때 실패한 줄과 함께 아직 처리하지 않은 줄도 모두 가져온다. 버튼과 안내가 그 범위를 그대로 말하게 한다. */
+export function retryRowsLabel(
+  counts: { failed: number; unprocessed: number } | null | undefined,
+): string {
+  if (!counts || counts.unprocessed === 0) return "실패한 줄만 다시 처리";
+  return counts.failed === 0 ? "남은 줄 이어서 처리" : "실패한 줄과 남은 줄 처리";
+}
+
+export function retryRowsNotice({
+  failed,
+  unprocessed,
+}: {
+  failed: number;
+  unprocessed: number;
+}): string | undefined {
+  return failed > 0 && unprocessed > 0
+    ? `실패한 ${failed}줄과 함께 아직 처리하지 않은 ${unprocessed}줄도 가져옵니다. 실패한 줄만 골라 처리할 수는 없습니다.`
+    : undefined;
+}

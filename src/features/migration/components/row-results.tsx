@@ -41,6 +41,7 @@ import {
   correctionFieldLabel,
   describeFailedRowsDownloadError,
   importRetryCsvEnabled,
+  retryRowsLabel,
   describeMigrationError,
   isExtraField,
 } from "../model/messages";
@@ -579,7 +580,9 @@ export function RowResults({
       {counts.failed > 0 ? (
         <div className="flex flex-col gap-2 rounded-control border border-line bg-surface p-4">
           {isRetryClosed ? null : (
-            <p className="text-caption text-ink">{IMPORT_COPY.failedGuide}</p>
+            <p className="text-caption text-ink">
+              {IMPORT_COPY.failedGuide(retryRowsLabel(counts))}
+            </p>
           )}
           <FailedRowsDownload key={batch.batchId} batchId={batch.batchId} />
         </div>

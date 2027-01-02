@@ -881,13 +881,17 @@ export const migrationHandlers = [
     });
   }),
 
-  http.post("/api/import-batches/:batchId/stop", ({ params }) => {
+  http.post("/api/import-batches/:batchId/stop", ({ params, request }) => {
     const blocked = denied();
     if (blocked) return blocked;
     const batch = findBatch(params.batchId);
     if (!batch || !migrationState.liveStatus) return mockErrors.notFound();
     if (batch.detail.status !== "EXECUTING") {
       return errorResponse(409, "INVALID_TRANSITION", "실행 중이 아닙니다.");
+    }
+    const seen = request.headers.get("If-Match");
+    if (seen !== null && Number(seen) !== batch.detail.version) {
+      return errorResponse(409, "VERSION_CONFLICT", "그사이 바뀌었습니다.");
     }
     batch.detail.status = "FAILED";
     batch.detail.failureReason = "실행을 멈췄습니다. 저장한 줄은 그대로 있습니다.";
