@@ -507,7 +507,9 @@ describe("유료 정액 계약 확정 카드", () => {
       chargeEnabled: false,
     });
     renderOffice(<FlatRateContractCard />, { role: "OWNER" });
-    expect(await screen.findByText(/이 확정만으로 유료 이용이 시작되지 않고/)).not.toBeNull();
+    expect(
+      await screen.findByText(/이 확정만으로는 유료 이용이 시작되거나 결제되지 않습니다/),
+    ).not.toBeNull();
     expect(screen.getByText("정해지지 않음")).not.toBeNull();
   });
 

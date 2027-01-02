@@ -10,6 +10,7 @@ import { useState } from "react";
 import type { BillingPlanListResponse } from "@/lib/api/contracts/billing.schema";
 import { MutedNote, StatusBadge, TextLink } from "@/shared/components/feedback/page-parts";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
+import { PageSkeleton } from "@/shared/components/feedback/skeleton";
 import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
 import { PageHeader } from "@/shared/components/ui/page-header";
@@ -221,6 +222,15 @@ export function BillingPlansScreen() {
       <div className="flex flex-col gap-6">
         {header}
         <OtherOfficeNotice />
+      </div>
+    );
+  }
+  // 구독을 읽는 동안에는 어느 사무소의 자료인지 아직 모른다.
+  if (subscription.isLoading) {
+    return (
+      <div className="flex flex-col gap-6">
+        {header}
+        <PageSkeleton label="요금제 안내를 불러오는 중입니다." />
       </div>
     );
   }

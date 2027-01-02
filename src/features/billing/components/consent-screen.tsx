@@ -169,7 +169,6 @@ function ConsentForm({
             memberCount: preview.memberCount,
             monthlyAmount: preview.totalAmountInclVat,
             firstBillingAt,
-            nextChargeAt: preview.nextChargeAt,
             cardIssuer: card?.cardIssuer ?? null,
             cardLast4: card?.cardLast4 ?? null,
             hasCard: !!card,

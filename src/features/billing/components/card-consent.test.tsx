@@ -953,14 +953,20 @@ describe("카드 등록 결과", () => {
   it("이미 지난 첫 결제 시각은 구매 동의 화면에 예정으로 보이지 않는다", async () => {
     server.use(
       http.get("/api/subscriptions/purchase-consent/preview", async () => {
-        const body = buildConsentPreview(null);
-        return HttpResponse.json({ ...body, firstBillingScheduledAt: "2026-01-09T00:00:00+09:00" });
+        // 매월 31일에 결제하는 구독은 2월에만 말일로 당겨진다. 다음 결제일을 매월 결제일로 적으면 28일이 된다.
+        return HttpResponse.json({
+          ...buildConsentPreview(null),
+          firstBillingScheduledAt: "2026-12-31T00:00:00+09:00",
+          nextChargeAt: "2027-02-28T00:00:00+09:00",
+        });
       }),
     );
     renderOffice(<ConsentScreen />, { role: "OWNER" });
     await screen.findByRole("button", { name: "동의하고 확인 완료" });
     expect(document.body.textContent).toContain("결제 시작 전 별도 안내");
-    expect(document.body.textContent).not.toContain("2026-01-09");
+    expect(document.body.textContent).not.toContain("2026-12-31");
+    expect(document.body.textContent).toContain("이후 매월 자동 결제");
+    expect(document.body.textContent).not.toMatch(/매월 \d+일 자동 결제/);
   });
 
   it.each([

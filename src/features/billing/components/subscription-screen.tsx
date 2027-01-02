@@ -121,9 +121,8 @@ function endsImmediatelyNow(subscription: SubscriptionCurrent): boolean {
 
 /**
  * 결제 전 사무소에 청구가 있었는지. 결제 전이어도 보낸 결제를 확인하는 중이거나 앞선 청구 기록이 남아 있을 수 있어, 청구 기록이 없을
- * 때만 청구되지 않았다고 안내한다.
+ * 때만 청구되지 않았다고 안내한다. paid는 다른 조회가 결제 완료를 알렸지만 구독에는 아직 청구서가 없는 상태다.
  */
-/** paid는 다른 조회가 결제 완료를 알렸지만 구독에는 아직 청구 기록이 없는 상태다. */
 type PrePaymentCharge = "none" | "checking" | "recorded" | "paid";
 function prePaymentChargeOf(
   subscription: SubscriptionCurrent,
@@ -135,8 +134,8 @@ function prePaymentChargeOf(
     return "checking";
   }
   const invoice = subscription.latestInvoice;
-  const isUnbilled = !invoice || invoice.status === "UNBILLED";
-  return isUnbilled ? elsewhere : "recorded";
+  if (!invoice) return elsewhere;
+  return invoice.status === "UNBILLED" && elsewhere === "none" ? "none" : "recorded";
 }
 
 const PAID_PROMOTION_STATES = ["PAID_PERIOD", "FREE_PERIOD", "NORMAL_BILLING"];
@@ -422,7 +421,7 @@ function StatusBody({
                   : amountWithSplitText(chargeAmount, chargeSplit),
             },
             { label: "결제 카드", value: cardText(subscription) ?? "등록 전" },
-            ...(subscription.currentPeriodEnd
+            ...(subscription.currentPeriodEnd && prePaymentCharge !== "paid"
               ? [
                   {
                     label: "결제 기한",
@@ -448,7 +447,7 @@ function StatusBody({
             동의만으로는 결제되지 않습니다.
           </MutedNote>
         ) : null}
-        {subscription.prePaymentSince ? (
+        {subscription.prePaymentSince && prePaymentCharge !== "paid" ? (
           <p className="text-body text-ink-2">
             {formatSeoulDateTime(subscription.prePaymentSince)}부터 결제를 기다리고 있습니다.
           </p>
@@ -736,12 +735,12 @@ function SubscriptionActions({
     setError(describeBillingError(caught, "처리하지 못했습니다. 잠시 뒤에 다시 시도해 주세요."));
     await refresh();
   };
-  const onCancelError = async (caught: unknown) => {
+  const onCancelError = async (caught: unknown, outcomeUnknown: string) => {
     if (!isPaymentResultUnknown(caught)) return onError(caught);
-    // 응답을 받지 못했으면 해지가 처리됐을 수 있다. 저장에 쓰는 공통 문구 대신 무엇을 확인할지 알린다.
+    // 응답을 받지 못했으면 처리됐을 수 있다. 저장에 쓰는 공통 문구 대신 무엇을 확인할지 알린다.
     setDialog(null);
     setNotice(undefined);
-    setError(COPY.cancelOutcomeUnknown);
+    setError(outcomeUnknown);
     await refresh();
   };
   const paymentOutcomeUncertain =
@@ -809,30 +808,33 @@ function SubscriptionActions({
   const [shownImmediate, setShownImmediate] = useState(false);
   // 해지가 처리된 뒤 새로 읽은 구독으로 종료 방식을 확인하는 중인지. 확인하기 전에는 방식과 시각을 말하지 않는다.
   const [cancelCheck, setCancelCheck] = useState<"checking" | "unknown" | null>(null);
-  if (cancelCheck !== null && (status === "ENDED" || subscription.cancellationEffectiveAt)) {
-    const reservedAt = subscription.cancellationEffectiveAt;
+  // 해지가 처리되기 전에 마지막으로 구독을 읽은 시각. 이보다 나중에 읽은 구독이면 어느 단추로 다시 읽었든 결과로 쓴다.
+  const [readBeforeCancel, setReadBeforeCancel] = useState(0);
+  const latest = useSubscription(false);
+  const reservedAt = latest.data?.cancellationEffectiveAt;
+  if (
+    cancelCheck !== null &&
+    latest.data &&
+    // 해지 창은 종료됐거나 예약된 구독에서 열리지 않으므로, 둘 중 하나면 해지 뒤에 읽은 값이다.
+    (latest.data.status === "ENDED" || reservedAt || latest.dataUpdatedAt > readBeforeCancel)
+  ) {
     setCancelCheck(null);
     setNotice(
-      status === "ENDED" || !reservedAt
+      latest.data.status === "ENDED"
         ? shownImmediate
           ? COPY.cancelImmediateDone
           : COPY.cancelEndedInstead
-        : shownImmediate
-          ? COPY.cancelReservedInstead(formatSeoulDateTime(reservedAt))
-          : COPY.cancelDone(formatSeoulDateTime(reservedAt)),
+        : !reservedAt
+          ? // 종료도 예약도 아니면 다른 곳에서 예약을 취소한 것이다.
+            COPY.cancelNotReserved
+          : shownImmediate
+            ? COPY.cancelReservedInstead(formatSeoulDateTime(reservedAt))
+            : COPY.cancelDone(formatSeoulDateTime(reservedAt)),
     );
   }
   const confirmCancel = async () => {
     setCancelCheck("checking");
     await queryClient.invalidateQueries({ queryKey: billingKeys.subscription });
-    const read = queryClient.getQueryState<SubscriptionCurrent>(billingKeys.subscription);
-    const fresh = read?.status === "success" && !read.isInvalidated ? read.data : undefined;
-    // 새로 읽었는데 종료도 예약도 아니면 다른 탭에서 예약을 취소한 것이다. 확인 중에 머물지 않고 지금 상태를 알린다.
-    if (fresh && fresh.status !== "ENDED" && !fresh.cancellationEffectiveAt) {
-      setCancelCheck(null);
-      setNotice(COPY.cancelNotReserved);
-      return;
-    }
     setCancelCheck((current) => (current === "checking" ? "unknown" : current));
   };
   const cancel = useMutation({
@@ -842,10 +844,11 @@ function SubscriptionActions({
       setDialog(null);
       setError(undefined);
       setNotice(undefined);
+      setReadBeforeCancel(queryClient.getQueryState(billingKeys.subscription)?.dataUpdatedAt ?? 0);
       await confirmCancel();
       void refreshRelated();
     },
-    onError: onCancelError,
+    onError: (caught) => onCancelError(caught, COPY.cancelOutcomeUnknown),
   });
   function openCancel() {
     setShownImmediate(endsImmediatelyNow(subscription));
@@ -870,7 +873,7 @@ function SubscriptionActions({
       setNotice(COPY.cancelWithdrawDone);
       await refresh();
     },
-    onError,
+    onError: (caught) => onCancelError(caught, COPY.withdrawOutcomeUnknown),
   });
 
   const isReady = subscription.readiness.hasBillingKey && subscription.readiness.hasValidConsent;
@@ -883,9 +886,8 @@ function SubscriptionActions({
       : null;
   const isPaying = payment.sending;
   const verifying = isPaymentInFlight(subscription);
-  const hasNoCharge =
-    status === "PRE_PAYMENT" &&
-    prePaymentChargeOf(subscription, payment.locked, chargeElsewhere) === "none";
+  const prePaymentCharge = prePaymentChargeOf(subscription, payment.locked, chargeElsewhere);
+  const hasNoCharge = status === "PRE_PAYMENT" && prePaymentCharge === "none";
   // 정액 계약 확인값을 보내지 않는 첫 결제는 서버가 이전에 실패한 청구서를 그 금액 그대로 다시 청구한다.
   // 화면에 안내한 금액과 다르면 확인한 금액보다 많이 결제될 수 있으므로 결제를 막는다.
   const unpaidAmountMismatch =
@@ -900,6 +902,7 @@ function SubscriptionActions({
     !isPaying &&
     !verifying &&
     chargeElsewhere !== "checking" &&
+    prePaymentCharge !== "paid" &&
     cancelCheck === null &&
     !payment.locked &&
     !promotionFirstPayment &&
@@ -1197,6 +1200,8 @@ function SubscriptionActions({
           </p>
           {verifying || chargeElsewhere === "checking" || payment.locked ? (
             <FormAlert variant="notice">{COPY.cancelWhileVerifying}</FormAlert>
+          ) : chargeElsewhere === "paid" ? (
+            <FormAlert variant="notice">{COPY.paidNotReflected}</FormAlert>
           ) : null}
           {shownImmediate ? null : (
             <p className="text-caption text-ink-2">
@@ -1391,24 +1396,27 @@ function SubscriptionView({
       : promotionState === "PAYMENT_VERIFYING" || firstPaidStatus?.reason === "PAYMENT_VERIFYING"
         ? "checking"
         : firstPaidStatus?.reason === "ALREADY_PAID" ||
+            conversion.data?.state === "PAID" ||
             PAID_PROMOTION_STATES.includes(promotionState ?? "")
           ? "paid"
           : "none";
   const invoiceInFlight = isPaymentInFlight(subscription);
   useEffect(() => {
     if (chargeElsewhere === "none" || invoiceInFlight) return;
-    const reread = () => {
-      // 응답이 느려도 진행 중인 조회를 버리고 새로 시작하지 않는다.
-      const options = { cancelRefetch: false };
+    // 되풀이할 때는 느린 조회를 버리고 새로 시작하지 않는다. 상태가 막 바뀌었을 때는 그전에 보낸 조회가 예전 값일 수 있어 새로 읽는다.
+    const reread = (cancelRefetch: boolean) => {
+      const options = { cancelRefetch };
       void statusClient.invalidateQueries({ queryKey: billingKeys.subscription }, options);
       void statusClient.invalidateQueries({ queryKey: flatRateContractKey }, options);
       const promotionKey = launchPaidPromotionKeys.status(null);
       void statusClient.invalidateQueries({ queryKey: promotionKey, exact: true }, options);
     };
-    reread();
+    reread(true);
     // 확인 중인 결제는 구독에 나타날 때까지 되풀이해 읽는다. 승인이 취소됐다 다시 승인된 사무소에는 결제 기록이 계속 남으므로 한 번만 읽는다.
     if (chargeElsewhere !== "checking") return;
-    const timer = window.setInterval(reread, IN_FLIGHT_POLL_MS);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") reread(false);
+    }, IN_FLIGHT_POLL_MS);
     return () => window.clearInterval(timer);
   }, [statusClient, chargeElsewhere, invoiceInFlight]);
   // 구매 동의가 있어도 사무소 개방과 결제 결과 확인이 우선이다. 구판의 정상 응답은 이 항목을 생략한다.

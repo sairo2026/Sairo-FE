@@ -2779,6 +2779,12 @@ describe("구독 흐름 보완", () => {
   it.each([
     ["정상 요금 계약", "PAYMENT_VERIFYING", /보낸 결제의 결과를 확인하고 있습니다/, true],
     ["정상 요금 계약", "ALREADY_PAID", /결제 완료 기록이 확인됐습니다.*다시 결제하지 말고/, false],
+    [
+      "무료 이용 이후 유료 전환",
+      "PAID",
+      /결제 완료 기록이 확인됐습니다.*다시 결제하지 말고/,
+      false,
+    ],
     ["출시 프로모션", "PAYMENT_VERIFYING", /보낸 결제의 결과를 확인하고 있습니다/, true],
     ["출시 프로모션", "PAID_PERIOD", /결제 완료 기록이 확인됐습니다.*다시 결제하지 말고/, false],
     ["요금제별 출시 프로모션", "PAYMENT_VERIFYING", /보낸 결제의 결과를 확인하고 있습니다/, true],
@@ -2795,6 +2801,8 @@ describe("구독 흐름 보완", () => {
         status: "PRE_PAYMENT",
         ...READY,
         latestInvoice: null,
+        currentPeriodEnd: "2099-02-09T00:00:00+09:00",
+        prePaymentSince: "2027-01-01T00:00:00+09:00",
       });
       let verifying = false;
       const reads = vi.fn();
@@ -2803,6 +2811,10 @@ describe("구독 흐름 보완", () => {
           reads();
           return HttpResponse.json(billingState.subscription);
         }),
+        // 결제 상태를 한 번 알게 된 뒤의 재조회가 실패해도 이미 받은 상태를 버리지 않아야 한다.
+        http.get("/api/subscriptions/launch-paid-promotion", () =>
+          verifying ? HttpResponse.error() : undefined,
+        ),
         http.get("/api/subscriptions/flat-rate-contract", () =>
           HttpResponse.json({
             enabled: true,
@@ -2829,6 +2841,10 @@ describe("구독 흐름 보완", () => {
       verifying = true;
       if (source === "정상 요금 계약") {
         await queryClient.invalidateQueries({ queryKey: ["billing", "flat-rate-contract"] });
+      } else if (source === "무료 이용 이후 유료 전환") {
+        act(() => {
+          queryClient.setQueryData(flatRatePaidConversionKey, { enabled: true, state });
+        });
       } else {
         const plan = source === "요금제별 출시 프로모션" ? "PRO" : null;
         act(() => {
@@ -2843,9 +2859,7 @@ describe("구독 흐름 보완", () => {
       }
       expect(await screen.findByText(copy)).not.toBeNull();
       expect(screen.queryByText(/실제 청구가 시작된 것이 아닙니다/)).toBeNull();
-      expect(
-        screen.queryByText(/구독이 아직 시작되지 않았습니다|기한까지 결제하지 않으면/),
-      ).toBeNull();
+      expect(screen.queryByText(/구독이 아직 시작되지 않았습니다/)).toBeNull();
       expect(screen.queryByRole("button", { name: "결제하지 않고 해지" })).toBeNull();
       await waitFor(() => expect(reads.mock.calls.length).toBeGreaterThan(before));
       await user.click(screen.getByRole("button", { name: "구독 해지" }));
@@ -2853,39 +2867,60 @@ describe("구독 흐름 보완", () => {
       expect(dialog.textContent?.includes("해지한 뒤에도 그 결제가 승인될 수 있습니다")).toBe(
         checking,
       );
+      if (checking) return;
+      expect(dialog.textContent).toContain("결제 완료 기록이 확인됐습니다");
+      expect(document.body.textContent).not.toMatch(/결제 기한|기한까지 결제|결제를 기다리고/);
     },
   );
 
-  it("해지 예약 직후 다른 탭에서 예약을 취소했으면 확인 중에 머물지 않고 예약이 없다고 알린다", async () => {
+  it.each(["구독 현황 다시 확인", "다시 불러오기"])(
+    "해지 예약 직후 다른 탭에서 예약을 취소했으면 확인 중에 머물지 않고 예약이 없다고 알린다 (%s)",
+    async (reload) => {
+      billingState.subscription = buildSubscription({
+        status: "ACTIVE",
+        ...READY,
+        currentPeriodEnd: "2099-02-09T00:00:00+09:00",
+      });
+      const before = billingState.subscription;
+      const user = userEvent.setup();
+      show();
+      await user.click(await screen.findByRole("button", { name: "해지 예약" }));
+      const dialog = await screen.findByRole("dialog");
+      let failing = true;
+      server.use(
+        http.get("/api/subscriptions/current", () =>
+          failing ? HttpResponse.error() : HttpResponse.json(before),
+        ),
+      );
+      await user.click(within(dialog).getByRole("button", { name: "해지 예약" }));
+      const recheck = await screen.findByRole("button", { name: reload }, { timeout: 15_000 });
+      await screen.findByRole("button", { name: "구독 현황 다시 확인" }, { timeout: 15_000 });
+      expect(screen.queryByRole("button", { name: "해지 예약" })).toBeNull();
+      failing = false;
+      await user.click(recheck);
+      expect(await screen.findByText(/새로 읽은 구독에는 해지 예약이 없습니다/)).not.toBeNull();
+      expect(screen.queryByText(/해지가 예약됐습니다/)).toBeNull();
+      expect(screen.getByRole("button", { name: "해지 예약" })).not.toBeNull();
+    },
+    30_000,
+  );
+
+  it("해지 예약 취소의 응답을 받지 못하면 취소됐을 수 있다고 알린다", async () => {
     billingState.subscription = buildSubscription({
       status: "ACTIVE",
       ...READY,
       currentPeriodEnd: "2099-02-09T00:00:00+09:00",
+      cancellationEffectiveAt: "2099-02-09T00:00:00+09:00",
     });
-    const before = billingState.subscription;
+    server.use(http.post("/api/subscriptions/cancel/withdraw", () => HttpResponse.error()));
     const user = userEvent.setup();
     show();
-    await user.click(await screen.findByRole("button", { name: "해지 예약" }));
-    const dialog = await screen.findByRole("dialog");
-    let failing = true;
-    server.use(
-      http.get("/api/subscriptions/current", () =>
-        failing ? HttpResponse.error() : HttpResponse.json(before),
-      ),
+    await user.click(await screen.findByRole("button", { name: "해지 예약 취소" }));
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: "예약 취소" }),
     );
-    await user.click(within(dialog).getByRole("button", { name: "해지 예약" }));
-    const recheck = await screen.findByRole(
-      "button",
-      { name: "구독 현황 다시 확인" },
-      { timeout: 15_000 },
-    );
-    expect(screen.queryByRole("button", { name: "해지 예약" })).toBeNull();
-    failing = false;
-    await user.click(recheck);
-    expect(await screen.findByText(/새로 읽은 구독에는 해지 예약이 없습니다/)).not.toBeNull();
-    expect(screen.queryByText(/해지가 예약됐습니다/)).toBeNull();
-    expect(screen.getByRole("button", { name: "해지 예약" })).not.toBeNull();
-  }, 30_000);
+    expect(await screen.findByText(/취소됐을 수 있으니 구독 현황에서 예약이/)).not.toBeNull();
+  });
 
   it("해지 응답을 받지 못하면 처리됐을 수 있다고 알린다", async () => {
     billingState.subscription = buildSubscription({
@@ -2971,7 +3006,6 @@ describe("구독 흐름 보완", () => {
       billingState.subscription = buildSubscription({
         status: "ACTIVE",
         ...READY,
-        nextChargeAt: null,
         currentPeriodEnd,
       });
       const user = userEvent.setup();
