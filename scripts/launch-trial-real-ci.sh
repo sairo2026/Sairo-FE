@@ -422,7 +422,7 @@ start_backend() {
   export SAIRO_BILLING_CHARGING_STARTED=false
   # 시험 전용: 1/4 새벽에 큰 파일 기능을 켠 서버와 지금 운영 웹이 함께 도는 상태를 만든다.
   export SAIRO_MIGRATION_SESSIONS_ENABLED=true SAIRO_IMPORT_LARGE_UPLOAD_ENABLED=true SAIRO_IMPORT_XLS_CHUNKS_ENABLED=false
-  export SAIRO_IMPORT_LARGE_UPLOAD_MAX_BYTES=209715200
+  export SAIRO_IMPORT_LARGE_UPLOAD_MAX_BYTES=209715200 SAIRO_MIGRATION_PREVIEW_SLOTS=1
   if [[ -n "${E2E_PAID_MONTHS:-}" ]]; then
     # Synthetic public identifier for the stub's readiness check only. No SDK calls.
     export TOSS_CLIENT_KEY=test_ck_synthetic_stub_only

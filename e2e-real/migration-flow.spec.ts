@@ -116,12 +116,15 @@ const isUploadPost = (r: Response) =>
   r.request().method() === "POST" && new URL(r.url()).pathname === "/api/import-batches";
 
 async function readQuota(page: Page): Promise<number> {
-  const quota = await pageApi<{ remainingThisMonth: number; items: unknown[] }>(
-    page,
-    "GET",
-    "/api/import-batches",
-  );
+  const quota = await pageApi<{
+    remainingThisMonth: number;
+    monthlyLimitUnlimited?: boolean;
+    items: unknown[];
+  }>(page, "GET", "/api/import-batches");
   expect(quota.status).toBe(200);
+  // 새 서버는 월 횟수를 세지 않고, 이 화면처럼 옛 화면에는 늘 같은 호환값을 준다.
+  expect(quota.body.monthlyLimitUnlimited).toBe(true);
+  expect(quota.body.remainingThisMonth, "이전 화면을 위한 호환값").toBe(1000);
   return quota.body.remainingThisMonth;
 }
 
@@ -729,7 +732,7 @@ test("구글 시트 CSV: 자동 매핑 → 실행 → 건수 대사 → 실패�
     // 실행과 진행 상태, 건수 대사.
     await executeAndWait(page, batchId);
     await expectCounts(page, batchId, { total: 6, succeeded: 3, failed: 3, skipped: 0 });
-    expect(await readQuota(page), "직접 실행은 이번 달 횟수를 1회 쓴다").toBe(quotaBefore - 1);
+    expect(await readQuota(page), "호환용 값은 차감하지 않는다").toBe(quotaBefore);
     const succeededRows = await readRows(page, batchId, "SUCCEEDED");
     expect(succeededRows.rows.map((r) => r.rowNumber).sort((a, b) => a - b)).toEqual([2, 6, 7]);
     for (const row of [first, fifth, sixth]) {
@@ -1145,7 +1148,7 @@ test("구글 시트·엑셀 xlsx: 시트 고르기 → 직접 매핑 → 앞자�
 
     await executeAndWait(page, batchId);
     await expectCounts(page, batchId, { total: 3, succeeded: 2, failed: 1, skipped: 0 });
-    expect(await readQuota(page)).toBe(quotaBefore - 1);
+    expect(await readQuota(page)).toBe(quotaBefore);
     const [a, b, c] = three(rows);
     expect(await findCustomers(page, a.name)).toHaveLength(1);
     expect(await findCustomers(page, b.name)).toHaveLength(1);
@@ -1204,7 +1207,7 @@ test("구글 시트·엑셀 xlsx: 시트 고르기 → 직접 매핑 → 앞자�
       email: c.email,
       memo: c.note,
     });
-    expect(await readQuota(page)).toBe(quotaBefore - 1);
+    expect(await readQuota(page)).toBe(quotaBefore);
     await expect(page.getByRole("button", { name: FAILED_ROWS_BUTTON })).toHaveCount(0);
   } finally {
     await context.close();
@@ -1276,7 +1279,7 @@ test("제품 샘플 매물 CSV: 내려받은 파일 그대로 올려 자동 매�
 
     await executeAndWait(page, batchId);
     await expectCounts(page, batchId, { total: 3, succeeded: 3, failed: 0, skipped: 0 });
-    expect(await readQuota(page)).toBe(quotaBefore - 1);
+    expect(await readQuota(page)).toBe(quotaBefore);
     await expect(page.getByRole("button", { name: FAILED_ROWS_BUTTON })).toHaveCount(0);
 
     // 성공한 줄마다 만들어진 매물이 있고, 상세로 이동하면 같은 이름이다.
