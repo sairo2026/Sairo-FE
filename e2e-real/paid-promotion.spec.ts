@@ -309,10 +309,10 @@ async function checkLateApproval(page: Page, dir: string) {
   expect(attempt).toBe("VERIFYING");
   await expect(page.getByRole("button", { name: "지금 재결제", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "구독 해지", exact: true }).click();
-  await page
-    .getByRole("dialog", { name: "구독을 해지하시겠습니까?" })
-    .getByRole("button", { name: "지금 해지", exact: true })
-    .click();
+  // 이용 기간이 지난 것처럼 보이면 바로 끝날지 예약될지는 서버가 정하므로 단추는 "해지"다.
+  const cancelDialog = page.getByRole("dialog", { name: "구독을 해지하시겠습니까?" });
+  await expect(cancelDialog.getByRole("button", { name: "지금 해지", exact: true })).toHaveCount(0);
+  await cancelDialog.getByRole("button", { name: "해지", exact: true }).click({ timeout: 15_000 });
   await passStepUpIfAsked(page);
   await expect.poll(async () => (await current()).status).toBe("ENDED");
   console.log(
