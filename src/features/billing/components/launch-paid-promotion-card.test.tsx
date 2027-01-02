@@ -1682,6 +1682,27 @@ describe("출시 유료 프로모션 카드", () => {
     }
   });
 
+  it("앱에서 프로모션을 신청할 수 있는 결제 전 사무소에는 일반 결제 기한에 구독이 끝난다고 하지 않는다", async () => {
+    window.__SAIRO_APP__ = { platform: "ios" };
+    try {
+      prePayment(true);
+      billingState.subscription = {
+        ...billingState.subscription,
+        currentPeriodEnd: "2099-03-01T00:00:00+09:00",
+      };
+      show();
+      expect(await screen.findByText(/기한까지 결제되지 않으면 구독이 종료됩니다/)).not.toBeNull();
+      cleanup();
+      openMockPaidPromotion();
+      const { queryClient } = show();
+      expect(await screen.findByText(/앱에서는 구독 상태와 이용 내역을/)).not.toBeNull();
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      expect(screen.queryByText(/기한까지 결제되지 않으면/)).toBeNull();
+    } finally {
+      delete window.__SAIRO_APP__;
+    }
+  });
+
   it.each([false, true])(
     "갱신 동의가 유효하지 않아도 발행된 청구서는 현재 구매 동의에 따라 별도 확인한다 (%s)",
     async (hasValidConsent) => {

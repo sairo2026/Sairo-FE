@@ -1821,8 +1821,12 @@ function SubscriptionView({
               (subscription.status === "ACTIVE" || subscription.status === "TRIAL") && (
                 <p>현재 이용 기간 종료일 {formatSeoulDate(subscription.currentPeriodEnd)}</p>
               )}
+            {/* 출시 프로모션을 신청했거나 신청할 수 있는 사무소는 이 기한에 끝나지 않는다. 확인하지 못했을 때도 단정하지 않는다. */}
             {subscription.currentPeriodEnd &&
               subscription.status === "PRE_PAYMENT" &&
+              promotionCheck === null &&
+              !promotionFirstPayment &&
+              !promotionEligible &&
               prePaymentCharge !== "paid" && (
                 <p>
                   결제 기한 {formatSeoulDateTime(subscription.currentPeriodEnd)}
@@ -1833,6 +1837,7 @@ function SubscriptionView({
               )}
             {subscription.status === "TRIAL" &&
               !promotion &&
+              !subscription.cancellationEffectiveAt &&
               subscription.firstBillingScheduledAt && (
                 <p>
                   첫 결제 예정 {formatSeoulDateTime(subscription.firstBillingScheduledAt)}. 결제
