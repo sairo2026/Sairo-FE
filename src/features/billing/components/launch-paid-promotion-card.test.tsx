@@ -1364,7 +1364,7 @@ describe("출시 유료 프로모션 카드", () => {
     ).not.toBeNull();
     // 좌석 약정이 없어도(LEGACY) 프로모션 정원을 서비스 이용 인원 카드에 보인다.
     expect(screen.queryByText("정액제 사용자 정원 계약은 아직 적용되지 않았습니다.")).toBeNull();
-    expect(within(again).getByText("정상 요금 결제 재개 예정일")).not.toBeNull();
+    expect(within(again).getByText("전환 동의 시 정상 요금 결제일")).not.toBeNull();
     // 할인 결제 기간의 끝과 무료 기간의 시작은 같은 시각이므로 날짜만 겹쳐 보이지 않게 시각과 "전까지"를 쓴다.
     const paid = within(again).getByText("할인 결제 기간").nextElementSibling?.textContent ?? "";
     expect(paid).toMatch(/(오전|오후) \d{1,2}:\d{2}부터 .+(오전|오후) \d{1,2}:\d{2} 전까지$/);
@@ -1647,8 +1647,8 @@ describe("출시 유료 프로모션 카드", () => {
     show();
     const card = within(await promotionCard());
     expect(await card.findByText("예정된 정상 요금 자동결제가 없습니다.")).not.toBeNull();
-    expect(card.queryByText("정상 요금 결제 재개 예정일")).toBeNull();
-    expect(card.queryByText("정상 요금 결제 시작")).toBeNull();
+    expect(card.queryByText(/정상 요금 결제일$/)).toBeNull();
+    expect(card.queryByText(/정상 요금 결제 시작$/)).toBeNull();
     expect(card.queryByText(/전환 동의를 기록해 주세요/)).toBeNull();
     expect(card.queryByRole("button", { name: "정상 요금 전환 동의 기록" })).toBeNull();
     expect(card.queryByText(/동의 문구를 불러오지 못했습니다/)).toBeNull();
@@ -1659,12 +1659,12 @@ describe("출시 유료 프로모션 카드", () => {
       show();
       expect(await screen.findByText("예정된 정상 요금 자동결제가 없습니다.")).not.toBeNull();
       expect(screen.getByText("확정 일정")).not.toBeNull();
-      expect(screen.queryByText("정상 요금 결제 시작")).toBeNull();
+      expect(screen.queryByText(/정상 요금 결제 시작$/)).toBeNull();
       cleanup();
       server.resetHandlers();
       show();
       expect(await screen.findByText(/확인된 정상 요금 전환 동의 기록이 없습니다/)).not.toBeNull();
-      expect(screen.getByText("정상 요금 결제 시작")).not.toBeNull();
+      expect(screen.getByText("전환 동의 시 정상 요금 결제 시작")).not.toBeNull();
       expect(screen.getByText(/무료 기간이 끝날 때 구독이 종료됩니다/)).not.toBeNull();
       expect(screen.queryByText(/전환 동의를 기록해 주세요/)).toBeNull();
       expect(screen.queryByRole("button", { name: "정상 요금 전환 동의 기록" })).toBeNull();
@@ -1675,8 +1675,86 @@ describe("출시 유료 프로모션 카드", () => {
       };
       show();
       expect(await screen.findByText("확정 일정")).not.toBeNull();
-      expect(screen.queryByText("정상 요금 결제 시작")).toBeNull();
+      expect(screen.queryByText(/정상 요금 결제 시작$/)).toBeNull();
       expect(screen.queryByText(/전환 동의 기간은/)).toBeNull();
+    } finally {
+      delete window.__SAIRO_APP__;
+    }
+  });
+
+  it("정상 요금을 낸 뒤 동의가 무효가 되면 다시 동의할 수 있고, 내기 전에는 전환 동의가 없다고만 알린다", async () => {
+    const user = userEvent.setup();
+    prePayment(true);
+    openMockPaidPromotion();
+    show();
+    await confirmPlan(user, "프로");
+    await within(await promotionCard()).findByRole("button", { name: "결제 조건 동의 기록" });
+    cleanup();
+    setMockPaidPromotion({ paidAtMs: Date.now() - 100 * DAY_MS });
+    const current = must(await readLaunchPaidPromotion(null));
+    const schedule = must(current.schedule);
+    const startsAt = Date.now() - 2 * DAY_MS;
+    const normal = (reconsentRequired: boolean) =>
+      server.use(
+        http.get("/api/subscriptions/launch-paid-promotion", () =>
+          HttpResponse.json({
+            ...current,
+            state: "NORMAL_BILLING",
+            reconsentRequired,
+            schedule: {
+              ...schedule,
+              freePeriodEndsAt: new Date(startsAt).toISOString(),
+              normalBillingStartsAt: new Date(startsAt).toISOString(),
+              renewalConsentOpensAt: new Date(startsAt - 30 * DAY_MS).toISOString(),
+              renewalConsentExpiresAt: new Date(startsAt).toISOString(),
+              renewalConsentRecorded: false,
+            },
+          }),
+        ),
+      );
+    const button = { name: "결제 조건 동의 기록" };
+    const open = async (periodEnd: number) => {
+      billingState.subscription = {
+        ...billingState.subscription,
+        status: "ACTIVE",
+        currentPeriodEnd: new Date(periodEnd).toISOString(),
+      };
+      show();
+      return within(await promotionCard());
+    };
+
+    normal(true);
+    let card = await open(startsAt + 30 * DAY_MS);
+    expect(await card.findByRole("button", button)).not.toBeNull();
+    expect(card.getByText(/이전 결제 동의를 더 이상 쓸 수 없어/)).not.toBeNull();
+    expect(card.getByText("정상 요금 결제 시작")).not.toBeNull();
+    expect(card.queryByText("정상 요금 전환 동의 미완료")).toBeNull();
+    cleanup();
+
+    normal(false);
+    card = await open(startsAt + 30 * DAY_MS);
+    expect(await card.findByText("정상 요금 결제 시작")).not.toBeNull();
+    expect(card.queryByRole("button", button)).toBeNull();
+    expect(card.queryByText(/유효한 정상 요금 전환 동의가 없어/)).toBeNull();
+    cleanup();
+
+    // 아직 정상 요금을 내지 않았으면 지금 동의해도 지난 전환 동의를 대신하지 못한다.
+    normal(true);
+    card = await open(startsAt);
+    expect(await card.findByText("출시 프로모션 무료 기간이 끝났습니다.")).not.toBeNull();
+    expect(card.queryByRole("button", button)).toBeNull();
+    expect(card.queryByText(/정상 요금 결제 시작$/)).toBeNull();
+    cleanup();
+
+    window.__SAIRO_APP__ = { platform: "ios" };
+    try {
+      billingState.subscription = {
+        ...billingState.subscription,
+        currentPeriodEnd: new Date(startsAt + 30 * DAY_MS).toISOString(),
+      };
+      show();
+      expect(await screen.findByText(/현재 유효한 결제 동의가 없어/)).not.toBeNull();
+      expect(screen.queryByRole("button", button)).toBeNull();
     } finally {
       delete window.__SAIRO_APP__;
     }

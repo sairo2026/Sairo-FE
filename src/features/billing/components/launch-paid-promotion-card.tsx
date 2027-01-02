@@ -307,6 +307,22 @@ function Steps({ state }: { state: PromotionState }) {
   );
 }
 
+/**
+ * 프로모션 뒤 정상 요금을 한 번 이상 낸 구독인지. 이용 기간은 결제가 확인될 때만 늘어나므로 무료 기간 끝보다 뒤면 결제된 것이다.
+ * 대표나 카드가 바뀌면 서버의 전환 동의 값은 다시 거짓이 되므로 그 값만으로 전환 전이라고 보지 않는다.
+ */
+export function hasPaidNormalPeriod(
+  data: LaunchPaidPromotion | undefined,
+  subscription: SubscriptionCurrent,
+): boolean {
+  const startsAt = data?.schedule?.confirmed ? data.schedule.normalBillingStartsAt : null;
+  if (data?.state !== "NORMAL_BILLING" || !startsAt || !subscription.currentPeriodEnd) return false;
+  if (!["ACTIVE", "PAST_DUE_GRACE", "PAST_DUE_RESTRICTED"].includes(subscription.status)) {
+    return false;
+  }
+  return Date.parse(subscription.currentPeriodEnd) > Date.parse(startsAt);
+}
+
 /** 전환 동의 기간인데 서버가 동의를 받지 않는 상태. 자동 갱신이 멈춘 구독이라 정상 요금이 자동으로 결제되지 않는다. */
 function isRenewalStopped({
   state,
@@ -325,14 +341,26 @@ function isRenewalStopped({
   return new Date(opensAt).getTime() <= now && now < new Date(expiresAt).getTime();
 }
 
+/** 정상 요금 결제 시작을 어떻게 알릴지. 동의 전에는 예정된 결제처럼 보이지 않게 조건을 붙이고, 시작되지 않으면 보이지 않는다. */
+type NormalBilling = "scheduled" | "needs-consent" | "none";
+function normalBillingOf(
+  data: LaunchPaidPromotion,
+  subscription: SubscriptionCurrent,
+): NormalBilling {
+  if (hasPaidNormalPeriod(data, subscription)) return "scheduled";
+  if (isRenewalStopped(data) || subscription.cancellationEffectiveAt) return "none";
+  if (data.schedule?.renewalConsentRecorded !== false) return "scheduled";
+  return data.state === "NORMAL_BILLING" ? "none" : "needs-consent";
+}
+
 function ScheduleView({
   schedule,
   monthly,
-  renewalStopped = false,
+  normalBilling = "scheduled",
 }: {
   schedule: PromotionSchedule;
   monthly: number;
-  renewalStopped?: boolean;
+  normalBilling?: NormalBilling;
 }) {
   return (
     <section
@@ -367,11 +395,14 @@ function ScheduleView({
             value: promotionPeriod(schedule.paidPeriodEndsAt, schedule.freePeriodEndsAt),
             emphasis: true,
           },
-          ...(renewalStopped
+          ...(normalBilling === "none"
             ? []
             : [
                 {
-                  label: "정상 요금 결제 시작",
+                  label:
+                    normalBilling === "needs-consent"
+                      ? "전환 동의 시 정상 요금 결제 시작"
+                      : "정상 요금 결제 시작",
                   value: `${promotionDate(schedule.normalBillingStartsAt)} · 월 ${formatKrw(monthly)}`,
                 },
               ]),
@@ -842,7 +873,7 @@ function ConsentStep({
         {kind === "renewal"
           ? "아래 결제일, 전환 전후 금액, 등록된 결제수단과 해지 조건을 확인해 주세요. 동의는 정상 요금 전환에 적용되며 이 화면에서 즉시 청구되지 않습니다."
           : kind === "reconsent"
-            ? "이전 결제 동의가 철회되어 다음 정상 요금 결제 전에 다시 동의가 필요합니다. 동의만으로는 결제되지 않습니다."
+            ? "이전 결제 동의를 더 이상 쓸 수 없어 다음 정상 요금 결제 전에 다시 동의가 필요합니다. 동의만으로는 결제되지 않습니다."
             : "아래 결제 조건에 동의를 기록합니다. 동의만으로는 결제되지 않고, 다음 단계에서 첫 결제를 직접 승인해야 결제됩니다."}
       </p>
       <p className="text-caption text-ink-2">
@@ -1252,16 +1283,23 @@ function ContractSummary({ contract }: { contract: PromotionContract }) {
   );
 }
 
-function BenefitPeriod({ data }: { data: LaunchPaidPromotion }) {
+function BenefitPeriod({
+  data,
+  subscription,
+}: {
+  data: LaunchPaidPromotion;
+  subscription: SubscriptionCurrent;
+}) {
   const contract = data.contract;
   const schedule = data.schedule;
   if (!contract) return null;
+  const normalBilling = normalBillingOf(data, subscription);
   const lead =
     data.state === "PAID_PERIOD"
       ? `첫 할인 결제가 완료됐습니다. 할인 결제 기간이 끝나면 ${contract.freeMonths}개월 무료 기간이 이어지고 이 기간에는 청구되지 않습니다.`
       : data.state === "FREE_PERIOD"
         ? "출시 프로모션 무료 기간입니다. 무료 기간에는 청구되지 않습니다."
-        : schedule?.renewalConsentRecorded === false
+        : schedule?.renewalConsentRecorded === false && !hasPaidNormalPeriod(data, subscription)
           ? "출시 프로모션 무료 기간이 끝났습니다."
           : "출시 프로모션 기간이 끝나 정상 요금으로 매월 결제됩니다.";
   return (
@@ -1276,11 +1314,14 @@ function BenefitPeriod({ data }: { data: LaunchPaidPromotion }) {
               value: promotionEnd(schedule.freePeriodEndsAt),
               emphasis: true,
             },
-            ...(isRenewalStopped(data)
+            ...(normalBilling === "none"
               ? []
               : [
                   {
-                    label: "정상 요금 결제 재개 예정일",
+                    label:
+                      normalBilling === "needs-consent"
+                        ? "전환 동의 시 정상 요금 결제일"
+                        : "정상 요금 결제 재개 예정일",
                     value: `${promotionDate(schedule.normalBillingStartsAt)} · 월 ${formatKrw(contract.monthlyAmountWon)}`,
                   },
                 ]),
@@ -1291,7 +1332,7 @@ function BenefitPeriod({ data }: { data: LaunchPaidPromotion }) {
         <ScheduleView
           schedule={schedule}
           monthly={contract.monthlyAmountWon}
-          renewalStopped={isRenewalStopped(data)}
+          normalBilling={normalBilling}
         />
       ) : null}
       <DetailList
@@ -1455,7 +1496,11 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
     subscription.outstandingAmount > 0 &&
     (subscription.latestInvoice?.status === "FAILED" ||
       subscription.latestInvoice?.status === "UNBILLED");
-  const renewalPending = Boolean(schedule?.confirmed && schedule.renewalConsentRecorded === false);
+  // 정상 요금을 이미 낸 뒤에는 전환 동의 대신 서버가 알려 주는 재동의 여부만 따른다.
+  const paidNormal = hasPaidNormalPeriod(data, subscription);
+  const renewalPending = Boolean(
+    schedule?.confirmed && schedule.renewalConsentRecorded === false && !paidNormal,
+  );
   const checkingRenewal =
     schedule?.confirmed && (checkOpens || checkExpires) && state !== "NOT_AVAILABLE";
   const checkingDeadline = state === "ELIGIBLE" && isUnverified;
@@ -1496,15 +1541,13 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
             <ScheduleView
               schedule={schedule}
               monthly={contract.monthlyAmountWon}
-              // 해지를 예약했으면 정상 요금 결제가 시작되지 않는다.
-              renewalStopped={
-                isRenewalStopped(data) || Boolean(subscription.cancellationEffectiveAt)
-              }
+              normalBilling={normalBillingOf(data, subscription)}
             />
           )}
           {!withdrawn &&
             state !== "NOT_AVAILABLE" &&
             schedule &&
+            !paidNormal &&
             !subscription.cancellationEffectiveAt && (
               <RenewalConsentNotice
                 readOnly
@@ -1515,6 +1558,11 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
                 nextCharge={nextCharge}
               />
             )}
+          {paidNormal && data.reconsentRequired && (
+            <FormNotice>
+              현재 유효한 결제 동의가 없어 다음 자동결제가 진행되지 않을 수 있습니다.
+            </FormNotice>
+          )}
           {canWithdraw && <WithdrawAction contract={contract} />}
         </div>
       </Card>
@@ -1632,9 +1680,9 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
           </div>
         ) : null}
         {state === "PAID_PERIOD" || state === "FREE_PERIOD" || state === "NORMAL_BILLING" ? (
-          <BenefitPeriod data={data} />
+          <BenefitPeriod data={data} subscription={subscription} />
         ) : null}
-        {schedule && state !== "NOT_AVAILABLE" ? (
+        {schedule && state !== "NOT_AVAILABLE" && !paidNormal ? (
           <RenewalConsentNotice
             isChecking={Boolean(checkingRenewal)}
             data={data}

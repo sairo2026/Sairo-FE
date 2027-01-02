@@ -16,6 +16,7 @@ import { launchPaidPromotionKeys } from "../api/launch-paid-promotion.api";
 import {
   LaunchPaidPromotionCard,
   activePromotionContract,
+  hasPaidNormalPeriod,
   hasPromotionPaymentStep,
   isPromotionCardActionable,
   useLatestPromotionState,
@@ -1549,7 +1550,8 @@ function SubscriptionView({
   const renewalConsentMissed =
     paidPromotion.data?.state === "NORMAL_BILLING" &&
     paidPromotion.data.schedule?.confirmed === true &&
-    paidPromotion.data.schedule.renewalConsentRecorded === false;
+    paidPromotion.data.schedule.renewalConsentRecorded === false &&
+    !hasPaidNormalPeriod(paidPromotion.data, subscription);
   const firstPaidStatus = firstPaid.data?.generalFirstPaid;
   // 다른 탭이나 기기에서 시작한 첫 결제는 구독보다 프로모션이나 정상 요금 계약 조회에 먼저 나타날 수 있다.
   // 하나라도 확인 중이거나 결제 완료면 청구가 없다고 안내하지 않고, 구독과 계약을 다시 읽어 맞춘다.
