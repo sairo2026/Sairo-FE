@@ -420,6 +420,9 @@ start_backend() {
   export SAIRO_BOOTSTRAP_OPERATOR_EMAIL=bootstrap@launch-e2e.example.invalid
   export SAIRO_BOOTSTRAP_OPERATOR_INVITATION_FILE="$E2E_BOOTSTRAP_INVITATION_FILE"
   export SAIRO_BILLING_CHARGING_STARTED=false
+  # 시험 전용: 1/4 새벽에 큰 파일 기능을 켠 서버와 지금 운영 웹이 함께 도는 상태를 만든다.
+  export SAIRO_MIGRATION_SESSIONS_ENABLED=true SAIRO_IMPORT_LARGE_UPLOAD_ENABLED=true SAIRO_IMPORT_XLS_CHUNKS_ENABLED=false
+  export SAIRO_IMPORT_LARGE_UPLOAD_MAX_BYTES=209715200
   if [[ -n "${E2E_PAID_MONTHS:-}" ]]; then
     # Synthetic public identifier for the stub's readiness check only. No SDK calls.
     export TOSS_CLIENT_KEY=test_ck_synthetic_stub_only
@@ -498,6 +501,7 @@ if [[ ! -s "$E2E_BOOTSTRAP_INVITATION_FILE" ]]; then
   exit 1
 fi
 echo 'Pinned BE healthy with a disposable operator invitation.'
+echo 'Large import switches on for this server, limit 209715200.'
 
 sql() {
   docker exec -i "$E2E_DB_CONTAINER" psql -X -qAt -v ON_ERROR_STOP=1 \
