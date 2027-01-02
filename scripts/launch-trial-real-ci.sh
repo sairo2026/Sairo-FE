@@ -282,6 +282,57 @@ JAVA
   fi
 fi
 
+if [[ "${E2E_IMPORT_PARTS:-0}" == 1 ]]; then
+  # The disposable storage lives in memory. Production keeps files in S3 across a restart, so keep them here too.
+  export E2E_STORAGE_FILE="$private_dir/storage.bin"
+  cat >"$backend_path/src/test/java/com/sairo/be/e2e/PartsStorageKeeper.java" <<'JAVA'
+package com.sairo.be.e2e;
+
+import com.sairo.be.global.port.ObjectStorage;
+import com.sairo.be.global.port.stub.InMemoryObjectStorage;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.Map;
+import org.springframework.beans.factory.DisposableBean;
+import org.springframework.context.annotation.Profile;
+import org.springframework.stereotype.Component;
+
+@Component
+@Profile("local & local-e2e & !prod & !migrate")
+class PartsStorageKeeper implements DisposableBean {
+  private final Map<String, byte[]> objects;
+  private final Path file = Path.of(System.getenv("E2E_STORAGE_FILE"));
+
+  @SuppressWarnings("unchecked")
+  PartsStorageKeeper(ObjectStorage storage) throws Exception {
+    if (storage.getClass() != InMemoryObjectStorage.class
+        || !"github-hosted".equals(System.getenv("RUNNER_ENVIRONMENT"))) {
+      throw new IllegalStateException("Disposable storage required");
+    }
+    var field = InMemoryObjectStorage.class.getDeclaredField("objects");
+    field.setAccessible(true);
+    objects = (Map<String, byte[]>) field.get(storage);
+    if (Files.exists(file)) {
+      try (var in = new ObjectInputStream(Files.newInputStream(file))) {
+        objects.putAll((Map<String, byte[]>) in.readObject());
+      }
+      System.out.println("SAIRO_SYNTHETIC_STORAGE_RESTORED " + objects.size());
+    }
+  }
+
+  @Override
+  public void destroy() throws Exception {
+    try (var out = new ObjectOutputStream(Files.newOutputStream(file))) {
+      out.writeObject(new HashMap<>(objects));
+    }
+  }
+}
+JAVA
+fi
+
 # 합성 사진은 러너 전용 임시 디렉터리에만 둔다. 운영 저장소·서명 URL에는 접근하지 않는다.
 if [[ "${E2E_VERIFY_PHOTO_PARTS:-0}" == 1 ]]; then
   # 서류 나눠 올리기는 공개 배포에서 꺼져 있으므로 따로 고른 실행에서만 서버와 웹을 함께 켠다.
@@ -463,6 +514,7 @@ gradle.projectsEvaluated {
             include 'com/sairo/be/e2e/E2EIntegrationIsolation.class'
             include 'com/sairo/be/e2e/LaunchTrialBrowserClock.class'
             include 'com/sairo/be/e2e/WebSwapGateway.class'
+            include 'com/sairo/be/e2e/PartsStorageKeeper.class'
             if (System.getenv('E2E_VERIFY_RENEWAL') == '1') {
                 include 'com/sairo/be/e2e/RenewalFixture.class'
                 include 'com/sairo/be/e2e/RenewalFixture$MovingClock.class'
@@ -1134,8 +1186,10 @@ if ((baseline_status == 0)) && [[ "${E2E_IMPORT_PARTS:-0}" == 1 ]]; then
     kill -- "-$backend_pid" 2>/dev/null || true
     for _ in {1..120}; do kill -0 "$backend_pid" 2>/dev/null || break; sleep 0.5; done
     if kill -0 "$backend_pid" 2>/dev/null; then return 1; fi
+    [[ -s "$E2E_STORAGE_FILE" ]] || { echo 'The stored files were not kept.' >&2; return 1; }
     start_backend
     wait_for_http "$E2E_API_ORIGIN/actuator/health" "$backend_pid" 120 || { report_backend_start_failure; return 1; }
+    grep -o 'SAIRO_SYNTHETIC_STORAGE_RESTORED [0-9]*' "$private_dir/backend.log" | tail -1
   }
   parts_phase() {
     E2E_PARTS_PHASE=$1 run_browser_specs e2e-real/migration-parts-off.spec.ts || { echo "Phase $1 failed." >&2; exit 1; }
