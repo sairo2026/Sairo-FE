@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
-import { DB_CONTAINER, DB_NAME, sqlValue } from "./support/tenancy-db";
+import { DB_CONTAINER, DB_NAME, sqlExec, sqlValue } from "./support/tenancy-db";
 import { publishConsentDocuments } from "./support/consent-docs";
 import { forceCheck, loginViaUi, openPublicPage, pageApi } from "./support/flows";
 import {
@@ -393,8 +393,31 @@ test("화면을 연 채 웹이 바뀌어도 입력을 저장하고 이어서 쓴
   }
 });
 
+/** 저장된 카드 끝자리가 숫자 세 개와 *인 사무소. 새 서버는 이 값을 null로 보낸다. 카드가 없는 것처럼 보이면 안 된다. */
+async function showsCard(page: Page, web: Web, when: string) {
+  const section = page
+    .getByRole("heading", { name: "결제수단", exact: true })
+    .locator("xpath=ancestor::section[1]");
+  await expect(section.getByRole("link", { name: "카드 관리" })).toBeVisible();
+  await expect(section.getByText(/등록된 카드가 없습니다/)).toHaveCount(0);
+  const label = (await section.getByRole("paragraph").first().innerText()).trim();
+  expect(label).not.toMatch(/null|undefined|\(\s*\)/);
+  // 지금 운영 웹은 번호를 모르면 "끝자리 ----"라고 적는다. 바뀐 웹은 적지 않는다.
+  if (web === "next") expect(label).not.toContain("----");
+  await page.goto("/billing/card");
+  await expect(page.getByRole("heading", { name: "다른 카드로 교체" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "카드 해제" })).toBeVisible();
+  await expect(page.getByText(/등록된 카드가 없습니다/)).toHaveCount(0);
+  note(`the saved card with a masked last digit is shown as "${label}" ${when}`);
+}
+
 /** 대표 혼자이고 고객과 매물이 하나도 없는 결제 사무소가 새로 로그인해 보는 화면. */
-async function soloLogin(browser: Browser, owner: string, when: string, isEmpty: boolean) {
+async function soloLogin(
+  browser: Browser,
+  owner: string,
+  when: string,
+  { isEmpty, web }: { isEmpty: boolean; web: Web },
+) {
   const { context, page } = await openPublicPage(browser);
   try {
     await loginViaUi(page, owner, /\/home$/);
@@ -407,6 +430,7 @@ async function soloLogin(browser: Browser, owner: string, when: string, isEmpty:
     await expect(page.getByText(/프로 · 전체 사용자 최대 3명/).first()).toBeVisible();
     await expect(page.getByText("확정 일정", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: /결제하기|^지금 결제$/ })).toHaveCount(0);
+    await showsCard(page, web, when);
     await page.goto("/billing/invoices");
     await expect(page.getByText("29,500원").first()).toBeVisible();
     await page.goto("/customers");
@@ -441,8 +465,12 @@ test("대표 혼자이고 동의도 자료도 없는 결제 사무소가 웹이 
   try {
     await loginViaUi(page, office.owner.email, /\/(home|billing|access)$/);
     await pay(page);
+    sqlExec("UPDATE billing_customer SET card_last4 = '123*'");
     const contract = paidOffice();
-    await soloLogin(browser, office.owner.email, "on the live web", true);
+    await soloLogin(browser, office.owner.email, "on the live web", {
+      isEmpty: true,
+      web: "live",
+    });
     await blockedWithoutConsent(page, "owner", "on the live web, working alone", { manager: SOLO });
 
     // 웹이 바뀌기 전에 첫 매물과 첫 고객을 적어 둔 채로 바꾼다.
@@ -465,11 +493,17 @@ test("대표 혼자이고 동의도 자료도 없는 결제 사무소가 웹이 
     await consent(page);
     await fillCustomer(page, SOLO_CUSTOMER, "01077736681", SOLO);
     await save(page, "customers", SOLO_CUSTOMER, "등록", "right after consent, working alone");
-    await soloLogin(browser, office.owner.email, "after live became next", false);
+    await soloLogin(browser, office.owner.email, "after live became next", {
+      isEmpty: false,
+      web: "next",
+    });
     expect(paidOffice()).toBe(contract);
 
     await serve("live");
-    await soloLogin(browser, office.owner.email, "after next became live", false);
+    await soloLogin(browser, office.owner.email, "after next became live", {
+      isEmpty: false,
+      web: "live",
+    });
     expect(paidOffice()).toBe(contract);
     note("the paid office working alone kept its contract and saved its first records");
   } finally {
