@@ -94,6 +94,15 @@ function promotionDeadlines(data: LaunchPaidPromotion | null | undefined) {
     : [data?.policy?.applicationStartsAt, data?.policy?.applicationEndsAt];
 }
 
+/** 같은 조회를 여러 곳에서 봐도 한 함수를 쓴다. 나중에 등록한 쪽의 함수가 다음 재조회에 쓰이기 때문이다. */
+function promotionStatusQuery(plan: PromotionPlanCode | null) {
+  return {
+    queryKey: launchPaidPromotionKeys.status(plan),
+    queryFn: () => readPastBoundary(() => readLaunchPaidPromotion(plan), promotionDeadlines),
+    retry: false,
+  };
+}
+
 /**
  * 프로모션 상태 중 가장 나중에 읽은 것. 이미 계약한 사무소에는 요금제별 조회도 실제 단계를 알려 주므로,
  * 다른 탭에서 시작한 결제가 기본 조회보다 여기에 먼저 나타날 수 있다. 새로 요청하지는 않는다.
@@ -104,8 +113,7 @@ export function useLatestPromotionState(
 ): PromotionState | null {
   const plans = useQueries({
     queries: PROMOTION_PLAN_CODES.map((plan) => ({
-      queryKey: launchPaidPromotionKeys.status(plan),
-      queryFn: () => readLaunchPaidPromotion(plan),
+      ...promotionStatusQuery(plan),
       enabled: false,
     })),
   });
@@ -125,10 +133,8 @@ export function useLaunchPaidPromotion(
   awaitOpening = false,
 ) {
   return useQuery({
-    queryKey: launchPaidPromotionKeys.status(plan),
-    queryFn: () => readPastBoundary(() => readLaunchPaidPromotion(plan), promotionDeadlines),
+    ...promotionStatusQuery(plan),
     enabled,
-    retry: false,
     // 결제사 확인 중에는 결과가 바뀔 때까지 주기적으로 다시 읽는다. 결제 전 화면을 열어 둔 사이 사무소 결제가 개방되면
     // 새로고침 없이 신청 카드가 나오도록 아직 신청할 수 없는 동안에도 다시 읽는다.
     refetchInterval: ({ state: { data } }) => {
