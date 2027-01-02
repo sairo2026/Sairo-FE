@@ -554,6 +554,9 @@ start_backend() {
 (
   cd "$run_path"
   export SPRING_PROFILES_ACTIVE=local,local-e2e SERVER_ADDRESS=127.0.0.1 SERVER_PORT=8080
+  # 1/3 운영 설정: 미리보기를 한 번에 한 건만 계산한다. 병합하지 않는 시험 가지다.
+  export SAIRO_MIGRATION_PREVIEW_SLOTS=1
+  echo "SAIRO-EVIDENCE 미리보기 동시 처리 ${SAIRO_MIGRATION_PREVIEW_SLOTS}건 설정"
   export LOCAL_DB_HOST=127.0.0.1 LOCAL_DB_NAME="$E2E_DB_NAME"
   export LOCAL_DB_USERNAME="$POSTGRES_USER" LOCAL_DB_PASSWORD="$POSTGRES_PASSWORD"
   export REDIS_HOST=127.0.0.1 FRONTEND_BASE_URL="http://localhost:$E2E_PORT"
