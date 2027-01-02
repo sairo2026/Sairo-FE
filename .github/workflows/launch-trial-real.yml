@@ -314,8 +314,26 @@ jobs:
           INPUT_BE_REF: ${{ inputs.be_ref }}
         run: bash scripts/launch-trial-real-ci.sh
 
+      - name: Check out the web to return to
+        if: inputs.verify_import_parts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 8432371e95b26d246d6a526cba63c2045c86e144
+          path: live
+          persist-credentials: false
+
+      - name: Build the web to return to
+        if: inputs.verify_import_parts
+        working-directory: live
+        run: |
+          npm ci
+          npm run build
+
       - name: Run isolated real BE browser journey
         if: inputs.verify_paid_months != 'swap' && inputs.verify_paid_months != 'server'
+        env:
+          LIVE_WEB_PATH: ${{ github.workspace }}/live
+          LIVE_WEB_REF: 8432371e95b26d246d6a526cba63c2045c86e144
         run: bash scripts/launch-trial-real-ci.sh
 
       - name: Reconcile the isolated stub purchase against a fresh ledger

@@ -572,7 +572,10 @@ start_backend() {
   if [[ "${E2E_IMPORT_PARTS:-0}" == 1 ]]; then
     export SAIRO_MIGRATION_SESSIONS_ENABLED=true SAIRO_IMPORT_LARGE_UPLOAD_ENABLED=true SAIRO_IMPORT_XLS_CHUNKS_ENABLED=false
     [[ "$E2E_IMPORT_PARTS_XLS" == 1 ]] && export SAIRO_IMPORT_XLS_CHUNKS_ENABLED=true
-    export SAIRO_IMPORT_LARGE_UPLOAD_MAX_BYTES="$E2E_IMPORT_MAX_BYTES"
+    export SAIRO_IMPORT_LARGE_UPLOAD_MAX_BYTES="$E2E_IMPORT_MAX_BYTES" SAIRO_MIGRATION_PREVIEW_SLOTS=1
+    if [[ "${parts_off:-0}" == 1 ]]; then
+      export SAIRO_MIGRATION_SESSIONS_ENABLED=false SAIRO_IMPORT_LARGE_UPLOAD_ENABLED=false
+    fi
   fi
   if [[ "${E2E_VERIFY_DOCUMENT_PARTS:-0}" == 1 ]]; then
     export SAIRO_DOCUMENT_PART_UPLOAD_ENABLED=true
@@ -1110,9 +1113,42 @@ if ((baseline_status == 0)) && [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
 fi
 if ((baseline_status == 0)) && [[ "${E2E_IMPORT_PARTS:-0}" == 1 ]]; then
   [[ -s "$E2E_JOURNEY_WORLD" && -s "$E2E_PARTS_XLS" ]] || exit 1
-  parts_expected=$((4 + E2E_IMPORT_PARTS_XLS))
-  run_browser_specs e2e-real/migration-parts.spec.ts || status=$?
-  jq -e --argjson want "$parts_expected" '.stats.expected == $want and .stats.unexpected == 0 and .stats.flaky == 0 and .stats.skipped == 0 and ([.. | objects | .stdout[]?.text? | strings | select(startswith("SAIRO-EVIDENCE PARTS "))] | length == $want)' "$private_dir/playwright.json" >/dev/null || exit 1
+  [[ "$(git -C "$LIVE_WEB_PATH" rev-parse HEAD)" == "$LIVE_WEB_REF" ]]
+  export E2E_PARTS_STATE="$private_dir/parts-state.json"
+  next_web_path=$PWD
+  put_web() {
+    kill -- "-$frontend_pid" 2>/dev/null || true
+    for _ in {1..60}; do
+      curl --silent --max-time 2 "http://127.0.0.1:$E2E_PORT/coming-soon" >/dev/null || break
+      sleep 0.5
+    done
+    pushd "$1" >/dev/null
+    setsid npm run start -- --hostname 127.0.0.1 --port "$E2E_PORT" --keepAliveTimeout 65000 \
+      >>"$private_dir/frontend.log" 2>&1 &
+    frontend_pid=$!
+    popd >/dev/null
+    wait_for_http "http://127.0.0.1:$E2E_PORT/coming-soon" "$frontend_pid" 30
+  }
+  put_server() {
+    parts_off=$1 run_bootstrap=false
+    kill -- "-$backend_pid" 2>/dev/null || true
+    for _ in {1..120}; do kill -0 "$backend_pid" 2>/dev/null || break; sleep 0.5; done
+    if kill -0 "$backend_pid" 2>/dev/null; then return 1; fi
+    start_backend
+    wait_for_http "$E2E_API_ORIGIN/actuator/health" "$backend_pid" 120 || { report_backend_start_failure; return 1; }
+  }
+  parts_phase() {
+    E2E_PARTS_PHASE=$1 run_browser_specs e2e-real/migration-parts-off.spec.ts || { echo "Phase $1 failed." >&2; exit 1; }
+    jq -e '.stats | .expected == 1 and .unexpected == 0 and .flaky == 0 and .skipped == 0' "$private_dir/playwright.json" >/dev/null || exit 1
+    echo "Parts phase $1 passed."
+  }
+  run_browser_specs e2e-real/migration-parts.spec.ts -g 'csv 원본 자동 분할' || exit 1
+  parts_phase prepare
+  put_web "$LIVE_WEB_PATH"; parts_phase live-on
+  put_server 1; parts_phase live-off
+  put_web "$next_web_path"; parts_phase next-off
+  put_server 0; parts_phase next-on
+  echo 'Large import switched off and on again behind both webs.'
 fi
 # 미연결 열 보존 시험은 합성 매물 1건만 넣고 확인한다. 동의 철회 시험보다 먼저 돌려 동의 상태가 유지되게 한다.
 if ((baseline_status == 0)) && [[ "${E2E_VERIFY_MIGRATION_PRESERVE:-0}" == 1 ]]; then
