@@ -152,7 +152,7 @@ describe("사용법 화면", () => {
     expect(text.indexOf(SUBPROCESSING_COPY.bannerRequiredTitle)).toBeGreaterThan(-1);
     expect(text).toContain(`'${SUBPROCESSING_COPY.bannerAction}'`);
     expect(text).toContain(`'${SUBPROCESSING_COPY.ownerOnly}'`);
-    expect(text).toContain("필수 동의가 없으면 새 고객을 저장하거나 고칠 수 없습니다");
+    expect(text).toContain("필수 동의가 없으면 고객과 계약을 새로 등록하거나");
   });
 
   it("임시저장 매물을 여러 건 활성 등록하는 방법과 주소 조건을 안내한다", () => {
