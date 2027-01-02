@@ -95,7 +95,7 @@ import { SessionUploads } from "./session-uploads";
 
 const ACTION_LABEL: Record<SessionAction, string> = {
   execute: "차례대로 실행",
-  "retry-failed": "실패한 줄 다시 시도",
+  "retry-failed": "다시 시도",
   stop: "멈추기",
 };
 

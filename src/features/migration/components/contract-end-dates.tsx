@@ -36,7 +36,7 @@ export function ContractEndDates({ batchId, rows }: { batchId: number; rows: Imp
       setMessage(
         [
           applied > 0
-            ? `${applied}줄에 실제 종료일을 저장했습니다. 위의 처리 버튼을 눌러야 계약으로 가져옵니다.`
+            ? `${applied}줄에 실제 종료일을 저장했습니다. 아래의 처리 버튼을 눌러야 계약으로 가져옵니다.`
             : "종료일을 저장한 줄이 없습니다.",
           skipped > 0
             ? `${skipped}줄은 날짜가 오늘보다 늦거나 체결일보다 일러 바꾸지 않았습니다. 실제 종료일을 직접 적어 주세요.`

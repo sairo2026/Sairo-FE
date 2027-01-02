@@ -140,7 +140,7 @@ export const IMPORT_COPY = {
     `전체 ${total}건 중 성공 ${succeeded}건, 실패 ${failed}건, 제외 ${skipped}건입니다.`,
   failedGuide: (retryLabel: string) =>
     `실패한 줄은 아래에서 원인을 보고 값을 고쳐 저장한 뒤 '${retryLabel}'를 눌러 주세요. 이미 성공한 줄은 다시 만들지 않습니다. 파일 전체를 다시 올리면 이미 가져온 고객·매물이 중복될 수 있으니 올리지 마세요.`,
-  readyToRetry: "고친 값을 저장했습니다. 위의 처리 버튼을 누르면 이 줄을 가져옵니다.",
+  readyToRetry: "고친 값을 저장했습니다. 아래의 처리 버튼을 누르면 이 줄을 가져옵니다.",
   /** 실행 전에는 제안만 보인다. 서버는 제안값을 스스로 저장하지 않는다. */
   suggestedLater: (value: string) =>
     `이 줄은 지금 가져오지 않습니다. 실행한 뒤 실패한 줄에서 ${value}로 고칠지 확인할 수 있습니다.`,
@@ -196,11 +196,11 @@ export const IMPORT_COPY = {
     "이 줄은 앱에서 고칠 수 없는 원인입니다. 실패한 줄을 내려받아 원인을 확인하고, 잠시 뒤 다시 처리해 보세요. 계속되면 문의해 주세요. 파일 전체를 다시 올리면 중복될 수 있습니다.",
   noRowsInTab: {
     SUCCEEDED: "성공한 줄이 없습니다.",
-    FAILED: "실패한 줄이 없습니다. 모든 줄이 처리됐습니다.",
+    FAILED: "실패한 줄이 없습니다.",
     SKIPPED: "제외한 줄이 없습니다.",
   },
   retryDone: (hasMonthlyLimit: boolean) =>
-    `실패한 줄을 다시 처리하고 있습니다.${hasMonthlyLimit ? " 이번 달 실행 횟수는 더 사용하지 않습니다." : ""}`,
+    `다시 처리하고 있습니다.${hasMonthlyLimit ? " 이번 달 실행 횟수는 더 사용하지 않습니다." : ""}`,
   /** 요청은 보냈지만 서버가 처리했는지 알 수 없을 때. 같은 요청을 서둘러 다시 보내지 않게 한다. */
   outcomeUnconfirmed: (action: string) =>
     `${action} 요청의 처리 결과를 확인하지 못했습니다. 서버에서 가져오기 상태를 다시 확인하고 있으며, 확인되기 전에는 같은 요청을 다시 보내지 말아 주세요.`,

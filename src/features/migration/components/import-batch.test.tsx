@@ -1783,7 +1783,7 @@ describe("실행 결과", () => {
     const retry = await screen.findByRole("button", { name: "실패한 줄만 다시 처리" });
     await waitFor(() => expect(retry.hasAttribute("disabled")).toBe(false));
     await user.click(retry);
-    expect(await screen.findByText(/실패한 줄을 다시 처리하고 있습니다/)).not.toBeNull();
+    expect(await screen.findByText(/다시 처리하고 있습니다/)).not.toBeNull();
     expect(document.body.textContent).not.toMatch(/회 남음|횟수|이번 달/);
   });
 
@@ -1806,7 +1806,7 @@ describe("실행 결과", () => {
     await waitFor(() => expect(retry.hasAttribute("disabled")).toBe(false));
     await user.click(retry);
     expect(
-      await screen.findByText(/실패한 줄 다시 처리 요청의 처리 결과를 확인하지 못했습니다/),
+      await screen.findByText(/다시 처리 요청의 처리 결과를 확인하지 못했습니다/),
     ).not.toBeNull();
   });
 

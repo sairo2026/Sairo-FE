@@ -218,22 +218,22 @@ export function ResultPanel({ batch, isManaged, isLocked, isInputLocked }: Props
       version: number;
       managingMembershipId?: number;
     }) => retryFailedImport(batchId, version, managingMembershipId),
-    onMutate: (variables) => lock.markPending("실패한 줄 다시 처리", variables.stateKey),
+    onMutate: (variables) => lock.markPending("다시 처리", variables.stateKey),
     onSuccess: async (_result, variables) => {
       setError(undefined);
       setMessage(IMPORT_COPY.retryDone(hasMonthlyLimit));
-      await lock.settle("실패한 줄 다시 처리", variables.stateKey, refresh);
+      await lock.settle("다시 처리", variables.stateKey, refresh);
     },
     onError: async (caught, variables) => {
       setMessage(undefined);
       setUncertainAt(null);
       const uncertain = isOutcomeUncertain(caught);
-      if (uncertain) lock.markUncertain("실패한 줄 다시 처리", variables.stateKey);
+      if (uncertain) lock.markUncertain("다시 처리", variables.stateKey);
       else lock.clear();
       setError(
         uncertain
-          ? IMPORT_COPY.outcomeUnconfirmed("실패한 줄 다시 처리")
-          : describeExecutionError(caught, "실패한 줄을 다시 처리하지 못했습니다."),
+          ? IMPORT_COPY.outcomeUnconfirmed("다시 처리")
+          : describeExecutionError(caught, "다시 처리하지 못했습니다."),
       );
       if (uncertain) await recheck();
     },
@@ -242,7 +242,8 @@ export function ResultPanel({ batch, isManaged, isLocked, isInputLocked }: Props
   // 멈추기 경로가 없는 서버(404)로 확인되면 버튼을 숨긴다.
   const [stopUnavailable, setStopUnavailable] = useState(false);
   const stopMutation = useMutation({
-    mutationFn: (batchId: number) => stopImport(batchId),
+    mutationFn: (seen: { batchId: number; version: number }) =>
+      stopImport(seen.batchId, seen.version),
     onSuccess: async () => {
       setError(undefined);
       setMessage("실행을 멈췄습니다. 저장한 줄은 그대로 있습니다.");
@@ -323,7 +324,9 @@ export function ResultPanel({ batch, isManaged, isLocked, isInputLocked }: Props
               // 읽기만 가능한 사무소에서도 멈추기는 할 수 있다.
               disabled={isManaged || isRechecking}
               isLoading={stopMutation.isPending}
-              onClick={() => stopMutation.mutate(batch.batchId)}
+              onClick={() =>
+                stopMutation.mutate({ batchId: batch.batchId, version: batch.version })
+              }
             >
               실행 멈추기
             </Button>

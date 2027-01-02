@@ -80,6 +80,10 @@ export function partlyCreated({ createdFiles, totalFiles }: ImportUpload): strin
   return totalFiles ? `파일 ${totalFiles}개 중 ${createdFiles}개` : `파일 ${createdFiles}개`;
 }
 
+/** 서버는 내용이 조금이라도 다르면 다른 원본으로 받아 처음부터 만든다. 그래서 같은 파일인지가 아니라 자료가 겹치는지로 나눠 안내한다. */
+const OVERLAP_GUIDE =
+  "같은 자료를 고쳐 처음부터 다시 올릴 때는 앞서 만든 파일을 아래 파일 목록에서 먼저 빼야 두 번 들어가지 않습니다. 이미 실행해 뺄 수 없으면 아직 가져오지 못한 줄만 담아 올려 주세요. 다른 시트처럼 겹치지 않는 자료면 앞서 만든 파일을 빼지 말고 올려 주세요.";
+
 /** 멈춘 원본의 파일이 묶음에 남아 있을 때. 서버는 다시 올린 원본을 처음부터 만들어 같은 자료가 두 번 들어간다. */
 export function leftoverText(upload: ImportUpload): string | undefined {
   if (!upload.createdFiles || (upload.status !== "FAILED" && upload.status !== "CANCELLED")) {
@@ -89,7 +93,7 @@ export function leftoverText(upload: ImportUpload): string | undefined {
   if (!made) return `파일 ${upload.createdFiles}개가 모두 묶음에 들어 있으니 다시 올리지 마세요.`;
   return upload.status === "FAILED" && upload.retryable === true
     ? `${made}만 묶음에 넣었습니다. 이어서 나누면 남은 파일만 만듭니다.`
-    : `${made}만 묶음에 들어 있습니다. 같은 시트를 처음부터 다시 올릴 때만 아래 파일 목록에서 그 파일을 먼저 빼 주세요. 이미 실행해 뺄 수 없으면 넣지 못한 줄만 남긴 파일을 올려 주세요. 그대로 올리면 같은 자료가 두 번 들어갈 수 있습니다. 다른 시트를 올릴 때는 빼지 마세요.`;
+    : `${made}만 묶음에 들어 있습니다. ${OVERLAP_GUIDE}`;
 }
 
 /**
@@ -160,7 +164,7 @@ export function earlierUploadText(upload: ImportUpload, fileName: string): strin
       ? "이름과 크기가 같은 파일"
       : `크기가 같은 파일(${upload.fileName})`;
   if (upload.status === "COMPLETED" || (leftoverText(upload) && !partlyCreated(upload))) {
-    return `${which}을 이 묶음에 이미 넣었습니다. 같은 파일일 수 있습니다. 내용을 고쳤거나 다른 시트를 가져올 파일이면 그대로 올리고, 같은 파일이면 빼 주세요.`;
+    return `${which}을 이 묶음에 이미 넣었습니다. 같은 파일일 수 있습니다. 같은 파일이면 이 줄을 빼 주세요. ${OVERLAP_GUIDE}`;
   }
   const twice = "다시 올리면 처음부터 만들어 같은 자료가 두 번 들어갈 수 있습니다.";
   if (upload.status === "SPLITTING") {
@@ -173,7 +177,7 @@ export function earlierUploadText(upload: ImportUpload, fileName: string): strin
   return `${stopped} ${twice} ${
     upload.status === "FAILED" && upload.retryable === true
       ? "이 줄은 빼고, 큰 파일 올리기에서 이어서 나눠 주세요."
-      : "같은 시트를 처음부터 다시 가져올 때만 앞서 만든 파일을 아래 목록에서 먼저 빼 주세요. 다른 시트나 내용이 다른 파일이면 앞서 만든 파일은 그대로 두고 올려 주세요."
+      : OVERLAP_GUIDE
   }`;
 }
 

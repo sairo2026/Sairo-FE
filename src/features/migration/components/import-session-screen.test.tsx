@@ -2103,7 +2103,7 @@ describe("큰 파일", () => {
     expect(screen.getByText("여러시트.xlsx · 파일 3개 중 1개만 준비됐습니다.")).not.toBeNull();
   });
 
-  it("일부만 만들고 멈춘 엑셀을 다시 고르면 같은 시트일 때만 앞서 만든 파일을 빼라고 한다", async () => {
+  it("일부만 만들고 멈춘 엑셀을 다시 고르면 자료가 겹칠 때만 앞서 만든 파일을 빼라고 한다", async () => {
     addMockSession();
     addMockUpload({
       fileName: "큰고객.csv",
@@ -2121,7 +2121,7 @@ describe("큰 파일", () => {
     const row = screen.getByRole("list", { name: "올릴 파일" });
     expect(
       await within(row).findByText(
-        /같은 시트를 처음부터 다시 가져올 때만 .*다른 시트나 내용이 다른 파일이면 앞서 만든 파일은 그대로 두고/,
+        /같은 자료를 고쳐 처음부터 다시 올릴 때는 앞서 만든 파일을 .*먼저 빼야 .*다른 시트처럼 겹치지 않는 자료면 앞서 만든 파일을 빼지 말고/,
       ),
     ).not.toBeNull();
   });
