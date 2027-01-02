@@ -166,6 +166,10 @@ export function earlierUploadText(upload: ImportUpload, fileName: string): strin
     return `${which}을 이 묶음에 이미 넣었습니다. 같은 파일일 수 있습니다. 같은 자료를 그대로 또 올리는 것이면 이 줄을 빼 주세요. ${OVERLAP_GUIDE}`;
   }
   const twice = "다시 올리면 처음부터 만들어 같은 자료가 두 번 들어갈 수 있습니다.";
+  // 다른 창이나 기기에서 올리는 중이다. 그쪽이 끝나면 같은 자료가 묶음에 들어온다.
+  if (upload.status === "UPLOADING") {
+    return `${which}을 다른 곳에서 지금 올리고 있습니다. 함께 올리면 같은 자료가 두 번 들어갈 수 있습니다. 같은 파일이면 빼 주세요.`;
+  }
   if (upload.status === "SPLITTING") {
     return `${which}을 지금 나누고 있습니다. ${twice} 같은 파일이면 빼 주세요.`;
   }

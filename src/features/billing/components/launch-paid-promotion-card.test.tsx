@@ -1222,6 +1222,38 @@ describe("출시 유료 프로모션 카드", () => {
     expect(screen.queryByRole("link", { name: "이메일 인증하기" })).toBeNull();
   });
 
+  it("뒤에서 상태를 다시 읽는 동안에도 요금제 선택 칸의 초점을 잃지 않고, 신청은 다 읽은 뒤에만 확정한다", async () => {
+    prePayment(false);
+    openMockPaidPromotion();
+    const { queryClient } = show();
+    const radio = await screen.findByRole("radio", { name: /^프로/ });
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    server.use(
+      http.get("/api/subscriptions/launch-paid-promotion", async ({ request }) => {
+        if (!new URL(request.url).searchParams.has("planCode")) await held;
+      }),
+    );
+    radio.focus();
+    void queryClient.invalidateQueries({
+      queryKey: launchPaidPromotionKeys.status(null),
+      exact: true,
+    });
+    await waitFor(() => expect(queryClient.isFetching()).toBeGreaterThan(0));
+    expect(document.activeElement).toBe(radio);
+    expect(radio.hasAttribute("disabled")).toBe(false);
+    await userEvent.setup().click(radio);
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryData<LaunchPaidPromotion>(launchPaidPromotionKeys.status("PRO"))?.offer,
+      ).toBeTruthy(),
+    );
+    expect(screen.queryByRole("button", { name: "이 요금제로 신청 확정" })).toBeNull();
+    release();
+    expect(await screen.findByRole("button", { name: "이 요금제로 신청 확정" })).not.toBeNull();
+  });
+
   it("받아 둔 신청 조건의 재조회가 실패해도 같은 요금제를 다시 고르면 복구된다", async () => {
     const user = userEvent.setup();
     prePayment(true);

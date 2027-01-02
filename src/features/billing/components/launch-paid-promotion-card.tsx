@@ -585,7 +585,17 @@ function PromotionChecks({
   );
 }
 
-function EligibleStep({ data, current }: { data: LaunchPaidPromotion; current: boolean }) {
+function EligibleStep({
+  data,
+  current,
+  selectable,
+}: {
+  data: LaunchPaidPromotion;
+  /** 방금 읽은 상태인지. 신청 확정은 이때만 할 수 있다. */
+  current: boolean;
+  /** 요금제를 고를 수 있는지. 뒤에서 다시 읽는 동안에도 선택 칸을 잠그지 않아 키보드 위치가 풀리지 않는다. */
+  selectable: boolean;
+}) {
   const client = useQueryClient();
   const refresh = useRefreshPromotion();
   const keys = useIdempotencyKeyHolder();
@@ -715,9 +725,9 @@ function EligibleStep({ data, current }: { data: LaunchPaidPromotion; current: b
               key={code}
               selectionRole="radio"
               isSelected={plan === code}
-              disabled={confirm.isPending || !current}
+              disabled={confirm.isPending || !selectable}
               onClick={() => {
-                if (confirm.isPending || !current) return;
+                if (confirm.isPending || !selectable) return;
                 // 조건을 받지 못했거나 서버가 조건을 비워 답했으면 같은 요금제를 다시 골라도 새로 확인한다.
                 if (
                   plan === code &&
@@ -1631,6 +1641,7 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
             current={
               query.isSuccess && query.fetchStatus === "idle" && data.enabled && !checkingDeadline
             }
+            selectable={query.isSuccess && data.enabled && !checkingDeadline}
           />
         ) : null}
         {state !== "ELIGIBLE" &&
