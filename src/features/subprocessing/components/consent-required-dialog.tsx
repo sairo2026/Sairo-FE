@@ -52,7 +52,7 @@ export function ConsentRequiredDialog({
       {isOwner ? (
         <div className="flex flex-col gap-3 text-caption text-ink-2">
           <p className="text-body text-ink">{COPY.requiredDialogBody}</p>
-          {losesInput ? <p className="text-body text-ink">{COPY.leaveBody}</p> : null}
+          {losesInput ? <p className="text-body text-ink">{COPY.leaveMayLose}</p> : null}
           {tasks.length > 0 ? (
             <>
               <p>{ALLOWED_TASKS_TITLE}</p>

@@ -313,7 +313,9 @@ export function paidPromotionStatus(
       }
       const renewalPending = mock.renewalConsentedAt === null;
       const renewalConsentOpen = renewalPending && nowMs >= opensAt && nowMs < renewalAt;
+      // 실제 V1 서버처럼 버전 이름은 재동의와 같고 본문 첫머리로만 전환 동의인지 알 수 있다.
       const renewalStatement = [
+        "최초 정상 월 구독료 전환 동의.",
         `[시연 데이터] 정상 요금 전환 예정 시각은 ${confirmed.normalBillingStartsAt}입니다.`,
         `무료 이용료 0원에서 월 ${formatKrw(contract.monthlyAmountWon)}(부가세 포함)으로 바뀝니다.`,
         "등록한 카드로 결제됩니다. 전환 전 구독 화면에서 해지를 예약하면 예정 결제를 막을 수 있습니다. 환불은 환불 기준을 따릅니다.",
@@ -331,7 +333,7 @@ export function paidPromotionStatus(
         consent: renewalConsentOpen
           ? {
               ...consent,
-              statementVersion: "LAUNCH_PAID_PROMOTION_RENEWAL_CONSENT_V1",
+              statementVersion: "FLAT_RATE_PAID_RECONSENT_V1",
               statement: renewalStatement,
               statementHash: hashOf(renewalStatement),
               consented: false,

@@ -89,6 +89,8 @@ describe("큰 계약 서류", () => {
     );
     const { dialog } = await submit(5_000_000);
     const close = await within(dialog).findByRole("button", { name: "목록에서 확인하기" });
+    expect(document.activeElement).toBe(close);
+    expect(within(dialog).queryByLabelText("작성일")).toBeNull();
     expect(within(dialog).getByText(/목록에서 서류 종류와 날짜를 확인해 주세요/)).not.toBeNull();
     expect(within(dialog).queryByRole("alert")).toBeNull();
     expect(within(dialog).queryByRole("button", { name: "올리기" })).toBeNull();

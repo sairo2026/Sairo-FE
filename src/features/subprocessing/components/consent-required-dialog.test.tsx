@@ -91,7 +91,7 @@ describe("재위탁 동의 필요 오류(403 SUBPROCESSING_CONSENT_REQUIRED) 공
     await user.type(screen.getByLabelText("메모"), "적던 메모");
     await user.click(screen.getByRole("button", { name: "저장" }));
     expect((await screen.findByRole("dialog")).textContent).toContain(
-      "동의 화면으로 가면 사라집니다",
+      "아직 저장되지 않은 것은 동의 화면으로 가면 사라집니다",
     );
   });
 

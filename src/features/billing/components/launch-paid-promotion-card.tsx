@@ -622,8 +622,19 @@ function PromotionChecks({
   );
 }
 
-/** 서버가 준 문구의 종류를 따른다. 종류가 적히지 않은 옛 문구일 때만 이 기기의 시각으로 가른다. */
-function consentKind(version: string | undefined, opensAt: string): "renewal" | "reconsent" {
+/** 서버가 전환 동의 문구의 첫머리에 적고, 기록을 전환 동의로 볼 때도 확인하는 말. */
+const RENEWAL_STATEMENT_PREFIX = "최초 정상 월 구독료 전환 동의.";
+
+/**
+ * 서버가 준 문구의 종류를 따른다. V1 서버는 전환 동의에도 재동의와 같은 버전 이름을 쓰므로 본문 첫머리를 먼저 본다.
+ * 둘 다로 알 수 없을 때만 이 기기의 시각으로 가른다.
+ */
+function consentKind(
+  consent: LaunchPaidPromotion["consent"],
+  opensAt: string,
+): "renewal" | "reconsent" {
+  const version = consent?.statementVersion;
+  if (consent?.statement?.startsWith(RENEWAL_STATEMENT_PREFIX)) return "renewal";
   if (version?.includes("RENEWAL_CONSENT")) return "renewal";
   if (version?.includes("RECONSENT")) return "reconsent";
   return new Date().getTime() < Date.parse(opensAt) ? "reconsent" : "renewal";
@@ -1498,7 +1509,7 @@ function RenewalConsentNotice({
     );
   }
   // 전환 동의 기간 전에 서버가 동의를 요구하면 대표 변경 등으로 결제 동의를 다시 받는 것이다. 전환 동의로 기록되지 않는다.
-  const renewalKind = consentKind(data.consent?.statementVersion, schedule.renewalConsentOpensAt);
+  const renewalKind = consentKind(data.consent, schedule.renewalConsentOpensAt);
   return (
     <div className="flex flex-col gap-3">
       <FormNotice>

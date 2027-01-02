@@ -1522,7 +1522,11 @@ describe("출시 유료 프로모션 카드", () => {
           reconsentRequired: true,
           cardReady: true,
           // 서버는 전환 동의 기간 전이면 재동의 문구를 보낸다.
-          consent: { ...must(current.consent), statementVersion: "FLAT_RATE_PAID_RECONSENT_V1" },
+          consent: {
+            ...must(current.consent),
+            statementVersion: "FLAT_RATE_PAID_RECONSENT_V1",
+            statement: "시험용 재동의 문구입니다.",
+          },
           schedule: { ...must(current.schedule), renewalConsentOpensAt: opensAt },
         }),
       ),
@@ -1538,47 +1542,65 @@ describe("출시 유료 프로모션 카드", () => {
     [
       "느려도 서버가 전환 동의 문구를 주면",
       "LAUNCH_RENEWAL_CONSENT_V2",
+      "",
       1,
       "정상 요금 전환 동의 기록",
     ],
-    ["빨라도 서버가 재동의 문구를 주면", "FLAT_RATE_PAID_RECONSENT_V1", -1, "결제 조건 동의 기록"],
-  ])("이 기기의 시계가 %s 그 동의로 안내한다", async (_name, statementVersion, days, button) => {
-    const user = userEvent.setup();
-    prePayment(true);
-    openMockPaidPromotion();
-    show();
-    await confirmPlan(user, "프로");
-    await within(await promotionCard()).findByRole("button", { name: "결제 조건 동의 기록" });
-    cleanup();
-    setMockPaidPromotion({ paidAtMs: Date.now() - 100 * DAY_MS });
-    billingState.subscription = { ...billingState.subscription, status: "ACTIVE" };
-    const current = must(await readLaunchPaidPromotion(null));
-    const opensAt = new Date(Date.now() + days * DAY_MS).toISOString();
-    server.use(
-      http.get("/api/subscriptions/launch-paid-promotion", () =>
-        HttpResponse.json({
-          ...current,
-          reconsentRequired: true,
-          cardReady: true,
-          consent: {
-            ...must(current.consent),
-            statementVersion,
-            checkItems: statementVersion.endsWith("_V2")
-              ? [
-                  { code: "CHECK_CONVERSION_V2", text: "정상 요금 전환을 확인했습니다." },
-                  { code: "CHECK_REFUND_TERMS_V2", text: "환불 기준을 확인했습니다." },
-                ]
-              : undefined,
-          },
-          schedule: { ...must(current.schedule), renewalConsentOpensAt: opensAt },
-        }),
-      ),
-    );
-    show();
-    const card = within(await promotionCard());
-    expect(await card.findByRole("button", { name: button })).not.toBeNull();
-    expect(card.queryByText(/동의 항목을 확인할 수 없습니다/)).toBeNull();
-  });
+    [
+      "느려도 V1 서버가 재동의 이름으로 전환 동의 본문을 주면",
+      "FLAT_RATE_PAID_RECONSENT_V1",
+      "최초 정상 월 구독료 전환 동의. ",
+      1,
+      "정상 요금 전환 동의 기록",
+    ],
+    [
+      "빨라도 서버가 재동의 문구를 주면",
+      "FLAT_RATE_PAID_RECONSENT_V1",
+      "",
+      -1,
+      "결제 조건 동의 기록",
+    ],
+  ])(
+    "이 기기의 시계가 %s 그 동의로 안내한다",
+    async (_name, statementVersion, head, days, button) => {
+      const user = userEvent.setup();
+      prePayment(true);
+      openMockPaidPromotion();
+      show();
+      await confirmPlan(user, "프로");
+      await within(await promotionCard()).findByRole("button", { name: "결제 조건 동의 기록" });
+      cleanup();
+      setMockPaidPromotion({ paidAtMs: Date.now() - 100 * DAY_MS });
+      billingState.subscription = { ...billingState.subscription, status: "ACTIVE" };
+      const current = must(await readLaunchPaidPromotion(null));
+      const opensAt = new Date(Date.now() + days * DAY_MS).toISOString();
+      server.use(
+        http.get("/api/subscriptions/launch-paid-promotion", () =>
+          HttpResponse.json({
+            ...current,
+            reconsentRequired: true,
+            cardReady: true,
+            consent: {
+              ...must(current.consent),
+              statementVersion,
+              statement: `${head}시험용 결제 조건 문구입니다.`,
+              checkItems: statementVersion.endsWith("_V2")
+                ? [
+                    { code: "CHECK_CONVERSION_V2", text: "정상 요금 전환을 확인했습니다." },
+                    { code: "CHECK_REFUND_TERMS_V2", text: "환불 기준을 확인했습니다." },
+                  ]
+                : undefined,
+            },
+            schedule: { ...must(current.schedule), renewalConsentOpensAt: opensAt },
+          }),
+        ),
+      );
+      show();
+      const card = within(await promotionCard());
+      expect(await card.findByRole("button", { name: button })).not.toBeNull();
+      expect(card.queryByText(/동의 항목을 확인할 수 없습니다/)).toBeNull();
+    },
+  );
 
   it("전환 동의 시작과 만료를 지나면 서버에서 새 일정을 읽고 이전 동의 입력을 남기지 않는다", async () => {
     const user = userEvent.setup();

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef } from "react";
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 import Link from "next/link";
 import { cn } from "@/shared/lib/cn";
 
@@ -20,6 +20,7 @@ export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   isWide?: boolean;
   /** 서버에 한 번만 보내야 하는 버튼에 쓴다. 더블 클릭의 두 번째 클릭은 처리 중 표시가 그려지기 전이라 무시한다. */
   guardDoubleClick?: boolean;
+  ref?: Ref<HTMLButtonElement>;
 };
 
 const variantClass: Record<ButtonVariant, string> = {

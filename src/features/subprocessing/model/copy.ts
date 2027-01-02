@@ -73,6 +73,8 @@ export const SUBPROCESSING_COPY = {
   bannerAction: "동의 화면으로",
   leaveTitle: "적던 내용이 사라집니다",
   leaveBody: "이 화면에서 적던 내용은 아직 저장되지 않았습니다. 동의 화면으로 가면 사라집니다.",
+  leaveMayLose:
+    "이 화면에서 적던 내용 중 아직 저장되지 않은 것은 동의 화면으로 가면 사라집니다. 이미 저장된 것이 있을 수 있으니 같은 내용을 다시 등록하기 전에 목록을 확인해 주세요.",
   leaveStay: "계속 적기",
   statusUnknown: "재위탁 동의 상태를 확인하지 못했습니다. 동의했는지 아직 알 수 없습니다.",
   statusRecheck: "동의 상태 다시 확인",

@@ -3,7 +3,7 @@ import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
 
 type Scope = Parameters<typeof readTabPrincipalEpoch>[0];
 
-/** 이만큼 기다려도 자리가 나지 않으면 멈추고 사용자에게 알린다. 받은 조각은 서버에 남아 다시 올리면 이어진다. */
+/** 쉬는 시간만 센 값이다. 서버가 자리를 기다리며 응답을 붙잡는 시간은 들어 있지 않다. 이만큼 기다려도 자리가 나지 않으면 멈추고 사용자에게 알린다. 받은 조각은 서버에 남아 다시 올리면 이어진다. */
 const MAX_WAIT_SECONDS = 120;
 
 /** 조회를 다시 보낼 때의 기준. failureCount는 이번 오류 앞에 이미 기다린 횟수다. */

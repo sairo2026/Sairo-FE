@@ -43,6 +43,9 @@ const EMPTY: DocumentFormValues = {
   piiMaskingConfirmed: false,
 };
 
+/** 누른 단추가 사라지며 바뀐 창에서 다음 할 일로 초점을 옮긴다. */
+const focusOnMount = (button: HTMLButtonElement | null) => button?.focus();
+
 function UploadDialog({
   detail,
   target,
@@ -117,7 +120,9 @@ function UploadDialog({
       onClose={onClose}
       footer={
         needsCheck ? (
-          <Button onClick={onClose}>목록에서 확인하기</Button>
+          <Button ref={focusOnMount} onClick={onClose}>
+            목록에서 확인하기
+          </Button>
         ) : (
           <>
             <Button variant="cancel" onClick={onClose} disabled={mutation.isPending}>
@@ -142,80 +147,82 @@ function UploadDialog({
           </FormNotice>
         ) : null}
       </div>
-      <div className={needsCheck ? "hidden" : "flex flex-col gap-4"}>
-        {formError ? <FormAlert>{formError}</FormAlert> : null}
-        {target ? (
-          <FormNotice>
-            정정본은 새 버전으로 올라가며 이전 버전은 그대로 남습니다. 이전 버전의 보존 종료일을
-            덮어쓰지 않습니다.
-          </FormNotice>
-        ) : (
-          <SelectField
-            label="서류 종류"
-            required
-            value={values.documentType}
-            options={missing.map((type) => ({
-              value: type,
-              label: `${labelOf(DOCUMENT_TYPE_LABEL, type)} (${labelOf(RETENTION_NOTE, type)})`,
-            }))}
-            placeholder="종류 선택"
-            onValueChange={(value) => set("documentType", value)}
-            error={errors.documentType}
+      {needsCheck ? null : (
+        <div className="flex flex-col gap-4">
+          {formError ? <FormAlert>{formError}</FormAlert> : null}
+          {target ? (
+            <FormNotice>
+              정정본은 새 버전으로 올라가며 이전 버전은 그대로 남습니다. 이전 버전의 보존 종료일을
+              덮어쓰지 않습니다.
+            </FormNotice>
+          ) : (
+            <SelectField
+              label="서류 종류"
+              required
+              value={values.documentType}
+              options={missing.map((type) => ({
+                value: type,
+                label: `${labelOf(DOCUMENT_TYPE_LABEL, type)} (${labelOf(RETENTION_NOTE, type)})`,
+              }))}
+              placeholder="종류 선택"
+              onValueChange={(value) => set("documentType", value)}
+              error={errors.documentType}
+            />
+          )}
+          <FileField
+            id="document-file"
+            label={`파일 (PDF, JPG, PNG, ${DOCUMENT_MAX_LABEL} 이하)`}
+            accept="application/pdf,image/jpeg,image/png"
+            file={file}
+            error={errors.file}
+            onFileChange={(selected) => {
+              setFile(selected);
+              setErrors((current) => ({ ...current, file: "" }));
+            }}
           />
-        )}
-        <FileField
-          id="document-file"
-          label={`파일 (PDF, JPG, PNG, ${DOCUMENT_MAX_LABEL} 이하)`}
-          accept="application/pdf,image/jpeg,image/png"
-          file={file}
-          error={errors.file}
-          onFileChange={(selected) => {
-            setFile(selected);
-            setErrors((current) => ({ ...current, file: "" }));
-          }}
-        />
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <DateTimeField
-            label="작성일"
-            kind="date"
-            value={values.writtenDate}
-            onValueChange={(value) => set("writtenDate", value)}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <DateTimeField
+              label="작성일"
+              kind="date"
+              value={values.writtenDate}
+              onValueChange={(value) => set("writtenDate", value)}
+            />
+            <DateTimeField
+              label="교부일"
+              kind="date"
+              value={values.deliveredDate}
+              onValueChange={(value) => set("deliveredDate", value)}
+            />
+          </div>
+          <TextField
+            label="날짜를 확인하지 못한 사유"
+            value={values.datePendingReason}
+            onValueChange={(value) => set("datePendingReason", value)}
+            error={errors.datePendingReason}
+            hint="날짜가 하나라도 불명확하면 사유를 입력합니다. 업로드일을 임의로 대입하지 않으며 보존 종료일은 비워 보완 대상으로 둡니다."
           />
-          <DateTimeField
-            label="교부일"
-            kind="date"
-            value={values.deliveredDate}
-            onValueChange={(value) => set("deliveredDate", value)}
+          <Checkbox
+            label="주민등록번호 등 개인정보 포함 여부를 확인했습니다"
+            requirement="required"
+            checked={values.piiReviewed}
+            onCheckedChange={(value) => set("piiReviewed", value)}
           />
+          {errors.piiReviewed ? (
+            <p role="alert" className="text-caption text-danger">
+              {errors.piiReviewed}
+            </p>
+          ) : null}
+          <Checkbox
+            label="주민등록번호를 가린 사본입니다"
+            requirement="optional"
+            checked={values.piiMaskingConfirmed}
+            onCheckedChange={(value) => set("piiMaskingConfirmed", value)}
+          />
+          {values.piiMaskingConfirmed ? (
+            <FormNotice>{CONTRACT_ENTRY_COPY.maskedCopy}</FormNotice>
+          ) : null}
         </div>
-        <TextField
-          label="날짜를 확인하지 못한 사유"
-          value={values.datePendingReason}
-          onValueChange={(value) => set("datePendingReason", value)}
-          error={errors.datePendingReason}
-          hint="날짜가 하나라도 불명확하면 사유를 입력합니다. 업로드일을 임의로 대입하지 않으며 보존 종료일은 비워 보완 대상으로 둡니다."
-        />
-        <Checkbox
-          label="주민등록번호 등 개인정보 포함 여부를 확인했습니다"
-          requirement="required"
-          checked={values.piiReviewed}
-          onCheckedChange={(value) => set("piiReviewed", value)}
-        />
-        {errors.piiReviewed ? (
-          <p role="alert" className="text-caption text-danger">
-            {errors.piiReviewed}
-          </p>
-        ) : null}
-        <Checkbox
-          label="주민등록번호를 가린 사본입니다"
-          requirement="optional"
-          checked={values.piiMaskingConfirmed}
-          onCheckedChange={(value) => set("piiMaskingConfirmed", value)}
-        />
-        {values.piiMaskingConfirmed ? (
-          <FormNotice>{CONTRACT_ENTRY_COPY.maskedCopy}</FormNotice>
-        ) : null}
-      </div>
+      )}
     </Modal>
   );
 }
