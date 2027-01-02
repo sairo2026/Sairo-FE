@@ -167,6 +167,9 @@ export const settingsHandlers = [
     });
   }),
 
+  // 휴대폰 알림을 보내지 않는 지금 서버에는 이 주소가 없다.
+  http.get("/api/me/push-preferences", () => mockErrors.notFound()),
+
   http.patch("/api/me/notification-preferences", async ({ request }) => {
     const body = (await request.json()) as { channels: Record<string, boolean> };
     const me = getMockMe();
