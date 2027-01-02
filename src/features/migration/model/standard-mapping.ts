@@ -115,8 +115,18 @@ export function mappingWarning(data: MappingSuggestionWire, state: MappingState,
     const field = targetFor(title, name);
     return field !== undefined && state.selection[name] !== field;
   });
-  if (lost.length)
-    return `${lost.join(", ")} 열을 해당 항목에 연결하세요. 원본 번호와 연락처를 추가 정보로만 보존하면 중복 확인이나 검색에 사용할 수 없습니다.`;
+  if (lost.length) {
+    // 서버가 비슷한 제목(휴대폰 등)을 먼저 연결했으면 그 열부터 옮겨야 같은 항목이 겹치지 않는다.
+    const taken = lost.flatMap((name) =>
+      names
+        .filter((other) => other !== name && state.selection[other] === targetFor(title, name))
+        .map((other) => `${other} 열이 이미 ${name} 항목에 연결되어 있습니다.`),
+    );
+    const guide = taken.length
+      ? ` ${taken.join(" ")} 그 열을 보조 연락처 같은 다른 항목으로 바꾸거나 제외한 뒤 연결하세요.`
+      : "";
+    return `${lost.join(", ")} 열을 해당 항목에 연결하세요.${guide} 원본 번호와 연락처를 추가 정보로만 보존하면 중복 확인이나 검색에 사용할 수 없습니다.`;
+  }
   // 임의 파일의 비슷한 제목을 근거로 연결을 바꾸지 않는다.
   if (headers.every((name) => names.includes(name))) {
     const missing = headers.filter((name) => {

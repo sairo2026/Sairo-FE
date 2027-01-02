@@ -271,7 +271,7 @@ export function RevokeDialog({
     <OpsReasonDialog
       isOpen={isOpen}
       title="사무소 인증 회수"
-      description="회수하면 되돌릴 수 없습니다. 이 사무소의 인증이 취소되고 처리 기록은 감사 로그에 남습니다."
+      description="이 화면에서는 회수를 되돌릴 수 없습니다. 이 사무소의 인증이 취소되고 처리 기록은 감사 로그에 남습니다."
       reasonLabel="회수 사유"
       confirmLabel="인증 회수"
       isReady={confirmed}

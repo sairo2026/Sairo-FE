@@ -52,6 +52,19 @@ describe("표준 양식 열 연결", () => {
     state.selection.보조연락처 = "customerSecondaryPhone";
     expect(mappingWarning(data, state, "CUSTOMER")).toBeNull();
   });
+  it("휴대폰 열이 연락처를 먼저 차지하면 그 열을 옮기라고 알리고, 옮기면 해제한다", () => {
+    const data = suggestion(
+      ["고객명", "휴대폰", "연락처"],
+      ["customerName", "customerPhone", "EXTRA_INFO"],
+    );
+    const state = initialState(data);
+    expect(mappingWarning(data, state, "CUSTOMER")).toContain(
+      "휴대폰 열이 이미 연락처 항목에 연결되어 있습니다.",
+    );
+    state.selection.휴대폰 = "customerSecondaryPhone";
+    state.selection.연락처 = "customerPhone";
+    expect(mappingWarning(data, state, "CUSTOMER")).toBeNull();
+  });
   it("매물명과 주소가 있는 혼합 양식을 고객 시트로 단정하지 않는다", () => {
     for (const customer of [workbook.고객, workbook.고객.filter((name) => name !== "법인여부")]) {
       const data = suggestion(

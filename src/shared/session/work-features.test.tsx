@@ -80,6 +80,20 @@ describe("업무 기능 제공 여부", () => {
     unsubscribe();
   });
 
+  it("잠깐 실패한 조회는 다시 물어 기능을 확인한다", async () => {
+    let calls = 0;
+    server.use(
+      http.get("/api/work/features", () => {
+        calls += 1;
+        return calls === 1
+          ? errorResponse(503, "SERVICE_UNAVAILABLE", "잠시 후")
+          : HttpResponse.json({ coverPhoto: true });
+      }),
+    );
+    expect((await fetchWorkFeatures()).coverPhoto).toBe(true);
+    expect(calls).toBe(2);
+  });
+
   it("역할이 없거나 이용이 막힌 사무소에서는 묻지 않는다", async () => {
     let calls = 0;
     server.use(

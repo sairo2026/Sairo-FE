@@ -53,7 +53,8 @@ export async function fetchWorkFeatures(signal?: AbortSignal): Promise<WorkFeatu
     const body = await apiFetch("/api/work/features", {
       schema: WorkFeaturesSchema,
       signal,
-      retry: false,
+      // 직원의 수정 단추가 이 답에 달려 있어 잠깐의 실패로 사라지지 않게 다른 조회처럼 다시 묻는다.
+      retry: { onTimeout: false },
       skipAuthEvents: true,
       skipStepUp: true,
     });
