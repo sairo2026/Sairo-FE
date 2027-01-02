@@ -1381,8 +1381,8 @@ function RenewalConsentNotice({
       <FormNotice>
         확인된 정상 요금 전환 동의 기록이 없습니다. 전환 동의 기간은{" "}
         {formatSeoulDateTime(schedule.renewalConsentOpensAt)}부터{" "}
-        {formatSeoulDateTime(schedule.renewalConsentExpiresAt)} 전까지이며, 동의가 없으면 예정된
-        자동결제는 진행되지 않습니다.
+        {formatSeoulDateTime(schedule.renewalConsentExpiresAt)} 전까지입니다. 동의가 없으면
+        자동결제가 진행되지 않고 무료 기간이 끝날 때 구독이 종료됩니다.
       </FormNotice>
     );
   }
@@ -1496,19 +1496,25 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
             <ScheduleView
               schedule={schedule}
               monthly={contract.monthlyAmountWon}
-              renewalStopped={isRenewalStopped(data)}
+              // 해지를 예약했으면 정상 요금 결제가 시작되지 않는다.
+              renewalStopped={
+                isRenewalStopped(data) || Boolean(subscription.cancellationEffectiveAt)
+              }
             />
           )}
-          {!withdrawn && state !== "NOT_AVAILABLE" && schedule && (
-            <RenewalConsentNotice
-              readOnly
-              isChecking={Boolean(checkingRenewal)}
-              data={data}
-              schedule={schedule}
-              outstanding={outstanding}
-              nextCharge={nextCharge}
-            />
-          )}
+          {!withdrawn &&
+            state !== "NOT_AVAILABLE" &&
+            schedule &&
+            !subscription.cancellationEffectiveAt && (
+              <RenewalConsentNotice
+                readOnly
+                isChecking={Boolean(checkingRenewal)}
+                data={data}
+                schedule={schedule}
+                outstanding={outstanding}
+                nextCharge={nextCharge}
+              />
+            )}
           {canWithdraw && <WithdrawAction contract={contract} />}
         </div>
       </Card>

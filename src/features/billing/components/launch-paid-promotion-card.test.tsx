@@ -1665,8 +1665,18 @@ describe("출시 유료 프로모션 카드", () => {
       show();
       expect(await screen.findByText(/확인된 정상 요금 전환 동의 기록이 없습니다/)).not.toBeNull();
       expect(screen.getByText("정상 요금 결제 시작")).not.toBeNull();
+      expect(screen.getByText(/무료 기간이 끝날 때 구독이 종료됩니다/)).not.toBeNull();
       expect(screen.queryByText(/전환 동의를 기록해 주세요/)).toBeNull();
       expect(screen.queryByRole("button", { name: "정상 요금 전환 동의 기록" })).toBeNull();
+      cleanup();
+      billingState.subscription = {
+        ...billingState.subscription,
+        cancellationEffectiveAt: new Date(Date.now() + 5 * DAY_MS).toISOString(),
+      };
+      show();
+      expect(await screen.findByText("확정 일정")).not.toBeNull();
+      expect(screen.queryByText("정상 요금 결제 시작")).toBeNull();
+      expect(screen.queryByText(/전환 동의 기간은/)).toBeNull();
     } finally {
       delete window.__SAIRO_APP__;
     }

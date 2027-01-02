@@ -533,6 +533,90 @@ describe("구독 현황", () => {
     expect(screen.queryByText(/구독이 아직 시작되지 않았습니다/)).toBeNull();
   });
 
+  it("앞선 실패 청구서가 남은 채 결제 결과를 확인하는 중이면 완료가 아니라 확인 중으로 안내한다", async () => {
+    const before = buildSubscription({
+      status: "PRE_PAYMENT",
+      ...READY,
+      latestInvoice: { invoiceId: 600, status: "FAILED" },
+    });
+    server.use(
+      http.get("/api/subscriptions/current", () => HttpResponse.json(before)),
+      http.post("/api/subscriptions/first-payment", () =>
+        HttpResponse.json({ status: "PRE_PAYMENT", invoiceId: 601, paymentStatus: "VERIFYING" }),
+      ),
+    );
+    const user = userEvent.setup();
+    show();
+    const pay = await screen.findByRole("button", { name: "지금 결제" });
+    await waitFor(() => expect(pay.getAttribute("aria-disabled")).toBeNull());
+    await user.click(pay);
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "결제하기" }));
+    expect(await screen.findByText(/보낸 결제의 결과를 확인하고 있습니다/)).not.toBeNull();
+    expect(screen.queryByText(/결제 완료 기록이 확인됐습니다/)).toBeNull();
+  });
+
+  it.each([
+    {
+      name: "무료 이용 중이면 자동 첫 결제 예정 시각",
+      subscription: {
+        status: "TRIAL",
+        currentPeriodEnd: "2099-03-01T00:00:00+09:00",
+        firstBillingScheduledAt: "2099-03-01T00:00:00+09:00",
+      },
+      shown: /^첫 결제 예정 2099-03-01 00:00/,
+      hidden: /카드 등록|구독 구매 동의/,
+    },
+    {
+      name: "결제 전이면 이용 기간이 아니라 결제 기한",
+      subscription: { status: "PRE_PAYMENT", currentPeriodEnd: "2099-03-01T00:00:00+09:00" },
+      shown: /^결제 기한 2099-03-01 00:00\. 기한까지 결제되지 않으면 구독이 종료됩니다\.$/,
+      hidden: /현재 이용 기간 종료일/,
+    },
+    {
+      name: "인증 중단이면 자동결제가 멈춘 것",
+      subscription: { status: "SUSPENDED", currentPeriodEnd: "2099-03-01T00:00:00+09:00" },
+      shown: /^사무소 인증이 중단되어 자동결제가 멈췄습니다\.$/,
+      hidden: /현재 이용 기간 종료일/,
+    },
+    {
+      name: "해지를 예약했으면 다음 결제가 없는 것",
+      subscription: {
+        status: "ACTIVE",
+        cancellationEffectiveAt: "2099-03-01T00:00:00+09:00",
+        nextChargeAt: null,
+      },
+      shown: /구독이 끝납니다\. 다음 결제는 진행되지 않습니다/,
+      hidden: /자동결제 준비가 끝나지 않아|해지 예정일/,
+    },
+    {
+      name: "새 업무가 제한된 미납이면 금액과 계속 할 수 있는 일",
+      subscription: {
+        status: "PAST_DUE_RESTRICTED",
+        outstandingAmount: 59000,
+        pastDueSince: "2099-02-01T09:00:00+09:00",
+        latestInvoice: { invoiceId: 47, status: "FAILED" },
+      },
+      shown: /자료 조회와 내보내기, 해지는 계속 가능합니다/,
+      hidden: /내보내기, 결제, 해지/,
+    },
+  ] as const)("앱에서도 $name을 알린다", async ({ subscription, shown, hidden }) => {
+    window.__SAIRO_APP__ = { platform: "ios" };
+    billingState.subscription = buildSubscription(subscription);
+    try {
+      show();
+      expect(await screen.findByText(shown)).not.toBeNull();
+      expect(screen.queryByText(hidden)).toBeNull();
+      expect(
+        screen.queryByRole("link", { name: /요금제 안내|구독 구매 동의|카드 등록|카드 교체/ }),
+      ).toBeNull();
+      // 확정한 계약이 없으면 계약 기록 자리는 비어 있다.
+      expect(screen.queryByText(/유료 정액 계약/)).toBeNull();
+    } finally {
+      delete window.__SAIRO_APP__;
+    }
+  });
+
   it("앱에서도 이미 확정한 정액 계약의 기록을 보고, 조회에 실패하면 다시 확인할 수 있다", async () => {
     window.__SAIRO_APP__ = { platform: "android" };
     billingState.subscription = buildSubscription({ status: "ACTIVE" });

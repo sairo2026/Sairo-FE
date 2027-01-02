@@ -668,7 +668,9 @@ function StatusBody({
           결제일이 없는 달에는 그 달 마지막 날에 결제되고, 다음 달에는 원래 결제일로 돌아갑니다.
         </MutedNote>
       ) : null}
-      {isReady || subscription.cancellationEffectiveAt ? null : (
+      {isReady ||
+      subscription.cancellationEffectiveAt ||
+      (readOnly && !subscription.nextChargeAt) ? null : (
         <>
           {readOnly ? null : (
             <ReadinessList subscription={subscription} consentPath={consentPath} />
@@ -1814,9 +1816,29 @@ function SubscriptionView({
             {subscription.status === "SUSPENDED" && (
               <p>사무소 인증이 중단되어 자동결제가 멈췄습니다.</p>
             )}
-            {subscription.currentPeriodEnd && (
-              <p>현재 이용 기간 종료일 {formatSeoulDate(subscription.currentPeriodEnd)}</p>
-            )}
+            {/* 서버의 기간 종료 시각은 결제 전이면 결제 기한, 인증 중단이면 중단 뒤 30일이라 이용 중일 때만 이용 기간으로 적는다. */}
+            {subscription.currentPeriodEnd &&
+              (subscription.status === "ACTIVE" || subscription.status === "TRIAL") && (
+                <p>현재 이용 기간 종료일 {formatSeoulDate(subscription.currentPeriodEnd)}</p>
+              )}
+            {subscription.currentPeriodEnd &&
+              subscription.status === "PRE_PAYMENT" &&
+              prePaymentCharge !== "paid" && (
+                <p>
+                  결제 기한 {formatSeoulDateTime(subscription.currentPeriodEnd)}
+                  {prePaymentCharge === "checking"
+                    ? null
+                    : ". 기한까지 결제되지 않으면 구독이 종료됩니다."}
+                </p>
+              )}
+            {subscription.status === "TRIAL" &&
+              !promotion &&
+              subscription.firstBillingScheduledAt && (
+                <p>
+                  첫 결제 예정 {formatSeoulDateTime(subscription.firstBillingScheduledAt)}. 결제
+                  준비와 실제 청구 시작은 다릅니다.
+                </p>
+              )}
             {/* 이용 중인 구독은 위의 구독 안내가 종료 시각과 다음 결제 여부를 함께 알린다. */}
             {subscription.cancellationEffectiveAt && subscription.status !== "ACTIVE" && (
               <p>해지 예정일 {formatSeoulDate(subscription.cancellationEffectiveAt)}</p>
