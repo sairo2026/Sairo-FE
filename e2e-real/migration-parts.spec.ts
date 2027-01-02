@@ -102,6 +102,18 @@ async function importSession(page: Page, sessionId: number, batchIds: number[], 
     })
     .toBe("IDLE");
   const done = await readSession(page, sessionId);
+  if (done.summary.failedRows > 0) {
+    // 저장하지 못한 줄이 있으면 내용 없이 서버가 알린 이유 코드만 남긴다.
+    for (const batchId of batchIds) {
+      const failed = await pageApi<{
+        rows: { warnings?: { code: string; field?: string | null }[] }[];
+      }>(page, "GET", `/api/import-batches/${batchId}/rows?outcome=FAILED&page=0&size=25`);
+      const codes = (failed.body?.rows ?? []).flatMap((row) =>
+        (row.warnings ?? []).map((item) => `${item.code}:${item.field ?? ""}`),
+      );
+      console.log("SAIRO-EVIDENCE 실패한 줄의 이유 " + JSON.stringify([...new Set(codes)]));
+    }
+  }
   expect(done.stoppedReason ?? null).toBeNull();
   expect(done.summary).toMatchObject({
     files: batchIds.length,
@@ -152,16 +164,17 @@ function sample(ext: keyof typeof mime) {
     const memo = (n: number) => String(n) + "x".repeat(416);
     return { buffer: readFileSync(process.env.E2E_PARTS_XLS ?? ""), memo };
   }
-  // 반복 문자열은 XLSX 압축 후 작아진다. 매번 같은 합성 바이트열로 전송 한도를 실제로 넘긴다.
+  // 반복 문자열은 XLSX 압축 후 작아진다. 매번 같은 합성 글자열로 전송 한도를 실제로 넘긴다.
+  // 영문과 숫자를 섞으면 서버가 비밀번호나 계좌로 보는 조합이 우연히 생기므로 한글만 쓴다.
   let state = 20261231;
   function memo(index: number) {
     if (ext === "csv") return String(index) + "x".repeat(416);
-    const data = Buffer.alloc(512);
-    for (let offset = 0; offset < data.length; offset++) {
+    let text = "";
+    for (let length = 0; length < 400; length++) {
       state = (Math.imul(1664525, state) + 1013904223) >>> 0;
-      data[offset] = state >>> 24;
+      text += String.fromCharCode(0xac00 + ((state >>> 8) % 11_172));
     }
-    return String(index) + data.toString("base64");
+    return `${index}번 ${text}`;
   }
   const memos = Array.from({ length: count }, (_, i) => memo(i + 1));
   const rows = [COLUMNS, ...memos.map((text, i) => ["000" + (i + 1), "합성" + (i + 1), text])];
@@ -309,10 +322,10 @@ test("한도에 가까운 CSV는 올라가고 1바이트라도 넘으면 보내�
     const over = testInfo.outputPath("초과.csv");
     writeFileSync(over, Buffer.alloc(limits.maxBytes + 1, "a"));
     await page.locator("#import-session-file").setInputFiles(over);
-    await page.getByRole("button", { name: "올리기", exact: true }).click();
     await expect(
       page.getByText(`CSV 파일의 자동 분할 한도는 ${sizeLabel(limits.maxBytes)}입니다.`).first(),
     ).toBeVisible();
+    await expect(page.getByRole("button", { name: "올리기", exact: true })).toBeDisabled();
     expect(posts).toHaveLength(0);
 
     if (!WITH_XLS) {
@@ -324,10 +337,10 @@ test("한도에 가까운 CSV는 올라가고 1바이트라도 넘으면 보내�
         buffer: readFileSync(process.env.E2E_PARTS_XLS ?? ""),
         mimeType: mime.xls,
       });
-      await page.getByRole("button", { name: "올리기", exact: true }).click();
       await expect(
         page.getByText(/이 화면은 4MB 이하 파일만 올릴 수 있습니다/).first(),
       ).toBeVisible();
+      await expect(page.getByRole("button", { name: "올리기", exact: true })).toBeDisabled();
       expect(posts).toHaveLength(0);
     }
 
