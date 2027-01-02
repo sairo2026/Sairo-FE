@@ -373,12 +373,18 @@ function isRenewalStopped({
   return new Date(opensAt).getTime() <= now && now < new Date(expiresAt).getTime();
 }
 
+/** 중단되거나 끝난 구독인지. 서버는 계약 일정을 그대로 주지만 앞으로의 결제와 동의는 진행하지 않는다. */
+function isStoppedSubscription({ status }: SubscriptionCurrent): boolean {
+  return status === "SUSPENDED" || status === "ENDED";
+}
+
 /** 정상 요금 결제 시작을 어떻게 알릴지. 동의 전에는 예정된 결제처럼 보이지 않게 조건을 붙이고, 시작되지 않으면 보이지 않는다. */
 type NormalBilling = "scheduled" | "needs-consent" | "none";
 function normalBillingOf(
   data: LaunchPaidPromotion,
   subscription: SubscriptionCurrent,
 ): NormalBilling {
+  if (isStoppedSubscription(subscription)) return "none";
   if (hasPaidNormalPeriod(data, subscription)) return "scheduled";
   if (isRenewalStopped(data) || subscription.cancellationEffectiveAt) return "none";
   if (data.schedule?.renewalConsentRecorded !== false) return "scheduled";
@@ -1353,8 +1359,9 @@ function BenefitPeriod({
   const schedule = data.schedule;
   if (!contract) return null;
   const normalBilling = normalBillingOf(data, subscription);
-  const lead =
-    data.state === "PAID_PERIOD"
+  const lead = isStoppedSubscription(subscription)
+    ? `${subscription.status === "ENDED" ? "구독이 종료되어" : "구독 이용이 중단되어"} 앞으로의 프로모션 결제는 예정되어 있지 않습니다. 첫 결제 때 확정된 기간만 보여 드립니다.`
+    : data.state === "PAID_PERIOD"
       ? `첫 할인 결제가 완료됐습니다. 할인 결제 기간이 끝나면 ${contract.freeMonths}개월 무료 기간이 이어지고 이 기간에는 청구되지 않습니다.`
       : data.state === "FREE_PERIOD"
         ? "출시 프로모션 무료 기간입니다. 무료 기간에는 청구되지 않습니다."
@@ -1564,6 +1571,9 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
   // 정상 요금을 이미 낸 뒤에는 전환 동의 대신 서버가 알려 주는 재동의 여부만 따른다.
   const paidNormal = hasPaidNormalPeriod(data, subscription);
   const renewalPending = isRenewalPending(data, subscription);
+  // 무료 기간이 지나 끝났으면 전환 동의가 없어 청구되지 않았다는 이유를 남긴다. 그 전에 끝났으면 할 수 없는 동의를 안내하지 않는다.
+  const showsRenewalNotice =
+    !paidNormal && (state === "NORMAL_BILLING" || !isStoppedSubscription(subscription));
   const checkingRenewal =
     schedule?.confirmed && (checkOpens || checkExpires) && state !== "NOT_AVAILABLE";
   const checkingDeadline = state === "ELIGIBLE" && isUnverified;
@@ -1607,7 +1617,7 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
           {!withdrawn &&
             state !== "NOT_AVAILABLE" &&
             schedule &&
-            !paidNormal &&
+            showsRenewalNotice &&
             !subscription.cancellationEffectiveAt && (
               <RenewalConsentNotice
                 readOnly
@@ -1743,7 +1753,7 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
         {state === "PAID_PERIOD" || state === "FREE_PERIOD" || state === "NORMAL_BILLING" ? (
           <BenefitPeriod data={data} subscription={subscription} />
         ) : null}
-        {schedule && state !== "NOT_AVAILABLE" && !paidNormal ? (
+        {schedule && state !== "NOT_AVAILABLE" && showsRenewalNotice ? (
           <RenewalConsentNotice
             isChecking={Boolean(checkingRenewal)}
             data={data}

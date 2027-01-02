@@ -1795,6 +1795,37 @@ describe("출시 유료 프로모션 카드", () => {
     }
   });
 
+  it.each([
+    ["ENDED", 10, /구독이 종료되어 앞으로의 프로모션 결제는/],
+    ["SUSPENDED", 100, /구독 이용이 중단되어 앞으로의 프로모션 결제는/],
+  ] as const)(
+    "%s 구독에는 앞으로의 정상 요금과 전환 동의를 안내하지 않고 확정된 기간만 보인다",
+    async (status, paidDaysAgo, lead) => {
+      prePayment(true);
+      openMockPaidPromotion();
+      show();
+      await confirmPlan(userEvent.setup(), "프로");
+      await within(await promotionCard()).findByRole("button", { name: "결제 조건 동의 기록" });
+      cleanup();
+      setMockPaidPromotion({ paidAtMs: Date.now() - paidDaysAgo * DAY_MS });
+      const active = billingState.subscription;
+      billingState.subscription = { ...active, status: "ACTIVE" };
+      show();
+      const live = within(await promotionCard());
+      expect(await live.findByText(/전환 동의 시 정상 요금 결제 시작/)).not.toBeNull();
+      cleanup();
+
+      billingState.subscription = { ...active, status };
+      show();
+      const card = within(await promotionCard());
+      expect(await card.findByText(lead)).not.toBeNull();
+      expect(card.getByText("할인 결제 기간", { selector: "dt" })).not.toBeNull();
+      expect(card.queryByText(/정상 요금 결제/)).toBeNull();
+      expect(card.queryByText(/전환 동의/)).toBeNull();
+      expect(card.queryByText(/무료 기간이 이어지고/)).toBeNull();
+    },
+  );
+
   it("정상 요금을 낸 뒤 동의가 무효가 되면 다시 동의할 수 있고, 내기 전에는 전환 동의가 없다고만 알린다", async () => {
     const user = userEvent.setup();
     prePayment(true);
