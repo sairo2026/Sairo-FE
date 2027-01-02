@@ -2832,6 +2832,52 @@ describe("구독 흐름 보완", () => {
     expect(screen.queryByText(/해지가 예약됐습니다|구독이 종료됐습니다/)).toBeNull();
   }, 20_000);
 
+  it("해지가 처리되면 구독을 다시 읽기 전에 창을 닫고 처리됐다고 알린다", async () => {
+    billingState.subscription = buildSubscription({
+      status: "ACTIVE",
+      ...READY,
+      currentPeriodEnd: "2099-02-09T00:00:00+09:00",
+    });
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole("button", { name: "해지 예약" }));
+    const dialog = await screen.findByRole("dialog");
+    const gate = Promise.withResolvers<void>();
+    server.use(
+      http.get("/api/subscriptions/current", async () => {
+        await gate.promise;
+        return HttpResponse.json(billingState.subscription);
+      }),
+    );
+    try {
+      await user.click(within(dialog).getByRole("button", { name: "해지 예약" }));
+      expect(await screen.findByText(/해지 요청이 처리됐습니다/)).not.toBeNull();
+      expect(screen.queryByRole("dialog")).toBeNull();
+    } finally {
+      gate.resolve();
+    }
+    expect(await screen.findByText(/해지가 예약됐습니다/)).not.toBeNull();
+  });
+
+  it.each([
+    ["결제일이 지난", "2026-01-09T00:00:00+09:00", "PAID"],
+    ["결제를 확인 중인", "2099-02-09T00:00:00+09:00", "VERIFYING"],
+  ])("%s 이용 중 구독에는 다음 결제일을 예정으로 안내하지 않는다", async (_, date, status) => {
+    billingState.subscription = buildSubscription({
+      status: "ACTIVE",
+      ...READY,
+      nextChargeAt: date,
+      nextChargeAmount: 59_000,
+      currentPeriodEnd: date,
+      latestInvoice: { invoiceId: 9, status },
+    });
+    show();
+    expect(
+      await screen.findByText(/결제일이 지났거나 결제 결과를 확인하고 있습니다/),
+    ).not.toBeNull();
+    expect(screen.queryByText(/다음 결제일/)).toBeNull();
+  });
+
   it("다른 사무소의 구독이 오면 금액과 결제 단추를 보이지 않고 다시 불러오게 한다", async () => {
     const own = buildSubscription({ status: "PRE_PAYMENT", officeId: 12, ...READY });
     billingState.subscription = { ...own, officeId: 13 };
