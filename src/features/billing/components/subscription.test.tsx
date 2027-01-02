@@ -682,6 +682,68 @@ describe("구독 현황", () => {
     expect(screen.queryByText(/결제를 시작하지 못했습니다/)).toBeNull();
   });
 
+  it.each([
+    ["단일 미납", "PAST_DUE_GRACE", true, 39900, 39900, true],
+    ["제한된 단일 미납", "PAST_DUE_RESTRICTED", true, 39900, 39900, true],
+    ["동의 한도를 넘은 청구서", "PAST_DUE_GRACE", true, 39900, 29900, false],
+    ["여러 건의 미납", "PAST_DUE_GRACE", true, 79800, 39900, false],
+    ["정액 계약", "PAST_DUE_GRACE", false, 39900, 39900, false],
+    ["종료된 구독", "ENDED", true, 39900, 39900, false],
+  ] as const)(
+    "청구서 발행 뒤 인원이 늘어 지금 금액에 동의하지 않았어도 옛 인원제의 발행된 미납은 청구서 기준으로 재결제한다 (%s)",
+    async (_, status, legacyPurchaseConsentAvailable, outstandingAmount, limit, allowed) => {
+      const post = vi.fn();
+      billingState.subscription = buildSubscription({
+        ...readyRetry(),
+        status,
+        isInReturnPeriod: status === "ENDED",
+        memberCount: 2,
+        canRetryPayment: true,
+        outstandingAmount,
+        readiness: {
+          hasBillingKey: true,
+          hasValidConsent: false,
+          cardRegistrationAvailable: true,
+          legacyPurchaseConsentAvailable,
+        },
+      });
+      billingState.invoices = [
+        buildInvoiceItem({
+          invoiceId: 47,
+          status: "FAILED",
+          amount: 39900,
+          consentAmountLimit: limit,
+        }),
+      ];
+      server.use(
+        http.post("/api/subscriptions/retry-payment/confirmed", async ({ request }) => {
+          post(await request.json());
+          return HttpResponse.error();
+        }),
+      );
+      const user = userEvent.setup();
+      const { queryClient } = show();
+      if (allowed) {
+        await user.click(await readyRetryButton());
+        await waitFor(() => expect(post).toHaveBeenCalledWith({ invoiceId: 47, amount: 39900 }));
+        expect(post).toHaveBeenCalledTimes(1);
+        return;
+      }
+      await screen.findByText(
+        status === "ENDED"
+          ? /재구독 금액과 동의 내역이 확인되기 전에는/
+          : /동의 상태가 모두 확인되어야 재결제할 수 있습니다/,
+      );
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      const retry = screen.queryByRole("button", { name: /지금 재결제|다시 구독하기/ });
+      if (retry) {
+        expect(retry.getAttribute("aria-disabled")).toBe("true");
+        await user.click(retry);
+      }
+      expect(post).not.toHaveBeenCalled();
+    },
+  );
+
   it("구독이 활성으로 바뀌면 대표의 이전 접근 상태도 서버에서 다시 확인하도록 한다", async () => {
     const client = retryingClient();
     client.setQueryData(authContextQueryKey, { accessCondition: "VERIFIED_UNPAID" });

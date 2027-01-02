@@ -1455,6 +1455,11 @@ function SubscriptionView({
   const latest = subscription.latestInvoice;
   const pastDue =
     subscription.status === "PAST_DUE_GRACE" || subscription.status === "PAST_DUE_RESTRICTED";
+  // 구독의 동의 상태는 지금 인원의 월 금액으로 계산한다. 옛 인원제의 미납은 이미 발행된 청구서의 금액과 동의 한도로 확인하므로, 그 뒤 인원이
+  // 늘었다는 이유로 막지 않는다. 정액 계약과 출시 프로모션은 서버가 이 경로를 닫으므로 구독의 동의 상태를 그대로 따른다.
+  const retryConsented =
+    subscription.readiness.hasValidConsent ||
+    (pastDue && subscription.readiness.legacyPurchaseConsentAvailable === true);
   const retryId =
     subscriptionReadConfirmed &&
     (ended || pastDue) &&
@@ -1462,7 +1467,7 @@ function SubscriptionView({
     subscription.canRetryPayment &&
     (!ended || !legacyClosed) &&
     subscription.readiness.hasBillingKey &&
-    subscription.readiness.hasValidConsent &&
+    retryConsented &&
     (!ended || (conversion.isSuccess && conversion.fetchStatus === "idle")) &&
     latest &&
     (latest.status === "FAILED" || latest.status === "UNBILLED") &&

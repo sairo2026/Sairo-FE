@@ -92,8 +92,12 @@ function ConsentForm({
   // 서버는 이미 지난 첫 결제 시각도 그대로 준다. 지난 시각을 예정으로 보이지 않는다.
   const current = isOtherOffice ? undefined : subscription;
   const status = current?.status;
-  const firstBillingAt = firstBillingOf(preview.firstBillingScheduledAt, status);
-  const hasStarted = hasStartedPaying(status);
+  // 첫 결제를 마쳤거나 종료됐거나 해지를 예약한 구독에는 예정된 첫 결제가 없다.
+  const noFirstBilling =
+    hasStartedPaying(status) || status === "ENDED" || Boolean(current?.cancellationEffectiveAt);
+  const firstBillingAt = noFirstBilling
+    ? null
+    : firstBillingOf(preview.firstBillingScheduledAt, status);
   // 미리보기의 nextChargeAt은 동의할 한 달이 끝나는 날이라 결제를 시작한 구독의 다음 결제일이 아니다. 서버가 준 다음 결제일이 그 한 달의 시작일과 같을 때만 보인다.
   const isNextCharge =
     status === "ACTIVE" &&
@@ -102,7 +106,7 @@ function ConsentForm({
     new Date(current?.nextChargeAt as string).getTime() === new Date(preview.periodStart).getTime();
   const nextChargeAt = isNextCharge
     ? preview.periodStart
-    : hasStarted || status === "ENDED"
+    : noFirstBilling || status === "SUSPENDED"
       ? null
       : preview.nextChargeAt;
   const [autoCharge, setAutoCharge] = useState(false);
@@ -204,7 +208,7 @@ function ConsentForm({
               label: "이용 기간",
               value: `${formatSeoulDate(preview.periodStart)} ~ ${formatSeoulDate(preview.periodEnd)}`,
             },
-            ...(hasStarted || status === "ENDED"
+            ...(noFirstBilling
               ? []
               : [
                   {
