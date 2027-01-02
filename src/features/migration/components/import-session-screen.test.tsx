@@ -2299,7 +2299,7 @@ describe("큰 파일", () => {
     expect(new Set(sent.map(({ key }) => key)).size).toBe(3);
   });
 
-  it("다른 직원이 같은 파일을 올리는 중이면 멈췄거나 이미 넣었다고 하지 않는다", async () => {
+  it("같은 파일을 다른 창에서 올리는 중이면 멈췄거나 이미 넣었다고 하지 않는다", async () => {
     addMockSession();
     server.use(
       http.post("/api/import-uploads", () => {
