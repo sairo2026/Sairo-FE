@@ -3,6 +3,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
+import { useState } from "react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { AuthEventsProvider } from "@/features/auth/components/auth-events-provider";
 import { errorResponse } from "@/mocks/error-responses";
@@ -10,6 +11,7 @@ import { server, startMockServer } from "@/mocks/server";
 import { apiFetch } from "@/shared/api/client";
 import { DEFAULT_ALLOWED_TASKS } from "../model/restriction";
 import { createQueryClient } from "@/shared/api/query-client";
+import { useUnsavedChangesGuard } from "@/shared/hooks/use-unsaved-changes-guard";
 import { authContextQueryKey } from "@/shared/session/auth-context-key";
 
 vi.mock("next/navigation", async () => {
@@ -29,13 +31,20 @@ afterEach(() => {
 afterAll(() => stopServer());
 
 function Trigger() {
+  const [memo, setMemo] = useState("");
+  useUnsavedChangesGuard(memo);
   return (
-    <button
-      type="button"
-      onClick={() => void apiFetch("/api/customers", { method: "POST", body: {} }).catch(() => {})}
-    >
-      저장
-    </button>
+    <>
+      <input aria-label="메모" value={memo} onChange={(event) => setMemo(event.target.value)} />
+      <button
+        type="button"
+        onClick={() =>
+          void apiFetch("/api/customers", { method: "POST", body: {} }).catch(() => {})
+        }
+      >
+        저장
+      </button>
+    </>
   );
 }
 
@@ -71,6 +80,19 @@ describe("재위탁 동의 필요 오류(403 SUBPROCESSING_CONSENT_REQUIRED) 공
     );
     await user.click(screen.getByRole("button", { name: "닫기" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("저장하지 않은 입력이 있을 때만 동의 화면으로 가면 사라진다고 알린다", async () => {
+    const user = userEvent.setup();
+    setup("OWNER");
+    await user.click(screen.getByRole("button", { name: "저장" }));
+    expect((await screen.findByRole("dialog")).textContent).not.toContain("적던 내용");
+    await user.click(screen.getByRole("button", { name: "닫기" }));
+    await user.type(screen.getByLabelText("메모"), "적던 메모");
+    await user.click(screen.getByRole("button", { name: "저장" }));
+    expect((await screen.findByRole("dialog")).textContent).toContain(
+      "동의 화면으로 가면 사라집니다",
+    );
   });
 
   it("서버가 허용 업무 코드를 주면 그 목록을 한국어로 보인다", async () => {

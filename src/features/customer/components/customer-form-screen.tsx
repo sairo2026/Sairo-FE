@@ -274,7 +274,7 @@ function CustomerFormFields(props: FormProps) {
   const [values, setValues] = useState<CustomerFormValues>(() =>
     detail ? formFromDetail(detail) : EMPTY_CUSTOMER_FORM,
   );
-  const { markSaved } = useUnsavedChangesGuard(values);
+  const { isDirty, markSaved } = useUnsavedChangesGuard(values);
   const [errors, setErrors] = useState<CustomerFormErrors>({});
   const [formError, setFormError] = useState<string>();
   const [isConflict, setIsConflict] = useState(false);
@@ -443,7 +443,7 @@ function CustomerFormFields(props: FormProps) {
             지금은 읽기만 가능합니다. 저장하려면 사무소의 구독·결제 상태를 확인해 주세요.
           </FormNotice>
         ) : null}
-        {isEdit || isReadOnly ? null : <CustomerConsentNotice />}
+        {isEdit || isReadOnly ? null : <CustomerConsentNotice isDirty={isDirty} />}
         {formError ? <FormAlert>{formError}</FormAlert> : null}
         {isConflict && props.mode === "edit" ? (
           <div>
