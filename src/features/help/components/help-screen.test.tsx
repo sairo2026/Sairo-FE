@@ -2,6 +2,7 @@
 import { cleanup, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { RETURN_COPY } from "@/features/billing/model/legal-copy";
+import { SUBPROCESSING_COPY } from "@/features/subprocessing/model/copy";
 import { renderOffice } from "@/shared/testing/office-render";
 import { HELP_SECTIONS } from "../model/help-content";
 import { HelpScreen } from "./help-screen";
@@ -143,6 +144,15 @@ describe("사용법 화면", () => {
     expect(text).toContain("활성 등록된 매물만 고를 수 있습니다");
     expect(text).toContain("'고객 연결'에서 연결합니다");
     expect(text.indexOf("'고객 연결'")).toBeLessThan(text.indexOf("'고객 링크 발급'"));
+  });
+
+  it("처음 고객을 등록하기 전에 대표의 재위탁 동의가 필요하다고 안내한다", () => {
+    renderOffice(<HelpScreen />, { role: "OWNER" });
+    const text = screen.getByRole("region", { name: /고객·매물·계약 등록/ }).textContent ?? "";
+    expect(text.indexOf(SUBPROCESSING_COPY.bannerRequiredTitle)).toBeGreaterThan(-1);
+    expect(text).toContain(`'${SUBPROCESSING_COPY.bannerAction}'`);
+    expect(text).toContain(`'${SUBPROCESSING_COPY.ownerOnly}'`);
+    expect(text).toContain("필수 동의가 없으면 새 고객을 저장하거나 고칠 수 없습니다");
   });
 
   it("임시저장 매물을 여러 건 활성 등록하는 방법과 주소 조건을 안내한다", () => {
