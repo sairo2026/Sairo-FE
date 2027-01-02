@@ -68,8 +68,17 @@ beforeEach(() => {
   starts = [];
   server.use(
     http.get(BASE, ({ request }) => {
-      expect(new URL(request.url).searchParams.get("sessionId")).toBe("31");
-      return HttpResponse.json({ items: latest ? [latest] : [], page: 0, size: 1, hasNext: false });
+      const { searchParams } = new URL(request.url);
+      expect(searchParams.get("sessionId")).toBe("31");
+      // 서버의 모든 목록은 25, 50, 100만 받고 그 밖의 크기에는 400을 준다.
+      if (!["25", "50", "100"].includes(searchParams.get("size") ?? "25"))
+        return errorResponse(400, "INVALID_REQUEST", "size는 25, 50, 100 중 하나여야 합니다.");
+      return HttpResponse.json({
+        items: latest ? [latest] : [],
+        page: 0,
+        size: 25,
+        hasNext: false,
+      });
     }),
     http.post(`${BASE}/preview`, async ({ request }) => {
       previews.push((await request.json()) as Record<string, unknown>);

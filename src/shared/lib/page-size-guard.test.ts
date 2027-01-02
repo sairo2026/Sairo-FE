@@ -18,7 +18,7 @@ describe("목록 조회 size", () => {
     const offenders: string[] = [];
     for (const file of sourceFiles(SRC_ROOT)) {
       const text = readFileSync(file, "utf8");
-      for (const match of text.matchAll(/\bpage: 0, size: (\d+)/g)) {
+      for (const match of text.matchAll(/(?:withQuery\([^;]{0,200}?|\bpage: 0, )\bsize: (\d+)/g)) {
         if (!ALLOWED_SIZES.has(Number(match[1]))) offenders.push(`${file}: size ${match[1]}`);
       }
     }

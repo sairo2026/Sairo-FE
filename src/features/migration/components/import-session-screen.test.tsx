@@ -2689,6 +2689,46 @@ describe("큰 파일", () => {
     expect(importSessionState.uploads[0]?.selectedSheetName).toBe(last);
   });
 
+  it.each([
+    ["CUSTOMER", "매물", /매물이 고객으로 저장될 수 있습니다/],
+    ["PROPERTY", "고객", /고객이 매물로 저장될 수 있습니다/],
+  ])("%s 자료인데 %s 시트를 고르면 확인을 받은 뒤에만 나눈다", async (targetType, sheet, text) => {
+    addMockSession();
+    addMockUpload({
+      sessionId: 7,
+      fileName: "표준양식.xlsx",
+      targetType,
+      status: "FAILED",
+      failureCode: "SHEET_REQUIRED",
+      retryable: true,
+      receivedParts: [0, 1, 2],
+      filledSheets: ["고객", "매물"],
+      sheetNames: ["고객", "매물"],
+    });
+    const user = userEvent.setup();
+    open();
+    const right = sheet === "매물" ? "고객" : "매물";
+    const go = () => screen.getByRole("button", { name: "고른 시트로 이어서 나누기" });
+    await user.selectOptions(await sheetSelect(), right);
+    expect(screen.queryByRole("checkbox", { name: /확인했습니다/ })).toBeNull();
+    expect(go()).toHaveProperty("disabled", false);
+    await user.selectOptions(await sheetSelect(), sheet);
+    expect(screen.getByText(text)).not.toBeNull();
+    expect(go()).toHaveProperty("disabled", true);
+    const confirm = () => screen.getByRole("checkbox", { name: /자료가 들어 있는 것을 확인/ });
+    await user.click(confirm());
+    expect(go()).toHaveProperty("disabled", false);
+    await user.click(confirm());
+    expect(go()).toHaveProperty("disabled", true);
+    await user.click(confirm());
+    await user.click(go());
+    await finishSplit();
+    expect(importSessionState.uploads[0]?.selectedSheetName).toBe(sheet);
+    expect(
+      screen.getByText(new RegExp(`자료로 올렸는데 ${sheet} 시트를 나눴습니다`)),
+    ).not.toBeNull();
+  });
+
   it.each([false, null])(
     "시트를 골라야 하지만 이어서 할 수 없으면 (retryable %s) 취소하고 다시 올리는 길을 알린다",
     async (retryable) => {

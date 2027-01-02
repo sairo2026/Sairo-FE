@@ -1049,7 +1049,7 @@ function SessionBody({
                 }`
               : summary.ready === 0
                 ? "열 연결을 마친 파일이 있으면 실행할 수 있습니다."
-                : `열 연결을 마친 파일을 ${runOrder} 순서로 하나씩 실행합니다.`}
+                : `열 연결을 마친 파일을 ${runOrder} 순서로 한 번에 실행합니다. 처리는 한 파일씩 이어집니다.`}
           </p>
           {!running && retryNotice ? (
             <p className="text-caption text-ink-2">{retryNotice}</p>

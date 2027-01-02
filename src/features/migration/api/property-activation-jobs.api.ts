@@ -90,7 +90,8 @@ export async function fetchLatestActivationJob(
   signal?: AbortSignal,
 ): Promise<{ job: ActivationJob | undefined } | null> {
   try {
-    const list = await apiFetch(withQuery(BASE, { ...scope, page: 0, size: 1 }), {
+    // 첫 항목만 쓰지만 서버의 목록은 25, 50, 100개만 받는다.
+    const list = await apiFetch(withQuery(BASE, { ...scope, page: 0, size: 25 }), {
       cache: "no-store",
       retry: false,
       signal,
