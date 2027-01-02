@@ -13,6 +13,7 @@ import {
   forgetConfirmedSessionPrincipalInTab,
   isDifferentPrincipal,
   pauseSessionPrincipalCheck,
+  readConfirmedSessionPrincipal,
   rememberSessionPrincipal,
 } from "@/shared/session/session-principal";
 import type { SessionPrincipal } from "@/shared/session/session-principal";
@@ -141,6 +142,11 @@ export function useSessionPrincipalSync(
       // 한 번의 실제 성공마다 한 번만 확인하고, 같은 응답의 캐시 알림은 무시한다.
       const legacy =
         scope === "member" && (query.state.data as AuthContextResponse).userId === undefined;
+      // 약관 재동의 전에는 이전 서버가 내 정보 조회를 거절한다. 업무 화면도 열리지 않으므로 재동의를 마친 응답에서 확인한다.
+      if (legacy && (query.state.data as AuthContextResponse).reconsentRequired) {
+        if (readConfirmedSessionPrincipal(scope)) invalidateTabPrincipal(scope);
+        return;
+      }
       if (legacy) {
         if (lastLegacyUpdate.get(query) === query.state.dataUpdateCount) return;
         lastLegacyUpdate.set(query, query.state.dataUpdateCount);

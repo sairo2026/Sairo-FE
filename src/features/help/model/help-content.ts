@@ -3,9 +3,10 @@ import { UPLOAD_MAX_LABEL } from "@/shared/lib/upload-limit";
 import { EXPORT_COPY } from "@/features/migration/model/support-copy";
 import { EXPORT_TABLES, IMPORT_ACCEPTED_EXTENSIONS } from "@/features/migration/model/labels";
 import { IMPORT_COPY } from "@/features/migration/model/messages";
+import type { WorkFeature } from "@/shared/session/work-features";
 
 /**
- * 사용법 안내 문구. 서버를 부르지 않는 정적 내용이다.
+ * 사용법 안내 문구. 정적 내용이며, feature가 있는 항목만 서버가 그 기능을 줄 때 보인다.
  * 이전·내보내기·반환처럼 화면과 어긋나면 안 되는 문구는 해당 화면의 상수를 그대로 가져다 쓴다.
  * 실제로 없는 기능(종이 계약서 자동 입력, 긴급 방문, 안심번호, 외부 광고 자동 내리기, 영상 교육)은 쓰지 않는다.
  */
@@ -24,6 +25,8 @@ export type HelpSection = {
   id: string;
   /** 앱 안에서는 보이지 않는 안내. 브라우저 설치와 구독·결제는 웹에서만 안내한다. */
   webOnly?: true;
+  /** 서버가 이 기능을 제공할 때만 보인다. 아직 없는 화면의 단추를 안내하지 않는다. */
+  feature?: Extract<WorkFeature, "homeOverview">;
   title: string;
   summary: string;
   steps: readonly string[];
@@ -97,6 +100,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
   },
   {
     id: "explore",
+    feature: "homeOverview",
     title: "오늘 할 일과 기록 찾아보기",
     summary:
       "홈에서 오늘 할 일을 확인하고, 달력과 고객·매물 화면에서 필요한 기록을 찾아봅니다. 지금까지 등록한 자료는 그대로 있습니다.",
