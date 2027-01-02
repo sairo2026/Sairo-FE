@@ -3,7 +3,6 @@ import { HttpResponse, http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { server, startMockServer } from "@/mocks/server";
 import {
-  confirmSessionPrincipalInTab,
   forgetConfirmedSessionPrincipalInTab,
   resetConfirmedSessionPrincipalsForTest,
 } from "@/shared/session/session-principal";
@@ -158,12 +157,27 @@ describe("접근 상태의 로그인 사용자", () => {
     "계정을 확인한 탭에서 구버전 서버가 내 정보를 %i로 끝내면 계정을 모르는 접근 상태를 주지 않는다",
     async (status) => {
       serve(undefined);
-      confirmSessionPrincipalInTab("member", { userId: 7, officeId: 42 });
+      const previous = await fetchAuthContext();
       const code = status === 401 ? "UNAUTHENTICATED" : "SERVICE_UNAVAILABLE";
       server.use(
         http.get("/api/me", () => HttpResponse.json({ code, message: "실패" }, { status })),
       );
-      await expect(fetchAuthContext()).rejects.toMatchObject({ status });
+      await expect(fetchAuthContext(previous)).rejects.toMatchObject({ status });
+    },
+  );
+  it.each([{ officeId: 43 }, { role: "OWNER" }, { accessCondition: "REMOVED", officeId: null }])(
+    "내 정보가 실패해도 바뀐 접근 상태 %j는 버리지 않고 알린다",
+    async (change) => {
+      serve(undefined);
+      const previous = await fetchAuthContext();
+      const before = { ...previous, userId: undefined };
+      server.use(
+        http.get("/api/auth/context", () => HttpResponse.json({ ...before, ...change })),
+        http.get("/api/me", () => new HttpResponse(null, { status: 503 })),
+      );
+      const context = await fetchAuthContext(previous);
+      expect(context).toMatchObject(change);
+      expect(context.userId).toBeUndefined();
     },
   );
   it("아직 계정을 확인하지 못한 탭에서는 내 정보가 일시적으로 실패해도 첫 화면을 연다", async () => {

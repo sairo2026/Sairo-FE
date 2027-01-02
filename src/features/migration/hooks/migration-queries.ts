@@ -239,16 +239,15 @@ export function adoptNewerBatch(
 export function useImportPreview(batchId: number, version: number, params: PageParams) {
   const queryClient = useQueryClient();
   const batchKey = useBatchKey(batchId);
+  const queryKey = migrationKeys.preview(batchId, version, params);
   return useQuery({
-    queryKey: migrationKeys.preview(batchId, version, params),
-    queryFn: async ({ signal }) => {
+    queryKey,
+    // signal을 읽으면 화면을 나갈 때 조회만 취소되고 서버의 계산은 계속돼, 바로 돌아오면 같은 요청이 겹친다.
+    // 읽지 않으면 돌아온 화면이 진행 중인 요청을 이어받는다. 세션이 바뀐 응답은 세대 번호로 버린다.
+    queryFn: async () => {
       const epoch = readTabPrincipalEpoch("member");
       const ensureActive = () => {
-        if (
-          signal.aborted ||
-          isSessionPrincipalPending("member") ||
-          readTabPrincipalEpoch("member") !== epoch
-        )
+        if (isSessionPrincipalPending("member") || readTabPrincipalEpoch("member") !== epoch)
           throw new Error("현재 사무소에서 다시 확인해 주세요.");
       };
       const first = await fetchImportPreview({ batchId, ...params });
@@ -261,6 +260,9 @@ export function useImportPreview(batchId: number, version: number, params: PageP
         Object.keys(first.rows[0]?.sourceValues ?? {});
       const preview = await checkLegacyRecoveryPages(first, headers, async (page, size) => {
         ensureActive();
+        // 보는 화면이 없으면 나머지 쪽을 더 읽지 않는다. 보내 둔 요청이 끝난 뒤라 다시 열어도 겹치지 않는다.
+        if (!queryClient.getQueryCache().find({ queryKey, exact: true })?.getObserversCount())
+          throw new Error("미리보기를 다시 열어 주세요.");
         const part = await fetchImportPreview({ batchId, page, size });
         ensureActive();
         return part;

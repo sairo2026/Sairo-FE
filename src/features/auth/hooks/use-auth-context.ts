@@ -6,6 +6,7 @@ import { TRANSIENT_RETRY_OPTIONS } from "@/shared/api/query-client";
 import { authContextQueryKey } from "@/shared/session/auth-context-key";
 import type { OperatorMe } from "@/features/ops/model/operator-me";
 import { fetchAuthContext, fetchOperatorMeRecovering } from "../api/auth-context.api";
+import type { SessionContext } from "../api/auth-context.api";
 
 export { authContextQueryKey };
 export const operatorQueryKey = ["ops", "me"] as const;
@@ -14,7 +15,8 @@ export const operatorQueryKey = ["ops", "me"] as const;
 export function useAuthContext() {
   return useQuery({
     queryKey: authContextQueryKey,
-    queryFn: fetchAuthContext,
+    queryFn: ({ client }) =>
+      fetchAuthContext(client.getQueryData<SessionContext>(authContextQueryKey)),
     ...TRANSIENT_RETRY_OPTIONS,
     // 운영 심사와 대표 결제는 다른 세션에서 끝날 수 있다. 대기 중인 화면은 서버 판정으로만 연다.
     refetchInterval: ({ state }) => {
