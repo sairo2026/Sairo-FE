@@ -19,6 +19,8 @@ import { formatKrw, formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/fo
 import { submitPurchaseConsent } from "../api/billing.api";
 import {
   billingKeys,
+  firstBillingOf,
+  hasStartedPaying,
   useConsentPreview,
   useOfficeName,
   useSubscription,
@@ -30,6 +32,7 @@ import { CONSENT_COPY, consentSummaryLine } from "../model/legal-copy";
 import { COPY, describeBillingError } from "../model/messages";
 import { CommerceNotice } from "./commerce-notice";
 import { ReadinessNextStep } from "./readiness-next-step";
+import { OtherOfficeNotice, useIsOtherOffice } from "./subscription-office";
 
 const REFETCH_CODES = ["CONSENT_TERMS_MISMATCH", "TERMS_VERSION_CHANGED"];
 
@@ -83,8 +86,29 @@ function ConsentForm({
   onRecorded: () => void;
 }) {
   const queryClient = useQueryClient();
-  const subscription = useSubscription();
+  const { data: subscription } = useSubscription();
+  const isOtherOffice = useIsOtherOffice(subscription);
   const officeName = useOfficeName();
+  // 서버는 이미 지난 첫 결제 시각도 그대로 준다. 지난 시각을 예정으로 보이지 않는다.
+  const current = isOtherOffice ? undefined : subscription;
+  const status = current?.status;
+  // 첫 결제를 마쳤거나 종료됐거나 해지를 예약한 구독에는 예정된 첫 결제가 없다.
+  const noFirstBilling =
+    hasStartedPaying(status) || status === "ENDED" || Boolean(current?.cancellationEffectiveAt);
+  const firstBillingAt = noFirstBilling
+    ? null
+    : firstBillingOf(preview.firstBillingScheduledAt, status);
+  // 미리보기의 nextChargeAt은 동의할 한 달이 끝나는 날이라 결제를 시작한 구독의 다음 결제일이 아니다. 서버가 준 다음 결제일이 그 한 달의 시작일과 같을 때만 보인다.
+  const isNextCharge =
+    status === "ACTIVE" &&
+    !current?.cancellationEffectiveAt &&
+    Boolean(current?.nextChargeAt) &&
+    new Date(current?.nextChargeAt as string).getTime() === new Date(preview.periodStart).getTime();
+  const nextChargeAt = isNextCharge
+    ? preview.periodStart
+    : noFirstBilling || status === "SUSPENDED"
+      ? null
+      : preview.nextChargeAt;
   const [autoCharge, setAutoCharge] = useState(false);
   const [cancelRefund, setCancelRefund] = useState(false);
   const [checkError, setCheckError] = useState<string>();
@@ -131,23 +155,20 @@ function ConsentForm({
     mutation.mutate(consentRequest(preview));
   }
 
+  if (isOtherOffice) return <OtherOfficeNotice />;
   if (done) {
     return (
       <div className="flex flex-col gap-4">
         <FormNotice>
           구독 조건 확인이 기록됐습니다.{" "}
-          {CONSENT_COPY.saved(
-            preview.firstBillingScheduledAt
-              ? formatSeoulDate(preview.firstBillingScheduledAt)
-              : null,
-          )}
+          {CONSENT_COPY.saved(firstBillingAt ? formatSeoulDate(firstBillingAt) : null)}
         </FormNotice>
-        <ReadinessNextStep subscription={subscription.data} completed="consent" />
+        <ReadinessNextStep subscription={subscription} completed="consent" />
       </div>
     );
   }
 
-  const card = subscription.data?.paymentMethod;
+  const card = subscription?.paymentMethod;
   // 구형 규칙(내림)의 분해다. 서버가 합계·기존 부가세와 맞는 분해를 줄 때만 공급가액 줄을 더하고 FE가 추정하지 않는다.
   const split = serverSplitOf(preview.totalAmountInclVat, preview.amountBreakdown, {
     vat: preview.vatAmount,
@@ -164,10 +185,10 @@ function ConsentForm({
             officeName: officeName.data ?? null,
             memberCount: preview.memberCount,
             monthlyAmount: preview.totalAmountInclVat,
-            firstBillingAt: preview.firstBillingScheduledAt,
-            nextChargeAt: preview.nextChargeAt,
+            firstBillingAt,
             cardIssuer: card?.cardIssuer ?? null,
             cardLast4: card?.cardLast4 ?? null,
+            hasCard: !!card,
           })}
         </p>
         <DetailList
@@ -187,13 +208,17 @@ function ConsentForm({
               label: "이용 기간",
               value: `${formatSeoulDate(preview.periodStart)} ~ ${formatSeoulDate(preview.periodEnd)}`,
             },
-            {
-              label: "첫 결제",
-              value: preview.firstBillingScheduledAt
-                ? formatSeoulDateTime(preview.firstBillingScheduledAt)
-                : "결제 시작 전 별도 안내",
-            },
-            { label: "다음 결제", value: formatSeoulDate(preview.nextChargeAt) },
+            ...(noFirstBilling
+              ? []
+              : [
+                  {
+                    label: "첫 결제",
+                    value: firstBillingAt
+                      ? formatSeoulDateTime(firstBillingAt)
+                      : "구독·결제 화면에서 확인",
+                  },
+                ]),
+            ...(nextChargeAt ? [{ label: "다음 결제", value: formatSeoulDate(nextChargeAt) }] : []),
             { label: "가격 버전", value: preview.priceVersion },
             {
               label: "결제수단",
@@ -240,11 +265,7 @@ function ConsentForm({
           </Button>
         </div>
         <MutedNote>
-          {CONSENT_COPY.saved(
-            preview.firstBillingScheduledAt
-              ? formatSeoulDate(preview.firstBillingScheduledAt)
-              : null,
-          )}
+          {CONSENT_COPY.saved(firstBillingAt ? formatSeoulDate(firstBillingAt) : null)}
         </MutedNote>
       </Card>
       <CommerceNotice />
@@ -254,6 +275,8 @@ function ConsentForm({
 
 export function ConsentScreen({ noticeId, plan }: { noticeId?: number; plan?: string }) {
   const query = useConsentPreview(plan, noticeId);
+  // 구독을 읽어 이 사무소의 것인지 확인하기 전에는 동의 조건과 제출 단추를 보이지 않는다.
+  const subscription = useSubscription();
   const [stale, setStale] = useState<string>();
   const forbidden = query.isError && query.error instanceof ApiError && query.error.status === 403;
   return (
@@ -274,22 +297,26 @@ export function ConsentScreen({ noticeId, plan }: { noticeId?: number; plan?: st
           </div>
         </Card>
       ) : (
-        <QueryGate query={query} loadingLabel="구독 조건을 불러오는 중입니다.">
-          {(preview) => (
-            <ConsentForm
-              key={JSON.stringify([
-                consentRequest(preview),
-                preview.checkItems,
-                preview.cancellationTerms,
-                preview.refundTerms,
-              ])}
-              preview={preview}
-              onRecorded={() => setStale(undefined)}
-              onStale={(message) => {
-                setStale(message);
-                void query.refetch();
-              }}
-            />
+        <QueryGate query={subscription} loadingLabel="구독 조건을 불러오는 중입니다.">
+          {() => (
+            <QueryGate query={query} loadingLabel="구독 조건을 불러오는 중입니다.">
+              {(preview) => (
+                <ConsentForm
+                  key={JSON.stringify([
+                    consentRequest(preview),
+                    preview.checkItems,
+                    preview.cancellationTerms,
+                    preview.refundTerms,
+                  ])}
+                  preview={preview}
+                  onRecorded={() => setStale(undefined)}
+                  onStale={(message) => {
+                    setStale(message);
+                    void query.refetch();
+                  }}
+                />
+              )}
+            </QueryGate>
           )}
         </QueryGate>
       )}

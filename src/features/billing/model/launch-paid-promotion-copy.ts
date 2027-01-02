@@ -27,8 +27,16 @@ export const PROMOTION_UNAVAILABLE_COPY: Record<string, string> = {
   CLOSED_BY_REFUND:
     "첫 결제 금액을 전액 환불해 출시 프로모션 구독이 종료되었습니다. 정상 요금은 청구되지 않습니다. 자료는 반환 기간 안에 내려받을 수 있습니다.",
   WITHDRAWN:
-    "출시 프로모션 신청을 철회했습니다. 결제된 금액은 없으며, 같은 사무소는 이 프로모션을 다시 신청할 수 없습니다.",
+    "출시 프로모션 신청을 철회했습니다. 같은 사무소는 이 프로모션을 다시 신청할 수 없습니다.",
 };
+
+/** 신청할 수 있던 화면을 열어 둔 사이 신청 기간이 끝났을 때의 안내. 다른 탭에서 정상 요금 결제를 시작했을 수 있어 결제 여부는 말하지 않는다. */
+export function applicationJustClosedCopy(isPrePayment: boolean): string {
+  const closed = "출시 프로모션 신청 기간이 끝나 신청이 확정되지 않았습니다.";
+  return isPrePayment
+    ? `${closed} 정상 요금으로 이용하려면 금액과 계약 내용을 따로 확인하고 동의해야 합니다.`
+    : closed;
+}
 
 export function promotionUnavailableCopy(
   reason: string | null | undefined,
@@ -82,6 +90,21 @@ const ACTION_FAILED: Record<Exclude<PromotionAction, "payment">, string> = {
 export const PAYMENT_RESULT_UNKNOWN_COPY =
   "결제 결과를 확인하고 있습니다. 잠시 뒤 상태를 다시 확인해 주세요.";
 
+/** 결과를 모르는 결제 때문에 결제 단추를 잠갔을 때의 안내. 청구서가 실패로 보여도 뒤늦게 승인될 수 있어 잠금을 풀지 않는다. */
+export const PAYMENT_LOCKED_COPY =
+  "중복 결제를 막기 위해 결과가 확정될 때까지 이 화면에서 다시 결제할 수 없습니다. 결제 내역에 실패로 보이더라도 뒤늦게 승인될 수 있습니다. 상태가 그대로이면 고객지원으로 문의해 주세요.";
+
+/** 결과를 모르는 결제가 있을 때 신청을 철회하려는 대표에게 보이는 안내. */
+export const WITHDRAW_WHILE_UNRESOLVED_COPY =
+  "진행 중인 결제의 결과를 확인하고 있습니다. 철회한 뒤에도 그 결제가 승인될 수 있습니다. 철회한 뒤 결제 내역을 확인하고, 결제됐으면 고객지원으로 문의해 주세요.";
+
+/**
+ * 첫 결제가 PAYMENT_VERIFYING으로 거절됐을 때의 안내. 정말 확인 중일 때와, 결과를 단정할 수 없는 채 닫힌 앞선 시도가 있을 때에
+ * 같은 코드가 온다. 닫힌 시도는 저절로 풀리지 않을 수 있고 운영자가 결제사 결과를 확인해야 하므로, 풀리는 시각이나 알림을 약속하지 않는다.
+ */
+export const FIRST_PAYMENT_UNSETTLED_COPY =
+  "직전 결제가 처리됐는지 아직 확정되지 않아 중복 결제를 막고 있습니다. 결제 상태를 다시 확인해 주시고, 그대로이면 고객지원으로 문의해 주세요.";
+
 /** 서버가 요청을 거절했다고 확정한 응답인지. 408(시간 초과)은 결제 여부를 알 수 없으므로 제외한다. */
 export function isPaymentResultUnknown(error: unknown): boolean {
   return !(
@@ -92,24 +115,48 @@ export function isPaymentResultUnknown(error: unknown): boolean {
   );
 }
 
+// 서버가 결제사를 부르기 전에만 보내는 코드. INVALID_TRANSITION처럼 결제가 끝난 뒤에도 나오는 코드는 넣지 않는다.
+const REFUSED_BEFORE_CHARGE = new Set([
+  "PAYMENT_METHOD_REQUIRED",
+  "FEATURE_NOT_OPEN",
+  "QUOTE_SUPERSEDED",
+  "CONSENT_TERMS_MISMATCH",
+  "BILLING_AMOUNT_UNSUPPORTED",
+  "UNAUTHENTICATED",
+  "FORBIDDEN",
+  "RECONSENT_REQUIRED",
+]);
+
+/** 이번 요청이 결제사에 가지 않은 것이 확실한 거절인지. 앞선 결제의 결과까지 알려 주지는 않는다. */
+export function isRefusedBeforeCharge(error: unknown): boolean {
+  return (
+    !isPaymentResultUnknown(error) &&
+    error instanceof ApiError &&
+    REFUSED_BEFORE_CHARGE.has(error.code)
+  );
+}
+
 /** 서버 오류코드별 안내. 모르는 코드는 기존 결제 오류 문구 규칙을 따른다. */
 export function promotionErrorCopy(error: unknown, action: PromotionAction): string {
   const code = error instanceof ApiError ? error.code : undefined;
   switch (code) {
     case "FEATURE_NOT_OPEN":
       return action === "payment"
-        ? "지금은 출시 프로모션 첫 결제를 진행할 수 없습니다. 결제된 금액은 없습니다. 최신 상태를 다시 불러왔습니다."
+        ? "지금은 출시 프로모션 첫 결제를 진행할 수 없습니다. 이번 요청으로 결제된 금액은 없습니다. 최신 상태를 다시 불러왔습니다."
         : "출시 프로모션 신청이 지금 열려 있지 않습니다. 최신 상태를 다시 불러왔습니다.";
     case "CONSENT_TERMS_MISMATCH":
       return "화면에 보인 조건이 최신 조건과 달라 처리하지 못했습니다. 최신 조건을 다시 불러왔으니 내용을 확인한 뒤 다시 진행해 주세요.";
     case "INVALID_TRANSITION":
       return action === "payment"
-        ? "지금은 첫 결제를 진행할 수 없는 상태입니다. 결제된 금액은 없습니다. 최신 상태를 다시 불러왔습니다."
+        ? "지금은 첫 결제를 진행할 수 없는 상태입니다. 이미 결제됐을 수 있으니 구독 현황과 청구 내역을 확인해 주세요."
         : "현재 상태에서는 이 단계를 진행할 수 없습니다. 최신 상태를 다시 불러왔습니다.";
     case "OFFICE_SEAT_LIMIT_EXCEEDED":
       return "현재 사무소 이용 인원이 선택한 요금제의 정원을 넘어 처리하지 못했습니다. 인원을 정리하거나 다른 요금제를 골라 주세요.";
     case "PAYMENT_METHOD_REQUIRED":
-      return "사용할 수 있는 카드가 확인되지 않았습니다. 결제된 금액은 없습니다. 카드를 등록하거나 교체한 뒤 다시 진행해 주세요.";
+      if (action === "payment") {
+        return "결제에 쓸 카드나 그 카드로 한 결제 동의가 확인되지 않았습니다. 이번 요청으로 결제된 금액은 없습니다. 동의한 뒤 카드를 바꿨다면 다시 동의하고, 카드가 없다면 먼저 등록해 주세요.";
+      }
+      return "사용할 수 있는 카드가 확인되지 않았습니다. 이번 요청으로 결제된 금액은 없습니다. 카드를 등록하거나 교체한 뒤 다시 진행해 주세요.";
     case "VERIFIED_EMAIL_REQUIRED":
       return "결제 안내를 받을 인증된 이메일이 필요합니다. 설정에서 이메일을 인증한 뒤 다시 진행해 주세요.";
     case "EMAIL_DELIVERY_UNAVAILABLE":
@@ -117,11 +164,12 @@ export function promotionErrorCopy(error: unknown, action: PromotionAction): str
         ? "결제 안내 이메일을 보내지 못했습니다. 결제 상태를 먼저 확인해 주세요."
         : "지금은 안내 이메일을 보낼 수 없습니다. 잠시 뒤 다시 확인해 주세요.";
     case "PAYMENT_FAILED":
-      return "카드사에서 결제를 승인하지 않았습니다. 결제된 금액은 없습니다. 카드 한도·유효기간을 확인한 뒤 다시 시도하거나 다른 카드로 교체해 주세요.";
+      return "카드사에서 결제를 승인하지 않았습니다. 다시 결제하기 전에 결제 내역을 확인해 주세요. 카드 한도·유효기간을 확인한 뒤 다시 시도하거나 다른 카드로 교체해 주세요.";
     case "PAYMENT_VERIFYING":
+      if (action === "payment") return FIRST_PAYMENT_UNSETTLED_COPY;
       return "직전 결제 결과를 결제사에 확인하고 있습니다. 중복 결제를 막기 위해 지금은 처리할 수 없습니다. 확인이 끝나면 상태가 바뀝니다.";
     case "BILLING_AMOUNT_UNSUPPORTED":
-      return "결제사가 처리할 수 없는 금액이라 결제를 진행하지 못했습니다. 결제된 금액은 없습니다. 고객지원으로 문의해 주세요.";
+      return "결제사가 처리할 수 없는 금액이라 결제를 진행하지 못했습니다. 이번 요청으로 결제된 금액은 없습니다. 고객지원으로 문의해 주세요.";
     case "RESOURCE_NOT_FOUND":
       return "신청 내역을 찾지 못했습니다. 최신 상태를 다시 불러왔습니다.";
     case "FORBIDDEN":

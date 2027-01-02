@@ -591,7 +591,7 @@ function settleTrialEnd(): void {
   };
 }
 
-function preview(noticeId: number | null): PurchaseConsentPreviewResponse {
+export function buildConsentPreview(noticeId: number | null): PurchaseConsentPreviewResponse {
   const flat = launchOfferPublished;
   const memberCount = flat ? billingState.subscription.memberCount : 3;
   const amount = flat ? flatMonthlyAmount(memberCount) : noticeId ? 64900 : 59900;
@@ -629,7 +629,7 @@ function preview(noticeId: number | null): PurchaseConsentPreviewResponse {
   };
 }
 
-function invoiceDetail(invoiceId: number): InvoiceDetail | null {
+export function invoiceDetail(invoiceId: number): InvoiceDetail | null {
   const item = billingState.invoices.find((invoice) => invoice.invoiceId === invoiceId);
   if (!item) return null;
   return {
@@ -880,7 +880,7 @@ export const billingHandlers = [
   }),
   http.get("/api/subscriptions/purchase-consent/preview", ({ request }) => {
     const noticeId = new URL(request.url).searchParams.get("priceChangeNoticeId");
-    return HttpResponse.json(preview(noticeId ? Number(noticeId) : null));
+    return HttpResponse.json(buildConsentPreview(noticeId ? Number(noticeId) : null));
   }),
   http.post("/api/subscriptions/purchase-consent", async ({ request }) => {
     const body = (await request.json()) as {
@@ -935,8 +935,11 @@ export const billingHandlers = [
     const current = billingState.subscription;
     const invoice = billingState.invoices.find((row) => row.invoiceId === invoiceId);
     if (
-      current.status !== "ENDED" ||
-      !current.isInReturnPeriod ||
+      !(
+        (current.status === "ENDED" && current.isInReturnPeriod) ||
+        current.status === "PAST_DUE_GRACE" ||
+        current.status === "PAST_DUE_RESTRICTED"
+      ) ||
       !current.canRetryPayment ||
       !current.readiness.hasValidConsent ||
       !current.readiness.hasBillingKey ||
@@ -945,6 +948,7 @@ export const billingHandlers = [
       current.latestInvoice.status !== invoice.status ||
       !["UNBILLED", "FAILED"].includes(invoice.status) ||
       invoice.amount !== amount ||
+      invoice.amount > invoice.consentAmountLimit ||
       amount <= 0 ||
       invoice.refundedAmount !== 0 ||
       amount !== current.outstandingAmount
@@ -995,11 +999,22 @@ export const billingHandlers = [
     return HttpResponse.json({ status: "ACTIVE", invoiceId, paymentStatus: "PAID" });
   }),
   http.post("/api/subscriptions/cancel", () => {
-    const effectiveAt = billingState.subscription.currentPeriodEnd ?? NOW;
-    billingState.subscription = {
-      ...billingState.subscription,
-      cancellationEffectiveAt: effectiveAt,
-    };
+    // 서버처럼 결제 전·미납이거나 이용 기간이 지났으면 예약하지 않고 바로 종료한다.
+    const { status, currentPeriodEnd, trialEndsAt } = billingState.subscription;
+    const reservedAt =
+      status === "ACTIVE" ? currentPeriodEnd : status === "TRIAL" ? trialEndsAt : null;
+    const isReserved = Boolean(reservedAt) && new Date(reservedAt ?? 0).getTime() > Date.now();
+    const effectiveAt = reservedAt ?? new Date().toISOString();
+    billingState.subscription = isReserved
+      ? { ...billingState.subscription, cancellationEffectiveAt: effectiveAt }
+      : {
+          ...billingState.subscription,
+          status: "ENDED",
+          outstandingAmount: 0,
+          canRetryPayment: false,
+          nextChargeAt: null,
+          isInReturnPeriod: true,
+        };
     return HttpResponse.json({ effectiveAt, revokedAt: null });
   }),
   http.post("/api/subscriptions/cancel/withdraw", () => {

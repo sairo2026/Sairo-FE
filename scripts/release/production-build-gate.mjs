@@ -15,6 +15,8 @@ import {
 
 export const CLOCKS = ["https://api.github.com/", "https://vercel.com/"];
 const TIMEOUT_MS = 10_000;
+// 이번 출시본의 운영 빌드 기한이다. 날짜가 바뀌거나 예전 실행을 다시 눌러도 연장하지 않는다.
+const RELEASE_END_MS = Date.parse("2027-01-03T07:00:00+09:00");
 
 async function readClock(url, fetchImpl) {
   try {
@@ -24,6 +26,7 @@ async function readClock(url, fetchImpl) {
       redirect: "manual",
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
+    if (!response.ok) return Number.NaN;
     return Date.parse(response.headers.get("date") ?? "");
   } catch {
     return Number.NaN;
@@ -32,7 +35,12 @@ async function readClock(url, fetchImpl) {
 
 /** 미리보기와 개발 환경이라고 분명히 적힌 빌드만 시간을 보지 않는다. 이 검사는 Vercel 빌드 명령에서만 부르므로 환경이 비어 있어도 거절한다. */
 function deployTarget(env) {
-  if (env.VERCEL_ENV === "production") return "production";
+  const production = env.VERCEL_ENV === "production";
+  // 운영 표시가 서로 다르면 서버의 API 격리와 빌드 판단이 어긋날 수 있다.
+  for (const hint of [env.VERCEL_TARGET_ENV, env.NEXT_PUBLIC_VERCEL_ENV]) {
+    if (hint !== undefined && (hint === "production") !== production) return "unknown";
+  }
+  if (production) return "production";
   return ["preview", "development"].includes(env.VERCEL_ENV) ? "other" : "unknown";
 }
 
@@ -57,7 +65,20 @@ export async function checkProductionBuild({
   }
   const remote = await Promise.all(CLOCKS.map((url) => readClock(url, fetchImpl)));
   // 바깥 시계를 읽는 동안 시간이 흐르므로 실행 환경의 시계는 마지막에 읽는다.
-  const time = agreeOnTime(now(), remote);
+  let local;
+  try {
+    local = now();
+  } catch {
+    return { allowed: false, reason: "실행 환경의 시각을 확인하지 못했습니다." };
+  }
+  const time = agreeOnTime(local, remote);
+  if (time.ok && time.latestMs >= RELEASE_END_MS) {
+    return {
+      allowed: false,
+      checkedAt: formatKst(time.latestMs),
+      reason: "이번 운영 변경 기한이 지났습니다.",
+    };
+  }
   const decision = decide(time, afterBuild ? SWITCH_REQUIRED_MS : START_REQUIRED_MS);
   return time.ok ? { ...decision, checkedAt: formatKst(time.latestMs) } : decision;
 }

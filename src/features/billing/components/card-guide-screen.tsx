@@ -8,8 +8,9 @@ import { FlowFrame } from "@/shared/components/feedback/page-parts";
 import { PageSkeleton } from "@/shared/components/feedback/skeleton";
 import { Button } from "@/shared/components/ui/button";
 import { formatSeoulDate } from "@/shared/lib/format";
-import { useSubscription } from "../hooks/billing-queries";
+import { firstBillingOf, hasStartedPaying, useSubscription } from "../hooks/billing-queries";
 import { COPY } from "../model/messages";
+import { useIsOtherOffice } from "./subscription-office";
 
 export const CARD_GUIDE_SKIP_KEY = "sairo.billing.card-guide.skipped";
 
@@ -35,7 +36,8 @@ const SKIP_STATUSES = ["ENDED", "SUSPENDED"];
 export function CardGuideScreen() {
   const router = useRouter();
   const query = useSubscription();
-  const subscription = query.data;
+  const isOtherOffice = useIsOtherOffice(query.data);
+  const subscription = isOtherOffice ? undefined : query.data;
   const shouldSkip =
     subscription !== undefined &&
     (subscription.readiness.hasBillingKey || SKIP_STATUSES.includes(subscription.status));
@@ -48,13 +50,21 @@ export function CardGuideScreen() {
   if (query.isError) return <ErrorScreen kind="server" onRetry={() => void query.refetch()} />;
   if (shouldSkip) return <PageSkeleton label="이동하는 중입니다." />;
 
-  const date = subscription?.firstBillingScheduledAt
-    ? formatSeoulDate(subscription.firstBillingScheduledAt)
-    : null;
+  const firstBillingAt = firstBillingOf(
+    subscription?.firstBillingScheduledAt,
+    subscription?.status,
+  );
+  const date = firstBillingAt ? formatSeoulDate(firstBillingAt) : null;
   return (
     <FlowFrame
       title="카드 등록"
-      description={date ? COPY.regTopWithDate(date) : COPY.regTop}
+      description={
+        date
+          ? COPY.regTopWithDate(date)
+          : hasStartedPaying(subscription?.status)
+            ? COPY.regTopStarted
+            : COPY.regTop
+      }
       width="md"
     >
       <p className="text-body text-ink-2">

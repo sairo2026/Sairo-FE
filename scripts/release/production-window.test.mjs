@@ -91,6 +91,42 @@ describe("Vercel 운영 빌드 검사", () => {
     expect((await run("2026-12-30T07:01:00+09:00", true)).allowed).toBe(false);
   });
 
+  it.each([
+    { NEXT_PUBLIC_VERCEL_ENV: "preview" },
+    { VERCEL_TARGET_ENV: "staging" },
+    { VERCEL_TARGET_ENV: "" },
+    { NEXT_PUBLIC_VERCEL_ENV: "" },
+    { VERCEL_ENV: "preview", VERCEL_TARGET_ENV: "production" },
+    { VERCEL_ENV: "development", NEXT_PUBLIC_VERCEL_ENV: "production" },
+  ])("운영 빌드 표시가 서로 다르면 시각 조회 전 거절한다 %j", async (extra) => {
+    const fetchImpl = clocks(night);
+    for (const afterBuild of [false, true]) {
+      const result = await checkProductionBuild({
+        env: { ...production, ...extra },
+        afterBuild,
+        fetchImpl,
+        now: () => night,
+      });
+      expect(result.allowed).toBe(false);
+    }
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("배포 표시가 모두 운영이면 시작과 종료 때 각각 시간을 검사한다", async () => {
+    const fetchImpl = clocks(night);
+    const env = {
+      ...production,
+      NEXT_PUBLIC_VERCEL_ENV: "production",
+      VERCEL_TARGET_ENV: "production",
+    };
+    for (const afterBuild of [false, true]) {
+      expect(
+        (await checkProductionBuild({ env, afterBuild, fetchImpl, now: () => night })).allowed,
+      ).toBe(true);
+    }
+    expect(fetchImpl).toHaveBeenCalledTimes(4);
+  });
+
   it("환경을 알 수 없으면 밤에도 거절한다", async () => {
     const unknown = [
       {},
@@ -184,5 +220,53 @@ describe("Vercel 운영 빌드 검사", () => {
       });
       expect(result.allowed).toBe(false);
     }
+  });
+});
+
+describe("이번 출시본의 빌드 마감", () => {
+  const env = {
+    VERCEL_ENV: "production",
+    VERCEL_GIT_COMMIT_REF: "main",
+    VERCEL_GIT_COMMIT_SHA: "a".repeat(40),
+  };
+  function check(iso, afterBuild = false, status = 200, now = () => at(iso)) {
+    return checkProductionBuild({
+      env,
+      afterBuild,
+      now,
+      fetchImpl: async () =>
+        new Response(null, { status, headers: { date: new Date(iso).toUTCString() } }),
+    });
+  }
+  it.each([
+    ["2027-01-02T23:59:59+09:00", false, false],
+    ["2027-01-03T00:00:00+09:00", false, true],
+    ["2027-01-03T06:15:00+09:00", false, true],
+    ["2027-01-03T06:15:01+09:00", false, false],
+    ["2027-01-03T06:25:00+09:00", true, true],
+    ["2027-01-03T06:59:59+09:00", true, false],
+    ["2027-01-03T07:00:00+09:00", true, false],
+    ["2027-01-04T00:00:00+09:00", false, false],
+    ["2027-01-04T00:00:00+09:00", true, false],
+    ["2027-02-01T01:00:00+09:00", true, false],
+  ])("시각 %s 빌드 후 여부 %s 허용 여부 %s", async (iso, after, allowed) => {
+    expect((await check(iso, after)).allowed).toBe(allowed);
+  });
+  it("운영 빌드 시작이 허용돼도 종료 뒤에는 자동 재시도와 수동 재실행을 거절한다", async () => {
+    expect((await check("2027-01-03T01:00:00+09:00")).allowed).toBe(true);
+    for (const after of [true, false, false])
+      expect((await check("2027-01-04T01:00:00+09:00", after)).allowed).toBe(false);
+  });
+  it("시각 헤더가 남은 HTTP 오류와 실행 시계 예외도 거절한다", async () => {
+    const time = "2027-01-03T02:00:00+09:00";
+    for (const status of [302, 429, 503])
+      expect((await check(time, false, status)).allowed).toBe(false);
+    expect(
+      (
+        await check(time, false, 200, () => {
+          throw new Error("clock");
+        })
+      ).allowed,
+    ).toBe(false);
   });
 });

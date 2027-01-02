@@ -1,15 +1,16 @@
 import type { NextConfig } from "next";
+import { isolateHostedApi } from "./src/shared/lib/hosted-api";
 import { BASELINE_CONTENT_SECURITY_POLICY } from "./src/shared/lib/csp";
 import { allowedTossClientKey, parseTossClientKey } from "./src/shared/lib/toss-client-key";
 
+const ISOLATE_HOSTED_API = isolateHostedApi(process.env);
 const API_PROXY_TARGET = process.env.API_PROXY_TARGET ?? "http://localhost:8080";
 
 const IS_API_MOCKING = process.env.NEXT_PUBLIC_API_MOCKING === "enabled";
 // 시연 데이터는 모의 API와 함께 켠 시연 빌드에서만 번들에 넣는다.
 const IS_DEMO_MODE = IS_API_MOCKING && process.env.NEXT_PUBLIC_DEMO_MODE === "enabled";
 const IS_TOSS_LIVE_ALLOWED =
-  !IS_API_MOCKING &&
-  (process.env.VERCEL_ENV ?? process.env.NEXT_PUBLIC_VERCEL_ENV) === "production";
+  !ISOLATE_HOSTED_API && !IS_API_MOCKING && process.env.VERCEL_ENV === "production";
 const TOSS_CLIENT_KEY = IS_API_MOCKING
   ? ""
   : allowedTossClientKey(
@@ -83,12 +84,14 @@ const nextConfig: NextConfig = {
     proxyClientMaxBodySize: "24mb",
   },
   async rewrites() {
-    const api = { source: "/api/:path*", destination: `${API_PROXY_TARGET}/api/:path*` };
+    const api = ISOLATE_HOSTED_API
+      ? []
+      : [{ source: "/api/:path*", destination: `${API_PROXY_TARGET}/api/:path*` }];
     // 모의 API 작업자 스크립트는 모의 빌드에서만 쓴다. 운영에서는 public 파일이 그대로 열리지 않게 먼저 존재하지 않는 경로로 돌린다.
-    if (IS_API_MOCKING) return [api];
+    if (IS_API_MOCKING) return api;
     return {
       beforeFiles: [{ source: "/mockServiceWorker.js", destination: "/__mock-worker-disabled" }],
-      afterFiles: [api],
+      afterFiles: api,
       fallback: [],
     };
   },

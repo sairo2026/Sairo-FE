@@ -144,7 +144,21 @@ test("여정 7 중개보조원과 소속공인중개사는 대표 전용 화면�
   await test.step("소속공인중개사: 대표 전용은 막히고 매물·고객·계약·내보내기 화면은 열린다", async () => {
     const { context, page } = await loginAs(browser, agent.email);
     try {
-      for (const path of ["/members/requests", "/billing", "/office/close", "/import"]) {
+      // 새 서버는 소속공인중개사의 가져오기를 기본으로 허용한다. 화면과 목록 API가 서버의 판단과 같은지 본다.
+      const grant = await pageApi<{ allowed?: boolean }>(page, "GET", "/api/import-permissions/me");
+      const canImport = grant.status === 200 && grant.body.allowed === true;
+      console.log(`SAIRO-EVIDENCE AGENT import HTTP ${grant.status} allowed=${canImport}`);
+      expect((await pageApi(page, "GET", "/api/import-batches")).status).toBe(
+        canImport ? 200 : 403,
+      );
+      if (canImport) {
+        await page.goto("/import");
+        await expect(page.getByLabel("가져올 자료")).toBeVisible();
+        await expect(page.getByRole("heading", { name: FORBIDDEN_TITLE })).toHaveCount(0);
+      } else {
+        await expectForbiddenScreen(page, "/import");
+      }
+      for (const path of ["/members/requests", "/billing", "/office/close"]) {
         await expectForbiddenScreen(page, path);
       }
       const denied: [string, string, unknown?][] = [
@@ -154,7 +168,6 @@ test("여정 7 중개보조원과 소속공인중개사는 대표 전용 화면�
           { email: "x@example.com", role: "AGENT" },
         ],
         ["POST", "/api/offices/current/close", {}],
-        ["GET", "/api/import-batches"],
         ["PUT", "/api/offices/current/export-policy", { allowedTables: ["CUSTOMER"] }],
         ["POST", "/api/exports", { scope: "FULL" }],
         ["POST", "/api/exports", { scope: "TABLES", tables: ["CUSTOMER"] }],

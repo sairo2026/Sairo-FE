@@ -18,6 +18,7 @@ import { usePublicLaunchOffer } from "../hooks/billing-queries";
 import { serverSplitOf } from "../model/amount-breakdown";
 import { describeBillingError } from "../model/messages";
 import { PLAN_LABEL } from "../model/labels";
+import { firstPaidRefusalCopy } from "../model/general-first-paid";
 import { rememberAcceptedQuote } from "../hooks/use-accepted-quote";
 import {
   flatRateWriteKey,
@@ -39,7 +40,15 @@ export function quoteTermsPath(url: string): string | null {
   return null;
 }
 
-export function FlatRateQuoteCard() {
+export function FlatRateQuoteCard({
+  hasOfficeStatus = false,
+  isStatusKnown = false,
+}: {
+  /** 서버가 사무소별 정상 요금 상태를 주는지. 주지 않는 서버에서는 전체 공개 여부도 함께 지킨다. */
+  hasOfficeStatus?: boolean;
+  /** 위 값을 서버에서 확인했는지. 확인 전에는 신청할 수 없다고 단정하지 않는다. */
+  isStatusKnown?: boolean;
+}) {
   const client = useQueryClient();
   const offer = usePublicLaunchOffer();
   const [quote, setQuote] = useState<FlatRateQuote | null>(null);
@@ -91,13 +100,15 @@ export function FlatRateQuoteCard() {
     quote?.vatIncluded === true
       ? serverSplitOf(quote.totalAmountWon, quote.amountBreakdown, { vat: quote.vatAmountWon })
       : null;
+  // 수락 가능 여부는 사무소마다 다르다. 사무소별 상태를 주는 서버에서는 전체 공개 값이 사무소별로 열린 견적을 막지 않게 한다.
+  const acceptanceOpen =
+    quote?.acceptanceEnabled === true && (hasOfficeStatus || offer.data.quoteAcceptanceEnabled);
   const canAccept = Boolean(
     !quoteMismatch &&
     offer.isSuccess &&
     !offer.isFetching &&
-    offer.data.quoteAcceptanceEnabled &&
-    quote?.acceptanceEnabled &&
-    !quote.acceptedAt &&
+    acceptanceOpen &&
+    !quote?.acceptedAt &&
     termsUrl,
   );
   const failure = create.error ?? accept.error ?? offer.error;
@@ -118,6 +129,11 @@ export function FlatRateQuoteCard() {
       tone="panel"
     >
       <div className="flex flex-col gap-4">
+        {isStatusKnown && !hasOfficeStatus && !offer.data.quoteAcceptanceEnabled ? (
+          <FormAlert variant="notice">
+            지금은 새 요금제를 신청할 수 없습니다. 견적에서는 금액만 확인할 수 있습니다.
+          </FormAlert>
+        ) : null}
         <div className="flex flex-wrap gap-2">
           {offer.data.plans.map((plan) => (
             <Button
@@ -133,7 +149,8 @@ export function FlatRateQuoteCard() {
         </div>
         {failure ? (
           <FormAlert variant="notice">
-            {describeBillingError(failure, "견적을 처리하지 못했습니다.")}
+            {firstPaidRefusalCopy(failure) ??
+              describeBillingError(failure, "견적을 처리하지 못했습니다.")}
           </FormAlert>
         ) : null}
         {quoteMismatch ? (
@@ -176,6 +193,9 @@ export function FlatRateQuoteCard() {
                 </div>
                 <LaunchTrialApplication key={quote.quoteId} quoteId={quote.quoteId} />
               </>
+            ) : null}
+            {!quote.acceptedAt && !acceptanceOpen ? (
+              <MutedNote>금액을 확인하는 견적입니다. 지금은 수락할 수 없습니다.</MutedNote>
             ) : null}
             {canAccept ? (
               <>

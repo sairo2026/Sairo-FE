@@ -161,7 +161,7 @@ describe("청구서 상세와 환불 신청", () => {
       http.get("/api/billing/invoices/501", () =>
         HttpResponse.json({
           ...buildInvoiceItem({ status: "FAILED", refundableAmount: 0 }),
-          nextRetryAt: "2026-10-27T10:00:00+09:00",
+          nextRetryAt: "2099-10-27T10:00:00+09:00",
           attempts: [
             {
               pgOrderId: "order-501-1",
@@ -187,6 +187,31 @@ describe("청구서 상세와 환불 신청", () => {
       "true",
     );
     expect(screen.getByText(/환불 가능한 금액이 없어 환불을 신청할 수 없습니다/)).not.toBeNull();
+  });
+
+  it.each([
+    ["실패한 청구서면 지난 시각과 처리 중일 수 있다는 안내를 함께 보인다", "FAILED", true],
+    ["취소된 청구서면 보이지 않는다", "CANCELLED", false],
+  ])("재시도 시각이 지났을 때 %s", async (_, status, shown) => {
+    server.use(
+      http.get("/api/billing/invoices/501", () =>
+        HttpResponse.json({
+          ...buildInvoiceItem({ status, refundableAmount: 0 }),
+          nextRetryAt: "2026-10-27T10:00:00+09:00",
+          attempts: [],
+          supplier: null,
+          supplyAmount: null,
+          vatAmount: null,
+          vatRateBp: null,
+          taxDocuments: [],
+        }),
+      ),
+    );
+    renderOffice(<InvoiceDetailScreen invoiceId={501} />, { role: "OWNER" });
+    await screen.findByText("동의 한도");
+    expect(screen.queryByText(/다음 자동 재시도/)).toBeNull();
+    expect(screen.queryByText("자동 재시도 예정 시각") !== null).toBe(shown);
+    expect(screen.queryByText(/곧 재시도하거나 이미 처리하는 중/) !== null).toBe(shown);
   });
 
   it("환불할 수 있으면 비활성 사유를 보여주지 않는다", async () => {

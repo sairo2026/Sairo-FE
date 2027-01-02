@@ -446,6 +446,8 @@ describe("유료 정액 계약 확정 카드", () => {
       http.post(PATH, async ({ request }) => {
         expect(request.headers.get("Idempotency-Key")).toBeTruthy();
         sent = await request.json();
+        // 실제 서버처럼 확정한 뒤의 조회에는 확정 기록을 돌려준다.
+        status({ enabled: true, contract, offer: null, chargeEnabled: false });
         return HttpResponse.json(contract);
       }),
     );
@@ -460,7 +462,9 @@ describe("유료 정액 계약 확정 카드", () => {
     await user.click(button);
 
     expect(await screen.findByText(/계약 내용 확정을 기록했습니다/)).not.toBeNull();
-    expect(screen.getByText(/청구서 발행과 결제는 시작되지 않았고/)).not.toBeNull();
+    expect(screen.getByText(/이 확정만으로는 결제되지 않습니다/)).not.toBeNull();
+    // 계약 상태는 확정 뒤의 결제 결과를 담지 않는다. 다시 열어도 청구가 없었다고 하지 않는다.
+    expect(document.body.textContent).not.toMatch(/시작되지 않았/);
     expect(sent).toEqual({
       quoteId: offer.quoteId,
       termsVersion: "TEST-V1",
@@ -503,7 +507,9 @@ describe("유료 정액 계약 확정 카드", () => {
       chargeEnabled: false,
     });
     renderOffice(<FlatRateContractCard />, { role: "OWNER" });
-    expect(await screen.findByText(/이 확정만으로 유료 이용이 시작되지 않고/)).not.toBeNull();
+    expect(
+      await screen.findByText(/이 확정만으로는 유료 이용이 시작되거나 결제되지 않습니다/),
+    ).not.toBeNull();
     expect(screen.getByText("정해지지 않음")).not.toBeNull();
   });
 

@@ -27,9 +27,11 @@ import {
   LaunchPaidPromotionSchema,
   type LaunchPaidPromotion,
 } from "../api/launch-paid-promotion.api";
+import { billingKeys } from "../hooks/billing-queries";
 import {
   PAYMENT_RESULT_UNKNOWN_COPY,
   PROMOTION_UNAVAILABLE_COPY,
+  applicationJustClosedCopy,
   promotionErrorCopy,
 } from "../model/launch-paid-promotion-copy";
 import {
@@ -114,195 +116,336 @@ describe("출시 유료 프로모션 카드", () => {
     expect(screen.queryByRole("heading", { name: "출시 프로모션" })).toBeNull();
   });
 
-  it("V2는 서버가 보낸 확인 문구를 각각 선택해야 신청과 결제 동의를 기록한다", async () => {
-    const user = userEvent.setup();
-    prePayment(true);
-    openMockPaidPromotion();
-    const endpoint = "/api/subscriptions/launch-paid-promotion";
-    const contractPost = vi.fn();
-    const consentPost = vi.fn();
-    let missingRefundCheck = true;
-    const amount = {
-      priceRevision: 1,
-      policyRevisionId: 7,
-      planCode: "PRO",
-      planName: "프로",
-      memberLimit: 3,
-      monthlyAmountWon: 59000,
-      vatAmountWon: 5364,
-      vatIncluded: true,
-      discountPercent: 50,
-      firstPaymentAmountWon: 29500,
-      firstPaymentVatAmountWon: 2682,
-      discountAmountWon: 29500,
-      freeMonths: 3,
-      freeBenefitAmountWon: 177000,
-      termsVersion: "1.1",
-      statementVersion: "LAUNCH_PAID_PROMOTION_CONTRACT_V2",
-      statement: "서버 신청 확정 문구. 첫 달 할인입니다.\n정상 요금 전환 동의가 필요합니다.",
-      statementHash: "contract-hash",
-    };
-    const checks = (label: string) => [
-      { code: "CHECK_REFUND_TERMS_V2", text: "서버 해지·환불 확인" },
-      { code: "CHECK_FIRST_PAYMENT_V2", text: label },
-    ];
-    const ready = {
-      enabled: true,
-      state: "READY_FOR_CONSENT",
-      contract: {
-        ...amount,
-        contractId: "2f83e704-1c91-4ddb-9545-49fc85aa4595",
-        confirmedAt: "2026-12-12T12:00:00+09:00",
-      },
-      consent: {
+  it.each([1, 3])(
+    "V2 무료 %i개월은 서버가 보낸 확인 문구를 각각 선택해야 신청과 결제 동의를 기록한다",
+    async (freeMonths) => {
+      const user = userEvent.setup();
+      prePayment(true);
+      openMockPaidPromotion(Date.now(), { freeMonths });
+      const endpoint = "/api/subscriptions/launch-paid-promotion";
+      const contractPost = vi.fn();
+      const consentPost = vi.fn();
+      let missingRefundCheck = true;
+      const amount = {
+        priceRevision: 1,
+        policyRevisionId: 7,
+        planCode: "PRO",
+        planName: "프로",
+        memberLimit: 3,
+        monthlyAmountWon: 59000,
+        vatAmountWon: 5364,
+        vatIncluded: true,
+        discountPercent: 50,
+        firstPaymentAmountWon: 29500,
+        firstPaymentVatAmountWon: 2682,
+        discountAmountWon: 29500,
+        freeMonths,
+        freeBenefitAmountWon: 59000 * freeMonths,
         termsVersion: "1.1",
-        statementVersion: "LAUNCH_PAID_PROMOTION_CONSENT_V2",
-        statement: "서버 결제 동의 문구",
-        statementHash: "consent-hash",
-        consented: false,
-        checkItems: checks("서버 결제 조건 확인"),
-      },
-      cardReady: true,
-      reconsentRequired: false,
-      firstPaymentRequiresExplicitAction: true,
-    };
-    expect(
-      LaunchPaidPromotionSchema.safeParse({
-        ...ready,
-        state: "CARD_REQUIRED",
-        cardReady: false,
-        consent: { ...ready.consent, statement: null, statementHash: null },
-      }).success,
-    ).toBe(true);
-    server.use(
-      http.get(endpoint, ({ request }) => {
-        if (contractPost.mock.calls.length > 0) return HttpResponse.json(ready);
-        if (!new URL(request.url).searchParams.has("planCode")) return undefined;
-        return HttpResponse.json({
-          ...ready,
-          state: "ELIGIBLE",
-          contract: null,
-          consent: null,
-          offer: {
-            ...amount,
-            occupiedSeats: 3,
-            termsContentHash: "terms-hash",
-            checkItems: missingRefundCheck
-              ? [{ code: "CHECK_FIRST_PAYMENT_V2", text: "서버 신청 조건 확인" }]
-              : checks("서버 신청 조건 확인"),
-          },
-        });
-      }),
-      http.post(`${endpoint}/contract`, async ({ request }) => {
-        contractPost(await request.json());
-        return HttpResponse.json(ready);
-      }),
-      http.post(`${endpoint}/consent`, async ({ request }) => {
-        consentPost(await request.json());
-        return errorResponse(409, "CONSENT_TERMS_MISMATCH", "내용 변경");
-      }),
-    );
-    show();
-    const incomplete = within(await promotionCard());
-    await user.click(incomplete.getByRole("radio", { name: /프로/ }));
-    expect(await incomplete.findByText(/동의 항목을 확인할 수 없습니다/)).not.toBeNull();
-    expect(incomplete.queryByRole("button", { name: "이 요금제로 신청 확정" })).toBeNull();
-    expect(contractPost).not.toHaveBeenCalled();
-    cleanup();
-    missingRefundCheck = false;
-    show();
-    const card = within(await promotionCard());
-    await user.click(card.getByRole("radio", { name: /프로/ }));
-    const contractCheck = await card.findByRole("checkbox", { name: "서버 신청 조건 확인" });
-    const statement = card.getByLabelText("신청 확정 문구");
-    expect(statement.textContent).toBe("신청 확정 문구" + amount.statement);
-    expect(statement.querySelectorAll("div > p")).toHaveLength(3);
-    expect(card.getByRole("link", { name: "청약철회·해지·환불 기준" })).not.toBeNull();
-    const confirm = card.getByRole("button", { name: "이 요금제로 신청 확정" });
-    expect(contractCheck).toHaveProperty("checked", false);
-    await user.click(contractCheck);
-    expect(confirm).toHaveProperty("disabled", true);
-    expect(contractPost).not.toHaveBeenCalled();
-    await user.click(card.getByRole("checkbox", { name: "서버 해지·환불 확인" }));
-    await user.click(confirm);
-    const purchaseCheck = await card.findByRole("checkbox", { name: "서버 결제 조건 확인" });
-    expect(contractPost).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({
-        confirmed: true,
-        refundTermsAcknowledged: true,
+        statementVersion: "LAUNCH_PAID_PROMOTION_CONTRACT_V2",
+        statement: "서버 신청 확정 문구. 첫 달 할인입니다.\n정상 요금 전환 동의가 필요합니다.",
         statementHash: "contract-hash",
-      }),
-    );
-    const consent = card.getByRole("button", { name: "결제 조건 동의 기록" });
-    await user.click(card.getByRole("checkbox", { name: "서버 해지·환불 확인" }));
-    expect(consent).toHaveProperty("disabled", true);
-    await user.click(purchaseCheck);
-    await user.click(consent);
-    expect(await card.findByText(/최신 조건을 다시 불러왔으니/)).not.toBeNull();
-    expect(consentPost).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({
-        confirmed: true,
-        refundTermsAcknowledged: true,
-        statementHash: "consent-hash",
-      }),
-    );
-    expect(card.getByRole("checkbox", { name: "서버 해지·환불 확인" })).toHaveProperty(
-      "checked",
-      false,
-    );
+      };
+      const checks = (label: string) => [
+        { code: "CHECK_REFUND_TERMS_V2", text: "서버 해지·환불 확인" },
+        { code: "CHECK_FIRST_PAYMENT_V2", text: label },
+      ];
+      const ready = {
+        enabled: true,
+        state: "READY_FOR_CONSENT",
+        contract: {
+          ...amount,
+          contractId: "2f83e704-1c91-4ddb-9545-49fc85aa4595",
+          confirmedAt: freeMonths === 1 ? "2027-01-15T12:00:00+09:00" : "2026-12-12T12:00:00+09:00",
+        },
+        consent: {
+          termsVersion: "1.1",
+          statementVersion: "LAUNCH_PAID_PROMOTION_CONSENT_V2",
+          statement: "서버 결제 동의 문구",
+          statementHash: "consent-hash",
+          consented: false,
+          checkItems: checks("서버 결제 조건 확인"),
+        },
+        cardReady: true,
+        reconsentRequired: false,
+        firstPaymentRequiresExplicitAction: true,
+      };
+      expect(
+        LaunchPaidPromotionSchema.safeParse({
+          ...ready,
+          state: "CARD_REQUIRED",
+          cardReady: false,
+          consent: { ...ready.consent, statement: null, statementHash: null },
+        }).success,
+      ).toBe(true);
+      server.use(
+        http.get(endpoint, ({ request }) => {
+          if (contractPost.mock.calls.length > 0) return HttpResponse.json(ready);
+          if (!new URL(request.url).searchParams.has("planCode")) return undefined;
+          return HttpResponse.json({
+            ...ready,
+            state: "ELIGIBLE",
+            contract: null,
+            consent: null,
+            offer: {
+              ...amount,
+              occupiedSeats: 3,
+              termsContentHash: "terms-hash",
+              checkItems: missingRefundCheck
+                ? [{ code: "CHECK_FIRST_PAYMENT_V2", text: "서버 신청 조건 확인" }]
+                : checks("서버 신청 조건 확인"),
+            },
+          });
+        }),
+        http.post(`${endpoint}/contract`, async ({ request }) => {
+          contractPost(await request.json());
+          return HttpResponse.json(ready);
+        }),
+        http.post(`${endpoint}/consent`, async ({ request }) => {
+          consentPost(await request.json());
+          return errorResponse(409, "CONSENT_TERMS_MISMATCH", "내용 변경");
+        }),
+      );
+      show();
+      const incomplete = within(await promotionCard());
+      await user.click(incomplete.getByRole("radio", { name: /프로/ }));
+      expect(await incomplete.findByText(/동의 항목을 확인할 수 없습니다/)).not.toBeNull();
+      expect(incomplete.queryByRole("button", { name: "이 요금제로 신청 확정" })).toBeNull();
+      expect(contractPost).not.toHaveBeenCalled();
+      cleanup();
+      missingRefundCheck = false;
+      show();
+      const card = within(await promotionCard());
+      await user.click(card.getByRole("radio", { name: /프로/ }));
+      const contractCheck = await card.findByRole("checkbox", { name: "서버 신청 조건 확인" });
+      const statement = card.getByLabelText("신청 확정 문구");
+      expect(statement.textContent).toBe("신청 확정 문구" + amount.statement);
+      expect(statement.querySelectorAll("div > p")).toHaveLength(3);
+      expect(card.getByRole("link", { name: "청약철회·해지·환불 기준" })).not.toBeNull();
+      const confirm = card.getByRole("button", { name: "이 요금제로 신청 확정" });
+      expect(contractCheck).toHaveProperty("checked", false);
+      await user.click(contractCheck);
+      expect(confirm).toHaveProperty("disabled", true);
+      expect(contractPost).not.toHaveBeenCalled();
+      await user.click(card.getByRole("checkbox", { name: "서버 해지·환불 확인" }));
+      await user.click(confirm);
+      const purchaseCheck = await card.findByRole("checkbox", { name: "서버 결제 조건 확인" });
+      expect(contractPost).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          confirmed: true,
+          refundTermsAcknowledged: true,
+          statementHash: "contract-hash",
+          freeMonths,
+          firstPaymentAmountWon: 29500,
+        }),
+      );
+      const consent = card.getByRole("button", { name: "결제 조건 동의 기록" });
+      await user.click(card.getByRole("checkbox", { name: "서버 해지·환불 확인" }));
+      expect(consent).toHaveProperty("disabled", true);
+      await user.click(purchaseCheck);
+      await user.click(consent);
+      expect(await card.findByText(/최신 조건을 다시 불러왔으니/)).not.toBeNull();
+      expect(consentPost).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          confirmed: true,
+          refundTermsAcknowledged: true,
+          statementHash: "consent-hash",
+        }),
+      );
+      expect(card.getByRole("checkbox", { name: "서버 해지·환불 확인" })).toHaveProperty(
+        "checked",
+        false,
+      );
+    },
+  );
+
+  describe("동의할 때의 카드 확인", () => {
+    const endpoint = "/api/subscriptions/launch-paid-promotion";
+    function serveConsent(initial: string | undefined) {
+      const state = { card: initial, bodies: [] as Record<string, unknown>[] };
+      const current = () => ({
+        enabled: true,
+        state: "READY_FOR_CONSENT",
+        contract: {
+          contractId: "2f83e704-1c91-4ddb-9545-49fc85aa4595",
+          policyRevisionId: 7,
+          planCode: "PRO",
+          planName: "프로",
+          memberLimit: 3,
+          monthlyAmountWon: 59000,
+          vatAmountWon: 5364,
+          vatIncluded: true,
+          discountPercent: 50,
+          firstPaymentAmountWon: 29500,
+          firstPaymentVatAmountWon: 2682,
+          discountAmountWon: 29500,
+          freeMonths: 3,
+          freeBenefitAmountWon: 177000,
+          termsVersion: "1.1",
+          statementVersion: "LAUNCH_PAID_PROMOTION_CONTRACT_V1",
+          statement: "신청 문구",
+          statementHash: "contract-hash",
+          confirmedAt: "2026-12-12T12:00:00+09:00",
+        },
+        consent: {
+          termsVersion: "1.1",
+          statementVersion: "LAUNCH_PAID_PROMOTION_CONSENT_V1",
+          statement: "등록된 카드로 결제하는 데 동의합니다.",
+          statementHash: "consent-hash",
+          consented: false,
+          ...(state.card ? { cardRegisteredAt: state.card } : {}),
+        },
+        cardReady: true,
+        reconsentRequired: false,
+        firstPaymentRequiresExplicitAction: true,
+      });
+      server.use(
+        http.get(endpoint, () => HttpResponse.json(current())),
+        http.post(`${endpoint}/consent`, async ({ request }) => {
+          const body = (await request.json()) as Record<string, unknown>;
+          state.bodies.push(body);
+          return body.expectedCardRegisteredAt === state.card
+            ? HttpResponse.json(current())
+            : errorResponse(409, "CONSENT_TERMS_MISMATCH", "카드 변경");
+        }),
+      );
+      return state;
+    }
+
+    it("서버가 준 등록 시각을 그대로 보내고, 문구가 같아도 카드가 바뀌었으면 다시 확인받는다", async () => {
+      const user = userEvent.setup();
+      prePayment(true);
+      const first = "2026-12-30T09:00:00.123456+09:00";
+      const second = "2026-12-30T10:00:00.654321+09:00";
+      const state = serveConsent(first);
+      show();
+      const card = within(await promotionCard());
+      const agree = () => card.findByRole("checkbox", { name: /동의 문구를 확인했고 동의합니다/ });
+      await user.click(await agree());
+      state.card = second;
+      await user.click(card.getByRole("button", { name: "결제 조건 동의 기록" }));
+      expect(await card.findByText(/최신 조건을 다시 불러왔으니/)).not.toBeNull();
+      expect(state.bodies.map((body) => body.expectedCardRegisteredAt)).toEqual([first]);
+      expect(await agree()).toHaveProperty("checked", false);
+      await user.click(await agree());
+      await user.click(card.getByRole("button", { name: "결제 조건 동의 기록" }));
+      await waitFor(() =>
+        expect(state.bodies.map((body) => body.expectedCardRegisteredAt)).toEqual([first, second]),
+      );
+    });
+
+    it("등록 시각을 주지 않는 이전 서버에는 새 값을 보내지 않는다", async () => {
+      const user = userEvent.setup();
+      prePayment(true);
+      const state = serveConsent(undefined);
+      show();
+      const card = within(await promotionCard());
+      await user.click(
+        await card.findByRole("checkbox", { name: /동의 문구를 확인했고 동의합니다/ }),
+      );
+      await user.click(card.getByRole("button", { name: "결제 조건 동의 기록" }));
+      await waitFor(() => expect(state.bodies).toHaveLength(1));
+      expect(state.bodies[0]).not.toHaveProperty("expectedCardRegisteredAt");
+    });
   });
 
-  it("요금제 선택→신청 확정→동의→첫 결제까지 서버 값으로 이어지고 첫 결제는 버튼을 눌러야만 진행된다", async () => {
-    const user = userEvent.setup();
-    prePayment(true);
-    openMockPaidPromotion();
-    show();
-    const card = await promotionCard();
-    expect(within(card).getByText("신청 가능")).not.toBeNull();
-    expect(within(card).getByText("첫 결제 50% 할인, 이어서 3개월 무료")).not.toBeNull();
+  it.each(["마감 후 미개방", "정책 교체", "할인 변경", "무료 기간 변경", "지원 밖 기간"])(
+    "%s 응답에 이전 견적이 남아도 신청할 수 없다",
+    async (reason) => {
+      const user = userEvent.setup();
+      prePayment(true);
+      openMockPaidPromotion();
+      const response = must(await readLaunchPaidPromotion("PRO"));
+      const offer = must(response.offer);
+      const blocked = {
+        ...response,
+        offerUnavailableReason: reason === "마감 후 미개방" ? "FEATURE_NOT_OPEN" : null,
+        offer: {
+          ...offer,
+          policyRevisionId:
+            reason === "정책 교체" ? offer.policyRevisionId + 1 : offer.policyRevisionId,
+          discountPercent: reason === "할인 변경" ? 20 : offer.discountPercent,
+          freeMonths: reason === "무료 기간 변경" ? 1 : offer.freeMonths,
+          ...(reason === "지원 밖 기간"
+            ? { statementVersion: "LAUNCH_PAID_PROMOTION_CONTRACT_V2", freeMonths: 0 }
+            : {}),
+        },
+      };
+      server.use(
+        http.get("/api/subscriptions/launch-paid-promotion", ({ request }) =>
+          new URL(request.url).searchParams.has("planCode")
+            ? HttpResponse.json(blocked)
+            : undefined,
+        ),
+      );
+      show();
+      const card = within(await promotionCard());
+      await user.click(card.getByRole("radio", { name: /프로/ }));
+      await card.findByRole("button", { name: "신청 조건 다시 확인" });
+      expect(card.queryByRole("button", { name: "이 요금제로 신청 확정" })).toBeNull();
+      expect(card.queryByLabelText("신청 확정 문구")).toBeNull();
+      expect(billingState.paidPromotion.contract).toBeNull();
+    },
+  );
 
-    await confirmPlan(user, "프로");
-    // 계약 확정은 결제가 아니다. 카드가 있으므로 동의 단계로 간다.
-    await within(card).findByRole("checkbox", { name: /동의 문구를 확인했고 동의합니다/ });
-    expect(billingState.invoices.every((item) => item.amount !== 29500)).toBe(true);
-    expect(within(card).getByText(/29,500원 \(부가세/)).not.toBeNull();
-    // 구독 현황은 정상가 대신 계약의 할인된 첫 결제액을 보이고 기존 "지금 결제"는 숨긴다.
-    expect(await screen.findByText("출시 프로모션 첫 결제 금액")).not.toBeNull();
-    expect(screen.queryByRole("button", { name: "지금 결제" })).toBeNull();
-    const preview = within(card).getByLabelText("일정 미리보기");
-    expect(preview.textContent).toContain("대표가 직접 승인");
-    expect(preview.textContent).toContain("별도로 전환에 동의");
-    expect(within(card).queryByLabelText("확정 일정")).toBeNull();
+  it.each([1, 3])(
+    "신청 당시 무료 %i개월을 유지하고 첫 결제는 버튼을 눌러야만 진행된다",
+    async (freeMonths) => {
+      const user = userEvent.setup();
+      prePayment(true);
+      openMockPaidPromotion(Date.now(), { freeMonths });
+      show();
+      const card = await promotionCard();
+      expect(within(card).getByText("신청 가능")).not.toBeNull();
+      expect(
+        within(card).getByText(`첫 결제 50% 할인, 이어서 ${freeMonths}개월 무료`),
+      ).not.toBeNull();
 
-    await user.click(
-      within(card).getByRole("checkbox", { name: /동의 문구를 확인했고 동의합니다/ }),
-    );
-    await user.click(within(card).getByRole("button", { name: "결제 조건 동의 기록" }));
-    const pay = await within(card).findByRole("button", { name: "첫 결제 29,500원 결제하기" });
-    expect(billingState.paidPromotion.paidAtMs).toBeNull();
+      await confirmPlan(user, "프로");
+      // 계약 확정은 결제가 아니다. 카드가 있으므로 동의 단계로 간다.
+      await within(card).findByRole("checkbox", { name: /동의 문구를 확인했고 동의합니다/ });
+      expect(billingState.invoices.every((item) => item.amount !== 29500)).toBe(true);
+      expect(within(card).getByText(/29,500원 \(부가세/)).not.toBeNull();
+      // 구독 현황은 정상가 대신 계약의 할인된 첫 결제액을 보이고 기존 "지금 결제"는 숨긴다.
+      expect(await screen.findByText("출시 프로모션 첫 결제 금액")).not.toBeNull();
+      expect(screen.queryByRole("button", { name: "지금 결제" })).toBeNull();
+      const preview = within(card).getByLabelText("일정 미리보기");
+      expect(preview.textContent).toContain("대표가 직접 승인");
+      expect(preview.textContent).toContain("별도로 전환에 동의");
+      expect(within(card).queryByLabelText("확정 일정")).toBeNull();
 
-    await user.click(pay);
-    const dialog = await screen.findByRole("dialog", { name: "첫 결제를 진행할까요?" });
-    expect(dialog.textContent).toContain("이어서 3개월은 청구되지 않습니다");
-    expect(dialog.textContent).toContain("총 4개월");
-    expect(dialog.textContent).toContain("전체 사용자 최대 3명");
-    expect(dialog.textContent).toContain("첫 정상 요금 결제 예정일");
-    expect(
-      within(dialog)
-        .getByRole("link", { name: /구독·결제 약관/ })
-        .getAttribute("href"),
-    ).toBe("/legal/subscription-terms?version=1.1");
-    expect(
-      within(dialog).getByRole("link", { name: "청약철회·해지·환불 기준" }).getAttribute("href"),
-    ).toBe("/legal/refund-policy");
-    await user.click(within(dialog).getByRole("button", { name: "결제하기" }));
+      // 계약 확정 뒤 다른 혜택으로 바뀌어도 정상가와 무료 기간은 기존 계약 기준이다.
+      setMockPaidPromotion({ freeMonths: freeMonths === 1 ? 3 : 1 });
+      await user.click(
+        within(card).getByRole("checkbox", { name: /동의 문구를 확인했고 동의합니다/ }),
+      );
+      await user.click(within(card).getByRole("button", { name: "결제 조건 동의 기록" }));
+      const pay = await within(card).findByRole("button", { name: "첫 결제 29,500원 결제하기" });
+      expect(billingState.paidPromotion.paidAtMs).toBeNull();
 
-    expect(await within(card).findByText(/첫 할인 결제가 완료됐습니다/)).not.toBeNull();
-    expect(within(card).getByLabelText("확정 일정")).not.toBeNull();
-    expect(within(card).queryByLabelText("일정 미리보기")).toBeNull();
-    expect(billingState.invoices[0]?.amount).toBe(29500);
-    expect(billingState.subscription.status).toBe("ACTIVE");
-  });
+      await user.click(pay);
+      const dialog = await screen.findByRole("dialog", { name: "첫 결제를 진행할까요?" });
+      expect(dialog.textContent).toContain(`이어서 ${freeMonths}개월은 청구되지 않습니다`);
+      expect(dialog.textContent).toContain(`총 ${freeMonths + 1}개월`);
+      expect(dialog.textContent).toContain("전체 사용자 최대 3명");
+      expect(dialog.textContent).toContain("첫 정상 요금 결제 예정일");
+      expect(
+        within(dialog)
+          .getByRole("link", { name: /구독·결제 약관/ })
+          .getAttribute("href"),
+      ).toBe("/legal/subscription-terms?version=1.1");
+      expect(
+        within(dialog).getByRole("link", { name: "청약철회·해지·환불 기준" }).getAttribute("href"),
+      ).toBe("/legal/refund-policy");
+      await user.click(within(dialog).getByRole("button", { name: "결제하기" }));
+
+      expect(await within(card).findByText(/첫 할인 결제가 완료됐습니다/)).not.toBeNull();
+      expect(within(card).getByLabelText("확정 일정")).not.toBeNull();
+      expect(within(card).queryByLabelText("일정 미리보기")).toBeNull();
+      expect(billingState.invoices[0]?.amount).toBe(29500);
+      expect(billingState.subscription.status).toBe("ACTIVE");
+    },
+  );
 
   it("카드가 없으면 신청 확정 뒤 카드 등록으로 안내하고 철회할 수 있다", async () => {
     const user = userEvent.setup();
@@ -378,8 +521,31 @@ describe("출시 유료 프로모션 카드", () => {
     }
   });
 
+  it("마감 10분이 지난 뒤 열린 다음 정책도 신규 사무소가 다시 읽는다", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      prePayment(false);
+      openMockPaidPromotion(Date.now(), {
+        policyStatus: "CLOSED",
+        applicationEndsAtMs: Date.now() - 3_600_000,
+      });
+      show();
+      await screen.findByRole("button", { name: "지금 결제" });
+      expect(screen.queryByRole("heading", { name: "출시 프로모션" })).toBeNull();
+      openMockPaidPromotion(Date.now(), { freeMonths: 1 });
+      await act(() => vi.advanceTimersByTimeAsync(31_000));
+      expect(
+        within(await promotionCard()).getByText("첫 결제 50% 할인, 이어서 1개월 무료"),
+      ).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "지금 결제" })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   describe("신청 마감 시각", () => {
     const CONFIRM = "이 요금제로 신청 확정";
+    const JUST_CLOSED = applicationJustClosedCopy(true);
 
     /** 요금제와 확인까지 마쳐 신청 확정 단추가 켜진 상태에서 시작한다. 응답은 시험이 정한 때에만 도착한다. */
     async function readyToConfirm(
@@ -469,7 +635,59 @@ describe("출시 유료 프로모션 카드", () => {
         response.release();
         await to(endsAt + 6_000);
         expect(screen.queryByRole("heading", { name: "출시 프로모션" })).toBeNull();
+        expect(screen.getByText(JUST_CLOSED)).not.toBeNull();
       }));
+
+    it("마감 직전에 누른 확정을 서버가 마감 뒤에 거절하면 신청되지 않았고 결제도 없다고 알린다", async () => {
+      const user = userEvent.setup();
+      prePayment(false);
+      openMockPaidPromotion();
+      const posted = vi.fn();
+      server.use(
+        http.post("/api/subscriptions/launch-paid-promotion/contract", () => {
+          posted();
+          setMockPaidPromotion({ policyStatus: "CLOSED" });
+          return errorResponse(409, "INVALID_TRANSITION", "신청 기간이 끝났습니다.");
+        }),
+      );
+      show();
+      await confirmPlan(user, "프로");
+      expect(await screen.findByText(JUST_CLOSED)).not.toBeNull();
+      expect(screen.queryByRole("heading", { name: "출시 프로모션" })).toBeNull();
+      expect(posted).toHaveBeenCalledTimes(1);
+    });
+
+    it("마감된 뒤 다른 탭의 결제가 확인 중이면 결제된 금액이 없다고 말하지 않는다", async () => {
+      prePayment(true);
+      openMockPaidPromotion();
+      const { queryClient } = show();
+      await promotionCard();
+      setMockPaidPromotion({ policyStatus: "CLOSED" });
+      await act(() => queryClient.invalidateQueries({ queryKey: launchPaidPromotionKeys.all }));
+      expect(await screen.findByText(JUST_CLOSED)).not.toBeNull();
+      billingState.subscription = {
+        ...billingState.subscription,
+        latestInvoice: { invoiceId: 501, status: "VERIFYING" },
+      };
+      await act(() => queryClient.invalidateQueries({ queryKey: billingKeys.subscription }));
+      expect(await screen.findByText(applicationJustClosedCopy(false))).not.toBeNull();
+      expect(screen.queryByText(JUST_CLOSED)).toBeNull();
+    });
+
+    it("처음부터 신청 기간이 끝나 있던 사무소에는 마감 안내를 따로 보이지 않는다", async () => {
+      prePayment(false);
+      openMockPaidPromotion();
+      setMockPaidPromotion({ policyStatus: "CLOSED" });
+      const { queryClient } = show();
+      await waitFor(() =>
+        expect(
+          queryClient.getQueryData<LaunchPaidPromotion>(launchPaidPromotionKeys.status(null))
+            ?.unavailableReason,
+        ).toBe("APPLICATION_CLOSED"),
+      );
+      expect(await screen.findByRole("heading", { name: "결제수단" })).not.toBeNull();
+      expect(screen.queryByText(JUST_CLOSED)).toBeNull();
+    });
 
     it("마감 전에 보낸 요청의 늦은 응답으로는 신청을 다시 열지 않는다", () =>
       readyToConfirm(async ({ endsAt, card, hold, canConfirm, to, refetch }) => {
@@ -696,9 +914,13 @@ describe("출시 유료 프로모션 카드", () => {
     unavailable = true;
     await user.click(within(second).getByRole("button", { name: "결제하기" }));
     expect(
-      await within(card).findByText(/카드를 확인하지 못해 결제를 보내지 않았습니다/, undefined, {
-        timeout: 5000,
-      }),
+      await within(card).findByText(
+        /카드를 확인하지 못해 이번 결제 요청은 보내지 않았습니다/,
+        undefined,
+        {
+          timeout: 5000,
+        },
+      ),
     ).not.toBeNull();
     expect(posted).not.toHaveBeenCalled();
 
@@ -708,7 +930,7 @@ describe("출시 유료 프로모션 카드", () => {
     billingState.subscription.paymentMethod = null;
     await user.click(within(card).getByRole("button", pay));
     expect(
-      await within(card).findByText(/등록된 카드가 없어 결제를 진행할 수 없습니다/),
+      await within(card).findByText(/등록된 카드가 없어 이번 결제 요청은 보내지 않았습니다/),
     ).not.toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(posted).not.toHaveBeenCalled();
@@ -974,7 +1196,7 @@ describe("출시 유료 프로모션 카드", () => {
     ).toBe(false);
   });
 
-  it("첫 결제가 승인되지 않으면(PAYMENT_FAILED) 결제된 금액이 없다고 안내한다", async () => {
+  it("첫 결제가 승인되지 않으면(PAYMENT_FAILED) 다시 결제하기 전에 결제 내역을 확인하게 한다", async () => {
     const user = userEvent.setup();
     prePayment(true);
     openMockPaidPromotion();
@@ -998,7 +1220,9 @@ describe("출시 유료 프로모션 카드", () => {
     );
     const dialog = await screen.findByRole("dialog", { name: "첫 결제를 진행할까요?" });
     await user.click(within(dialog).getByRole("button", { name: "결제하기" }));
-    expect(await within(card).findByText(/카드사에서 결제를 승인하지 않았습니다/)).not.toBeNull();
+    const declined = await within(card).findByText(/카드사에서 결제를 승인하지 않았습니다/);
+    expect(declined.textContent).toContain("결제 내역을 확인해 주세요");
+    expect(declined.textContent).not.toContain("결제된 금액은 없습니다");
   });
 
   it("결제사 확인 중이면 확인 중 안내와 다시 확인 버튼을 보인다", async () => {
@@ -1017,6 +1241,10 @@ describe("출시 유료 프로모션 카드", () => {
     await user.click(within(dialog).getByRole("button", { name: "결제하기" }));
     expect(await within(card).findByText(/첫 결제 결과를 확인하고 있습니다/)).not.toBeNull();
     expect(within(card).getByRole("button", { name: "결제 결과 다시 확인" })).not.toBeNull();
+    expect(
+      within(card).getByRole("link", { name: "결제 확인 문의하기" }).getAttribute("href"),
+    ).toBe("/support");
+    expect(within(card).queryByRole("button", { name: /결제하기$/ })).toBeNull();
     expect(within(card).queryByRole("button", { name: "신청 철회" })).toBeNull();
   });
 
@@ -1157,6 +1385,326 @@ describe("출시 유료 프로모션 카드", () => {
     expect(charge).not.toHaveBeenCalled();
   });
 
+  it("전환 동의 시작과 만료를 지나면 서버에서 새 일정을 읽고 이전 동의 입력을 남기지 않는다", async () => {
+    const user = userEvent.setup();
+    prePayment(true);
+    openMockPaidPromotion();
+    show();
+    await confirmPlan(user, "프로");
+    await within(await promotionCard()).findByRole("button", { name: "결제 조건 동의 기록" });
+    cleanup();
+    setMockPaidPromotion({ paidAtMs: Date.now() - 100 * DAY_MS });
+    billingState.subscription = { ...billingState.subscription, status: "ACTIVE" };
+    const current = must(await readLaunchPaidPromotion(null));
+    const schedule = must(current.schedule);
+    const consent = must(current.consent);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const start = Date.now() + 10_000;
+    const end = start + 10_000;
+    try {
+      server.use(
+        http.get("/api/subscriptions/launch-paid-promotion", () => {
+          const open = Date.now() >= start && Date.now() < end;
+          return HttpResponse.json({
+            ...current,
+            state: Date.now() >= end ? "NORMAL_BILLING" : "FREE_PERIOD",
+            reconsentRequired: open,
+            schedule: {
+              ...schedule,
+              renewalConsentOpensAt: new Date(start).toISOString(),
+              renewalConsentExpiresAt: new Date(end).toISOString(),
+            },
+            consent: open ? consent : { ...consent, statement: null, statementHash: null },
+          });
+        }),
+      );
+      show();
+      const card = within(await promotionCard());
+      const button = { name: "정상 요금 전환 동의 기록" };
+      expect(card.queryByRole("button", button)).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(10_100));
+      expect(await card.findByRole("button", button)).toBeTruthy();
+      await act(() => vi.advanceTimersByTimeAsync(10_100));
+      expect(await card.findByText("정상 요금 전환 동의 미완료")).toBeTruthy();
+      expect(card.queryByRole("button", button)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("전환 동의 시작을 지나 다시 읽지 못하면 동의는 받지 않고 마지막으로 확인한 기간과 요금을 남긴다", async () => {
+    const user = userEvent.setup();
+    prePayment(true);
+    openMockPaidPromotion();
+    show();
+    await confirmPlan(user, "프로");
+    await within(await promotionCard()).findByRole("button", { name: "결제 조건 동의 기록" });
+    cleanup();
+    setMockPaidPromotion({ paidAtMs: Date.now() - 100 * DAY_MS });
+    billingState.subscription = { ...billingState.subscription, status: "ACTIVE" };
+    const current = must(await readLaunchPaidPromotion(null));
+    const schedule = must(current.schedule);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const start = Date.now() + 10_000;
+    try {
+      server.use(
+        http.get("/api/subscriptions/launch-paid-promotion", () =>
+          Date.now() >= start
+            ? HttpResponse.error()
+            : HttpResponse.json({
+                ...current,
+                state: "FREE_PERIOD",
+                reconsentRequired: false,
+                schedule: {
+                  ...schedule,
+                  renewalConsentOpensAt: new Date(start).toISOString(),
+                  renewalConsentExpiresAt: new Date(start + DAY_MS).toISOString(),
+                },
+              }),
+        ),
+      );
+      show();
+      const card = within(await promotionCard());
+      expect(card.getByText("무료 종료일")).not.toBeNull();
+      expect(card.queryByText(/마지막으로 확인한 것입니다/)).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(10_100));
+      expect(await card.findByText(/마지막으로 확인한 것입니다/)).not.toBeNull();
+      // 기한과 동의하지 않을 때의 결과는 남긴다.
+      expect(card.getByText(/전 ?까지 전환 동의를 기록해 주세요\./)).not.toBeNull();
+      expect(card.getByText("무료 종료일")).not.toBeNull();
+      expect(card.getByText("정상 월 이용료")).not.toBeNull();
+      expect(card.queryByRole("button", { name: "정상 요금 전환 동의 기록" })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ["전환 동의 전에 PC 시각이 빨라 이용 기간이 지난 것처럼 보여도", "open"],
+    ["무료 기간이 끝났는데 프로모션을 읽지 못해도", "unread"],
+    ["전환 동의를 기록한 뒤 구독을 다시 읽지 못해도", "consented"],
+  ])(
+    "%s 이용이 계속된다거나 자동결제가 없다고 단정하지 않는다",
+    async (_, situation) => {
+      const user = userEvent.setup();
+      prePayment(true);
+      openMockPaidPromotion();
+      show();
+      await confirmPlan(user, "프로");
+      await within(await promotionCard()).findByRole("button", { name: "결제 조건 동의 기록" });
+      cleanup();
+      setMockPaidPromotion({ paidAtMs: Date.now() - 100 * DAY_MS });
+      billingState.subscription = {
+        ...billingState.subscription,
+        status: "ACTIVE",
+        nextChargeAt: null,
+        currentPeriodEnd: new Date(Date.now() - 5 * 60_000).toISOString(),
+      };
+      if (situation === "unread") {
+        server.use(
+          http.get("/api/subscriptions/launch-paid-promotion", () => HttpResponse.error()),
+        );
+      }
+      const { queryClient } = show();
+      // 조회 실패가 확정된 뒤에도 문구가 남는지 본다.
+      const failed = (key: readonly unknown[]) =>
+        waitFor(() => expect(queryClient.getQueryState(key)?.status).toBe("error"), {
+          timeout: 15_000,
+        });
+      const neutral = /현재 확인된 다음 결제일이 없습니다/;
+      expect(await screen.findByText(neutral, {}, { timeout: 15_000 })).not.toBeNull();
+      if (situation === "unread") {
+        await failed(launchPaidPromotionKeys.status(null));
+      } else {
+        const card = within(await promotionCard());
+        const submit = await card.findByRole("button", { name: "정상 요금 전환 동의 기록" });
+        expect(card.getByText(/동의가 없으면 예정된 자동결제는 진행되지 않습니다/)).not.toBeNull();
+        if (situation === "consented") {
+          server.use(http.get("/api/subscriptions/current", () => HttpResponse.error()));
+          await user.click(card.getByRole("checkbox", { name: /정상 요금 전환일/ }));
+          await user.click(submit);
+          expect(await card.findByText("정상 요금 전환 동의가 기록되었습니다.")).not.toBeNull();
+          await failed(billingKeys.subscription);
+        }
+      }
+      expect(screen.getByText(neutral)).not.toBeNull();
+      expect(screen.queryByText(/이용은 계속|자동 ?결제가 없습니다/)).toBeNull();
+    },
+    30_000,
+  );
+
+  it("전환 동의 기간인데 서버가 동의를 받지 않으면 동의를 기록하라고 안내하지 않는다", async () => {
+    const user = userEvent.setup();
+    prePayment(true);
+    openMockPaidPromotion();
+    show();
+    await confirmPlan(user, "프로");
+    await within(await promotionCard()).findByRole("button", { name: "결제 조건 동의 기록" });
+    cleanup();
+    setMockPaidPromotion({ paidAtMs: Date.now() - 100 * DAY_MS });
+    billingState.subscription = { ...billingState.subscription, status: "ACTIVE" };
+    show();
+    await within(await promotionCard()).findByText(/전환 동의를 기록해 주세요/);
+    cleanup();
+
+    const path = "/api/subscriptions/launch-paid-promotion";
+    const current = LaunchPaidPromotionSchema.parse(
+      await (await fetch(`${window.location.origin}${path}`)).json(),
+    );
+    server.use(
+      http.get(path, () =>
+        HttpResponse.json({
+          ...current,
+          reconsentRequired: false,
+          consent: current.consent
+            ? { ...current.consent, statement: null, statementHash: null }
+            : null,
+        }),
+      ),
+    );
+    show();
+    const card = within(await promotionCard());
+    expect(await card.findByText("예정된 정상 요금 자동결제가 없습니다.")).not.toBeNull();
+    expect(card.queryByText("정상 요금 결제 재개 예정일")).toBeNull();
+    expect(card.queryByText("정상 요금 결제 시작")).toBeNull();
+    expect(card.queryByText(/전환 동의를 기록해 주세요/)).toBeNull();
+    expect(card.queryByRole("button", { name: "정상 요금 전환 동의 기록" })).toBeNull();
+    expect(card.queryByText(/동의 문구를 불러오지 못했습니다/)).toBeNull();
+  });
+
+  it.each([false, true])(
+    "갱신 동의가 유효하지 않아도 발행된 청구서는 현재 구매 동의에 따라 별도 확인한다 (%s)",
+    async (hasValidConsent) => {
+      const user = userEvent.setup();
+      prePayment(true);
+      openMockPaidPromotion();
+      show();
+      await confirmPlan(user, "프로");
+      await within(await promotionCard()).findByRole("button", { name: "결제 조건 동의 기록" });
+      cleanup();
+      setMockPaidPromotion({ paidAtMs: Date.now() - 130 * DAY_MS });
+      billingState.subscription = {
+        ...billingState.subscription,
+        status: "PAST_DUE_GRACE",
+        canRetryPayment: true,
+        nextChargeAt: null,
+        outstandingAmount: 59000,
+        latestInvoice: { invoiceId: 47, status: "UNBILLED" },
+        readiness: { hasBillingKey: true, hasValidConsent, cardRegistrationAvailable: true },
+      };
+      billingState.invoices = [
+        buildInvoiceItem({
+          invoiceId: 47,
+          status: "UNBILLED",
+          amount: 59000,
+          consentAmountLimit: 59000,
+        }),
+      ];
+      const posted = vi.fn();
+      server.use(
+        http.post("/api/subscriptions/retry-payment/confirmed", async ({ request }) => {
+          posted(await request.json());
+          return HttpResponse.error();
+        }),
+      );
+      const { queryClient } = show();
+      const card = within(await promotionCard());
+      expect(await card.findByText("미납 청구 확인 필요")).not.toBeNull();
+      expect(card.queryByText(/예정된 자동결제는 진행되지 않습니다/)).toBeNull();
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      const button = await screen.findByRole("button", { name: "지금 재결제" });
+      expect(button.getAttribute("aria-disabled")).toBe(hasValidConsent ? null : "true");
+      await user.click(button);
+      if (hasValidConsent)
+        await waitFor(() => expect(posted).toHaveBeenCalledWith({ invoiceId: 47, amount: 59000 }));
+      expect(posted).toHaveBeenCalledTimes(hasValidConsent ? 1 : 0);
+    },
+  );
+  it.each([59000, null])(
+    "첫 정상가 납부 후 카드 변경으로 전환 동의가 유효하지 않아도 다음 청구 일정을 우선한다 (%s)",
+    async (nextChargeAmount) => {
+      const user = userEvent.setup();
+      prePayment(true);
+      openMockPaidPromotion();
+      show();
+      await confirmPlan(user, "프로");
+      await within(await promotionCard()).findByRole("button", { name: "결제 조건 동의 기록" });
+      cleanup();
+      setMockPaidPromotion({ paidAtMs: Date.now() - 160 * DAY_MS });
+      billingState.subscription = {
+        ...billingState.subscription,
+        status: "ACTIVE",
+        nextChargeAt: "2027-07-15T00:00:00+09:00",
+        latestInvoice: { invoiceId: 47, status: "PAID" },
+        nextChargeAmount,
+        readiness: { hasBillingKey: true, hasValidConsent: true },
+      };
+      show();
+      const card = within(await promotionCard());
+      await card.findByText("다음 결제 예정");
+      expect(
+        card.queryByText(/예정된 자동결제는 진행되지 않습니다|정상 요금 전환 동의 미완료/),
+      ).toBeNull();
+      const schedule = await screen.findByText(/다음 결제일 2027-07-15/);
+      expect(schedule.textContent).toContain(
+        nextChargeAmount === null ? "금액 확인 필요" : "59,000원",
+      );
+      expect(screen.queryByRole("button", { name: "지금 재결제" })).toBeNull();
+    },
+  );
+  it.each([
+    ["미납", "PAST_DUE_GRACE", "FAILED", 59_000, "미납 청구 확인 필요"],
+    ["결제 확인 중", "PAST_DUE_GRACE", "VERIFYING", 59_000, "결제 상태 확인 필요"],
+    ["결제일이 막 지난 이용 중", "ACTIVE", "PAID", 0, "결제 상태 확인 필요"],
+  ])(
+    "지난 결제일을 다음 결제 예정으로 안내하지 않는다 (%s)",
+    async (_, status, invoiceStatus, outstandingAmount, badge) => {
+      const user = userEvent.setup();
+      prePayment(true);
+      openMockPaidPromotion();
+      show();
+      await confirmPlan(user, "프로");
+      await within(await promotionCard()).findByRole("button", { name: "결제 조건 동의 기록" });
+      cleanup();
+      setMockPaidPromotion({ paidAtMs: Date.now() - 160 * DAY_MS });
+      billingState.subscription = {
+        ...billingState.subscription,
+        status,
+        nextChargeAt: new Date(Date.now() - DAY_MS).toISOString(),
+        latestInvoice: { invoiceId: 47, status: invoiceStatus },
+        outstandingAmount,
+        readiness: { hasBillingKey: true, hasValidConsent: true },
+      };
+      show();
+      const card = within(await promotionCard());
+      await card.findByText(badge);
+      expect(card.queryByText(/결제일이 됐다면 결제를 처리하는 중일 수 있습니다/) !== null).toBe(
+        status === "ACTIVE",
+      );
+      expect(card.queryByText(/다음 결제 예정|다음 결제가 예정되어/)).toBeNull();
+      expect(card.queryByText(/예정된 자동결제는 진행되지 않습니다/)).toBeNull();
+    },
+  );
+  it("확인창을 열 때 다른 사무소의 구독이 오면 결제를 보내지 않는다", async () => {
+    const user = userEvent.setup();
+    prePayment(true);
+    openMockPaidPromotion();
+    show();
+    await confirmPlan(user, "프로");
+    const card = within(await promotionCard());
+    await user.click(
+      await card.findByRole("checkbox", { name: /동의 문구를 확인했고 동의합니다/ }),
+    );
+    await user.click(card.getByRole("button", { name: "결제 조건 동의 기록" }));
+    const pay = await card.findByRole("button", { name: /결제하기$/ });
+    const posted = vi.fn(() => HttpResponse.error());
+    server.use(http.post("/api/subscriptions/first-payment", posted));
+    billingState.subscription = { ...billingState.subscription, officeId: 99 };
+    await user.click(pay);
+    await card.findByText(/이번 결제 요청은 보내지 않았습니다/);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(posted).not.toHaveBeenCalled();
+  });
   it("미동의로 전환 기한을 넘기면 청구 없음과 일반 재결제 차단을 표시한다", async () => {
     const user = userEvent.setup();
     prePayment(true);
@@ -1385,6 +1933,75 @@ describe("첫 결제 실패 안내", () => {
     },
   );
 
+  it("결제 전 카드 확인이 해지보다 늦게 끝나도 해지 전 구독으로 해지 결과를 정하지 않는다", async () => {
+    const user = userEvent.setup();
+    prePayment(true);
+    openMockPaidPromotion();
+    const { queryClient } = show();
+    await confirmPlan(user, "프로");
+    const card = await promotionCard();
+    await user.click(
+      await within(card).findByRole("checkbox", { name: /동의 문구를 확인했고 동의합니다/ }),
+    );
+    await user.click(within(card).getByRole("button", { name: "결제 조건 동의 기록" }));
+    const pay = await within(card).findByRole("button", { name: /결제하기$/ });
+    // 동의 뒤의 재조회가 모두 끝난 다음 누른다. 아래에서 붙잡는 것이 결제 카드의 직접 조회여야 한다.
+    await waitFor(() => expect(queryClient.isFetching() + queryClient.isMutating()).toBe(0));
+    const gate = Promise.withResolvers<void>();
+    const promotionGate = Promise.withResolvers<void>();
+    let phase: "before" | "failing" | "after" = "before";
+    const held = vi.fn();
+    const answered = vi.fn();
+    server.use(
+      http.get("/api/subscriptions/current", async () => {
+        if (phase === "failing") return HttpResponse.error();
+        if (phase === "after") return HttpResponse.json(billingState.subscription);
+        const before = billingState.subscription;
+        held();
+        await gate.promise;
+        answered();
+        return HttpResponse.json(before);
+      }),
+      // 프로모션을 다시 읽는 중이라 결제 카드가 아직 화면에 남아 있다.
+      http.get("/api/subscriptions/launch-paid-promotion", async () => {
+        if (phase === "failing") await promotionGate.promise;
+        return undefined;
+      }),
+    );
+    // 카드 확인 조회를 보낸 뒤 응답을 기다리는 사이 해지한다.
+    expect(held).not.toHaveBeenCalled();
+    await user.click(pay);
+    await waitFor(() => expect(held).toHaveBeenCalledTimes(1));
+    expect(queryClient.isFetching({ queryKey: billingKeys.subscription })).toBe(0);
+    phase = "failing";
+    await user.click(screen.getByRole("button", { name: "결제하지 않고 해지" }));
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: "지금 해지" }),
+    );
+    expect(
+      await screen.findByText(
+        /언제 종료되는지는 아직 확인하지 못했습니다/,
+        {},
+        { timeout: 15_000 },
+      ),
+    ).not.toBeNull();
+
+    expect(within(card).getByRole("button", { name: /결제하기$/ })).not.toBeNull();
+    gate.resolve();
+    await waitFor(() => expect(answered).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+    expect(screen.getByText(/언제 종료되는지는 아직 확인하지 못했습니다/)).not.toBeNull();
+    expect(screen.queryByText(/해지 예약이 없습니다/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "결제하지 않고 해지" })).toBeNull();
+
+    phase = "after";
+    promotionGate.resolve();
+    await user.click(await screen.findByRole("button", { name: "구독 현황 다시 확인" }));
+    expect(await screen.findByText(/구독이 종료됐습니다\. 종료 후 30일/)).not.toBeNull();
+  }, 30_000);
+
   it("프로모션 결제 전송 중 화면을 다시 열어도 잠금과 응답 유실 확인을 이어 간다", async () => {
     const user = userEvent.setup();
     prePayment(true);
@@ -1457,6 +2074,152 @@ describe("첫 결제 실패 안내", () => {
     expect(posted).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    ["INVALID_TRANSITION", "결제 완료 청구서"],
+    ["INVALID_TRANSITION", "미결제"],
+    ["PAYMENT_VERIFYING", "결제 완료 청구서"],
+    ["PAYMENT_VERIFYING", "미결제"],
+  ])(
+    "이미 처리된 결제에도 나오는 409는 새로 읽은 상태로만 확인을 끝낸다 (%s, %s)",
+    async (code, found) => {
+      const paid = found === "결제 완료 청구서";
+      const card = await failFirstPayment(() => {
+        if (paid)
+          billingState.subscription = buildSubscription({
+            ...billingState.subscription,
+            latestInvoice: { invoiceId: 901, status: "PAID" },
+          });
+        return errorResponse(409, code, "상태 변경");
+      });
+      await within(card).findByText(
+        code === "PAYMENT_VERIFYING" ? /아직 확정되지 않아/ : /이미 결제됐을 수 있으니/,
+      );
+      expect(within(card).queryByText(/결제된 금액은 없습니다/)).toBeNull();
+      const pay = within(card).getByRole("button", { name: /첫 결제.*결제하기/ });
+      // 앞선 시도가 확정되지 않아 거절됐으면 완료된 청구서가 보이지 않아도 잠금을 유지한다.
+      const locked = paid || code === "PAYMENT_VERIFYING";
+      await waitFor(() => expect(pay).toHaveProperty("disabled", locked));
+      expect(within(card).queryAllByRole("button", { name: "결제 결과 다시 확인" })).toHaveLength(
+        locked ? 1 : 0,
+      );
+    },
+  );
+
+  it.each([
+    [402, "PAYMENT_METHOD_REQUIRED"],
+    [409, "INVALID_TRANSITION"],
+    [409, "PAYMENT_VERIFYING"],
+  ])(
+    "%i %s 뒤 구독을 새로 읽지 못하면 잠그고, 거절이면 다시 확인한 뒤에 푼다",
+    async (status, code) => {
+      let broken = false;
+      const { card, queryClient } = await submitFirstPayment(() => {
+        broken = true;
+        server.use(
+          http.get("/api/subscriptions/current", () =>
+            broken ? errorResponse(500, "INTERNAL_ERROR", "오류") : undefined,
+          ),
+        );
+        return errorResponse(status, code, "확인 필요");
+      });
+      const check = await within(card).findByRole("button", { name: "결제 결과 다시 확인" });
+      const pay = () => within(card).getByRole("button", { name: /첫 결제.*결제하기/ });
+      expect(pay()).toHaveProperty("disabled", true);
+      broken = false;
+      await userEvent.setup().click(check);
+      if (code === "PAYMENT_VERIFYING") {
+        await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+        await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+        expect(pay()).toHaveProperty("disabled", true);
+        expect(within(card).getByText(/뒤늦게 승인될 수 있습니다/)).not.toBeNull();
+        expect(
+          within(card).getByRole("link", { name: "결제 확인 문의하기" }).getAttribute("href"),
+        ).toBe("/support");
+        return;
+      }
+      await waitFor(() => expect(pay()).toHaveProperty("disabled", false));
+      expect(within(card).queryByRole("button", { name: "결제 결과 다시 확인" })).toBeNull();
+    },
+  );
+
+  it.each(["200 확인 중", "응답 유실"] as const)(
+    "프로모션 첫 결제가 %s이면 청구서가 실패로 바뀌어도 잠그고 해지와 철회에서 알린다",
+    async (reply) => {
+      const posted = vi.fn();
+      const ready = () => billingState.subscription;
+      const { card, queryClient } = await submitFirstPayment(
+        () => {
+          posted();
+          billingState.subscription = buildSubscription({
+            ...ready(),
+            latestInvoice: { invoiceId: 47, status: "VERIFYING" },
+          });
+          return reply === "응답 유실"
+            ? HttpResponse.error()
+            : HttpResponse.json({
+                status: "PRE_PAYMENT",
+                invoiceId: 47,
+                paymentStatus: "VERIFYING",
+              });
+        },
+        (current) => current,
+      );
+      await waitFor(() => expect(posted).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+      billingState.subscription = buildSubscription({
+        ...ready(),
+        latestInvoice: { invoiceId: 47, status: "FAILED" },
+      });
+      await queryClient.invalidateQueries({ queryKey: billingKeys.subscription });
+      const user = userEvent.setup();
+      await user.click(await within(card).findByRole("button", { name: "결제 결과 다시 확인" }));
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      const pay = within(card).getByRole("button", { name: /첫 결제.*결제하기/ });
+      expect(pay).toHaveProperty("disabled", true);
+      expect(within(card).getByText(/뒤늦게 승인될 수 있습니다/)).not.toBeNull();
+
+      await user.click(within(card).getByRole("button", { name: "신청 철회" }));
+      const withdraw = await screen.findByRole("dialog", { name: /철회할까요/ });
+      expect(
+        within(withdraw).getByText(/철회한 뒤에도 그 결제가 승인될 수 있습니다/),
+      ).not.toBeNull();
+      expect(within(withdraw).queryByText(/결제된 금액 없이/)).toBeNull();
+      await user.click(within(withdraw).getByRole("button", { name: "취소" }));
+      await user.click(screen.getByRole("button", { name: "구독 해지" }));
+      const cancel = await screen.findByRole("dialog", { name: /해지하시겠습니까/ });
+      expect(within(cancel).getByText(/해지한 뒤에도 그 결제가 승인될 수 있습니다/)).not.toBeNull();
+      expect(posted).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("프로모션 첫 결제가 확인 중이다가 완료되면 단추를 누르지 않아도 알린다", async () => {
+    const posted = vi.fn();
+    const { queryClient } = await submitFirstPayment(() => {
+      posted();
+      billingState.subscription = buildSubscription({
+        ...billingState.subscription,
+        latestInvoice: { invoiceId: 47, status: "VERIFYING" },
+      });
+      return HttpResponse.json({
+        status: "PRE_PAYMENT",
+        invoiceId: 47,
+        paymentStatus: "VERIFYING",
+      });
+    });
+    await waitFor(() => expect(posted).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+    expect(screen.queryByText("청구서에서 결제 완료를 확인했습니다.")).toBeNull();
+    billingState.subscription = buildSubscription({
+      status: "ACTIVE",
+      latestInvoice: { invoiceId: 47, status: "PAID" },
+    });
+    await queryClient.invalidateQueries({ queryKey: billingKeys.subscription });
+    expect(await screen.findByText("청구서에서 결제 완료를 확인했습니다.")).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "결제 결과 다시 확인" })).toBeNull();
+    expect(posted).toHaveBeenCalledTimes(1);
+  });
+
   it("서버 오류(500)도 결제 여부를 단정하지 않는다", async () => {
     const card = await failFirstPayment(() => errorResponse(500, "INTERNAL_ERROR", "오류"));
     expect(await within(card).findByText(PAYMENT_RESULT_UNKNOWN_COPY)).not.toBeNull();
@@ -1471,26 +2234,28 @@ describe("첫 결제 실패 안내", () => {
     expect(promotionErrorCopy(missing, "payment")).not.toContain("결제된 금액은 없습니다");
   });
 
-  it("거절이 확정된 코드에만 '결제된 금액은 없습니다'를 쓴다", () => {
+  it("보내기 전에 거절된 코드에만 '이번 요청으로 결제된 금액은 없습니다'를 쓴다", () => {
     const fail = (status: number, code: string) => new ApiError(status, { code, message: "m" });
     for (const [status, code] of [
-      [402, "PAYMENT_FAILED"],
       [403, "FEATURE_NOT_OPEN"],
-      [409, "INVALID_TRANSITION"],
       [402, "PAYMENT_METHOD_REQUIRED"],
       [409, "BILLING_AMOUNT_UNSUPPORTED"],
     ] as const) {
       expect(promotionErrorCopy(fail(status, code), "payment"), code).toContain(
-        "결제된 금액은 없습니다",
+        "이번 요청으로 결제된 금액은 없습니다",
       );
     }
     for (const error of [
+      // 결제사까지 간 요청이다. 이전 서버는 결제사의 모호한 응답에도 이 코드를 보내므로 청구되지 않았다고 단정하지 않는다.
+      fail(402, "PAYMENT_FAILED"),
       new TypeError("Failed to fetch"),
       new DOMException("timeout", "TimeoutError"),
       fail(408, "REQUEST_TIMEOUT"),
       fail(500, "INTERNAL_ERROR"),
       fail(503, "SERVICE_UNAVAILABLE"),
       fail(400, "SOMETHING_NEW"),
+      // 서버는 이미 승인된 결제에도 이 코드를 보낸다.
+      fail(409, "INVALID_TRANSITION"),
     ]) {
       const copy = promotionErrorCopy(error, "payment");
       expect(copy, String(error)).not.toContain("결제된 금액은 없습니다");
@@ -1501,6 +2266,19 @@ describe("첫 결제 실패 안내", () => {
     expect(promotionErrorCopy(fail(408, "REQUEST_TIMEOUT"), "payment")).toBe(
       PAYMENT_RESULT_UNKNOWN_COPY,
     );
+  });
+});
+
+describe("신청 마감 직후 안내 문구", () => {
+  it("결제됐는지는 말하지 않고, 정상 요금 안내는 결제 전 사무소에만 한다", () => {
+    const prePaymentCopy = applicationJustClosedCopy(true);
+    expect(prePaymentCopy).toContain("신청 기간이 끝나 신청이 확정되지 않았습니다");
+    expect(prePaymentCopy).toContain("정상 요금으로 이용하려면");
+    expect(prePaymentCopy).not.toContain("결제된 금액은 없습니다");
+    expect(prePaymentCopy).not.toContain("결제되지 않습니다");
+    const otherCopy = applicationJustClosedCopy(false);
+    expect(otherCopy).toContain("신청 기간이 끝나 신청이 확정되지 않았습니다");
+    expect(otherCopy).not.toMatch(/결제|정상 요금/);
   });
 });
 

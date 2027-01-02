@@ -1,14 +1,15 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
+import { supportsFirstPurchaseMonths } from "../model/promotion-period";
 import { useEffect, useState } from "react";
 import { PaymentEmailNotice } from "./payment-email-notice";
-import { useOfficePayment } from "./use-office-payment";
+import { useOfficePayment, usePaymentUnresolved } from "./use-office-payment";
 import { trackMemberSession, useRequestScope } from "../hooks/use-request-scope";
 import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
-import { DetailList, MutedNote } from "@/shared/components/feedback/page-parts";
+import { DetailList, MutedNote, TextLink } from "@/shared/components/feedback/page-parts";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
@@ -17,6 +18,8 @@ import { SecondaryLink } from "@/shared/components/ui/secondary-link";
 import { SelectableCard } from "@/shared/components/ui/selectable-card";
 import { Checkbox } from "@/shared/components/ui/select-field";
 import { formatKrw, formatSeoulDateTime } from "@/shared/lib/format";
+import { authContextQueryKey } from "@/shared/session/auth-context-key";
+import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { fetchSubscription, listInvoices, requestFirstPayment } from "../api/billing.api";
 import type { FirstPaymentRequest } from "@/lib/api/contracts/billing.schema";
 import { flatRatePaidConversionKey } from "../api/flat-rate-paid-conversion.api";
@@ -41,7 +44,15 @@ import type {
   PromotionState,
 } from "../api/launch-paid-promotion.api";
 import type { SubscriptionCurrent } from "../api/wire";
-import { billingKeys, isPaymentInFlight, usePublicLaunchOffer } from "../hooks/billing-queries";
+import type { NextCharge } from "../hooks/billing-queries";
+import {
+  billingKeys,
+  isPaymentInFlight,
+  nextChargeOf,
+  usePublicLaunchOffer,
+  countSubscriptionChanges,
+} from "../hooks/billing-queries";
+import { NEXT_CHARGE_CHECKING, NEXT_CHARGE_DUE } from "../model/messages";
 import {
   boundaryRefetchOptions,
   readPastBoundary,
@@ -50,7 +61,10 @@ import {
 import { cardLabel } from "../model/card-issuer";
 import { PLAN_LABEL } from "../model/labels";
 import {
+  PAYMENT_LOCKED_COPY,
   PAYMENT_RESULT_UNKNOWN_COPY,
+  WITHDRAW_WHILE_UNRESOLVED_COPY,
+  applicationJustClosedCopy,
   isStalePromotionError,
   offerUnavailableCopy,
   promotionErrorCopy,
@@ -70,11 +84,56 @@ import { PurchasePolicyLinks } from "./purchase-policy-links";
 const VERIFYING_POLL_MS = 10_000;
 const OPENING_POLL_MS = 30_000;
 
-/** 신청 전에는 신청 기간, 신청을 확정한 뒤에는 첫 결제 기한이 화면을 바꾸는 시각이다. */
+/** 신청 기간과 기존 계약의 첫 결제·정상 요금 전환 시각을 구분한다. */
 function promotionDeadlines(data: LaunchPaidPromotion | null | undefined) {
   return data?.contract
-    ? [data.contract.firstPaymentDeadlineAt]
+    ? [
+        data.contract.firstPaymentDeadlineAt,
+        data.schedule?.confirmed ? data.schedule.renewalConsentOpensAt : null,
+        data.schedule?.confirmed ? data.schedule.renewalConsentExpiresAt : null,
+      ]
     : [data?.policy?.applicationStartsAt, data?.policy?.applicationEndsAt];
+}
+
+const CHARGED_STATES: PromotionState[] = [
+  "PAYMENT_VERIFYING",
+  "PAID_PERIOD",
+  "FREE_PERIOD",
+  "NORMAL_BILLING",
+];
+
+/** 같은 조회를 여러 곳에서 봐도 한 함수를 쓴다. 나중에 등록한 쪽의 함수가 다음 재조회에 쓰이기 때문이다. */
+function promotionStatusQuery(plan: PromotionPlanCode | null) {
+  return {
+    queryKey: launchPaidPromotionKeys.status(plan),
+    queryFn: () => readPastBoundary(() => readLaunchPaidPromotion(plan), promotionDeadlines),
+    retry: false,
+  };
+}
+
+/**
+ * 프로모션 상태 중 가장 나중에 읽은 것. 이미 계약한 사무소에는 요금제별 조회도 실제 단계를 알려 주므로,
+ * 다른 탭에서 시작한 결제가 기본 조회보다 여기에 먼저 나타날 수 있다. 새로 요청하지는 않는다. 늦게 도착한 예전 응답이 알려진 결제를
+ * 지우지 않도록, 요금제별 조회에서는 결제가 시작된 뒤의 단계만 쓴다.
+ */
+export function useLatestPromotionState(
+  base: LaunchPaidPromotion | null | undefined,
+  baseReadAt: number,
+): PromotionState | null {
+  const plans = useQueries({
+    queries: PROMOTION_PLAN_CODES.map((plan) => ({
+      ...promotionStatusQuery(plan),
+      enabled: false,
+    })),
+  });
+  let state = base?.state ?? null;
+  let readAt = baseReadAt;
+  for (const { data, dataUpdatedAt } of plans) {
+    if (!data || !CHARGED_STATES.includes(data.state) || dataUpdatedAt <= readAt) continue;
+    state = data.state;
+    readAt = dataUpdatedAt;
+  }
+  return state;
 }
 
 export function useLaunchPaidPromotion(
@@ -83,24 +142,30 @@ export function useLaunchPaidPromotion(
   awaitOpening = false,
 ) {
   return useQuery({
-    queryKey: launchPaidPromotionKeys.status(plan),
-    queryFn: () => readPastBoundary(() => readLaunchPaidPromotion(plan), promotionDeadlines),
+    ...promotionStatusQuery(plan),
     enabled,
-    retry: false,
     // 결제사 확인 중에는 결과가 바뀔 때까지 주기적으로 다시 읽는다. 결제 전 화면을 열어 둔 사이 사무소 결제가 개방되면
     // 새로고침 없이 신청 카드가 나오도록 아직 신청할 수 없는 동안에도 다시 읽는다.
     refetchInterval: ({ state: { data } }) => {
       if (data?.state === "PAYMENT_VERIFYING") return VERIFYING_POLL_MS;
       // 한 번 읽은 뒤의 일시적인 실패로 멈추지 않는다. 처음부터 읽지 못했으면 data가 없어 되풀이하지 않는다.
       const closed = data === null || (data?.state === "NOT_AVAILABLE" && !data.contract);
-      // 신청이 끝난 프로모션은 다시 열리기를 기다리지 않는다.
-      if (awaitOpening && closed && data?.unavailableReason !== "APPLICATION_CLOSED") {
-        return OPENING_POLL_MS;
+      // 이전 정책이 마감된 지 오래된 뒤에도 다음 정책이 시작될 수 있다.
+      if (awaitOpening && closed) {
+        const boundary = promotionBoundaryDelay(promotionDeadlines(data), new Date().getTime());
+        return boundary === false ? OPENING_POLL_MS : Math.min(boundary, OPENING_POLL_MS);
       }
       // 신청 마감이나 첫 결제 기한을 넘겨 열어 둔 화면에 끝난 조건의 신청·결제 단추가 남지 않게 한다.
       return promotionBoundaryDelay(promotionDeadlines(data), new Date().getTime());
     },
-    ...boundaryRefetchOptions<LaunchPaidPromotion | null>(promotionDeadlines),
+    ...boundaryRefetchOptions<LaunchPaidPromotion | null>(
+      promotionDeadlines,
+      (data) =>
+        awaitOpening &&
+        data?.state === "NOT_AVAILABLE" &&
+        !data.contract &&
+        data.unavailableReason === "APPLICATION_CLOSED",
+    ),
   });
 }
 
@@ -240,7 +305,33 @@ function Steps({ state }: { state: PromotionState }) {
   );
 }
 
-function ScheduleView({ schedule, monthly }: { schedule: PromotionSchedule; monthly: number }) {
+/** 전환 동의 기간인데 서버가 동의를 받지 않는 상태. 자동 갱신이 멈춘 구독이라 정상 요금이 자동으로 결제되지 않는다. */
+function isRenewalStopped({
+  state,
+  schedule,
+  reconsentRequired,
+  consent,
+}: LaunchPaidPromotion): boolean {
+  if (consent?.statement !== null) return false;
+  if (!schedule?.confirmed || schedule.renewalConsentRecorded !== false || reconsentRequired) {
+    return false;
+  }
+  if (state !== "PAID_PERIOD" && state !== "FREE_PERIOD") return false;
+  const { renewalConsentOpensAt: opensAt, renewalConsentExpiresAt: expiresAt } = schedule;
+  if (!opensAt || !expiresAt) return false;
+  const now = new Date().getTime();
+  return new Date(opensAt).getTime() <= now && now < new Date(expiresAt).getTime();
+}
+
+function ScheduleView({
+  schedule,
+  monthly,
+  renewalStopped = false,
+}: {
+  schedule: PromotionSchedule;
+  monthly: number;
+  renewalStopped?: boolean;
+}) {
   return (
     <section
       aria-label={schedule.confirmed ? "확정 일정" : "일정 미리보기"}
@@ -274,10 +365,14 @@ function ScheduleView({ schedule, monthly }: { schedule: PromotionSchedule; mont
             value: promotionPeriod(schedule.paidPeriodEndsAt, schedule.freePeriodEndsAt),
             emphasis: true,
           },
-          {
-            label: "정상 요금 결제 시작",
-            value: `${promotionDate(schedule.normalBillingStartsAt)} · 월 ${formatKrw(monthly)}`,
-          },
+          ...(renewalStopped
+            ? []
+            : [
+                {
+                  label: "정상 요금 결제 시작",
+                  value: `${promotionDate(schedule.normalBillingStartsAt)} · 월 ${formatKrw(monthly)}`,
+                },
+              ]),
         ]}
       />
       {!schedule.confirmed ? (
@@ -385,11 +480,11 @@ const REFUND_CHECK = "CHECK_REFUND_TERMS_V2";
 const FIRST_PAYMENT_CHECK = "CHECK_FIRST_PAYMENT_V2";
 const CONVERSION_CHECK = "CHECK_CONVERSION_V2";
 const CARD_MISSING =
-  "등록된 카드가 없어 결제를 진행할 수 없습니다. 결제된 금액은 없습니다. 카드를 등록한 뒤 다시 진행해 주세요.";
+  "등록된 카드가 없어 이번 결제 요청은 보내지 않았습니다. 카드를 등록한 뒤 다시 진행해 주세요.";
 const PAYMENT_NOT_SENT =
   "결제 상태가 바뀌어 이번 요청은 보내지 않았습니다. 구독 상태와 결제 내역을 확인한 뒤 다시 진행해 주세요.";
 const CARD_CHECK_FAILED =
-  "결제에 쓸 카드를 확인하지 못해 결제를 보내지 않았습니다. 결제된 금액은 없습니다. 잠시 뒤 다시 눌러 주세요.";
+  "결제에 쓸 카드를 확인하지 못해 이번 결제 요청은 보내지 않았습니다. 잠시 뒤 다시 눌러 주세요.";
 
 function PromotionChecks({
   checkItems,
@@ -461,7 +556,20 @@ function EligibleStep({ data, current }: { data: LaunchPaidPromotion; current: b
   const refresh = useRefreshPromotion();
   const keys = useIdempotencyKeyHolder();
   const publicOffer = usePublicLaunchOffer();
-  const publicPlans = publicOffer.data?.launchPaidPromotion?.plans ?? [];
+  const catalog = publicOffer.data?.launchPaidPromotion;
+  const policy = data.policy;
+  const publicPlans =
+    catalog &&
+    policy &&
+    catalog.applicationOpen &&
+    catalog.applicationEnabled &&
+    catalog.programCode === policy.programCode &&
+    catalog.firstPaymentDiscountPercent === policy.discountPercent &&
+    catalog.freeMonthsAfterFirstPayment === policy.freeMonths &&
+    Date.parse(catalog.applicationStartsAt) === Date.parse(policy.applicationStartsAt) &&
+    Date.parse(catalog.applicationEndsAt) === Date.parse(policy.applicationEndsAt)
+      ? catalog.plans
+      : [];
   const [plan, setPlan] = useState<PromotionPlanCode | null>(null);
   const [checkRevision, setCheckRevision] = useState(0);
   const selected = useLaunchPaidPromotion(plan, plan !== null);
@@ -498,7 +606,19 @@ function EligibleStep({ data, current }: { data: LaunchPaidPromotion; current: b
     void client.invalidateQueries({ queryKey: flatRatePaidConversionKey });
   }, [movedOn, answeredAt, client]);
 
-  const policy = data.policy;
+  // 자정이나 정책 갱신 때 일반 상태와 요금제별 응답이 다른 개정에 속할 수 있다.
+  const quote = selected.data?.offer;
+  const validQuote =
+    policy &&
+    quote &&
+    quote.policyRevisionId === policy.policyRevisionId &&
+    quote.freeMonths === policy.freeMonths &&
+    quote.discountPercent === policy.discountPercent &&
+    (quote.statementVersion !== "LAUNCH_PAID_PROMOTION_CONTRACT_V2" ||
+      supportsFirstPurchaseMonths(quote.freeMonths)) &&
+    quote.statement.trim() &&
+    quote.statementHash.trim() &&
+    quote.termsContentHash.trim();
   const offer =
     current &&
     plan &&
@@ -507,8 +627,12 @@ function EligibleStep({ data, current }: { data: LaunchPaidPromotion; current: b
     selected.fetchStatus === "idle" &&
     selected.data?.enabled &&
     selected.data.state === "ELIGIBLE" &&
-    selected.data.offer?.planCode === plan
-      ? selected.data.offer
+    !selected.data.offerUnavailableReason &&
+    !selected.data.unavailableReason &&
+    !selected.data.contract &&
+    validQuote &&
+    quote.planCode === plan
+      ? quote
       : null;
   const offerReason = selected.data?.offerUnavailableReason ?? null;
   const preview = offer ? (selected.data?.schedule ?? null) : null;
@@ -544,7 +668,14 @@ function EligibleStep({ data, current }: { data: LaunchPaidPromotion; current: b
         className="grid gap-3 sm:grid-cols-3"
       >
         {eligible.map((code) => {
-          const info = publicPlans.find((item) => item.planCode === code);
+          const info = publicPlans.find(
+            (item) =>
+              item.planCode === code &&
+              item.freeMonths === policy?.freeMonths &&
+              (offer?.planCode !== code ||
+                (item.firstPaymentAmountWon === offer.firstPaymentAmountWon &&
+                  item.monthlyAmountWon === offer.monthlyAmountWon)),
+          );
           return (
             <SelectableCard
               key={code}
@@ -595,7 +726,9 @@ function EligibleStep({ data, current }: { data: LaunchPaidPromotion; current: b
       {plan !== null && selected.data && !offer ? (
         <FormAlert variant="notice">
           {selected.data.state === "ELIGIBLE"
-            ? offerUnavailableCopy(offerReason)
+            ? quote && !validQuote && !offerReason
+              ? "신청 조건이 변경되었거나 일부 누락됐습니다. 조건을 다시 확인해 주세요."
+              : offerUnavailableCopy(offerReason)
             : promotionUnavailableCopy(selected.data.unavailableReason)}
         </FormAlert>
       ) : null}
@@ -759,6 +892,7 @@ function FirstPaymentStep({
   const check = useMutation({
     mutationFn: async () => {
       if (!pending || !paymentUncertain) return;
+      const confirmRefusal = charge.beginDeclineCheck();
       const [, fresh] = await Promise.all([
         refresh(),
         client.fetchQuery({
@@ -772,6 +906,7 @@ function FirstPaymentStep({
           staleTime: 0,
         }),
       ]);
+      if (await confirmRefusal?.(fresh)) return;
       const latest = fresh.latestInvoice;
       if (
         latest?.status === "PAID" &&
@@ -793,10 +928,25 @@ function FirstPaymentStep({
     const isCurrent = beginRequest();
     const cached = () => client.getQueryState<SubscriptionCurrent>(queryKey);
     const differs = (a: SubscriptionCurrent, b: SubscriptionCurrent) =>
-      cardIdentity(a) !== cardIdentity(b) || isPaymentInFlight(a) !== isPaymentInFlight(b);
+      a.officeId !== b.officeId ||
+      cardIdentity(a) !== cardIdentity(b) ||
+      isPaymentInFlight(a) !== isPaymentInFlight(b);
     const updates = cached()?.dataUpdateCount;
+    const changes = countSubscriptionChanges(client);
+    // 읽는 사이 해지하거나 예약을 취소했으면 이 응답은 그전 값일 수 있다. 화면의 구독을 덮지 않는다.
+    const assertUnchanged = () => {
+      if (countSubscriptionChanges(client) === changes) return;
+      void client.invalidateQueries({ queryKey, exact: true });
+      throw new Error("subscription changed while checking");
+    };
     const fresh = await fetchSubscription();
     if (!isCurrent()) throw new Error("payment screen left");
+    assertUnchanged();
+    // 다른 탭에서 사무소를 바꿨으면 그 사무소의 카드와 구독이 온다. 이 화면의 확인창에 쓰지 않는다.
+    if (fresh.officeId !== subscription.officeId) {
+      void client.invalidateQueries({ queryKey: authContextQueryKey });
+      throw new Error("office changed while checking");
+    }
     const latest = cached();
     // 기다리는 사이 이 화면이 받은 다른 응답과 카드나 청구 상태가 다르면 어느 쪽이 최신인지 알 수 없으므로 다시 읽게 한다.
     if (latest?.data && latest.dataUpdateCount !== updates && differs(latest.data, fresh)) {
@@ -809,6 +959,7 @@ function FirstPaymentStep({
     }
     // 화면의 다른 조회가 아직 진행 중이면 어느 쪽이 최신인지 알 수 없다. 끝까지 다시 읽어 같은 카드인지 확인한 뒤에만 진행한다.
     await client.refetchQueries({ queryKey, exact: true });
+    assertUnchanged();
     const settled = cached();
     if (
       !isCurrent() ||
@@ -933,12 +1084,11 @@ function FirstPaymentStep({
           </Button>
         ) : null}
         {paymentUncertain ? (
-          <Link
-            href="/billing/invoices"
-            className="text-caption font-semibold text-primary underline"
-          >
-            결제 내역 보기
-          </Link>
+          <MutedNote>
+            {pending?.isPaid ? null : PAYMENT_LOCKED_COPY}{" "}
+            <TextLink href="/billing/invoices">결제 내역 보기</TextLink>{" "}
+            <TextLink href="/support">결제 확인 문의하기</TextLink>
+          </MutedNote>
         ) : null}
         {card ? <MutedNote>결제 카드 {card}</MutedNote> : null}
         {checkingDeadline ? (
@@ -1018,6 +1168,7 @@ function WithdrawAction({ contract }: { contract: PromotionContract }) {
   const client = useQueryClient();
   const refresh = useRefreshPromotion();
   const keys = useIdempotencyKeyHolder();
+  const paymentUnresolved = usePaymentUnresolved();
   const [open, setOpen] = useState(false);
   const withdraw = useMutation({
     mutationFn: () =>
@@ -1064,7 +1215,10 @@ function WithdrawAction({ contract }: { contract: PromotionContract }) {
         }
       >
         <div className="flex flex-col gap-2">
-          <p>철회하면 결제된 금액 없이 신청과 결제 조건 동의가 함께 취소됩니다.</p>
+          <p>철회하면 신청과 결제 조건 동의가 함께 취소됩니다.</p>
+          {paymentUnresolved ? (
+            <FormAlert variant="notice">{WITHDRAW_WHILE_UNRESOLVED_COPY}</FormAlert>
+          ) : null}
           <p className="text-caption text-ink-2">
             철회한 사무소는 이 출시 프로모션을 다시 신청할 수 없습니다. 이용을 시작하려면 구독
             현황의 기존 결제 안내를 따라 주세요.
@@ -1117,14 +1271,24 @@ function BenefitPeriod({ data }: { data: LaunchPaidPromotion }) {
               value: promotionEnd(schedule.freePeriodEndsAt),
               emphasis: true,
             },
-            {
-              label: "정상 요금 결제 재개 예정일",
-              value: `${promotionDate(schedule.normalBillingStartsAt)} · 월 ${formatKrw(contract.monthlyAmountWon)}`,
-            },
+            ...(isRenewalStopped(data)
+              ? []
+              : [
+                  {
+                    label: "정상 요금 결제 재개 예정일",
+                    value: `${promotionDate(schedule.normalBillingStartsAt)} · 월 ${formatKrw(contract.monthlyAmountWon)}`,
+                  },
+                ]),
           ]}
         />
       ) : null}
-      {schedule ? <ScheduleView schedule={schedule} monthly={contract.monthlyAmountWon} /> : null}
+      {schedule ? (
+        <ScheduleView
+          schedule={schedule}
+          monthly={contract.monthlyAmountWon}
+          renewalStopped={isRenewalStopped(data)}
+        />
+      ) : null}
       <DetailList
         layout="stacked"
         items={[
@@ -1157,9 +1321,16 @@ function BenefitPeriod({ data }: { data: LaunchPaidPromotion }) {
 }
 
 function RenewalConsentNotice({
+  isChecking,
   data,
   schedule,
+  outstanding,
+  nextCharge,
 }: {
+  /** 동의 상태를 다시 확인하는 중이면 기한 안내만 남기고 동의는 받지 않는다. */
+  isChecking: boolean;
+  nextCharge: NextCharge;
+  outstanding: boolean;
   data: LaunchPaidPromotion;
   schedule: PromotionSchedule;
 }) {
@@ -1181,9 +1352,21 @@ function RenewalConsentNotice({
   if (data.state === "NORMAL_BILLING") {
     return (
       <FormNotice>
-        정상 요금 전환 동의가 기한 내에 기록되지 않았습니다. 예정된 자동결제는 진행되지 않습니다.
+        {outstanding
+          ? "현재 정상 요금 전환 동의와 별개로 이미 발행된 미납 청구서가 있습니다. 구독·결제에서 청구 내역을 확인해 주세요."
+          : nextCharge === "scheduled"
+            ? "다음 결제가 예정되어 있습니다. 구독 현황에서 결제일과 금액을 확인해 주세요."
+            : nextCharge === "due"
+              ? `구독 현황에서 다음 결제일과 금액을 확인해 주세요. ${NEXT_CHARGE_DUE}`
+              : nextCharge === "checking"
+                ? NEXT_CHARGE_CHECKING
+                : "현재 유효한 정상 요금 전환 동의가 없어 예정된 자동결제는 진행되지 않습니다."}
       </FormNotice>
     );
+  }
+  // 할 수 없는 동의를 요청하지 않는다.
+  if (isRenewalStopped(data)) {
+    return <FormNotice>예정된 정상 요금 자동결제가 없습니다.</FormNotice>;
   }
   return (
     <div className="flex flex-col gap-3">
@@ -1192,7 +1375,7 @@ function RenewalConsentNotice({
         {formatSeoulDateTime(schedule.renewalConsentExpiresAt)} 전까지 전환 동의를 기록해 주세요.
         동의가 없으면 예정된 자동결제는 진행되지 않습니다.
       </FormNotice>
-      {data.reconsentRequired ? (
+      {data.reconsentRequired && !isChecking ? (
         data.cardReady ? (
           <ConsentStep key={data.consent?.statementHash} data={data} kind="renewal" />
         ) : (
@@ -1220,18 +1403,55 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
     data?.contract?.firstPaymentDeadlineAt,
     query.dataUpdatedAt,
   );
-  if (!data) return null;
+  const checkOpens = useUnverifiedDeadline(
+    data?.schedule?.renewalConsentOpensAt,
+    query.dataUpdatedAt,
+  );
+  const checkExpires = useUnverifiedDeadline(
+    data?.schedule?.renewalConsentExpiresAt,
+    query.dataUpdatedAt,
+  );
+  const officeId = useOfficeAccess().context.officeId ?? null;
+  const [eligibleOfficeId, setEligibleOfficeId] = useState<number | null>(null);
+  if (data?.state === "ELIGIBLE" && eligibleOfficeId !== officeId) setEligibleOfficeId(officeId);
+  if (!data) {
+    // 신청할 수 있던 화면을 열어 둔 사이 마감됐으면 카드가 말없이 사라지지 않게 이유를 남긴다. 처음부터 마감된 사무소에는 보이지 않는다.
+    const justClosed =
+      eligibleOfficeId !== null &&
+      eligibleOfficeId === officeId &&
+      query.data?.unavailableReason === "APPLICATION_CLOSED";
+    return justClosed ? (
+      <FormAlert variant="notice">
+        {applicationJustClosedCopy(
+          subscription.status === "PRE_PAYMENT" && !subscription.latestInvoice,
+        )}
+      </FormAlert>
+    ) : null;
+  }
   const { contract, schedule } = data;
   const state = data.unavailableReason === "CLOSED_BY_REFUND" ? "NOT_AVAILABLE" : data.state;
   const withdrawn = Boolean(contract?.withdrawnAt);
+  const nextCharge = nextChargeOf(subscription);
+  const outstanding =
+    subscription.outstandingAmount > 0 &&
+    (subscription.latestInvoice?.status === "FAILED" ||
+      subscription.latestInvoice?.status === "UNBILLED");
   const renewalPending = Boolean(schedule?.confirmed && schedule.renewalConsentRecorded === false);
+  const checkingRenewal =
+    schedule?.confirmed && (checkOpens || checkExpires) && state !== "NOT_AVAILABLE";
   const checkingDeadline = state === "ELIGIBLE" && isUnverified;
   const badgeLabel = withdrawn
     ? "신청 철회"
     : checkingDeadline
       ? "신청 마감 확인 중"
       : state === "NORMAL_BILLING" && renewalPending
-        ? "정상 요금 전환 동의 미완료"
+        ? outstanding
+          ? "미납 청구 확인 필요"
+          : nextCharge === "scheduled"
+            ? "다음 결제 예정"
+            : nextCharge === "checking" || nextCharge === "due"
+              ? "결제 상태 확인 필요"
+              : "정상 요금 전환 동의 미완료"
         : STATE_LABEL[state];
   const canWithdraw =
     subscription.status === "PRE_PAYMENT" &&
@@ -1333,10 +1553,27 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
           <div className="flex flex-col items-start gap-3">
             <p role="status" className="text-body text-ink">
               결제사에 첫 결제 결과를 확인하고 있습니다. 같은 결제를 다시 요청하지 않으셔도 되며,
-              확인이 끝나면 이 화면의 상태가 바뀝니다.
+              확인이 끝나면 이 화면의 상태가 바뀝니다. 오래 걸리면 고객지원으로 문의해 주세요.
             </p>
+            <TextLink href="/support">결제 확인 문의하기</TextLink>
             <Button variant="outlined" size="sm" onClick={() => void refresh()}>
               결제 결과 다시 확인
+            </Button>
+          </div>
+        ) : null}
+        {checkingRenewal ? (
+          <div className="flex flex-col items-start gap-3">
+            <p role="status" className="text-body text-ink">
+              정상 요금 전환 동의 상태를 다시 확인하고 있습니다. 아래 내용은 마지막으로 확인한
+              것입니다.
+            </p>
+            <Button
+              variant="outlined"
+              size="sm"
+              isLoading={query.isFetching}
+              onClick={() => void refresh()}
+            >
+              전환 동의 상태 다시 확인
             </Button>
           </div>
         ) : null}
@@ -1344,9 +1581,15 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
           <BenefitPeriod data={data} />
         ) : null}
         {schedule && state !== "NOT_AVAILABLE" ? (
-          <RenewalConsentNotice data={data} schedule={schedule} />
+          <RenewalConsentNotice
+            isChecking={Boolean(checkingRenewal)}
+            data={data}
+            schedule={schedule}
+            outstanding={outstanding}
+            nextCharge={nextCharge}
+          />
         ) : null}
-        {reconsent ? (
+        {!checkingRenewal && reconsent ? (
           <ConsentStep key={data.consent?.statementHash} data={data} kind="reconsent" />
         ) : null}
         {data.schedule && PRE_PAYMENT_STATES.includes(state) && contract ? (

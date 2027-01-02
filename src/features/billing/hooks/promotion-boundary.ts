@@ -17,12 +17,15 @@ type State<TData> = {
  */
 export function boundaryRefetchOptions<TData>(
   boundariesOf: (data: TData | undefined) => Boundaries,
+  recheckOnFocus?: (data: TData | undefined) => boolean,
 ) {
   const crossed = ({ data, dataUpdatedAt }: State<TData>) =>
     crossedBoundary(boundariesOf(data), dataUpdatedAt, new Date().getTime());
   return {
     refetchOnWindowFocus: ({ state }: { state: State<TData> }) =>
-      !isWithinServerWait(state) && crossed(state) ? ("always" as const) : false,
+      !isWithinServerWait(state) && (crossed(state) || recheckOnFocus?.(state.data))
+        ? ("always" as const)
+        : false,
     refetchOnMount: ({ state }: { state: State<TData> }) =>
       !isWithinServerWait(state) && (crossed(state) ? ("always" as const) : true),
   };

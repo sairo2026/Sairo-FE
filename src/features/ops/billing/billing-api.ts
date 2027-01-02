@@ -152,5 +152,7 @@ export function useResolveReconciliation() {
         schema: OpsBillingReconciliationResolveResponseSchema,
       }),
     onSuccess: () => client.invalidateQueries({ queryKey: opsKeys.scope(SCOPE) }),
+    // 거절됐다면 기록이 그사이 바뀌었을 수 있어 목록을 새로 읽는다. 거절 이유는 조회를 기다리지 않고 보인다.
+    onError: () => void client.invalidateQueries({ queryKey: opsKeys.scope(SCOPE) }),
   });
 }

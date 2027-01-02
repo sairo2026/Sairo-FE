@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
 import { ApiError } from "@/shared/api/client";
@@ -11,7 +11,6 @@ import { formatKrw, formatSeoulDateTime } from "@/shared/lib/format";
 import {
   confirmFlatRateContract,
   flatRateContractKey,
-  readFlatRateContract,
   type FlatRateContract,
   type FlatRateContractOffer,
   type FlatRateContractStatus,
@@ -26,6 +25,8 @@ import {
   type LaunchPaidPromotion,
 } from "../api/launch-paid-promotion.api";
 import { isReplacedQuote } from "../hooks/use-accepted-quote";
+import { flatRateContractStatusKey, useFlatRateContract } from "../hooks/use-flat-rate-contract";
+import { describeGeneralFirstPaid, firstPaidRefusalCopy } from "../model/general-first-paid";
 import {
   flatRateWriteKey,
   trackMemberSession,
@@ -50,13 +51,13 @@ const KIND_LABEL: Record<FlatRateContract["kind"], string> = {
   GENERAL_FIRST_PAID: "일반 사무소 첫 유료 이용",
 };
 
-/** 서버가 알려 준 처리 단계만 풀어 쓰고, 모르는 단계는 만들어 내지 않는다. */
+/** 계약 상태는 확정 뒤의 결제 결과를 담지 않으므로 확정의 효과만 적고 청구 여부는 말하지 않는다. 서버가 알려 준 처리 단계만 풀어 쓰고, 모르는 단계는 만들어 내지 않는다. */
 function statusNote(contract: FlatRateContract): string | null {
   if (contract.status === "AWAITING_CHARGE_APPROVAL") {
-    return "계약 내용 확정을 기록했습니다. 청구서 발행과 결제는 시작되지 않았고, 결제는 별도 승인과 안내 뒤에만 진행됩니다.";
+    return "계약 내용 확정을 기록했습니다. 이 확정만으로는 결제되지 않습니다.";
   }
   if (contract.status === "AWAITING_PAID_ELIGIBILITY_APPROVAL") {
-    return "첫 유료 이용 후보로 확정을 기록했습니다. 이 확정만으로 유료 이용이 시작되지 않고, 청구와 결제도 시작되지 않았습니다. 유료 이용은 별도 절차를 마친 뒤에만 시작됩니다.";
+    return "첫 유료 이용 후보로 확정을 기록했습니다. 이 확정만으로는 유료 이용이 시작되거나 결제되지 않습니다.";
   }
   return null;
 }
@@ -126,12 +127,8 @@ export function FlatRateContractCard({
 }) {
   const client = useQueryClient();
   const beginRequest = useRequestScope();
-  const queryKey = [...flatRateContractKey, quoteId ?? "none"];
-  const status = useQuery({
-    queryKey,
-    queryFn: () => readFlatRateContract(quoteId),
-    retry: false,
-  });
+  const queryKey = flatRateContractStatusKey(quoteId);
+  const status = useFlatRateContract(quoteId);
   const keys = useIdempotencyKeyHolder();
   const [confirmationAttempt, setConfirmationAttempt] = useState(0);
   // 거절 뒤 다시 읽었더니 확정할 내용이 없어져 카드가 사라져도 이유는 남긴다.
@@ -191,6 +188,8 @@ export function FlatRateContractCard({
       // 정액 계약을 확정하면 서버가 출시 프로모션 신청 자격을 거둔다. 남은 신청 가능 상태가 결제 단추를 가리지 않게 다시 읽는다.
       void client.invalidateQueries({ queryKey: launchPaidPromotionKeys.all });
       void client.invalidateQueries({ queryKey: flatRatePaidConversionKey });
+      // 다음 단계(카드 등록, 결제 동의)는 확정 응답에 없으므로 상태를 다시 읽는다.
+      void client.invalidateQueries({ queryKey: flatRateContractKey });
     },
     onError: (error) => {
       // 견적 만료, 약관·요금표 변경, 정원 초과처럼 보인 내용이 최신과 달라졌을 수 있는 거절이면 다시 읽고 처음부터 다시 확인하게 한다.
@@ -219,7 +218,8 @@ export function FlatRateContractCard({
         </Card>
       );
     }
-    if (!stale) return null;
+    // 지금 확정할 수 없는 이유를 서버가 알려 주면 단계 안내가 대신 설명한다.
+    if (!stale || describeGeneralFirstPaid(data.generalFirstPaid)) return null;
     return (
       <Card title="유료 정액 계약 확정" tone="panel">
         <FormAlert variant="notice">
@@ -235,7 +235,7 @@ export function FlatRateContractCard({
     return (
       <Card
         title="유료 정액 계약 확정"
-        description="확정한 내용의 기록입니다. 기록 이후에도 청구서와 결제는 별도 승인 없이 시작되지 않습니다."
+        description="확정한 내용의 기록입니다. 실제 청구와 결제 결과는 구독 현황과 결제 내역에서 확인해 주세요."
         tone="panel"
       >
         <div className="flex flex-col gap-4">
@@ -267,7 +267,8 @@ export function FlatRateContractCard({
     ? confirm.error instanceof PromotionCheckError
       ? PROMOTION_CHECK_COPY[confirm.error.reason]
       : confirm.error instanceof ApiError && STALE_OFFER_CODES.includes(confirm.error.code ?? "")
-        ? "화면에 보인 내용이 최신 내용과 달라 확정하지 못했습니다. 내용을 새로 불러왔으니 다시 확인해 주세요."
+        ? (firstPaidRefusalCopy(confirm.error) ??
+          "화면에 보인 내용이 최신 내용과 달라 확정하지 못했습니다. 내용을 새로 불러왔으니 다시 확인해 주세요.")
         : describeBillingError(
             confirm.error,
             "계약 내용을 확정하지 못했습니다. 잠시 뒤에 다시 시도해 주세요.",

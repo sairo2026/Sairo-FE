@@ -8,6 +8,7 @@ import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import {
   billingState,
   billingKeySessionHandler,
+  buildConsentPreview,
   buildSubscription,
   MOCK_LAUNCH_OFFER,
   MOCK_PUBLIC_PRICING,
@@ -24,6 +25,7 @@ import { CardGuideScreen, CARD_GUIDE_SKIP_KEY } from "./card-guide-screen";
 import { CardResultScreen, CardScreen } from "./card-screen";
 import { BillingPlansScreen } from "./billing-plans-screen";
 import { ConsentScreen } from "./consent-screen";
+import { PromotionPeriodsScreen } from "./promotion-periods-screen";
 
 const router = { push: vi.fn(), replace: vi.fn() };
 
@@ -133,6 +135,7 @@ describe("카드 등록 전 안내", () => {
 
   describe("열림 판단은 purchaseEnabled가 아니라 정상 구매·프로모션 접수 필드를 따른다", () => {
     const closedText = /일반 신규 유료 구매는 아직 열리지 않았습니다/;
+    const checkingText = /일반 신규 구매 가능 여부를 확인하는 중/;
     const openPromotion = {
       status: "OPEN",
       applicationOpen: true,
@@ -241,11 +244,13 @@ describe("카드 등록 전 안내", () => {
       openMockPaidPromotion();
       const office = holdOfficePromotion();
       renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
-      // 공개 응답만 닫혀 있는 동안에는 닫힘 안내가 보인다. 이 시점이 있어야 아래 사라짐이 실제 전환이다.
-      expect(await screen.findByText(closedText)).not.toBeNull();
+      // 사무소 단위 응답을 받기 전에는 닫혔다고 단정하지 않는다.
+      expect(await screen.findByText(checkingText)).not.toBeNull();
+      expect(screen.queryByText(closedText)).toBeNull();
       office.release();
       await waitFor(() => expect(office.served.count).toBeGreaterThan(0));
-      await waitFor(() => expect(screen.queryByText(closedText)).toBeNull());
+      await waitFor(() => expect(screen.queryByText(checkingText)).toBeNull());
+      expect(screen.queryByText(closedText)).toBeNull();
     });
 
     it("사무소 신청을 철회해 닫힌 사무소는 공개 열림 필드가 닫혀 있으면 닫힘 안내를 유지한다", async () => {
@@ -253,10 +258,12 @@ describe("카드 등록 전 안내", () => {
       openMockPaidPromotion(Date.now(), { contract: withdrawnContract });
       const office = holdOfficePromotion();
       renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
-      expect(await screen.findByText(closedText)).not.toBeNull();
+      expect(await screen.findByText(checkingText)).not.toBeNull();
+      expect(screen.queryByText(closedText)).toBeNull();
       office.release();
       await waitFor(() => expect(office.served.count).toBeGreaterThan(0));
-      // 응답이 화면에 반영될 시간을 준 뒤에도 닫힘 안내가 그대로여야 한다.
+      expect(await screen.findByText(closedText)).not.toBeNull();
+      // 늦게 도착한 응답이 화면에 반영될 시간을 준 뒤에도 닫힘 안내가 그대로여야 한다.
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 100));
       });
@@ -284,17 +291,16 @@ describe("카드 등록 전 안내", () => {
         expect((await readLaunchPaidPromotion(null))?.state).toBe(state);
         const office = holdOfficePromotion();
         renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
-        expect(await screen.findByText(closedText)).not.toBeNull();
+        expect(await screen.findByText(checkingText)).not.toBeNull();
+        expect(screen.queryByText(closedText)).toBeNull();
         office.release();
         await waitFor(() => expect(office.served.count).toBeGreaterThan(0));
+        await waitFor(() => expect(screen.queryByText(checkingText)).toBeNull());
+        if (closedStays) expect(await screen.findByText(closedText)).not.toBeNull();
         await act(async () => {
           await new Promise((resolve) => setTimeout(resolve, 100));
         });
-        if (closedStays) {
-          expect(screen.getByText(closedText)).not.toBeNull();
-        } else {
-          await waitFor(() => expect(screen.queryByText(closedText)).toBeNull());
-        }
+        expect(screen.queryByText(closedText) !== null).toBe(closedStays);
       },
     );
   });
@@ -316,10 +322,13 @@ describe("카드 등록", () => {
   });
 
   it("등록 전에는 결제되지 않는다는 안내와 첫 결제 예정일을 보여주고 안내 확인 전에는 등록하지 않고 오류를 보여준다", async () => {
+    billingState.subscription = buildSubscription({
+      firstBillingScheduledAt: "2099-01-09T00:00:00+09:00",
+    });
     renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
     expect(
       await screen.findByText(
-        /결제수단을 등록해도 지금 결제되지 않습니다. 첫 결제 예정일은 2027-01-09이며/,
+        /결제수단을 등록해도 지금 결제되지 않습니다. 첫 결제 예정일은 2099-01-09이며/,
       ),
     ).not.toBeNull();
     expect(screen.getByText(/카드 정보는 결제대행사 결제창에서 직접 입력되며/)).not.toBeNull();
@@ -628,7 +637,7 @@ describe("카드 등록", () => {
     expect(billingState.subscription.readiness.hasBillingKey).toBe(true);
   });
 
-  it("처리 중인 청구가 있으면 카드 교체가 결과 확인 뒤 완료된다고 안내한다", async () => {
+  it("확인 중인 결제가 있으면 카드를 바꿔도 그 결제가 취소되지 않는다고 안내한다", async () => {
     billingState.subscription = buildSubscription({
       paymentMethod: {
         cardIssuer: "신한카드",
@@ -643,7 +652,7 @@ describe("카드 등록", () => {
       },
     });
     renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
-    expect(await screen.findByText(/결과 확인 뒤 완료됩니다/)).not.toBeNull();
+    expect(await screen.findByText(/이미 보낸 결제는 취소되지 않습니다/)).not.toBeNull();
   });
 
   it("해제가 실패하면 오류를 보여준다", async () => {
@@ -675,6 +684,9 @@ describe("카드 등록", () => {
 
 describe("카드 등록 결과", () => {
   it("성공하면 결제된 금액이 없고 첫 결제 예정일이 있다고 알린다", async () => {
+    billingState.subscription = buildSubscription({
+      firstBillingScheduledAt: "2099-01-09T00:00:00+09:00",
+    });
     renderOffice(
       <CardResultScreen authKey="auth-ok" customerKey="customer-key-0001" version="1.0" />,
       { role: "OWNER" },
@@ -682,7 +694,7 @@ describe("카드 등록 결과", () => {
     expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
     expect(
       await screen.findByText(
-        /이번 등록으로 결제된 금액은 없습니다. 첫 결제 예정일은 2027-01-09입니다/,
+        /이번 등록으로 결제된 금액은 없습니다. 첫 결제 예정일은 2099-01-09입니다/,
       ),
     ).not.toBeNull();
     expect(billingState.subscription.readiness.hasBillingKey).toBe(true);
@@ -938,9 +950,136 @@ describe("카드 등록 결과", () => {
     expect(screen.getByRole("alert").textContent).toContain("카드 등록이 완료되지 않았습니다");
   });
 
+  it.each([
+    // 월말에 시작한 구독은 2월 28일 다음에 3월 31일로 돌아간다. 미리보기의 3월 28일을 결제일로 보이지 않는다.
+    ["이용 중", "ACTIVE", "2027-02-28T00:00:00+09:00", null, null, "2027-02-28"],
+    [
+      "다음 결제가 동의할 기간보다 먼저인",
+      "ACTIVE",
+      "2027-01-31T00:00:00+09:00",
+      null,
+      null,
+      undefined,
+    ],
+    ["해지를 예약한", "ACTIVE", null, "2027-02-28T00:00:00+09:00", null, undefined],
+    ["다음 결제가 정해지지 않은", "ACTIVE", null, null, null, undefined],
+    ["미납", "PAST_DUE_GRACE", "2027-02-28T00:00:00+09:00", null, null, undefined],
+    ["미납으로 제한된", "PAST_DUE_RESTRICTED", "2027-02-28T00:00:00+09:00", null, null, undefined],
+    ["체험 중 해지를 예약한", "TRIAL", null, "2026-12-31T00:00:00+09:00", null, undefined],
+    ["종료된", "ENDED", null, null, null, undefined],
+    ["결제 전", "PRE_PAYMENT", null, null, "구독·결제 화면에서 확인", "2027-03-28"],
+    ["인증이 중단된", "SUSPENDED", null, null, "구독·결제 화면에서 확인", undefined],
+  ])(
+    "%s 구독의 구매 동의 화면은 확인되지 않은 결제일을 예정으로 보이지 않는다",
+    async (_, status, nextChargeAt, cancellationEffectiveAt, firstPayment, nextPayment) => {
+      // 서버는 첫 결제가 끝난 뒤에도 체험이 끝난 시각을 그대로 준다.
+      const subscription = buildSubscription({ status, nextChargeAt, cancellationEffectiveAt });
+      server.use(
+        http.get("/api/subscriptions/current", () => HttpResponse.json(subscription)),
+        http.get("/api/subscriptions/purchase-consent/preview", () =>
+          HttpResponse.json({
+            ...buildConsentPreview(null),
+            firstBillingScheduledAt: "2026-12-31T00:00:00+09:00",
+            periodStart: "2027-02-28T00:00:00+09:00",
+            periodEnd: "2027-03-28T00:00:00+09:00",
+            nextChargeAt: "2027-03-28T00:00:00+09:00",
+          }),
+        ),
+      );
+      renderOffice(<ConsentScreen />, { role: "OWNER" });
+      await screen.findByRole("button", { name: "동의하고 확인 완료" });
+      const value = (label: string) => screen.queryByText(label)?.nextElementSibling?.textContent;
+      expect(value("첫 결제") ?? null).toBe(firstPayment);
+      expect(value("다음 결제")).toBe(nextPayment);
+      expect(screen.queryByText("그다음 결제")).toBeNull();
+      expect(document.body.textContent).not.toMatch(/별도 안내|직접 결제할 때|2026-12-31/);
+      expect(document.body.textContent).toContain("이후 매월 자동 결제");
+      expect(document.body.textContent).not.toMatch(/매월 \d+일 자동 결제/);
+    },
+  );
+
+  it.each([
+    ["ACTIVE", true],
+    ["PAST_DUE_GRACE", true],
+    ["PAST_DUE_RESTRICTED", true],
+    ["PAST_DUE_GRACE", false],
+  ])(
+    "결제 중인 구독이 카드를 바꾸면 준비가 끝났다고 단정하지 않고, 구매 동의가 필요하면 바로 이어 준다 (%s, %s)",
+    async (status, hasValidConsent) => {
+      billingState.subscription = buildSubscription({
+        status,
+        readiness: { hasBillingKey: true, hasValidConsent, legacyPurchaseConsentAvailable: true },
+      });
+      renderOffice(
+        <CardResultScreen authKey="auth-ok" customerKey="customer-key-0001" version="1.0" />,
+        { role: "OWNER" },
+      );
+      if (hasValidConsent)
+        expect(
+          await screen.findByText(/다시 동의가 필요한지는 구독·결제 화면에서 확인/),
+        ).not.toBeNull();
+      else expect(await screen.findByRole("link", { name: "구독 구매 동의하기" })).not.toBeNull();
+      expect(screen.queryByText(/결제 준비가 완료/)).toBeNull();
+    },
+  );
+
+  it.each([
+    ["TRIAL", /첫 결제 예정일은 .+결제 전에 금액과 조건을 다시 안내하고/],
+    ["ACTIVE", /다음 결제일과 다시 동의가 필요한지는 구독·결제 화면에서 확인해 주세요/],
+  ])(
+    "체험이 끝난 시각이 지났을 때 카드 등록 안내를 구독 상태에 맞춘다 (%s)",
+    async (status, copy) => {
+      const subscription = buildSubscription({
+        status,
+        firstBillingScheduledAt: "2026-12-31T00:00:00+09:00",
+      });
+      server.use(http.get("/api/subscriptions/current", () => HttpResponse.json(subscription)));
+      renderOffice(<CardScreen />, { role: "OWNER" });
+      expect(await screen.findByText(copy)).not.toBeNull();
+      if (status === "ACTIVE") {
+        expect(screen.queryByText(/결제가 시작되기 전에|결제 전에 금액/)).toBeNull();
+      }
+    },
+  );
+
+  it.each([
+    ["카드 관리", () => <CardScreen />],
+    ["카드 등록 결과", () => <CardResultScreen />],
+    ["구매 동의", () => <ConsentScreen />],
+    ["요금제", () => <BillingPlansScreen />],
+    ["무료 프로모션", () => <PromotionPeriodsScreen />],
+  ])("%s 화면은 다른 사무소의 구독이 오면 그 사무소의 카드를 보이지 않는다", async (_, view) => {
+    const card = { cardIssuer: "신한", cardLast4: "4321", registeredAt: "2027-01-01T00:00:00Z" };
+    billingState.subscription = buildSubscription({ officeId: 13, paymentMethod: card });
+    renderOffice(view(), { role: "OWNER" });
+    expect(
+      await screen.findByText(/다른 사무소의 구독 정보를 받아 표시하지 않았습니다/),
+    ).not.toBeNull();
+    expect(document.body.textContent).not.toContain("4321");
+    expect(screen.queryByRole("button", { name: /카드 해제|동의하고/ })).toBeNull();
+    // 함께 읽은 계약, 인원, 프로모션 내역도 그 사무소 것일 수 있으므로 보이지 않는다.
+    expect(document.body.textContent).not.toMatch(/[0-9],[0-9]{3}원|이용 인원|현재 프로모션/);
+  });
+
+  it("구독을 아직 읽지 못했으면 구매 동의 조건과 제출 단추를 보이지 않는다", async () => {
+    let previewed = false;
+    server.use(
+      http.get("/api/subscriptions/current", () => errorResponse(500, "INTERNAL_ERROR", "오류")),
+      http.get("/api/subscriptions/purchase-consent/preview", () => {
+        previewed = true;
+        return HttpResponse.json(buildConsentPreview(null));
+      }),
+    );
+    renderOffice(<ConsentScreen />, { role: "OWNER" });
+    await waitFor(() => expect(previewed).toBe(true));
+    await screen.findByRole("button", { name: /다시/ });
+    expect(screen.queryByRole("button", { name: "동의하고 확인 완료" })).toBeNull();
+    expect(screen.queryByText(/59,900원/)).toBeNull();
+  });
+
   it("등록 실패로 돌아오면 결제된 금액이 없다고 안내한다", () => {
     renderOffice(<CardResultScreen failCode="INVALID_CARD" />, { role: "OWNER" });
-    expect(screen.getByRole("alert").textContent).toContain("결제된 금액은 없습니다");
+    expect(screen.getByRole("alert").textContent).toContain("이번 등록으로 결제된 금액은 없습니다");
   });
 
   it.each([
@@ -1214,13 +1353,21 @@ describe("구독 구매 동의", () => {
     expect(screen.getByText(/금액이 커지면 다시 동의받기 전에는 결제되지 않습니다/)).not.toBeNull();
   });
   it("불러오는 동안 로딩을 보여주고 조건 요약을 서버 값 그대로 보여준다", async () => {
+    server.use(
+      http.get("/api/subscriptions/purchase-consent/preview", () =>
+        HttpResponse.json({
+          ...buildConsentPreview(null),
+          firstBillingScheduledAt: "2099-01-09T00:00:00+09:00",
+        }),
+      ),
+    );
     renderOffice(<ConsentScreen />, { role: "OWNER" });
     expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
     expect(await screen.findByText("59,900원 (부가세 5,445원 포함)")).not.toBeNull();
     expect(screen.getByText("사이로 월 구독 (다인)")).not.toBeNull();
     expect(screen.getByText("3명")).not.toBeNull();
     expect(screen.getByText("2027-01-09 ~ 2027-02-09")).not.toBeNull();
-    expect(screen.getByText("2027-01-09 00:00")).not.toBeNull();
+    expect(screen.getByText("2099-01-09 00:00")).not.toBeNull();
     expect(screen.getByText(/동의를 저장해도 결제되지 않습니다/)).not.toBeNull();
     expect(screen.getByText(/자동으로 결제하지 않고 다시 동의를 요청합니다/)).not.toBeNull();
   });

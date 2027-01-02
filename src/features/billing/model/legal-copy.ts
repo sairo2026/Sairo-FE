@@ -38,9 +38,10 @@ export type ConsentSummaryInput = {
   memberCount: number;
   monthlyAmount: number;
   firstBillingAt: string | null;
-  nextChargeAt: string;
   cardIssuer: string | null;
   cardLast4: string | null;
+  /** 등록된 카드가 있는지. 서버가 발급사와 번호를 모두 모르는 카드를 '등록 전'으로 적지 않는다. */
+  hasCard?: boolean;
 };
 
 export function billingDayLabel(value: string): string {
@@ -56,10 +57,15 @@ export function consentSummaryLine(input: ConsentSummaryInput): string {
     `이용 인원 ${input.memberCount}명`,
     `월 ${formatKrw(input.monthlyAmount)}(부가가치세 포함)`,
     ...(input.firstBillingAt ? [`첫 결제 ${formatSeoulDate(input.firstBillingAt)}`] : []),
-    `이후 매월 ${billingDayLabel(input.firstBillingAt ?? input.nextChargeAt)} 자동 결제`,
+    // 매월 결제일은 첫 결제 시각이 정한다. 짧은 달에는 다음 결제일이 말일로 당겨지므로 그 날짜로 매월 결제일을 말하지 않는다.
+    input.firstBillingAt
+      ? `이후 매월 ${billingDayLabel(input.firstBillingAt)} 자동 결제`
+      : "이후 매월 자동 결제",
     input.cardIssuer || input.cardLast4
       ? `결제수단 ${cardIssuerName(input.cardIssuer)}${tail ? `(${tail})` : ""}`
-      : "결제수단 등록 전",
+      : input.hasCard
+        ? "결제수단 등록한 카드"
+        : "결제수단 등록 전",
   ];
   return parts.join(" · ");
 }

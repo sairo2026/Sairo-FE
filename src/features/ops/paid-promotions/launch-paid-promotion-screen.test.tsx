@@ -98,6 +98,29 @@ const VALID: PaidPolicyDraft = {
 };
 
 describe("정책 요청 검증 (서버 PolicyRequest 범위)", () => {
+  it.each(["1", "3"])("무료 %s개월과 신청 마감의 서울 시각을 변경 없이 보낸다", (freeMonths) => {
+    expect(toPaidPolicyRequest({ ...VALID, freeMonths })).toMatchObject({
+      ok: true,
+      request: {
+        freeMonthsAfterFirstPayment: Number(freeMonths),
+        applicationEndsAt: "2027-01-31T15:00:00Z",
+      },
+    });
+  });
+  it.each(["0", "2", "12"])(
+    "지원하지 않는 무료 %s개월은 신규 제안을 막고 중지·종료는 허용한다",
+    (freeMonths) => {
+      for (const action of ["SCHEDULE", "REVISE", "RESUME", "EXTEND"] as const) {
+        expect(toPaidPolicyRequest({ ...VALID, action, freeMonths })).toMatchObject({
+          ok: false,
+          message: expect.stringContaining("1개월 또는 3개월"),
+        });
+      }
+      for (const action of ["PAUSE", "END"] as const) {
+        expect(toPaidPolicyRequest({ ...VALID, action, freeMonths })).toMatchObject({ ok: true });
+      }
+    },
+  );
   it("16개 필드를 서버 형식으로 만들고 요금제 순서와 공백을 서버 규칙대로 정리한다", () => {
     expect(toPaidPolicyRequest(VALID)).toEqual({
       ok: true,

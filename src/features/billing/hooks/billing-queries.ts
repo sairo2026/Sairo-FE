@@ -200,15 +200,83 @@ export function useBillingPlans() {
 }
 
 const PAYMENT_IN_FLIGHT = ["PROCESSING", "VERIFYING"];
-const IN_FLIGHT_POLL_MS = 10_000;
+export const IN_FLIGHT_POLL_MS = 10_000;
 
 export function isPaymentInFlight(subscription: SubscriptionCurrent | undefined): boolean {
   const status = subscription?.latestInvoice?.status;
   return status !== undefined && PAYMENT_IN_FLIGHT.includes(status);
 }
 
+/** 서버가 준 예정 시각이 PC 시각으로 아직 오지 않았는지. PC 시각은 틀릴 수 있어, 이것만으로 서버가 남긴 결제 예정을 숨기지 않는다. */
+export function isUpcoming(at: string | null | undefined): at is string {
+  return Boolean(at) && new Date(at as string).getTime() > new Date().getTime();
+}
+
+/**
+ * 첫 결제 예정 시각. 서버는 첫 결제가 끝난 뒤에도 이 시각을 그대로 주므로 지난 시각은 예정으로 보이지 않는다. 무료 체험 중에는 아직
+ * 첫 결제 전이므로 PC 시각과 관계없이 보이고, 첫 결제를 마친 구독에서는 보이지 않는다.
+ */
+export function firstBillingOf(
+  at: string | null | undefined,
+  status: string | undefined,
+): string | null {
+  if (!at || hasStartedPaying(status)) return null;
+  return status === "TRIAL" || isUpcoming(at) ? at : null;
+}
+
+/** 첫 결제를 마친 구독인지. 인증 중단(SUSPENDED)은 첫 결제 전에도 될 수 있어 넣지 않는다. */
+export function hasStartedPaying(status: string | undefined): boolean {
+  return status === "ACTIVE" || status === "PAST_DUE_GRACE" || status === "PAST_DUE_RESTRICTED";
+}
+
+/**
+ * 자동 재시도 시각. 실패한 청구서에 남은 지난 시각은 서버 작업을 기다리는 중이거나, 카드나 동의가 없어 재시도를 건너뛴 것이다. 둘을
+ * 구분할 수 없어 두 경우를 함께 안내한다. 다른 상태에 남은 지난 시각은 보이지 않는다.
+ */
+export function autoRetryOf(
+  invoice: { status: string; nextRetryAt?: string | null } | null | undefined,
+): { at: string; isDue: boolean } | null {
+  const at = invoice?.nextRetryAt;
+  if (!at) return null;
+  if (isUpcoming(at)) return { at, isDue: false };
+  return invoice.status === "FAILED" ? { at, isDue: true } : null;
+}
+
+/**
+ * 다음 자동결제 안내. 서버는 미납 중에도 지난 이용 기간의 종료일을 다음 결제일로 주므로 이용 중일 때만 예정으로 본다. 이용 중인데
+ * PC 시각으로 결제일이 됐으면(due) 서버가 아직 처리하지 않았거나 PC 시각이 빠른 것일 수 있어, 결제일과 금액을 그대로 보이고 처리 중일
+ * 수 있다고 알린다.
+ */
+export type NextCharge = "scheduled" | "due" | "checking" | "none";
+export function nextChargeOf(subscription: SubscriptionCurrent): NextCharge {
+  if (isPaymentInFlight(subscription)) return "checking";
+  const { nextChargeAt, cancellationEffectiveAt, status } = subscription;
+  if (!nextChargeAt || cancellationEffectiveAt) return "none";
+  if (status !== "ACTIVE") return "checking";
+  return isUpcoming(nextChargeAt) ? "scheduled" : "due";
+}
+
 export function subscriptionRefetchInterval(subscription: SubscriptionCurrent | undefined) {
   return isPaymentInFlight(subscription) ? IN_FLIGHT_POLL_MS : false;
+}
+
+/** 이 화면에서 해지나 예약 취소를 보낸 횟수. 그 전에 시작한 조회의 늦은 응답을 가려낸다. */
+const subscriptionChanges = new WeakMap<QueryClient, number>();
+
+export function countSubscriptionChanges(client: QueryClient): number {
+  return subscriptionChanges.get(client) ?? 0;
+}
+
+/** 구독을 바꾸는 요청을 보낸다. 응답을 받지 못했어도 처리됐을 수 있으므로 결과와 관계없이 센다. */
+export async function changeSubscription<T>(
+  client: QueryClient,
+  send: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await send();
+  } finally {
+    subscriptionChanges.set(client, countSubscriptionChanges(client) + 1);
+  }
 }
 
 export function useSubscription(enabled = true) {

@@ -131,10 +131,10 @@ export function submitPurchaseConsent(
 }
 
 /**
- * 서버는 카드사 승인을 최대 65초까지 기다린다. 그보다 먼저 끊으면 서버가 승인한 뒤에도 화면은 실패로 보이므로
+ * 서버는 카드사 승인을 최대 70초까지 기다린다. 그보다 먼저 끊으면 서버가 승인한 뒤에도 화면은 실패로 보이므로
  * 결제 요청의 시간 제한은 서버 대기 시간보다 길게 둔다. 그래도 끊기면 결과 미확정으로 다루고 구독 상태를 다시 조회한다.
  */
-export const PAYMENT_REQUEST_TIMEOUT_MS = 70_000;
+export const PAYMENT_REQUEST_TIMEOUT_MS = 85_000;
 
 export function requestFirstPayment(confirmation?: FirstPaymentRequest) {
   return apiFetch("/api/subscriptions/first-payment", {
@@ -150,15 +150,6 @@ export function requestConfirmedRetryPayment(invoiceId: number, amount: number) 
   return apiFetch("/api/subscriptions/retry-payment/confirmed", {
     method: "POST",
     body: { invoiceId, amount },
-    retry: false,
-    timeoutMs: PAYMENT_REQUEST_TIMEOUT_MS,
-    schema: PaymentAttemptWireSchema,
-  });
-}
-
-export function requestRetryPayment() {
-  return apiFetch("/api/subscriptions/retry-payment", {
-    method: "POST",
     retry: false,
     timeoutMs: PAYMENT_REQUEST_TIMEOUT_MS,
     schema: PaymentAttemptWireSchema,

@@ -23,15 +23,22 @@ import { PageHeader } from "@/shared/components/ui/page-header";
 import { formatSeoulDate } from "@/shared/lib/format";
 import type { SubscriptionCurrent } from "../api/wire";
 import { deleteBillingKey, openBillingKeySession, registerBillingKey } from "../api/billing.api";
-import { billingKeys, useCardNotice, useSubscription } from "../hooks/billing-queries";
+import {
+  billingKeys,
+  firstBillingOf,
+  hasStartedPaying,
+  useCardNotice,
+  useSubscription,
+} from "../hooks/billing-queries";
 import { PaymentWidgetUnavailableError, tossBillingAuthLauncher } from "../lib/payment-widget";
 import type { BillingAuthLauncher } from "../lib/payment-widget";
-import { cardLabel } from "../model/card-issuer";
+import { cardLabel, currentCardSentence } from "../model/card-issuer";
 import { isPaymentResultUnknown } from "../model/launch-paid-promotion-copy";
 import { CARD_NOTICE_COPY } from "../model/legal-copy";
 import { COPY, cardRegistrationClosedCopy, describeBillingError } from "../model/messages";
 import { CommerceNotice, SellerNotice } from "./commerce-notice";
 import { ReadinessNextStep } from "./readiness-next-step";
+import { OtherOfficeNotice, useIsOtherOffice } from "./subscription-office";
 import { breakSentences } from "@/shared/lib/sentences";
 
 export const CARD_RESULT_PATH = "/billing/card/result";
@@ -48,9 +55,8 @@ const CARD_REMOVE_WARNING =
   "등록된 카드를 해제하면 다음 결제부터 자동결제가 되지 않아 이용이 중단될 수 있습니다. 해제하지 않고 다른 카드로 교체하는 것을 권합니다. 이미 결제된 내역은 그대로 남습니다.";
 
 function firstBillingText(subscription: SubscriptionCurrent) {
-  return subscription.firstBillingScheduledAt
-    ? formatSeoulDate(subscription.firstBillingScheduledAt)
-    : null;
+  const at = firstBillingOf(subscription.firstBillingScheduledAt, subscription.status);
+  return at ? formatSeoulDate(at) : null;
 }
 
 function CardView({
@@ -134,7 +140,7 @@ function CardView({
       setError(
         describeBillingError(
           caught,
-          "카드 등록 준비 중 문제가 생겼습니다. 잠시 후 다시 시도해 주세요. 결제된 금액은 없습니다.",
+          "카드 등록 준비 중 문제가 생겼습니다. 잠시 후 다시 시도해 주세요. 이번 등록으로 결제된 금액은 없습니다.",
         ),
       );
     },
@@ -186,7 +192,10 @@ function CardView({
           <div className="flex flex-col gap-3">
             <p className="text-body text-ink">{cardLabel(card.cardIssuer, card.cardLast4)}</p>
             {isBusyInvoice ? (
-              <MutedNote>처리 중인 청구가 있어 새 카드 교체는 결과 확인 뒤 완료됩니다.</MutedNote>
+              <MutedNote>
+                확인 중인 결제가 있습니다. 카드를 바꿔도 이미 보낸 결제는 취소되지 않습니다. 결과는
+                결제 내역에서 확인해 주세요.
+              </MutedNote>
             ) : null}
             <div>
               <Button variant="ghost" onClick={() => setRemoving(true)}>
@@ -199,7 +208,13 @@ function CardView({
         )}
       </Card>
       <Card title={card ? "다른 카드로 교체" : "카드 등록"}>
-        <p className="mb-4 text-body text-ink">{date ? COPY.regTopWithDate(date) : COPY.regTop}</p>
+        <p className="mb-4 text-body text-ink">
+          {date
+            ? COPY.regTopWithDate(date)
+            : hasStartedPaying(subscription.status)
+              ? COPY.regTopStarted
+              : COPY.regTop}
+        </p>
         <CardRegistrationNotice />
         {registrationClosed ? (
           <FormAlert>
@@ -305,15 +320,20 @@ export function CardScreen({
   launcher?: BillingAuthLauncher;
 }) {
   const query = useSubscription();
+  const isOtherOffice = useIsOtherOffice(query.data);
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
         title="카드 등록"
         description="자동결제에 쓸 카드를 등록합니다. 등록은 결제 준비이며 청구가 아닙니다."
       />
-      <QueryGate query={query} loadingLabel="결제수단을 불러오는 중입니다.">
-        {(subscription) => <CardView subscription={subscription} launcher={launcher} />}
-      </QueryGate>
+      {isOtherOffice ? (
+        <OtherOfficeNotice />
+      ) : (
+        <QueryGate query={query} loadingLabel="결제수단을 불러오는 중입니다.">
+          {(subscription) => <CardView subscription={subscription} launcher={launcher} />}
+        </QueryGate>
+      )}
     </div>
   );
 }
@@ -362,7 +382,9 @@ export function CardResultScreen({
     (value) => typeof value === "string",
   );
   const subscription = useSubscription();
-  const card = subscription.data?.paymentMethod;
+  const isOtherOffice = useIsOtherOffice(subscription.data);
+  const current = isOtherOffice ? undefined : subscription.data;
+  const card = current?.paymentMethod;
 
   useEffect(() => {
     if (started.current || !(hasParams || failCode || failedCallback || hasCallbackParams)) return;
@@ -385,15 +407,14 @@ export function CardResultScreen({
   }, [unknownResult, queryClient]);
 
   if (register.isSuccess && register.data.registered) {
-    const date = register.data.firstBillingScheduledAt
-      ? formatSeoulDate(register.data.firstBillingScheduledAt)
-      : null;
+    const firstBillingAt = firstBillingOf(register.data.firstBillingScheduledAt, current?.status);
+    const date = firstBillingAt ? formatSeoulDate(firstBillingAt) : null;
     return (
       <Result title="카드 등록 결과">
         <FormNotice>
           {CARD_NOTICE_COPY.done(card?.cardIssuer ?? null, card?.cardLast4 ?? null, date)}
         </FormNotice>
-        <ReadinessNextStep subscription={subscription.data} completed="card" />
+        <ReadinessNextStep subscription={current} completed="card" />
       </Result>
     );
   }
@@ -408,10 +429,12 @@ export function CardResultScreen({
         <FormNotice>
           카드 등록 결과를 아직 확인하지 못했습니다. 현재 카드 상태를 먼저 확인해 주세요.
         </FormNotice>
-        {subscription.isSuccess && !subscription.isFetching ? (
+        {isOtherOffice ? (
+          <OtherOfficeNotice />
+        ) : subscription.isSuccess && !subscription.isFetching ? (
           <FormNotice>
             {card
-              ? `현재 등록된 카드 ${cardLabel(card.cardIssuer, card.cardLast4)}.`
+              ? currentCardSentence(card.cardIssuer, card.cardLast4)
               : "현재 등록된 카드가 조회되지 않습니다."}
           </FormNotice>
         ) : null}
@@ -433,16 +456,24 @@ export function CardResultScreen({
     if (isCleanResultUrl && subscription.isPending) {
       return <PageSkeleton label="결제수단을 불러오는 중입니다." />;
     }
+    if (isCleanResultUrl && isOtherOffice) {
+      return (
+        <Result title="카드 등록 결과">
+          <OtherOfficeNotice />
+          <TextLink href="/billing">구독 현황으로</TextLink>
+        </Result>
+      );
+    }
     // 새로고침한 결과 화면에서는 현재 등록 상태만 조회할 수 있다.
-    if (isCleanResultUrl && card && subscription.data) {
-      const date = firstBillingText(subscription.data);
+    if (isCleanResultUrl && card && current) {
+      const date = firstBillingText(current);
       return (
         <Result title="카드 등록 결과">
           <FormNotice>
-            현재 등록된 카드 {cardLabel(card.cardIssuer, card.cardLast4)}.
+            {currentCardSentence(card.cardIssuer, card.cardLast4)}
             {date ? ` 첫 결제 예정일은 ${date}입니다.` : ""}
           </FormNotice>
-          <ReadinessNextStep subscription={subscription.data} completed="card" />
+          <ReadinessNextStep subscription={current} completed="card" />
         </Result>
       );
     }
@@ -486,12 +517,12 @@ export function CardResultScreen({
       code === "TERMS_VERSION_CHANGED"
         ? CARD_NOTICE_COPY.changedError
         : code === "INVALID_REQUEST"
-          ? "결제수단 등록 정보가 확인되지 않아 등록을 중단했습니다. 결제된 금액은 없습니다. 처음부터 다시 시도해 주세요."
+          ? "결제수단 등록 정보가 확인되지 않아 등록을 중단했습니다. 이번 등록으로 결제된 금액은 없습니다. 처음부터 다시 시도해 주세요."
           : code === "BILLING_KEY_ISSUE_FAILED"
-            ? "토스 인증 뒤 카드 등록 정보를 발급하지 못했습니다. 사이로 고객지원에 문의해 주세요. 결제된 금액은 없습니다."
+            ? "토스 인증 뒤 카드 등록 정보를 발급하지 못했습니다. 사이로 고객지원에 문의해 주세요. 이번 등록으로 결제된 금액은 없습니다."
             : describeBillingError(
                 register.error,
-                "인증 뒤 사이로에서 카드 등록을 완료하지 못했습니다. 사이로 고객지원에 문의해 주세요. 결제된 금액은 없습니다.",
+                "인증 뒤 사이로에서 카드 등록을 완료하지 못했습니다. 사이로 고객지원에 문의해 주세요. 이번 등록으로 결제된 금액은 없습니다.",
               );
     return (
       <Result title="카드 등록 결과">

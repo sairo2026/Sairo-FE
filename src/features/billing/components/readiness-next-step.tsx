@@ -2,6 +2,7 @@ import Link from "next/link";
 import { FormNotice } from "@/shared/components/feedback/form-frame";
 import { MutedNote, TextLink } from "@/shared/components/feedback/page-parts";
 import type { SubscriptionCurrent } from "../api/wire";
+import { hasStartedPaying } from "../hooks/billing-queries";
 
 type Step = "card" | "consent";
 
@@ -27,6 +28,21 @@ export function ReadinessNextStep({
   const other: Step = completed === "card" ? "consent" : "card";
   const back = <TextLink href="/billing">구독 현황으로</TextLink>;
   if (!subscription) return back;
+  // 정상 요금 전환 동의는 마지막으로 등록한 카드보다 뒤에 한 것만 인정된다. 결제 중인 구독이 카드를 바꾸면 준비가 끝났다고 단정하지 않는다.
+  if (
+    completed === "card" &&
+    hasStartedPaying(subscription.status) &&
+    isDone(subscription, other)
+  ) {
+    return (
+      <div className="flex flex-col gap-3">
+        <MutedNote>
+          다음 결제일과 다시 동의가 필요한지는 구독·결제 화면에서 확인해 주세요.
+        </MutedNote>
+        {back}
+      </div>
+    );
+  }
   if (isDone(subscription, other)) {
     return (
       <div className="flex flex-col gap-3">
