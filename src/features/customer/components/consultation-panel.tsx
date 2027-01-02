@@ -3,6 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
+import { describeWriteOutcomeUnknown, isWriteOutcomeUnknown } from "@/shared/lib/write-outcome";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
@@ -166,7 +167,13 @@ function CreateForm({
       onCreated("상담 이력을 등록했습니다.");
       await queryClient.invalidateQueries({ queryKey: customerKeys.all });
     },
-    onError: (caught) => {
+    onError: async (caught) => {
+      if (isWriteOutcomeUnknown(caught)) {
+        setFormError(describeWriteOutcomeUnknown("상담 이력", caught));
+        // 저장됐으면 목록에서 바로 보이게 한다. 서버는 다시 보낸 등록을 가려내지 못한다.
+        await queryClient.invalidateQueries({ queryKey: customerKeys.all });
+        return;
+      }
       const mapped = fieldErrorMap(caught);
       if (mapped.content) setErrors((existing) => ({ ...existing, content: mapped.content }));
       setFormError(describeCustomerError(caught, "상담 이력을 등록하지 못했습니다."));
@@ -191,7 +198,7 @@ function CreateForm({
           <Button variant="cancel" onClick={onClose} disabled={mutation.isPending}>
             취소
           </Button>
-          <Button isLoading={mutation.isPending} onClick={submit}>
+          <Button guardDoubleClick isLoading={mutation.isPending} onClick={submit}>
             등록
           </Button>
         </>
@@ -266,6 +273,9 @@ function CorrectionDialog({
 }) {
   const queryClient = useQueryClient();
   const initial = seoulParts(consultation.occurredAt);
+  // 창을 연 때의 내용을 고친 것이므로 그때의 버전으로만 저장한다.
+  const [version, setVersion] = useState(consultation.version);
+  const [isConflict, setIsConflict] = useState(false);
   const [type, setType] = useState(consultation.consultationType);
   const [date, setDate] = useState(initial.date);
   const [time, setTime] = useState(initial.time);
@@ -287,7 +297,7 @@ function CorrectionDialog({
           correctionReason: reason.trim(),
           ...(hasMethod ? { contactMethod: method || null } : {}),
         },
-        consultation.version,
+        version,
       ),
     onSuccess: async () => {
       onCorrected("상담 내용을 정정했습니다. 이전 값은 정정 이력에 남습니다.");
@@ -295,11 +305,26 @@ function CorrectionDialog({
     },
     onError: async (caught) => {
       if (isApiCode(caught, "VERSION_CONFLICT")) {
+        setIsConflict(true);
         await queryClient.invalidateQueries({ queryKey: customerKeys.all });
       }
       setFormError(describeCustomerError(caught, "상담을 정정하지 못했습니다."));
     },
   });
+
+  /** 정정 사유는 남이 고친 값이 아니므로 그대로 둔다. */
+  function loadLatest() {
+    const latest = seoulParts(consultation.occurredAt);
+    setVersion(consultation.version);
+    setType(consultation.consultationType);
+    setDate(latest.date);
+    setTime(latest.time);
+    setContent(consultation.content);
+    setMethod(consultation.contactMethod ?? "");
+    setErrors({});
+    setFormError(undefined);
+    setIsConflict(false);
+  }
 
   return (
     <Modal
@@ -314,13 +339,14 @@ function CorrectionDialog({
           <Button
             isLoading={mutation.isPending}
             onClick={() => {
+              if (isConflict) return loadLatest();
               setFormError(undefined);
               const next = validateForm({ date, time, content, reason });
               setErrors(next);
               if (Object.keys(next).length === 0) mutation.mutate();
             }}
           >
-            정정 저장
+            {isConflict ? "최신 내용 불러오기" : "정정 저장"}
           </Button>
         </>
       }
@@ -507,7 +533,11 @@ export function ConsultationPanel({
       ) : null}
       {correcting ? (
         <CorrectionDialog
-          consultation={correcting}
+          // 다른 사람이 먼저 고쳤으면 다시 읽은 목록의 내용으로 이어서 고친다.
+          consultation={
+            query.data?.items.find((item) => item.consultationId === correcting.consultationId) ??
+            correcting
+          }
           onClose={() => setCorrecting(null)}
           onCorrected={(message) => {
             setCorrecting(null);

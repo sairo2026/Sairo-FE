@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { CustomerDetail } from "../api/wire";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
+import { describeWriteOutcomeUnknown, isWriteOutcomeUnknown } from "@/shared/lib/write-outcome";
 import { RecordNameLink } from "@/shared/components/feedback/record-permission";
 import { Badge } from "@/shared/components/ui/badge";
 import type { BadgeTone } from "@/shared/components/ui/badge";
@@ -62,7 +63,18 @@ function RelationRow({
   const [endDate, setEndDate] = useState(relation.endDate ?? "");
   const [note, setNote] = useState(relation.note ?? "");
   const [error, setError] = useState<string>();
+  // 고치기 시작한 값. 그 뒤 다른 사람이 이 관계를 바꾸면 최신 값을 불러온 뒤에만 저장한다.
+  const [base, setBase] = useState(relation);
+  const isConflict = base.endDate !== relation.endDate || base.note !== relation.note;
   const isInterest = relation.role === "INTEREST";
+
+  /** 지금 저장돼 있는 값에서 고치기 시작한다. */
+  function startFromSaved() {
+    setEndDate(relation.endDate ?? "");
+    setNote(relation.note ?? "");
+    setError(undefined);
+    setBase(relation);
+  }
 
   const mutation = useMutation({
     mutationFn: async (): Promise<void> => {
@@ -94,6 +106,7 @@ function RelationRow({
       await queryClient.invalidateQueries({ queryKey: customerKeys.all });
     },
     onError: async (caught) => {
+      // 고객의 다른 내용만 바뀐 것이면 새 버전을 읽은 뒤 적던 값을 그대로 다시 저장할 수 있다.
       if (isApiCode(caught, "VERSION_CONFLICT")) {
         await queryClient.invalidateQueries({ queryKey: customerKeys.detail(customer.customerId) });
       }
@@ -127,7 +140,14 @@ function RelationRow({
           </span>
         </div>
         {isEditable ? (
-          <Button variant="ghost" size="sm" onClick={() => setIsEditing((value) => !value)}>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              if (!isEditing) startFromSaved();
+              setIsEditing(!isEditing);
+            }}
+          >
             {isEditing ? "닫기" : "종료일·메모 수정"}
           </Button>
         ) : null}
@@ -148,13 +168,21 @@ function RelationRow({
             <TextField label="관계 메모" value={note} maxLength={200} onValueChange={setNote} />
           ) : null}
           <div>
-            <Button size="sm" isLoading={mutation.isPending} onClick={save}>
-              저장
+            <Button
+              size="sm"
+              isLoading={mutation.isPending}
+              onClick={isConflict ? startFromSaved : save}
+            >
+              {isConflict ? "최신 내용 불러오기" : "저장"}
             </Button>
           </div>
         </div>
       ) : null}
-      {error ? <FormAlert>{error}</FormAlert> : null}
+      {error || (isEditing && isConflict) ? (
+        <FormAlert>
+          {error ?? "다른 사용자가 먼저 수정했습니다. 최신 내용을 불러온 뒤 다시 시도해 주세요."}
+        </FormAlert>
+      ) : null}
     </li>
   );
 }
@@ -203,7 +231,14 @@ function AddRelationForm({
       onAdded("관계를 추가했습니다.");
       await queryClient.invalidateQueries({ queryKey: customerKeys.all });
     },
-    onError: (caught) => setError(describeCustomerError(caught, "관계를 추가하지 못했습니다.")),
+    onError: async (caught) => {
+      if (isWriteOutcomeUnknown(caught)) {
+        setError(describeWriteOutcomeUnknown("관련 매물 목록", caught));
+        await queryClient.invalidateQueries({ queryKey: customerKeys.all });
+        return;
+      }
+      setError(describeCustomerError(caught, "관계를 추가하지 못했습니다."));
+    },
   });
 
   function submit() {
@@ -263,7 +298,7 @@ function AddRelationForm({
       )}
       {error ? <FormAlert>{error}</FormAlert> : null}
       <div>
-        <Button size="sm" isLoading={mutation.isPending} onClick={submit}>
+        <Button size="sm" guardDoubleClick isLoading={mutation.isPending} onClick={submit}>
           연결 추가
         </Button>
       </div>
@@ -288,7 +323,7 @@ export function RelationsPanel({
         <ul className="flex flex-col gap-3">
           {customer.relatedProperties.map((relation) => (
             <RelationRow
-              key={`${relation.role}-${relation.linkId ?? relation.interestId}-${relation.endDate ?? ""}-${relation.note ?? ""}`}
+              key={`${relation.role}-${relation.propertyId}-${relation.linkId ?? relation.interestId}-${relation.startDate}`}
               customer={customer}
               relation={relation}
               // 소유·점유 관계는 매물의 기록이라 볼 수 없는 매물이면 고칠 수 없다.
