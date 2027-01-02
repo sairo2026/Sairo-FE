@@ -83,6 +83,7 @@ import { cardLabel } from "../model/card-issuer";
 import {
   AUTO_RETRY_DUE,
   COPY,
+  FREE_RENEWAL_DUE,
   NEXT_CHARGE_CHECKING,
   NEXT_CHARGE_DUE,
   describeBillingError,
@@ -309,12 +310,15 @@ function StatusBody({
               },
               {
                 label: "다음 0원 갱신",
-                value: isUpcoming(promotion.nextFreeRenewalAt)
+                value: promotion.nextFreeRenewalAt
                   ? formatSeoulDateTime(promotion.nextFreeRenewalAt)
                   : "미확인",
               },
             ]}
           />
+          {promotion.nextFreeRenewalAt && !isUpcoming(promotion.nextFreeRenewalAt) ? (
+            <MutedNote>{FREE_RENEWAL_DUE}</MutedNote>
+          ) : null}
           <p className="text-caption text-ink-2">
             무료 이용 중에는 카드가 청구되지 않습니다. 유료 구독을 원하면 종료 후 결제 조건을 새로
             확인해 주세요.
