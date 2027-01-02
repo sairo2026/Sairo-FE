@@ -563,6 +563,9 @@ start_backend() {
   export SAIRO_BOOTSTRAP_OPERATOR_EMAIL=bootstrap@launch-e2e.example.invalid
   export SAIRO_BOOTSTRAP_OPERATOR_INVITATION_FILE="$E2E_BOOTSTRAP_INVITATION_FILE"
   export SAIRO_BILLING_CHARGING_STARTED=false
+  # 시험 전용: 1/4 새벽 03:45 뒤의 운영처럼 큰 파일 기능을 켜고 미리보기를 한 건씩 계산하게 한다.
+  export SAIRO_MIGRATION_SESSIONS_ENABLED=true SAIRO_IMPORT_LARGE_UPLOAD_ENABLED=true SAIRO_IMPORT_XLS_CHUNKS_ENABLED=false
+  export SAIRO_IMPORT_LARGE_UPLOAD_MAX_BYTES=209715200 SAIRO_MIGRATION_PREVIEW_SLOTS=1
   if [[ "${E2E_STANDARD_RETURN:-0}" == 1 ]]; then
     export SAIRO_EXPORT_STANDARD_WORKBOOKS_ENABLED=true
     if [[ "${E2E_EXTENDED_RETURN:-0}" == 1 ]]; then
@@ -653,6 +656,7 @@ if [[ ! -s "$E2E_BOOTSTRAP_INVITATION_FILE" ]]; then
   exit 1
 fi
 echo 'Pinned BE healthy with a disposable operator invitation.'
+echo 'Large import switches on for this server, limit 209715200, preview slots 1.'
 
 sql() {
   docker exec -i "$E2E_DB_CONTAINER" psql -X -qAt -v ON_ERROR_STOP=1 \
