@@ -10,13 +10,15 @@ import { Button } from "@/shared/components/ui/button";
 import { TextField } from "@/shared/components/ui/text-field";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { redeemPromotionCode } from "../api/billing.api";
-import { useIsOtherOffice } from "./subscription-office";
+import { OtherOfficeNotice, useIsOtherOffice } from "./subscription-office";
 import {
   billingKeys,
+  isUpcoming,
   useCurrentPromotion,
   usePromotionPeriods,
   useSubscription,
 } from "../hooks/billing-queries";
+import { isPaymentResultUnknown } from "../model/launch-paid-promotion-copy";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Card } from "@/shared/components/ui/card";
 import { PageHeader } from "@/shared/components/ui/page-header";
@@ -54,7 +56,9 @@ export function PromotionPeriodsScreen() {
             ? "프로모션 코드는 사무소 대표만 적용할 수 있습니다."
             : caught instanceof ApiError && caught.status === 409
               ? "이 코드는 현재 사무소에 적용할 수 없습니다. 코드와 적용 기간을 확인해 주세요."
-              : "프로모션을 적용하지 못했습니다. 잠시 후 다시 시도해 주세요.",
+              : isPaymentResultUnknown(caught)
+                ? "적용 결과를 확인하지 못했습니다. 이미 적용됐을 수 있으니 이용내역을 먼저 확인해 주세요."
+                : "프로모션을 적용하지 못했습니다. 잠시 후 다시 시도해 주세요.",
       );
     },
   });
@@ -71,16 +75,28 @@ export function PromotionPeriodsScreen() {
     if (!redeem.isPending) redeem.mutate(normalizedCode);
   }
 
+  const header = (
+    <PageHeader
+      title="무료 프로모션 이용내역"
+      description="카드 결제 없이 제공된 구독기간과 할인 내역을 확인합니다."
+    />
+  );
+  // 구독이 다른 사무소 것이면 함께 읽은 프로모션과 이용내역도 그 사무소 것일 수 있다.
+  if (isOtherOffice) {
+    return (
+      <div className="flex flex-col gap-6">
+        {header}
+        <OtherOfficeNotice />
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader
-        title="무료 프로모션 이용내역"
-        description="카드 결제 없이 제공된 구독기간과 할인 내역을 확인합니다."
-      />
+      {header}
       {purchase &&
       role === "OWNER" &&
       current.data === null &&
-      !isOtherOffice &&
       subscription.data?.status === "PRE_PAYMENT" ? (
         <Card title="프로모션 코드 적용">
           <p className="mb-4 text-body text-ink-2">
@@ -119,9 +135,11 @@ export function PromotionPeriodsScreen() {
                 <div>
                   <dt className="text-ink-2">다음 무료 갱신</dt>
                   <dd>
-                    {promotion.nextFreeRenewalAt
+                    {isUpcoming(promotion.nextFreeRenewalAt)
                       ? formatSeoulDateTime(promotion.nextFreeRenewalAt)
-                      : "없음"}
+                      : promotion.nextFreeRenewalAt
+                        ? "확인 중"
+                        : "없음"}
                   </dd>
                 </div>
                 <div>

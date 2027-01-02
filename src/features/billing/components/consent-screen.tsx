@@ -19,6 +19,7 @@ import { formatKrw, formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/fo
 import { submitPurchaseConsent } from "../api/billing.api";
 import {
   billingKeys,
+  isUpcoming,
   useConsentPreview,
   useOfficeName,
   useSubscription,
@@ -87,6 +88,10 @@ function ConsentForm({
   const { data: subscription } = useSubscription();
   const isOtherOffice = useIsOtherOffice(subscription);
   const officeName = useOfficeName();
+  // 서버는 이미 지난 첫 결제 시각도 그대로 준다. 지난 시각을 예정으로 보이지 않는다.
+  const firstBillingAt = isUpcoming(preview.firstBillingScheduledAt)
+    ? preview.firstBillingScheduledAt
+    : null;
   const [autoCharge, setAutoCharge] = useState(false);
   const [cancelRefund, setCancelRefund] = useState(false);
   const [checkError, setCheckError] = useState<string>();
@@ -139,11 +144,7 @@ function ConsentForm({
       <div className="flex flex-col gap-4">
         <FormNotice>
           구독 조건 확인이 기록됐습니다.{" "}
-          {CONSENT_COPY.saved(
-            preview.firstBillingScheduledAt
-              ? formatSeoulDate(preview.firstBillingScheduledAt)
-              : null,
-          )}
+          {CONSENT_COPY.saved(firstBillingAt ? formatSeoulDate(firstBillingAt) : null)}
         </FormNotice>
         <ReadinessNextStep subscription={subscription} completed="consent" />
       </div>
@@ -167,7 +168,7 @@ function ConsentForm({
             officeName: officeName.data ?? null,
             memberCount: preview.memberCount,
             monthlyAmount: preview.totalAmountInclVat,
-            firstBillingAt: preview.firstBillingScheduledAt,
+            firstBillingAt,
             nextChargeAt: preview.nextChargeAt,
             cardIssuer: card?.cardIssuer ?? null,
             cardLast4: card?.cardLast4 ?? null,
@@ -193,8 +194,8 @@ function ConsentForm({
             },
             {
               label: "첫 결제",
-              value: preview.firstBillingScheduledAt
-                ? formatSeoulDateTime(preview.firstBillingScheduledAt)
+              value: firstBillingAt
+                ? formatSeoulDateTime(firstBillingAt)
                 : "결제 시작 전 별도 안내",
             },
             { label: "다음 결제", value: formatSeoulDate(preview.nextChargeAt) },
@@ -244,11 +245,7 @@ function ConsentForm({
           </Button>
         </div>
         <MutedNote>
-          {CONSENT_COPY.saved(
-            preview.firstBillingScheduledAt
-              ? formatSeoulDate(preview.firstBillingScheduledAt)
-              : null,
-          )}
+          {CONSENT_COPY.saved(firstBillingAt ? formatSeoulDate(firstBillingAt) : null)}
         </MutedNote>
       </Card>
       <CommerceNotice />
@@ -258,6 +255,8 @@ function ConsentForm({
 
 export function ConsentScreen({ noticeId, plan }: { noticeId?: number; plan?: string }) {
   const query = useConsentPreview(plan, noticeId);
+  // 구독을 읽어 이 사무소의 것인지 확인하기 전에는 동의 조건과 제출 단추를 보이지 않는다.
+  const subscription = useSubscription();
   const [stale, setStale] = useState<string>();
   const forbidden = query.isError && query.error instanceof ApiError && query.error.status === 403;
   return (
@@ -278,22 +277,26 @@ export function ConsentScreen({ noticeId, plan }: { noticeId?: number; plan?: st
           </div>
         </Card>
       ) : (
-        <QueryGate query={query} loadingLabel="구독 조건을 불러오는 중입니다.">
-          {(preview) => (
-            <ConsentForm
-              key={JSON.stringify([
-                consentRequest(preview),
-                preview.checkItems,
-                preview.cancellationTerms,
-                preview.refundTerms,
-              ])}
-              preview={preview}
-              onRecorded={() => setStale(undefined)}
-              onStale={(message) => {
-                setStale(message);
-                void query.refetch();
-              }}
-            />
+        <QueryGate query={subscription} loadingLabel="구독 조건을 불러오는 중입니다.">
+          {() => (
+            <QueryGate query={query} loadingLabel="구독 조건을 불러오는 중입니다.">
+              {(preview) => (
+                <ConsentForm
+                  key={JSON.stringify([
+                    consentRequest(preview),
+                    preview.checkItems,
+                    preview.cancellationTerms,
+                    preview.refundTerms,
+                  ])}
+                  preview={preview}
+                  onRecorded={() => setStale(undefined)}
+                  onStale={(message) => {
+                    setStale(message);
+                    void query.refetch();
+                  }}
+                />
+              )}
+            </QueryGate>
           )}
         </QueryGate>
       )}

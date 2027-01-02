@@ -200,7 +200,7 @@ export function useBillingPlans() {
 }
 
 const PAYMENT_IN_FLIGHT = ["PROCESSING", "VERIFYING"];
-const IN_FLIGHT_POLL_MS = 10_000;
+export const IN_FLIGHT_POLL_MS = 10_000;
 
 export function isPaymentInFlight(subscription: SubscriptionCurrent | undefined): boolean {
   const status = subscription?.latestInvoice?.status;
