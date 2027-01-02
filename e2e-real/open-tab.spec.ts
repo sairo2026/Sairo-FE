@@ -174,11 +174,12 @@ async function fillCustomer(page: Page, name: string, phone: string) {
   await page.getByLabel(/^수집 목적/).fill("매물 상담");
   await page.getByLabel(/^보유 기한/).fill("2029-11-10");
 }
+let lot = 70;
 async function fillProperty(page: Page, name: string, manager = MANAGER) {
   await page.goto("/properties/new");
   await page.getByLabel(/^매물명/).fill(name);
   await page.getByRole("combobox", { name: "건물 카테고리" }).selectOption({ label: "아파트" });
-  await page.getByLabel("매물 주소").fill("서울특별시 종로구 검증로 77");
+  await page.getByLabel("매물 주소").fill(`서울특별시 종로구 검증로 ${++lot}`);
   await page.getByLabel("담당자").selectOption({ label: manager });
 }
 
@@ -199,13 +200,13 @@ async function save(
   await expect(page).toHaveURL(new RegExp(`/${kind}/\\d+$`), { timeout: 30_000 });
   await expect(page.getByText(name).first()).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText("화면 파일을 불러오지 못했습니다")).toHaveCount(0);
-  const list = await pageApi<{ items: unknown[] }>(
+  const list = await pageApi<{ items: { name: string }[] }>(
     page,
     "GET",
-    `/api/${kind}?keyword=${encodeURIComponent(name)}&page=0&size=20`,
+    `/api/${kind}?keyword=${encodeURIComponent(name)}`,
   );
   expect(list.status).toBe(200);
-  expect(list.body.items).toHaveLength(1);
+  expect(list.body.items.filter((item) => item.name === name)).toHaveLength(1);
   note(`open ${kind} form kept its input and saved once ${when}`);
 }
 
