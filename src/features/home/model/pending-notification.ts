@@ -4,7 +4,7 @@
  * 누구의 알림인지는 저장하지 않는다.
  */
 const STORAGE_KEY = "sairo.notification.pending";
-const TTL_MS = 30 * 60_000;
+const TTL_MS = 10 * 60_000;
 
 export function parseNotificationId(raw: string | string[] | null | undefined): number | null {
   const text = Array.isArray(raw) ? raw[0] : raw;

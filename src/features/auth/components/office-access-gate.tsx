@@ -165,9 +165,10 @@ export function OfficeAccessGate({ children }: { children: ReactNode }) {
     hasJudgedReturn.current = true;
     const saved = consumeReturnPath();
     // 로그인하지 않고 누른 휴대전화 알림이 있으면 그 알림을 먼저 연다.
-    if (isAllowed && pathname === landingPathFor(accessData)) {
+    if (isAllowed) {
       const pending = takePendingNotification();
-      if (pending !== null) {
+      const isFirstScreen = pathname === landingPathFor(accessData) || pathname === "/office/start";
+      if (pending !== null && isFirstScreen) {
         router.replace(notificationOpenPath(pending));
         return;
       }

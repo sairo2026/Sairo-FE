@@ -122,11 +122,11 @@ describe("휴대전화 알림 열기", () => {
     expect(opened).toEqual([]);
   });
 
-  it("주소의 번호는 양의 정수만 받고, 남긴 번호는 30분이 지나면 버린다", () => {
+  it("주소의 번호는 양의 정수만 받고, 남긴 번호는 10분이 지나면 버린다", () => {
     for (const bad of [undefined, "", "0", "-1", "1e3", "5/../x", "99999999999999999"])
       expect(parseNotificationId(bad)).toBeNull();
     expect(parseNotificationId(["12", "13"])).toBe(12);
     rememberNotification(12);
-    expect(takePendingNotification(new Date().getTime() + 31 * 60_000)).toBeNull();
+    expect(takePendingNotification(new Date().getTime() + 11 * 60_000)).toBeNull();
   });
 });
