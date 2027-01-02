@@ -10,6 +10,7 @@ import { Button } from "@/shared/components/ui/button";
 import { formatSeoulDate } from "@/shared/lib/format";
 import { isUpcoming, useSubscription } from "../hooks/billing-queries";
 import { COPY } from "../model/messages";
+import { useIsOtherOffice } from "./subscription-office";
 
 export const CARD_GUIDE_SKIP_KEY = "sairo.billing.card-guide.skipped";
 
@@ -35,7 +36,8 @@ const SKIP_STATUSES = ["ENDED", "SUSPENDED"];
 export function CardGuideScreen() {
   const router = useRouter();
   const query = useSubscription();
-  const subscription = query.data;
+  const isOtherOffice = useIsOtherOffice(query.data);
+  const subscription = isOtherOffice ? undefined : query.data;
   const shouldSkip =
     subscription !== undefined &&
     (subscription.readiness.hasBillingKey || SKIP_STATUSES.includes(subscription.status));

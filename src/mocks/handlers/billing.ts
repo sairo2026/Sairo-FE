@@ -591,7 +591,7 @@ function settleTrialEnd(): void {
   };
 }
 
-function preview(noticeId: number | null): PurchaseConsentPreviewResponse {
+export function buildConsentPreview(noticeId: number | null): PurchaseConsentPreviewResponse {
   const flat = launchOfferPublished;
   const memberCount = flat ? billingState.subscription.memberCount : 3;
   const amount = flat ? flatMonthlyAmount(memberCount) : noticeId ? 64900 : 59900;
@@ -880,7 +880,7 @@ export const billingHandlers = [
   }),
   http.get("/api/subscriptions/purchase-consent/preview", ({ request }) => {
     const noticeId = new URL(request.url).searchParams.get("priceChangeNoticeId");
-    return HttpResponse.json(preview(noticeId ? Number(noticeId) : null));
+    return HttpResponse.json(buildConsentPreview(noticeId ? Number(noticeId) : null));
   }),
   http.post("/api/subscriptions/purchase-consent", async ({ request }) => {
     const body = (await request.json()) as {

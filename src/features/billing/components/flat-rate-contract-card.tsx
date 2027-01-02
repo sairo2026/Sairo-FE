@@ -51,13 +51,13 @@ const KIND_LABEL: Record<FlatRateContract["kind"], string> = {
   GENERAL_FIRST_PAID: "일반 사무소 첫 유료 이용",
 };
 
-/** 서버가 알려 준 처리 단계만 풀어 쓰고, 모르는 단계는 만들어 내지 않는다. */
+/** 계약 상태는 확정 뒤의 결제 결과를 담지 않으므로 확정의 효과만 적고 청구 여부는 말하지 않는다. 서버가 알려 준 처리 단계만 풀어 쓰고, 모르는 단계는 만들어 내지 않는다. */
 function statusNote(contract: FlatRateContract): string | null {
   if (contract.status === "AWAITING_CHARGE_APPROVAL") {
-    return "계약 내용 확정을 기록했습니다. 청구서 발행과 결제는 시작되지 않았고, 결제는 별도 승인과 안내 뒤에만 진행됩니다.";
+    return "계약 내용 확정을 기록했습니다. 이 확정만으로는 결제되지 않습니다.";
   }
   if (contract.status === "AWAITING_PAID_ELIGIBILITY_APPROVAL") {
-    return "첫 유료 이용 후보로 확정을 기록했습니다. 이 확정만으로 유료 이용이 시작되지 않고, 청구와 결제도 시작되지 않았습니다. 유료 이용은 별도 절차를 마친 뒤에만 시작됩니다.";
+    return "첫 유료 이용 후보로 확정을 기록했습니다. 이 확정만으로는 유료 이용이 시작되거나 결제되지 않습니다.";
   }
   return null;
 }
@@ -235,7 +235,7 @@ export function FlatRateContractCard({
     return (
       <Card
         title="유료 정액 계약 확정"
-        description="확정한 내용의 기록입니다. 기록 이후에도 청구서와 결제는 별도 승인 없이 시작되지 않습니다."
+        description="확정한 내용의 기록입니다. 실제 청구와 결제 결과는 구독 현황과 결제 내역에서 확인해 주세요."
         tone="panel"
       >
         <div className="flex flex-col gap-4">
