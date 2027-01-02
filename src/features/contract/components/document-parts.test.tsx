@@ -2,11 +2,12 @@
 import { HttpResponse, http } from "msw";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { getMockContractState, resetMockContractState } from "@/mocks/handlers/contract";
 import { resetMockContractExtraState } from "@/mocks/handlers/contract-extra";
 import { errorResponse } from "@/mocks/error-responses";
 import { server, startMockServer } from "@/mocks/server";
+import { openMockUploadLimits, resetMockUploadLimits } from "@/mocks/upload-limits";
 import { ApiError } from "@/shared/api/client";
 import { recordRequests, stopRecordingRequests } from "@/shared/testing/legal-notice";
 import { renderOffice } from "@/shared/testing/office-render";
@@ -24,8 +25,10 @@ let stopServer: () => void;
 beforeAll(() => {
   stopServer = startMockServer();
 });
+beforeEach(openMockUploadLimits);
 afterEach(() => {
   cleanup();
+  resetMockUploadLimits();
   server.resetHandlers();
   stopRecordingRequests();
   resetMockContractState();
@@ -58,9 +61,12 @@ const DOCUMENTS = /^\/api\/contracts\/9101\/documents$/;
 
 describe("큰 계약 서류", () => {
   it("나눠 보낸 뒤 파일 대신 번호로 제출한다", async () => {
-    uploadDocumentParts.mockResolvedValue([77]);
     const sent = recordRequests("POST", DOCUMENTS);
-    const { file } = await submit(20 * 1024 * 1024);
+    let release: (ids: number[]) => void = () => {};
+    uploadDocumentParts.mockReturnValue(new Promise((resolve) => (release = resolve)));
+    const { dialog, file } = await submit(20 * 1024 * 1024);
+    expect(await within(dialog).findByText(/끝날 때까지 이 창을 닫지 마세요/)).not.toBeNull();
+    release([77]);
     await waitFor(() => expect(sent.count()).toBe(1));
     expect(uploadDocumentParts.mock.calls).toEqual([
       ["/api/contracts/9101/document-uploads", [file]],
@@ -70,7 +76,7 @@ describe("큰 계약 서류", () => {
     expect(fields?.file).toBeUndefined();
   });
 
-  it("제출 응답을 놓쳐도 서버에 저장됐으면 실패로 알리지 않고 창을 닫는다", async () => {
+  it("제출 응답을 놓쳐도 서버에 저장됐으면 실패로 알리지 않고, 다른 창이 낸 내용일 수 있으니 목록에서 확인하게 한다", async () => {
     uploadDocumentParts.mockResolvedValue([77]);
     let submitted = 0;
     server.use(
@@ -84,7 +90,14 @@ describe("큰 계약 서류", () => {
         HttpResponse.json({ uploadId: 77, status: "COMPLETED" }),
       ),
     );
-    await submit(5_000_000);
+    const { dialog } = await submit(5_000_000);
+    const close = await within(dialog).findByRole("button", { name: "목록에서 확인하기" });
+    expect(document.activeElement).toBe(close);
+    expect(within(dialog).queryByLabelText("작성일")).toBeNull();
+    expect(within(dialog).getByText(/목록에서 서류 종류와 날짜를 확인해 주세요/)).not.toBeNull();
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "올리기" })).toBeNull();
+    await userEvent.setup().click(close);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(submitted).toBe(2);
   });

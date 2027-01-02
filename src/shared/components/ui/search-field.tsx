@@ -3,8 +3,10 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent } from "react";
 import {
+  completeTerm,
   ENTITY_SEARCH_DEBOUNCE_MS,
   ENTITY_SEARCH_MIN_LENGTH,
+  submittedTerm,
 } from "@/shared/hooks/use-entity-search";
 
 export type SearchFieldProps = {
@@ -12,6 +14,7 @@ export type SearchFieldProps = {
   placeholder?: string;
   value: string;
   onValueChange: (value: string) => void;
+  /** 부모는 `submittedTerm`으로 다듬은 말로 찾는다. */
   onSearch: () => void;
   /**
    * 주면 두 글자 이상 입력하고 잠시 멈췄을 때 그 검색어로, 모두 지우면 바로 빈 값으로 부른다.
@@ -20,11 +23,6 @@ export type SearchFieldProps = {
    */
   onAutoSearch?: (value: string) => void;
 };
-
-/** 한글을 조합하는 중이라 아직 글자가 완성되지 않았는지. 이때 찾으면 "국ㅁ" 같은 검색어가 나간다. */
-function endsWithPartialSyllable(value: string): boolean {
-  return /[ㄱ-ㅎㅏ-ㅣ]$/u.test(value);
-}
 
 /** 목록 화면 공통 검색창. 검색어 원문은 URL에 넣지 않으므로 부모가 상태로만 다룬다. */
 export function SearchField({
@@ -44,8 +42,8 @@ export function SearchField({
   /** 목록이 검색어로 좁혀져 있을 수 있는지. 처음부터 한 글자만 쓴 때에는 풀 조건이 없어 부르지 않는다. */
   const isNarrowed = useRef(value.trim() !== "");
   /** 검색 버튼이나 Enter로 찾은 말. 한 글자도 이렇게는 찾을 수 있어, 찾은 뒤에는 안내를 거둔다. */
-  const [submitted, setSubmitted] = useState(value.trim());
-  const shown = value.trim();
+  const [submitted, setSubmitted] = useState(submittedTerm(value).trim());
+  const shown = submittedTerm(value).trim();
   const needsSubmit =
     onAutoSearch !== undefined &&
     shown !== "" &&
@@ -75,15 +73,18 @@ export function SearchField({
       onAutoSearch("");
       return;
     }
-    if (isComposing && endsWithPartialSyllable(term)) {
+    // "국민ㄷ"처럼 쓰는 중이면 완성된 "국민"으로 찾는다. 완성된 말이 아직 짧으면 글자가 끝나기를 기다린다.
+    const complete = completeTerm(next);
+    const isPartial = complete !== term;
+    const isShort = complete.length < ENTITY_SEARCH_MIN_LENGTH;
+    if (isComposing && isPartial && isShort) {
       awaiting.current = next;
       return;
     }
-    const isShort = term.length < ENTITY_SEARCH_MIN_LENGTH;
     if (isShort && !isNarrowed.current) return;
     timer.current = setTimeout(() => {
       isNarrowed.current = !isShort;
-      autoSearch.current?.(isShort ? "" : next);
+      autoSearch.current?.(isShort ? "" : isPartial ? complete : next);
     }, ENTITY_SEARCH_DEBOUNCE_MS);
   }
 
@@ -92,7 +93,7 @@ export function SearchField({
     clearTimeout(timer.current);
     awaiting.current = null;
     isNarrowed.current = value.trim() !== "";
-    setSubmitted(value.trim());
+    setSubmitted(submittedTerm(value).trim());
     onSearch();
   }
 

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ApiError, apiFetch, withQuery } from "@/shared/api/client";
 import { ImportUploadSchema } from "./import-uploads.api";
 import type { ImportUpload } from "./import-uploads.api";
+import { SESSION_MAX_FILES } from "../model/labels";
 import { ImportBatchItemSchema } from "./wire";
 
 const base = "/api/import-sessions";
@@ -61,6 +62,15 @@ export const ImportSessionSchema = SessionListItemSchema.extend({
         return parsed.success ? [parsed.data] : [];
       }),
     ),
+  /** 묶음 하나에 넣고 한 번에 실행할 수 있는 파일 수. 보내지 않는 서버는 200개다. */
+  sessionMaxFiles: z
+    .number()
+    .int()
+    .positive()
+    .nullish()
+    .transform((value) => value ?? SESSION_MAX_FILES),
+  /** 파일이 더 있으면 다음 쪽을 읽을 때 붙일 값. */
+  nextFileAfter: z.number().nullish(),
 });
 export type ImportSession = z.infer<typeof ImportSessionSchema>;
 
@@ -85,12 +95,65 @@ export function listImportSessions(page: number, signal?: AbortSignal) {
   });
 }
 
-export function fetchImportSession(sessionId: number, signal?: AbortSignal) {
-  return apiFetch(`${base}/${sessionId}`, {
+/** 이보다 많은 쪽이 오면 서버의 이어 읽기가 끝나지 않는 것으로 본다. */
+const MAX_FILE_PAGES = 100;
+
+/**
+ * 묶음과 파일을 모두 읽는다. 파일은 서버가 나누어 준다. 일부만 읽은 목록으로는 실행할 파일을 세지 않으므로,
+ * 읽는 사이 묶음이 바뀌었으면 처음부터 다시 읽고, 그래도 맞지 않으면 실패로 둔다.
+ */
+export async function fetchImportSession(
+  sessionId: number,
+  signal?: AbortSignal,
+): Promise<ImportSession> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const session = await completeImportSession(await readPage(sessionId, null, signal), signal);
+    if (session) return session;
+  }
+  throw new Error("묶음의 파일 목록을 끝까지 읽지 못했습니다.");
+}
+
+function readPage(sessionId: number, fileAfter: number | null, signal?: AbortSignal) {
+  return apiFetch(withQuery(`${base}/${sessionId}`, fileAfter === null ? {} : { fileAfter }), {
     schema: ImportSessionSchema,
     cache: "no-store",
     signal,
   });
+}
+
+/** 서버가 알린 파일 수만큼 겹치지 않게 모두 왔는지. */
+export function hasEveryFile(session: ImportSession): boolean {
+  const ids = new Set(session.files.map(({ batch }) => batch.batchId));
+  return ids.size === session.files.length && ids.size === session.summary.files;
+}
+
+/** 첫 쪽에 이어 남은 파일을 붙인다. 읽는 사이 묶음이 바뀌었거나 빠진 파일이 있으면 null이다. */
+async function completeImportSession(
+  first: ImportSession,
+  signal?: AbortSignal,
+): Promise<ImportSession | null> {
+  const files = [...first.files];
+  let after = first.nextFileAfter ?? null;
+  for (let page = 1; after !== null; page += 1) {
+    if (page > MAX_FILE_PAGES) return null;
+    const next = await readPage(first.sessionId, after, signal);
+    // 실행 중에는 파일마다 시각이 바뀐다. 그때는 실행할 파일을 세지 않으므로 파일 수만 맞춘다.
+    const moved = first.status !== "RUNNING" && next.updatedAt !== first.updatedAt;
+    if (
+      moved ||
+      next.sessionId !== first.sessionId ||
+      next.status !== first.status ||
+      next.summary.files !== first.summary.files
+    ) {
+      return null;
+    }
+    files.push(...next.files);
+    const following = next.nextFileAfter ?? null;
+    if (following !== null && following <= after) return null;
+    after = following;
+  }
+  const session = { ...first, files, nextFileAfter: null };
+  return hasEveryFile(session) ? session : null;
 }
 
 /** 묶음이 확인받은 파일을 차례대로 실행하는 중이라, 지금 열 연결을 바꾸면 그 파일부터 실행이 멈출 수 있다. */

@@ -37,7 +37,6 @@ import {
 import { CONTRACT_IMPORT_COPY } from "../model/contract-import";
 import {
   ALREADY_SPLITTING,
-  SESSION_MAX_FILES,
   canSplit,
   checkSplitLimits,
   describeSessionUploadError,
@@ -186,6 +185,7 @@ function stateText(item: QueueItem): string {
 export function SessionFileUploader({
   sessionId,
   fileCount,
+  maxFiles,
   uploads,
   limits,
   contracts,
@@ -197,6 +197,7 @@ export function SessionFileUploader({
 }: {
   sessionId: number;
   fileCount: number;
+  maxFiles: number;
   uploads: ImportUpload[];
   limits: LargeUploadLimits | null;
   /** 서버가 계약 파일을 받는지. */
@@ -568,14 +569,15 @@ export function SessionFileUploader({
             : "접수됐는지 확인하지 못했습니다. 다시 확인하면 같은 접수로 처리해 두 번 올리지 않습니다."
           : describeSessionUploadError(error, {
               large,
-              sessionFull: fileCount + sent >= SESSION_MAX_FILES,
+              fileCount: fileCount + sent,
+              maxFiles,
             });
         patch(item.id, {
           state: unresolved ? "interrupted" : "failed",
           canSplit:
             !large &&
             splitHelps(error) &&
-            fileCount + sent < SESSION_MAX_FILES &&
+            fileCount + sent < maxFiles &&
             canSplit(item.file, limits),
           otherSessionId: error instanceof OtherSessionUploadError ? error.sessionId : undefined,
           receipt: unresolved ? { ...receipt, unresolved: true } : undefined,

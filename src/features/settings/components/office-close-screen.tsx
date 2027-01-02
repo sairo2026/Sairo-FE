@@ -10,6 +10,7 @@ import { Card } from "@/shared/components/ui/card";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { Checkbox, RadioGroup } from "@/shared/components/ui/select-field";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { ApiError } from "@/shared/api/client";
 import { closeOffice } from "../api/settings.api";
 import { useOfficeMemberships, useSubscriptionSummary } from "../hooks/settings-queries";
 import { SETTINGS_COPY as COPY, describeSettingsError } from "../model/copy";
@@ -60,7 +61,7 @@ function Summary() {
 }
 
 export function OfficeCloseScreen() {
-  const { role } = useOfficeAccess();
+  const { role, context } = useOfficeAccess();
   const [archiveChoice, setArchiveChoice] = useState("");
   const [isConfirmed, setIsConfirmed] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -79,7 +80,12 @@ export function OfficeCloseScreen() {
       });
       window.location.replace(`/grant?${params}`);
     },
-    onError: (caught) => setError(describeSettingsError(caught, "사무소를 종료하지 못했습니다.")),
+    onError: (caught) =>
+      setError(
+        caught instanceof ApiError && caught.code === "VERSION_CONFLICT"
+          ? "이 화면을 연 뒤 다른 사무소로 로그인해 종료하지 않았습니다. 화면을 새로 고쳐 어느 사무소인지 확인해 주세요."
+          : describeSettingsError(caught, "사무소를 종료하지 못했습니다."),
+      ),
   });
 
   if (role !== "OWNER") return <ErrorScreen kind="forbidden" />;
@@ -92,7 +98,14 @@ export function OfficeCloseScreen() {
     setErrors(next);
     setError(undefined);
     if (Object.keys(next).length > 0) return;
-    mutation.mutate({ archiveChoice: archiveChoice === "REQUEST" ? "REQUEST" : "DECLINE" });
+    if (!context.officeId) {
+      setError("어느 사무소인지 확인하지 못해 종료하지 않았습니다. 화면을 새로 고쳐 주세요.");
+      return;
+    }
+    mutation.mutate({
+      officeId: context.officeId,
+      archiveChoice: archiveChoice === "REQUEST" ? "REQUEST" : "DECLINE",
+    });
   }
 
   return (

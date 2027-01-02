@@ -8,6 +8,16 @@ import { useCountdown } from "@/shared/components/feedback/wait-button";
 export const ENTITY_SEARCH_DEBOUNCE_MS = 300;
 /** 이보다 짧은 검색어는 서버에 묻지 않는다(한 글자는 결과가 너무 넓다). */
 export const ENTITY_SEARCH_MIN_LENGTH = 2;
+
+/** 끝에 남은 낱자음·낱모음은 아직 쓰는 중인 글자다. 그대로 보내면 아무것도 찾지 못해 앞의 완성된 말로 찾는다. */
+export function completeTerm(value: string): string {
+  return value.replace(/[ㄱ-ㅎㅏ-ㅣ]+\s*$/u, "").trim();
+}
+
+/** 검색을 눌렀을 때 찾을 말. 입력 중 검색과 같은 말로 찾되, 낱자만 있으면 적은 그대로 찾는다. */
+export function submittedTerm(value: string): string {
+  return completeTerm(value) || value;
+}
 /**
  * 한 번에 조회하는 출처별 후보 수.
  * 서버가 받는 크기는 25, 50, 100뿐이라 그중 가장 작은 값을 쓴다(그 밖의 값은 400).
@@ -70,7 +80,7 @@ export function useEntitySearch<T>({
   /** IME 입력 중에도 완성된 한글 음절은 입력이 멈추면 조회한다. */
   paused?: boolean;
 }): EntitySearch<T> {
-  const term = query.trim();
+  const term = completeTerm(query);
   // 입력이 바뀔 때마다 번호를 올리고, 그 번호가 300ms 동안 그대로여야 "멈췄다"고 본다. 값만 비교하면
   // 국민 -> 국민대 -> 국민으로 빠르게 되돌릴 때 값이 같아 보여 기다림 없이 바로 묻게 된다.
   const [typed, setTyped] = useState({ term, version: 0 });

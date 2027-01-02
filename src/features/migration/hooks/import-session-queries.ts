@@ -4,7 +4,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "@/shared/api/api-error";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
-import { fetchImportSession, listImportSessions, runsReadyFiles } from "../api/import-sessions.api";
+import {
+  fetchImportSession,
+  hasEveryFile,
+  listImportSessions,
+  runsReadyFiles,
+} from "../api/import-sessions.api";
 import type { ImportSession } from "../api/import-sessions.api";
 import { fetchImportUpload } from "../api/import-uploads.api";
 import type { ImportUpload } from "../api/import-uploads.api";
@@ -60,13 +65,20 @@ export function ownImportSession(
   return session;
 }
 
-/** 실행·다시 시도·멈추기가 돌려준 상태를 다시 읽지 않고 화면에 반영한다. */
+/**
+ * 실행·다시 시도·멈추기가 돌려준 상태를 다시 읽지 않고 화면에 반영한다.
+ * 파일이 많아 앞부분만 왔으면 빠진 파일이 없도록 처음부터 다시 읽는다.
+ */
 export function useStoreImportSession(sessionId: number) {
   const queryClient = useQueryClient();
   const queryKey = [...importSessionKeys.all, "detail", ...useScope(), sessionId];
   return async (session: ImportSession) => {
     // 요청 전에 시작한 조회가 늦게 끝나 새 상태를 덮지 않게 한다.
     await queryClient.cancelQueries({ queryKey });
+    if (typeof session.nextFileAfter === "number" || !hasEveryFile(session)) {
+      await queryClient.invalidateQueries({ queryKey });
+      return;
+    }
     queryClient.setQueryData(queryKey, session);
   };
 }

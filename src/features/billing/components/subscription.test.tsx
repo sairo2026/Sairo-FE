@@ -3807,6 +3807,53 @@ describe("구독 흐름 보완", () => {
     expect(await screen.findByText(/취소됐을 수 있으니 구독 현황에서 예약이/)).not.toBeNull();
   });
 
+  it("보이던 구독의 번호를 함께 보내고, 그사이 다른 사무소로 바뀌었으면 해지하지 않았다고 알린다", async () => {
+    billingState.subscription = buildSubscription({
+      subscriptionId: 77,
+      status: "ACTIVE",
+      ...READY,
+      currentPeriodEnd: "2099-02-09T00:00:00+09:00",
+    });
+    const sent: (string | null)[] = [];
+    server.use(
+      http.post("/api/subscriptions/cancel", ({ request }) => {
+        sent.push(new URL(request.url).searchParams.get("subscriptionId"));
+        return errorResponse(409, "VERSION_CONFLICT", "구독이 다릅니다");
+      }),
+    );
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole("button", { name: "해지 예약" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "해지 예약" }));
+    expect(await screen.findByText(/다른 사무소로 로그인했거나 구독이 바뀌어/)).not.toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(sent).toEqual(["77"]);
+  });
+
+  it("구독 번호를 모르면 해지 요청을 보내지 않고 다시 확인하게 한다", async () => {
+    billingState.subscription = buildSubscription({
+      subscriptionId: undefined,
+      status: "ACTIVE",
+      ...READY,
+      currentPeriodEnd: "2099-02-09T00:00:00+09:00",
+    });
+    let sent = 0;
+    server.use(
+      http.post("/api/subscriptions/cancel", () => {
+        sent += 1;
+        return mockErrors.server();
+      }),
+    );
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole("button", { name: "해지 예약" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "해지 예약" }));
+    expect(await screen.findByText(/어느 구독인지 확인하지 못해 요청을 보내지/)).not.toBeNull();
+    expect(sent).toBe(0);
+  });
+
   it("해지 응답을 받지 못하면 처리됐을 수 있다고 알린다", async () => {
     billingState.subscription = buildSubscription({
       status: "ACTIVE",

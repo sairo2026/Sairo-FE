@@ -28,6 +28,7 @@ import {
 import {
   ACTIVATION_STATUS_TEXT,
   STAFF_MANAGER_CHECK_TEXT,
+  UNRESOLVED_MANAGER_TEXT,
   activationResultText,
   isActivationEditDenied,
 } from "../model/labels";
@@ -106,6 +107,8 @@ async function readTargets(
           status: "skipped",
           reason: ACTIVATION_STATUS_TEXT.ADDRESS_REQUIRED,
         });
+      else if (needsManager && row.managerIssue)
+        rest.push({ ...item, status: "skipped", reason: UNRESOLVED_MANAGER_TEXT });
       else if (!needsManager && row.reason === "MANAGER_UNAVAILABLE")
         rest.push({
           ...item,

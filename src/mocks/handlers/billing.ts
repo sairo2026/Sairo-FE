@@ -184,6 +184,7 @@ export const EMPTY_COMPANY_INFO: PublicCompanyInfoResponse = {
 
 export function buildSubscription(partial: Partial<SubscriptionCurrent> = {}): SubscriptionCurrent {
   return {
+    subscriptionId: 501,
     status: "TRIAL",
     plan: "TEAM",
     memberCount: 3,

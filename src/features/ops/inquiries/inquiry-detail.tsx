@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { INQUIRY_FILE_MAX_LABEL } from "@/shared/lib/upload-limit";
+import { uploadLimitOf } from "@/shared/lib/upload-limit";
 import { ApiError } from "@/shared/api/client";
 import { fieldErrorMap } from "@/shared/lib/api-messages";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
@@ -296,6 +296,7 @@ function AttachmentUpload({
   const [notice, setNotice] = useState<Notice | null>(null);
   const [isPending, setIsPending] = useState(false);
   const [inputKey, setInputKey] = useState(0);
+  const limit = uploadLimitOf(detail.attachmentUpload);
 
   function select(next: File | null) {
     setNotice(null);
@@ -304,7 +305,7 @@ function AttachmentUpload({
       setFileError(null);
       return;
     }
-    const problem = validateAttachmentFile(next);
+    const problem = validateAttachmentFile(next, limit);
     setFileError(problem);
     setFile(problem === null ? next : null);
   }
@@ -328,7 +329,7 @@ function AttachmentUpload({
         error.fieldErrors?.some(({ field, code }) => field === "file" && code === "OUT_OF_RANGE")
       ) {
         setFileError(
-          `운영자 첨부는 문의당 ${ATTACHMENT_LIMIT}개, 파일 하나는 ${INQUIRY_FILE_MAX_LABEL}가 한도입니다. 첨부 개수와 파일 크기를 확인해 주세요.`,
+          `운영자 첨부는 문의당 ${ATTACHMENT_LIMIT}개, 파일 하나는 ${limit.label}가 한도입니다. 첨부 개수와 파일 크기를 확인해 주세요.`,
         );
       } else if (fieldMessage) setFileError(fieldMessage);
       else setNotice({ tone: "error", text: describeOpsError(error, "첨부를 올리지 못했습니다.") });
@@ -355,8 +356,8 @@ function AttachmentUpload({
         onFileChange={select}
       />
       <p className="text-caption text-ink-2">
-        운영자 첨부는 문의당 {ATTACHMENT_LIMIT}개까지, 파일당 {INQUIRY_FILE_MAX_LABEL} 이하의 PDF,
-        JPG, PNG만 올릴 수 있습니다. 현재 이 문의의 전체 첨부는 {detail.attachments.length}개입니다.
+        운영자 첨부는 문의당 {ATTACHMENT_LIMIT}개까지, 파일당 {limit.label} 이하의 PDF, JPG, PNG만
+        올릴 수 있습니다. 현재 이 문의의 전체 첨부는 {detail.attachments.length}개입니다.
       </p>
       {fileError ? (
         <p role="alert" className="text-caption text-danger">

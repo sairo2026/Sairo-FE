@@ -1,11 +1,13 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { ATTACHMENT_MAX_BYTES as OPS_ATTACHMENT_MAX_BYTES } from "@/features/ops/inquiries/inquiry-model";
-import { DOCUMENT_MAX_BYTES } from "@/features/contract/model/document";
+import { describe, expect, it } from "vitest";
 import { IMPORT_MAX_FILE_BYTES } from "@/features/migration/model/labels";
-import { EVIDENCE_MAX_BYTES } from "@/features/office/model/validation";
 import { PHOTO_MAX_BYTES } from "@/features/property/components/photo-section";
-import { ATTACHMENT_MAX_BYTES } from "@/features/support/model/labels";
-import { UPLOAD_MAX_BYTES, UPLOAD_MAX_LABEL } from "./upload-limit";
+import {
+  SINGLE_REQUEST_LIMIT,
+  UPLOAD_MAX_BYTES,
+  UPLOAD_MAX_LABEL,
+  UploadLimitWireSchema,
+  uploadLimitOf,
+} from "./upload-limit";
 
 // 운영 프록시(Vercel 함수)는 요청 본문 4,500,000바이트부터 413을 돌려준다(실측). 화면 한도는 그 아래여야 한다.
 const PLATFORM_BODY_LIMIT_BYTES = 4_500_000;
@@ -20,35 +22,31 @@ describe("업로드 파일 크기 한도", () => {
     expect(IMPORT_MAX_FILE_BYTES).toBe(UPLOAD_MAX_BYTES);
     expect(PHOTO_MAX_BYTES).toBe(UPLOAD_MAX_BYTES);
   });
-
-  it("나눠 보내는 서류, 증빙, 문의 첨부는 서버와 같은 한도를 쓴다", () => {
-    expect(DOCUMENT_MAX_BYTES).toBe(20_971_520);
-    expect(EVIDENCE_MAX_BYTES).toBe(10_485_760);
-    expect(ATTACHMENT_MAX_BYTES).toBe(20_971_520);
-    expect(OPS_ATTACHMENT_MAX_BYTES).toBe(20_971_520);
-  });
 });
 
-describe("나눠 올리기 스위치", () => {
-  afterEach(() => {
-    vi.unstubAllEnvs();
-    vi.resetModules();
+describe("서버가 알려 주는 첨부 한도", () => {
+  const read = (value: unknown) => uploadLimitOf(UploadLimitWireSchema.parse(value));
+
+  it.each([
+    [20_971_520, "20MB"],
+    [10_485_760, "10MB"],
+    [7_000_000, "6.6MB"],
+  ])("열려 있으면 서버의 한도(%i)를 그대로 쓴다", (maxBytes, label) => {
+    expect(read({ enabled: true, maxBytes, extensions: ["pdf"] })).toEqual({
+      parts: true,
+      maxBytes,
+      label,
+    });
   });
 
   it.each([
-    ["true", true, "20MB", 20_971_520],
-    ["false", false, "4MB", UPLOAD_MAX_BYTES],
-    ["", false, "4MB", UPLOAD_MAX_BYTES],
-    [undefined, false, "4MB", UPLOAD_MAX_BYTES],
-  ])(
-    "설정이 %s이면 켜짐은 %s이고 문의 첨부 한도는 %s이다",
-    async (value, enabled, label, bytes) => {
-      vi.resetModules();
-      vi.stubEnv("NEXT_PUBLIC_DOCUMENT_PARTS_ENABLED", value);
-      const limit = await import("./upload-limit");
-      expect(limit.DOCUMENT_PARTS_ENABLED).toBe(enabled);
-      expect(limit.INQUIRY_FILE_MAX_LABEL).toBe(label);
-      expect(limit.INQUIRY_FILE_MAX_BYTES).toBe(bytes);
-    },
-  );
+    ["칸이 없는 이전 서버", undefined],
+    ["빈 값", null],
+    ["닫힌 서버", { enabled: false, maxBytes: 4_000_000, extensions: ["pdf"] }],
+    ["닫혔는데 큰 한도", { enabled: false, maxBytes: 20_971_520 }],
+    ["나눌 까닭이 없는 한도", { enabled: true, maxBytes: 4_000_000 }],
+    ["읽을 수 없는 값", { enabled: "yes" }],
+  ])("%s이면 요청 하나의 한도를 쓴다", (_name, value) => {
+    expect(read(value)).toEqual(SINGLE_REQUEST_LIMIT);
+  });
 });

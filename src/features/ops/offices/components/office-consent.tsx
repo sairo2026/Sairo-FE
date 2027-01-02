@@ -16,6 +16,16 @@ const labels = {
   WITHDRAWN: "철회",
   RECONSENT_REQUIRED: "최신 고지 재동의 필요",
 };
+// 운영자는 대신 동의할 수 없다. 대표에게 무엇을 안내할지만 알린다.
+const requiredNext = {
+  NOT_CONSENTED:
+    "대표가 사이로에 로그인해 '재위탁 동의' 화면에서 직접 동의해야 합니다. 그전에는 고객과 계약을 새로 등록하거나 고객 자료를 가져올 수 없습니다.",
+  CONSENTED: null,
+  WITHDRAWN:
+    "대표가 철회했습니다. 다시 이용하려면 대표가 '재위탁 동의' 화면에서 직접 동의해야 합니다. 자료 내보내기와 해지는 그대로 할 수 있습니다.",
+  RECONSENT_REQUIRED:
+    "고지나 수탁사 목록이 바뀌었습니다. 대표가 '재위탁 동의' 화면에서 새 내용을 확인하고 직접 다시 동의해야 합니다.",
+};
 const version = z.string().trim().min(1);
 const evidence = z.object({
   recordedAt: z.iso.datetime({ offset: true }),
@@ -171,6 +181,11 @@ function ConsentRead({ officeId }: { officeId: number }) {
               {result.currentProviderListVersion}
             </p>
             <History title="필수 · 서비스 운영" item={result.required} />
+            {requiredNext[result.required.state] ? (
+              <p className="text-caption text-ink-2">
+                다음 할 일: {requiredNext[result.required.state]}
+              </p>
+            ) : null}
             <History title="선택 · 고객 이메일 인증" item={result.optional} />
           </>
         ) : null}

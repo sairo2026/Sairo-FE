@@ -21,6 +21,9 @@ export type MockSettingsState = {
   closeCount: number;
 };
 
+const PUSH_ON = { VISIT: true, ASSIGNMENT: true, CONTRACT: true, DATA: true, SUPPORT: true };
+let pushCategories: Record<string, boolean> = PUSH_ON;
+
 function initialState(): MockSettingsState {
   return {
     termsHistory: [
@@ -165,6 +168,14 @@ export const settingsHandlers = [
       accountStatus: me.accountStatus,
       createdAt: me.createdAt,
     });
+  }),
+
+  // 휴대폰 알림을 켠 서버의 응답. 이 주소가 없는 서버는 설정 카드의 시험에서 따로 본다.
+  http.get("/api/me/push-preferences", () => HttpResponse.json({ categories: pushCategories })),
+  http.put("/api/me/push-preferences", async ({ request }) => {
+    const { categories } = (await request.json()) as { categories: Record<string, boolean> };
+    pushCategories = { ...pushCategories, ...categories };
+    return HttpResponse.json({ categories: pushCategories });
   }),
 
   http.patch("/api/me/notification-preferences", async ({ request }) => {

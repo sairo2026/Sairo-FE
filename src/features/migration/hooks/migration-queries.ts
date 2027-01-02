@@ -1,7 +1,14 @@
 "use client";
 
-import { useQuery, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
+import {
+  useQuery,
+  useQueryClient,
+  type Query,
+  type QueryClient,
+  type QueryKey,
+} from "@tanstack/react-query";
 import { ApiError } from "@/shared/api/api-error";
+import { busySeconds, canWaitWhenBusy } from "@/shared/api/retry-when-busy";
 import { checkLegacyRecoveryPages } from "../model/recovery-manager";
 import {
   isSessionPrincipalPending,
@@ -236,6 +243,9 @@ export function adoptNewerBatch(
   );
 }
 
+/** 미리보기를 처음 부른 계정의 세대. 자리를 기다리는 사이 계정이 바뀌었는지 가린다. */
+const previewStartedEpoch = new WeakMap<object, ReturnType<typeof readTabPrincipalEpoch>>();
+
 export function useImportPreview(batchId: number, version: number, params: PageParams) {
   const queryClient = useQueryClient();
   const batchKey = useBatchKey(batchId);
@@ -245,11 +255,17 @@ export function useImportPreview(batchId: number, version: number, params: PageP
     // signal을 읽으면 화면을 나갈 때 조회만 취소되고 서버의 계산은 계속돼, 바로 돌아오면 같은 요청이 겹친다.
     // 읽지 않으면 돌아온 화면이 진행 중인 요청을 이어받는다. 세션이 바뀐 응답은 세대 번호로 버린다.
     queryFn: async () => {
-      const epoch = readTabPrincipalEpoch("member");
+      const own: Query | undefined = queryClient.getQueryCache().find({ queryKey, exact: true });
+      const isWaitOver = own !== undefined && own.state.fetchFailureCount > 0;
+      const epoch =
+        (isWaitOver ? previewStartedEpoch.get(own) : undefined) ?? readTabPrincipalEpoch("member");
+      if (own) previewStartedEpoch.set(own, epoch);
       const ensureActive = () => {
         if (isSessionPrincipalPending("member") || readTabPrincipalEpoch("member") !== epoch)
           throw new Error("현재 사무소에서 다시 확인해 주세요.");
       };
+      // 기다리는 사이 계정이 바뀌었으면 이전 계정의 요청을 새 계정으로 보내지 않는다.
+      if (isWaitOver) ensureActive();
       const first = await fetchImportPreview({ batchId, ...params });
       ensureActive();
       const mapping = queryClient.getQueryData<
@@ -277,6 +293,10 @@ export function useImportPreview(batchId: number, version: number, params: PageP
       }
       return { preview, version };
     },
+    // 서버는 미리보기를 한 번에 정해진 수만 계산한다. 자리가 없다고 하면 알려 준 시간만큼 기다려 다시 묻는다.
+    // 화면을 나가면 더 묻지 않는다.
+    retry: canWaitWhenBusy,
+    retryDelay: (_count, error) => (busySeconds(error) ?? 0) * 1000,
     ...FILE_READ_REFETCH,
   });
 }

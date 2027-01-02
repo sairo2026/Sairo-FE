@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { TaskImportance } from "../model/importance";
 import {
   NotificationListResponseSchema,
@@ -169,6 +170,23 @@ export function listNotifications(params: NotificationListParams) {
 
 export function markAllNotificationsRead() {
   return apiFetch("/api/notifications/read-all", { method: "POST" });
+}
+
+const OpenedNotificationSchema = z.object({
+  notificationId: z.number(),
+  available: z.boolean(),
+  reason: z.string().nullish(),
+  type: z.string().nullish(),
+  targetType: z.string(),
+  targetId: z.number().nullish(),
+});
+
+/** 읽음으로 바꾸면서 지금 권한으로 열 수 있는 화면을 받는다. 남의 알림과 없는 알림은 모두 404다. */
+export function openNotification(notificationId: number) {
+  return apiFetch(`/api/me/notifications/${notificationId}/open`, {
+    method: "POST",
+    schema: OpenedNotificationSchema,
+  });
 }
 
 export function markNotificationRead(notificationId: number) {

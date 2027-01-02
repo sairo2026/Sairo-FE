@@ -1,5 +1,15 @@
 import type { ImportBatchDetail } from "../api/wire";
 
+const STANDARD_SHEETS: Record<string, string> = { CUSTOMER: "고객", PROPERTY: "매물" };
+
+/** 표준 양식의 다른 종류 시트를 골랐으면 그 종류의 이름. 매물이 고객으로 저장되는 것을 막는 데 쓴다. */
+export function otherKindOfSheet(targetType: string, sheetName: string | null | undefined) {
+  const expected = STANDARD_SHEETS[targetType];
+  const name = sheetName?.trim();
+  if (expected === undefined || name === undefined || name === expected) return null;
+  return Object.values(STANDARD_SHEETS).includes(name) ? name : null;
+}
+
 export function selectedSheetWarning(batch: ImportBatchDetail) {
   const expectedSheet =
     batch.targetType === "CUSTOMER" ? "고객" : batch.targetType === "PROPERTY" ? "매물" : null;

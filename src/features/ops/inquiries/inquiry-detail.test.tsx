@@ -2,11 +2,12 @@
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import { resetMockOpsSession, setMockOperatorRoles } from "@/mocks/handlers/ops-session";
 import { resetMockOpsSupport } from "@/mocks/handlers/ops-support";
 import { server, startMockServer } from "@/mocks/server";
+import { openMockUploadLimits, resetMockUploadLimits } from "@/mocks/upload-limits";
 import { renderOpsScreen } from "../home/testing/render-ops-screen";
 import type { OpsRole } from "../model/roles";
 import { InquiryDetailScreen } from "./inquiry-detail";
@@ -39,8 +40,10 @@ beforeAll(() => {
     return originalFetch(input, init);
   };
 });
+beforeEach(openMockUploadLimits);
 afterEach(() => {
   cleanup();
+  resetMockUploadLimits();
   server.resetHandlers();
   resetMockOpsSession();
   resetMockOpsSupport();

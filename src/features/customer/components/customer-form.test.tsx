@@ -70,6 +70,28 @@ describe("고객 등록", () => {
     );
   });
 
+  it("적던 내용이 있으면 동의 화면으로 옮기기 전에 확인하고, 머무르면 내용을 그대로 둔다", async () => {
+    setMockAuthContext({ ...MOCK_ACTIVE_CONTEXT, role: "OWNER" });
+    setMockSubprocessing({ enabled: true, restrictionActive: true });
+    const user = userEvent.setup();
+    renderOffice(<CustomerCreateScreen />, { role: "OWNER" });
+    await screen.findByRole("link", { name: "동의 화면으로" });
+    await user.type(screen.getByLabelText(/^이름/), "적던고객");
+    expect(screen.queryByRole("link", { name: "동의 화면으로" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "동의 화면으로" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("적던 내용은 아직 저장되지 않았습니다");
+    await user.click(within(dialog).getByRole("button", { name: "계속 적기" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByLabelText<HTMLInputElement>(/^이름/).value).toBe("적던고객");
+    expect(navigation.push).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "동의 화면으로" }));
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: "동의 화면으로" }),
+    );
+    expect(navigation.push).toHaveBeenCalledWith("/privacy/subprocessing");
+  });
+
   it("재위탁 동의 상태를 확인하지 못하면 안내를 보이지 않고 등록은 막지 않는다", async () => {
     let reads = 0;
     server.use(

@@ -11,6 +11,7 @@ import type { PageSize } from "@/shared/components/ui/data-table";
 import { Checkbox } from "@/shared/components/ui/select-field";
 import { ConfirmDialog } from "@/shared/components/ui/modal";
 import { ApiError } from "@/shared/api/api-error";
+import { busySeconds } from "@/shared/api/retry-when-busy";
 import { executeImport } from "../api/migration.api";
 import type { ImportPreview, Preservation, PreviewRow } from "../api/wire";
 import { StatusBadge } from "@/shared/components/feedback/page-parts";
@@ -457,6 +458,7 @@ export function PreviewPanel({ batchId, version, isLocked, targetType }: Props) 
   const [onlyErrors, setOnlyErrors] = useState(false);
   const [executionError, setExecutionError] = useState<string>();
   const query = useImportPreview(batchId, version, { page: page - 1, size });
+  const isWaitingTurn = query.isFetching && busySeconds(query.failureReason) !== undefined;
   return (
     <Card title="미리보기">
       {executionError ? <FormAlert>{executionError}</FormAlert> : null}
@@ -475,6 +477,11 @@ export function PreviewPanel({ batchId, version, isLocked, targetType }: Props) 
           </Button>
         </div>
       ) : null}
+      <div role="status" className="empty:absolute">
+        {isWaitingTurn ? (
+          <FormNotice announce={false}>{IMPORT_COPY.previewWaiting}</FormNotice>
+        ) : null}
+      </div>
       <QueryGate query={query} loadingLabel="미리보기를 불러오는 중입니다.">
         {(snapshot) =>
           snapshot ? (

@@ -33,6 +33,7 @@ import { htmlMarkupError } from "@/shared/lib/html-markup";
 import { topicParticle } from "@/shared/lib/korean";
 import { useCustomerIntake } from "@/shared/components/feedback/launch-availability";
 import { isTemporaryFailure } from "@/shared/api/error-kind";
+import { describeWriteOutcomeUnknown, isWriteOutcomeUnknown } from "@/shared/lib/write-outcome";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { useWorkFeature } from "@/shared/session/work-features";
 
@@ -185,6 +186,9 @@ function DemandForm({
   const [values, setValues] = useState<DemandValues>(() => valuesFromCondition(condition));
   const [errors, setErrors] = useState<DemandErrors>({});
   const [formError, setFormError] = useState<string>();
+  // 창을 연 때의 내용을 고친 것이므로 그때의 버전으로만 저장한다. 뒤에서 새 버전을 읽어도 남의 수정을 덮어쓰지 않는다.
+  const [version, setVersion] = useState(condition?.version ?? 0);
+  const [isConflict, setIsConflict] = useState(false);
   const dealType = isDealType(values.dealType) ? values.dealType : "MONTHLY";
 
   function set(key: keyof DemandValues, value: string) {
@@ -195,19 +199,33 @@ function DemandForm({
   const mutation = useMutation({
     mutationFn: () =>
       condition
-        ? updateDemandCondition(condition.conditionId, toRequest(values), condition.version)
+        ? updateDemandCondition(condition.conditionId, toRequest(values), version)
         : createDemandCondition(customer.customerId, toRequest(values)),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: customerKeys.all });
       onDone(condition ? "희망조건을 수정했습니다." : "희망조건을 등록했습니다.");
     },
     onError: async (caught) => {
+      if (condition === null && isWriteOutcomeUnknown(caught)) {
+        setFormError(describeWriteOutcomeUnknown("희망조건 목록", caught));
+        await queryClient.invalidateQueries({ queryKey: customerKeys.all });
+        return;
+      }
       if (isApiCode(caught, "VERSION_CONFLICT")) {
+        setIsConflict(true);
         await queryClient.invalidateQueries({ queryKey: customerKeys.detail(customer.customerId) });
       }
       setFormError(describeCustomerError(caught, "희망조건을 저장하지 못했습니다."));
     },
   });
+
+  function loadLatest() {
+    setValues(valuesFromCondition(condition));
+    setVersion(condition?.version ?? 0);
+    setErrors({});
+    setFormError(undefined);
+    setIsConflict(false);
+  }
 
   function submit() {
     setFormError(undefined);
@@ -275,8 +293,13 @@ function DemandForm({
       </div>
       {formError ? <FormAlert>{formError}</FormAlert> : null}
       <div className="flex gap-2">
-        <Button size="sm" isLoading={mutation.isPending} onClick={submit}>
-          저장
+        <Button
+          size="sm"
+          guardDoubleClick
+          isLoading={mutation.isPending}
+          onClick={isConflict ? loadLatest : submit}
+        >
+          {isConflict ? "최신 내용 불러오기" : "저장"}
         </Button>
         <Button size="sm" variant="cancel" onClick={onCancel} disabled={mutation.isPending}>
           취소
@@ -548,7 +571,7 @@ export function DemandPanel({ customer, canEdit }: { customer: CustomerDetail; c
         <ul className="flex flex-col gap-4">
           {customer.demandConditions.map((condition) => (
             <ConditionCard
-              key={`${condition.conditionId}-${condition.version}`}
+              key={condition.conditionId}
               customer={customer}
               condition={condition}
               canEdit={canEdit}

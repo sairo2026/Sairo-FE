@@ -31,6 +31,7 @@ import { useCurrentOffice, useLoginHistory } from "../hooks/settings-queries";
 import { SETTINGS_COPY as COPY, describeSettingsError } from "../model/copy";
 import { MarketingConsent } from "./marketing-consent";
 import { MenuSettingsCard } from "./menu-settings-card";
+import { PushPreferencesCard } from "./push-preferences-card";
 import { TextSizeCard } from "./text-size-card";
 import { announceSessionChange } from "@/shared/session/session-broadcast";
 
@@ -405,6 +406,7 @@ export function AccountScreen() {
             <ContactCard me={me} />
             <OfficeCard />
             <NotificationCard me={me} />
+            <PushPreferencesCard />
             <Card title={COPY.consentsMenuTitle}>
               <div className="flex flex-col gap-2">
                 <p className="text-caption text-ink-2">{COPY.consentsMenuDescription}</p>

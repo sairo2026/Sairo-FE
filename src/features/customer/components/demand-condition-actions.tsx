@@ -59,6 +59,7 @@ export function DemandConditionActions({
       // 목록을 새로 받으면 이 카드가 사라지거나 바뀌므로 안내는 먼저 바깥에 남긴다.
       onNotice(DONE[action]);
       setAsking(null);
+      setReason("");
       await queryClient.invalidateQueries({ queryKey: customerKeys.all });
     },
     onError: async (caught, action) => {

@@ -14,13 +14,14 @@ import { useLegalNoticeGate } from "@/shared/legal-notices/use-legal-notice-gate
 import { submitUploadedParts } from "@/shared/api/submit-uploaded-parts";
 import { uploadDocumentParts } from "@/shared/api/upload-document-parts";
 import { cn } from "@/shared/lib/cn";
+import { uploadLimitOf } from "@/shared/lib/upload-limit";
 import { submitEvidence } from "../api/office.api";
-import { useRefreshOfficeState } from "../hooks/office-queries";
+import { useLatestRegistration, useRefreshOfficeState } from "../hooks/office-queries";
 import { ENTITY_TYPE_LABEL, LICENSE_FORMAT_NOTICE } from "../model/labels";
 import type { EvidenceType } from "../model/labels";
 import { describeOfficeError, fieldErrorMap, isApiCode } from "../model/messages";
 import {
-  EVIDENCE_LIMIT_COPY,
+  evidenceLimitCopy,
   evidenceTotalProblem,
   exceedsEvidenceRequest,
   missingEvidence,
@@ -169,6 +170,7 @@ export function OfficeEvidenceScreen({
 }: OfficeEvidenceScreenProps) {
   const router = useRouter();
   const refresh = useRefreshOfficeState();
+  const limit = uploadLimitOf(useLatestRegistration().data?.evidenceUpload);
   const [entityType, setEntityType] = useState<EntityType>(entity);
   const [files, setFiles] = useState<Partial<Record<EvidenceType, File>>>({});
   const [errors, setErrors] = useState<Partial<Record<EvidenceType, string>>>({});
@@ -229,13 +231,13 @@ export function OfficeEvidenceScreen({
       setFiles((current) => ({ ...current, [type]: undefined }));
       return;
     }
-    const problem = validateEvidenceFile(file);
+    const problem = validateEvidenceFile(file, limit);
     if (problem) {
       setErrors((current) => ({ ...current, [type]: problem }));
       setFiles((current) => ({ ...current, [type]: undefined }));
       return;
     }
-    const totalProblem = evidenceTotalProblem({ ...files, [type]: file });
+    const totalProblem = evidenceTotalProblem({ ...files, [type]: file }, limit);
     if (totalProblem) {
       setErrors((current) => ({ ...current, [type]: totalProblem }));
       setFiles((current) => ({ ...current, [type]: undefined }));
@@ -256,7 +258,7 @@ export function OfficeEvidenceScreen({
       setErrors(next);
       return;
     }
-    const totalProblem = evidenceTotalProblem(files);
+    const totalProblem = evidenceTotalProblem(files, limit);
     if (totalProblem) {
       setFormError(totalProblem);
       return;
@@ -283,7 +285,7 @@ export function OfficeEvidenceScreen({
         }}
       >
         <div className="flex flex-col gap-2">
-          <MutedNote>{EVIDENCE_LIMIT_COPY}</MutedNote>
+          <MutedNote>{evidenceLimitCopy(limit)}</MutedNote>
           <div className="text-caption text-ink-2">
             <p>{EVIDENCE_NOTICE_COPY.masking}</p>
             <details className="mt-2">
@@ -338,6 +340,14 @@ export function OfficeEvidenceScreen({
               {reviewLink ? <TextLink href="/office/review">심사 상태 확인하기</TextLink> : null}
             </div>
           ) : null}
+          <div role="status" className="empty:absolute">
+            {mutation.isPending && exceedsEvidenceRequest(files) ? (
+              <FormNotice announce={false}>
+                큰 파일을 나눠 올리고 있습니다. 몇 분 걸릴 수 있으니 끝날 때까지 이 화면을 닫지
+                마세요.
+              </FormNotice>
+            ) : null}
+          </div>
         </div>
         <ButtonRow>
           <Button

@@ -13,8 +13,6 @@ import { OfficeStartScreen } from "./office-start-screen";
 import { confirmLegalNotice } from "@/shared/testing/legal-notice";
 import { renderOffice } from "@/shared/testing/office-render";
 
-// 나눠 올리기를 끈 배포의 한도도 그대로 지킨다. 켠 배포는 office-evidence-parts.test.tsx에서 본다.
-vi.hoisted(() => vi.stubEnv("NEXT_PUBLIC_DOCUMENT_PARTS_ENABLED", "false"));
 const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 
 vi.mock("next/navigation", () => ({

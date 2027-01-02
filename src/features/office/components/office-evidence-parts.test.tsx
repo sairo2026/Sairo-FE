@@ -2,10 +2,11 @@
 import { HttpResponse, http } from "msw";
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { resetMockOfficeState } from "@/mocks/handlers/office";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetMockOfficeState, setMockOfficeState } from "@/mocks/handlers/office";
 import { errorResponse } from "@/mocks/error-responses";
 import { server, startMockServer } from "@/mocks/server";
+import { openMockUploadLimits, resetMockUploadLimits } from "@/mocks/upload-limits";
 import {
   confirmLegalNotice,
   recordRequests,
@@ -26,8 +27,20 @@ let stopServer: () => void;
 beforeAll(() => {
   stopServer = startMockServer();
 });
+beforeEach(() => {
+  openMockUploadLimits();
+  setMockOfficeState({
+    registration: {
+      registrationId: 31,
+      status: "DRAFT",
+      currentRevisionNo: 1,
+      entityType: "INDIVIDUAL",
+    },
+  });
+});
 afterEach(() => {
   cleanup();
+  resetMockUploadLimits();
   server.resetHandlers();
   stopRecordingRequests();
   resetMockOfficeState();
@@ -48,6 +61,7 @@ async function submit(size: number) {
     Object.defineProperty(file, "size", { value: size });
     return file;
   });
+  if (size > 4_000_000) await screen.findByText(/한 장당 최대 10MB까지/);
   for (const [index, label] of LABELS.entries()) {
     await user.upload(screen.getByLabelText(label), files[index] as File);
   }
@@ -58,8 +72,11 @@ async function submit(size: number) {
 
 describe("큰 사무소 증빙", () => {
   it("합계가 한 요청을 넘으면 모두 나눠 보내고 종류와 번호를 같은 순서로 제출한다", async () => {
-    uploadDocumentParts.mockResolvedValue([11, 12, 13]);
+    let release: (ids: number[]) => void = () => {};
+    uploadDocumentParts.mockReturnValue(new Promise((resolve) => (release = resolve)));
     const { files, sent } = await submit(10 * 1024 * 1024);
+    expect(await screen.findByText(/끝날 때까지 이 화면을 닫지 마세요/)).not.toBeNull();
+    release([11, 12, 13]);
     await waitFor(() => expect(sent.count()).toBe(1));
     expect(uploadDocumentParts.mock.calls).toEqual([
       ["/api/office-registrations/31/evidence-uploads", files],

@@ -1,3 +1,4 @@
+import { mockUploadLimits } from "../upload-limits";
 import { http, HttpResponse } from "msw";
 import type { RequestHandler } from "msw";
 import { errorResponse, mockErrors } from "../error-responses";
@@ -359,7 +360,10 @@ const inquiryHandlers: RequestHandler[] = [
     if (rejected) return rejected;
     const item = findInquiry(params.inquiryId);
     if (!item) return mockErrors.notFound();
-    return HttpResponse.json(inquiryDetail(item));
+    return HttpResponse.json({
+      ...inquiryDetail(item),
+      attachmentUpload: mockUploadLimits.inquiry,
+    });
   }),
 
   http.post("/api/ops/support-inquiries/:inquiryId/assign", async ({ params, request }) => {

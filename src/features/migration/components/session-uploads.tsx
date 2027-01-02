@@ -12,7 +12,7 @@ import { FormAlert } from "@/shared/components/feedback/form-frame";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
-import { SelectField } from "@/shared/components/ui/select-field";
+import { Checkbox, SelectField } from "@/shared/components/ui/select-field";
 import { formatCount, formatSeoulDateTime } from "@/shared/lib/format";
 import {
   AlreadySplittingError,
@@ -32,6 +32,7 @@ import {
 } from "../model/import-session-copy";
 import { targetTypeLabel } from "../model/labels";
 import { describeMigrationError, isOutcomeUncertain } from "../model/messages";
+import { otherKindOfSheet } from "../model/sheet-warning";
 
 const STATUS = {
   UPLOADING: { label: "올리는 중", tone: "blue", group: "progress" },
@@ -70,6 +71,8 @@ function progressText(upload: ImportUpload): string {
     : uploadFailureText(upload.failureCode);
 }
 
+const toward = (kind: string) => (kind === "매물" ? "매물로" : `${kind}으로`);
+
 /** 자료가 든 시트 가운데 하나를 고르게 한다. 어느 시트인지 짐작하지 않고 고르기 전에는 이어 가지 않는다. */
 function SheetChoice({
   upload,
@@ -86,6 +89,10 @@ function SheetChoice({
   const names = upload.sheetNames ?? [];
   // 그사이 목록이 바뀌어 고른 시트가 없어졌으면 다시 고르게 한다.
   const sheetName = names.includes(picked) ? picked : "";
+  const [confirmedSheet, setConfirmedSheet] = useState("");
+  const kind = targetTypeLabel(upload.targetType);
+  const otherKind = otherKindOfSheet(upload.targetType, sheetName);
+  const needsConfirm = otherKind !== null && confirmedSheet !== sheetName;
   if (names.length === 0) {
     return (
       <p className="text-caption text-ink-2">
@@ -106,13 +113,29 @@ function SheetChoice({
         onValueChange={setPicked}
       />
       <p className="text-caption text-ink-2">
-        고른 시트만 {targetTypeLabel(upload.targetType)} 자료로 가져옵니다. 다른 시트도 가져오려면
-        이 파일을 다시 선택해 올려 주세요.
+        고른 시트만 {kind} 자료로 가져옵니다. 다른 시트도 가져오려면 이 파일을 다시 선택해 올려
+        주세요.
       </p>
+      {otherKind !== null ? (
+        <div className="flex flex-col gap-2">
+          <FormAlert variant="notice">
+            {kind} 자료로 가져오는데 {otherKind} 시트를 골랐습니다. 이대로 진행하면 {otherKind}이{" "}
+            {toward(kind)} 저장될 수 있습니다. {otherKind} 자료라면 더할 자료를 {toward(otherKind)}{" "}
+            바꿔 이 파일을 다시 올려 주세요.
+          </FormAlert>
+          <Checkbox
+            markerSize="small"
+            label={`이 시트에 ${kind} 자료가 들어 있는 것을 확인했습니다.`}
+            checked={!needsConfirm}
+            disabled={disabled || isPending}
+            onCheckedChange={(checked) => setConfirmedSheet(checked ? sheetName : "")}
+          />
+        </div>
+      ) : null}
       <Button
         size="sm"
         variant="outlined"
-        disabled={disabled || sheetName === ""}
+        disabled={disabled || sheetName === "" || needsConfirm}
         guardDoubleClick
         isLoading={isPending}
         onClick={() => onChoose(sheetName)}
@@ -198,6 +221,7 @@ function UploadRow({
 
   const pendingKind = mutation.isPending ? mutation.variables.kind : undefined;
   const leftover = leftoverText(upload);
+  const splitKind = otherKindOfSheet(upload.targetType, upload.selectedSheetName);
   const open = upload.status === "UPLOADING" || upload.status === "FAILED";
   return (
     <li className="flex flex-col gap-2 rounded-control border border-line px-4 py-3">
@@ -227,6 +251,14 @@ function UploadRow({
           : null}
       </p>
       {leftover ? <p className="text-caption text-ink">{leftover}</p> : null}
+      {/* 자료가 든 시트가 하나뿐이면 서버가 묻지 않고 나눈다. 종류가 어긋났으면 실행하기 전에 알 수 있게 한다. */}
+      {upload.status === "COMPLETED" && splitKind !== null ? (
+        <FormAlert variant="notice">
+          {targetTypeLabel(upload.targetType)} 자료로 올렸는데 {splitKind} 시트를 나눴습니다.
+          실행하기 전에 아래 파일의 열 연결을 확인해 주세요. 종류를 잘못 골랐으면 나눈 파일을
+          묶음에서 빼고 더할 자료를 {toward(splitKind)} 바꿔 다시 올려 주세요.
+        </FormAlert>
+      ) : null}
       {error ? <FormAlert>{error}</FormAlert> : null}
       {choosesSheet ? (
         <SheetChoice

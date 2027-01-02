@@ -53,7 +53,7 @@ export type SentInvitationItem = z.infer<typeof invitationWire>;
 export function listInvitations(before: string | null, signal?: AbortSignal) {
   return nullWhenMissing(
     apiFetch(
-      withQuery("/api/offices/current/invitations", { size: 20, before: before ?? undefined }),
+      withQuery("/api/offices/current/invitations", { size: 25, before: before ?? undefined }),
       {
         schema: z.object({
           items: z.array(invitationWire),

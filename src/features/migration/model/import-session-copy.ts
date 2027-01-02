@@ -12,7 +12,6 @@ import {
   exceededLimit,
 } from "./messages";
 
-export const SESSION_MAX_FILES = 200;
 export const SESSION_NAME_MAX = 100;
 
 export function sessionTitle(name: string | null | undefined): string {
@@ -259,12 +258,13 @@ export function splitHelps(error: unknown): boolean {
   return limit === "" || limit === "rows" || limit === "content";
 }
 
-const SESSION_FULL = `한 묶음에는 파일을 ${SESSION_MAX_FILES}개까지 넣을 수 있습니다. 새 묶음을 만들어 주세요.`;
+const sessionFullText = (maxFiles: number) =>
+  `한 묶음에는 파일을 ${maxFiles.toLocaleString("ko-KR")}개까지 넣을 수 있습니다. 새 묶음을 만들어 주세요.`;
 
 /** 서버가 파일을 더할 수 없다고 알렸을 때 양식 대신 보일 이유. */
-export function addClosedReason(fileCount: number): string {
-  return fileCount >= SESSION_MAX_FILES
-    ? SESSION_FULL
+export function addClosedReason(fileCount: number, maxFiles: number): string {
+  return fileCount >= maxFiles
+    ? sessionFullText(maxFiles)
     : "이 묶음을 만든 사람만 파일을 더할 수 있습니다. 새 묶음을 만들어 올려 주세요.";
 }
 
@@ -315,7 +315,7 @@ export function settlesEarlierReceipt(error: unknown): boolean {
 
 export function describeSessionUploadError(
   error: unknown,
-  { large, sessionFull }: { large: boolean; sessionFull: boolean },
+  { large, fileCount, maxFiles }: { large: boolean; fileCount: number; maxFiles: number },
 ): string {
   if (error instanceof OtherSessionUploadError) {
     return "다른 묶음에서 올리던 파일입니다. 그 묶음을 열어 이어 올리거나 취소한 뒤 다시 올려 주세요.";
@@ -330,7 +330,7 @@ export function describeSessionUploadError(
     if (error.status === 403 && error.code === "FORBIDDEN") {
       return "이 묶음에는 파일을 더할 수 없습니다. 묶음을 만든 사람만 더할 수 있고, 가져오기 권한도 있어야 합니다.";
     }
-    if (exceededLimit(error) === "" && sessionFull) return SESSION_FULL;
+    if (exceededLimit(error) === "" && fileCount >= maxFiles) return sessionFullText(maxFiles);
     if (large && error.status === 429 && error.retryAfterSeconds) {
       return "올리는 파일이 몰려 잠시 멈췄습니다. 받은 내용은 그대로 있으니 잠시 뒤 다시 시도하면 이어서 올립니다.";
     }
@@ -380,8 +380,8 @@ export function changedFileReason(reason: string, action: string): string {
   return CHANGED_REASON[reason]?.(action) ?? "상태가 바뀌었습니다.";
 }
 
-export function tooManyFiles(count: number, action: string): string {
-  return `${action}할 파일이 ${count}개입니다. 한 번에 ${SESSION_MAX_FILES}개까지만 ${action}할 수 있어 시작하지 않습니다. 새 묶음으로 나누어 진행해 주세요.`;
+export function tooManyFiles(count: number, action: string, maxFiles: number): string {
+  return `${action}할 파일이 ${count}개입니다. 한 번에 ${maxFiles.toLocaleString("ko-KR")}개까지만 ${action}할 수 있어 시작하지 않습니다. 새 묶음으로 나누어 진행해 주세요.`;
 }
 
 /** 서버가 확인한 목록을 받지 않았을 때. 하나라도 다르면 서버는 아무 파일도 처리하지 않는다. */

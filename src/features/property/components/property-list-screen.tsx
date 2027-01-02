@@ -28,6 +28,7 @@ import type { DataTableColumn, PageSize } from "@/shared/components/ui/data-tabl
 import { SecondaryLink } from "@/shared/components/ui/secondary-link";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { SearchField } from "@/shared/components/ui/search-field";
+import { submittedTerm } from "@/shared/hooks/use-entity-search";
 import { Button } from "@/shared/components/ui/button";
 import { MemberSelectField } from "@/shared/components/ui/member-select-field";
 import { Checkbox, SelectField } from "@/shared/components/ui/select-field";
@@ -668,7 +669,7 @@ function PropertyListBody({
       setFilterError(rangeError);
       return;
     }
-    applyNow(draft);
+    applyNow({ ...draft, keyword: submittedTerm(draft.keyword) });
   }
 
   function changeImmediate<K extends keyof Filters>(

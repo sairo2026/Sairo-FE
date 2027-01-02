@@ -256,9 +256,9 @@ test("3-2 계약 서류: 체결 계약에 PDF 올리기 → 다운로드 링크 
     .first()
     .click();
   const link = (await (await linkResponse).json()) as { downloadUrl: string; expiresAt: string };
-  await expect(page.getByRole("link", { name: "파일 열기" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "파일 받기" })).toBeVisible();
   await shot(page, "item3-02-contract-document.png");
-  const href = await page.getByRole("link", { name: "파일 열기" }).getAttribute("href");
+  const href = await page.getByRole("link", { name: "파일 받기" }).getAttribute("href");
   const fetched = await context.request.get(href ?? link.downloadUrl);
   const bytes = await fetched.body();
   const u = new URL(link.downloadUrl);

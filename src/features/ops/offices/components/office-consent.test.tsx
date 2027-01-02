@@ -58,6 +58,9 @@ describe("사무소 재위탁 동의 조회", () => {
     check();
     expect(await screen.findByText(/필수 · 서비스 운영 · 최신 고지 재동의 필요/)).toBeTruthy();
     expect(screen.getByText(/선택 · 고객 이메일 인증 · 미동의/)).toBeTruthy();
+    expect(
+      screen.getByText(/다음 할 일: .*대표가 .*새 내용을 확인하고 직접 다시 동의/),
+    ).toBeTruthy();
     expect(screen.getByText("2027-01-01 00:03 KST")).toBeTruthy();
     expect(screen.getByText(/현재 고지 v2 · 수탁사 목록 list2/)).toBeTruthy();
     expect(screen.getByText(/고지 v1 · 수탁사 목록 list1/)).toBeTruthy();

@@ -240,3 +240,10 @@ export function activationResultText(item: {
 /** 목록의 MANAGER_UNAVAILABLE은 담당자 문제와 편집 권한을 나누지 않으므로, 직원에게는 둘 다 알린다. */
 export const STAFF_MANAGER_CHECK_TEXT =
   "담당자를 확인해 주세요. 내가 담당하지 않는 매물은 담당자나 대표가 활성화해야 합니다.";
+
+/** 파일에 적힌 담당자가 사무소에 없거나 여럿인 매물. 누구의 매물인지 사람이 정한다. */
+export const UNRESOLVED_MANAGER_TEXT =
+  "파일에 적힌 담당자를 찾지 못했습니다. 누가 담당할지 골라 주세요.";
+
+/** 묶음의 파일 수 한도를 알려 주지 않는 서버의 한도. */
+export const SESSION_MAX_FILES = 200;

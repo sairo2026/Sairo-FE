@@ -26,6 +26,7 @@ import { fetchLegalCompanyInfo } from "@/shared/legal/use-legal-values";
 import { TermsCatalogResponseSchema } from "@/lib/api/contracts/auth.schema";
 import { z } from "zod";
 import { apiFetch, withQuery } from "@/shared/api/client";
+import { UnknownSubscriptionError } from "../model/messages";
 import {
   ArchiveGrantStatusWireSchema,
   PaymentAttemptWireSchema,
@@ -108,8 +109,19 @@ export function registerBillingKey(request: BillingKeyRegisterRequest) {
   });
 }
 
-export function deleteBillingKey() {
-  return apiFetch("/api/subscriptions/billing-key", { method: "DELETE" });
+type SubscriptionNumber = number | null | undefined;
+
+/** 어느 구독인지 모르면 보내지 않는다. 번호 없이 보내면 서버가 다른 사무소로 바뀌었는지 확인하지 못한다. */
+async function numberedPath(path: string, subscriptionId: SubscriptionNumber) {
+  if (!subscriptionId) throw new UnknownSubscriptionError("구독 번호를 확인하지 못했습니다.");
+  return withQuery(path, { subscriptionId });
+}
+
+/** 화면에 보이던 구독의 번호를 함께 보낸다. 다른 탭에서 사무소가 바뀌었으면 서버가 409로 거절하고 아무것도 바꾸지 않는다. */
+export async function deleteBillingKey(subscriptionId: SubscriptionNumber) {
+  return apiFetch(await numberedPath("/api/subscriptions/billing-key", subscriptionId), {
+    method: "DELETE",
+  });
 }
 
 export function fetchConsentPreview(params: { plan?: string; priceChangeNoticeId?: number }) {
@@ -156,15 +168,26 @@ export function requestConfirmedRetryPayment(invoiceId: number, amount: number) 
   });
 }
 
-export function cancelSubscription() {
-  return apiFetch("/api/subscriptions/cancel", {
+/** 청구서가 만들어지지 않은 미납을 결제한다. 금액이나 시작일이 서버와 다르면 아무것도 바뀌지 않고 거절된다. */
+export function requestMissingInvoicePayment(amount: number, startsOn: string) {
+  return apiFetch("/api/subscriptions/retry-payment/confirmed", {
+    method: "POST",
+    body: { amount, startsOn },
+    retry: false,
+    timeoutMs: PAYMENT_REQUEST_TIMEOUT_MS,
+    schema: PaymentAttemptWireSchema,
+  });
+}
+
+export async function cancelSubscription(subscriptionId: SubscriptionNumber) {
+  return apiFetch(await numberedPath("/api/subscriptions/cancel", subscriptionId), {
     method: "POST",
     schema: SubscriptionCancelResponseSchema,
   });
 }
 
-export function withdrawCancellation() {
-  return apiFetch("/api/subscriptions/cancel/withdraw", {
+export async function withdrawCancellation(subscriptionId: SubscriptionNumber) {
+  return apiFetch(await numberedPath("/api/subscriptions/cancel/withdraw", subscriptionId), {
     method: "POST",
     schema: SubscriptionCancelWithdrawResponseSchema,
   });

@@ -6,8 +6,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { submitUploadedParts } from "@/shared/api/submit-uploaded-parts";
 import { uploadDocumentParts } from "@/shared/api/upload-document-parts";
-import { UPLOAD_MAX_BYTES } from "@/shared/lib/upload-limit";
-import type { ContractDetailResponse } from "@/lib/api/contracts/contract.schema";
+import { UPLOAD_MAX_BYTES, uploadLimitOf } from "@/shared/lib/upload-limit";
 import { CONTRACT_ENTRY_COPY } from "@/shared/legal/notice-copy";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { Badge } from "@/shared/components/ui/badge";
@@ -20,19 +19,20 @@ import { TextField } from "@/shared/components/ui/text-field";
 import { fieldErrorMap } from "@/shared/lib/api-messages";
 import { formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import type { ContractDetail } from "../api/contract.api";
 import {
   fetchDocumentDownload,
   uploadDocument,
   uploadDocumentRevision,
 } from "../api/contract-extra.api";
 import { contractKeys, useRevisions } from "../hooks/contract-queries";
-import { DOCUMENT_MAX_LABEL, toDocumentForm, validateDocumentForm } from "../model/document";
+import { toDocumentForm, validateDocumentForm } from "../model/document";
 import type { DocumentFormValues } from "../model/document";
 import { DOCUMENT_TYPE_LABEL, RETENTION_NOTE, labelOf } from "../model/labels";
 import { describeContractError } from "../model/messages";
 import { ContractSubScreen } from "./contract-sub-screen";
 
-type Document = ContractDetailResponse["documents"][number];
+type Document = ContractDetail["documents"][number];
 
 const EMPTY: DocumentFormValues = {
   documentType: "",
@@ -43,12 +43,15 @@ const EMPTY: DocumentFormValues = {
   piiMaskingConfirmed: false,
 };
 
+/** 누른 단추가 사라지며 바뀐 창에서 다음 할 일로 초점을 옮긴다. */
+const focusOnMount = (button: HTMLButtonElement | null) => button?.focus();
+
 function UploadDialog({
   detail,
   target,
   onClose,
 }: {
-  detail: ContractDetailResponse;
+  detail: ContractDetail;
   target: Document | null;
   onClose: () => void;
 }) {
@@ -65,6 +68,8 @@ function UploadDialog({
   const [revisionId] = useState(detail.currentRevisionId);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string>();
+  const [needsCheck, setNeedsCheck] = useState(false);
+  const limit = uploadLimitOf(detail.documentUpload);
   const set = <K extends keyof DocumentFormValues>(key: K, value: DocumentFormValues[K]) =>
     setValues((current) => ({ ...current, [key]: value }));
 
@@ -86,7 +91,8 @@ function UploadDialog({
         ? submitForm()
         : submitUploadedParts("member", [`${base}/${source}`], submitForm);
     },
-    onSuccess: onClose,
+    // 나눠 올린 파일의 제출 응답을 끝내 받지 못했으면 저장됐다는 것만 안다. 다른 창이 먼저 낸 내용일 수도 있다.
+    onSuccess: (saved) => (saved === undefined ? setNeedsCheck(true) : onClose()),
     onError: (error) => {
       setErrors((current) => ({ ...current, ...fieldErrorMap(error) }));
       setFormError(describeContractError(error, "서류를 올리지 못했습니다."));
@@ -96,7 +102,7 @@ function UploadDialog({
   });
 
   function submit() {
-    const next = validateDocumentForm(values, file, { needsType: target === null });
+    const next = validateDocumentForm(values, file, { needsType: target === null, limit });
     setErrors(next);
     if (Object.keys(next).length > 0) return;
     setFormError(undefined);
@@ -114,90 +120,110 @@ function UploadDialog({
       }
       onClose={onClose}
       footer={
-        <>
-          <Button variant="cancel" onClick={onClose} disabled={mutation.isPending}>
-            취소
+        needsCheck ? (
+          <Button ref={focusOnMount} onClick={onClose}>
+            목록에서 확인하기
           </Button>
-          <Button onClick={submit} isLoading={mutation.isPending}>
-            올리기
-          </Button>
-        </>
+        ) : (
+          <>
+            <Button variant="cancel" onClick={onClose} disabled={mutation.isPending}>
+              취소
+            </Button>
+            <Button onClick={submit} isLoading={mutation.isPending}>
+              올리기
+            </Button>
+          </>
+        )
       }
     >
-      <div className="flex flex-col gap-4">
-        {formError ? <FormAlert>{formError}</FormAlert> : null}
-        {target ? (
-          <FormNotice>
-            정정본은 새 버전으로 올라가며 이전 버전은 그대로 남습니다. 이전 버전의 보존 종료일을
-            덮어쓰지 않습니다.
+      <div role="status" className="empty:absolute">
+        {needsCheck ? (
+          <FormNotice announce={false}>
+            이 파일은 저장되어 있습니다. 저장된 내용을 이 창에서 확인하지 못했으니 목록에서 서류
+            종류와 날짜를 확인해 주세요.
           </FormNotice>
-        ) : (
-          <SelectField
-            label="서류 종류"
-            required
-            value={values.documentType}
-            options={missing.map((type) => ({
-              value: type,
-              label: `${labelOf(DOCUMENT_TYPE_LABEL, type)} (${labelOf(RETENTION_NOTE, type)})`,
-            }))}
-            placeholder="종류 선택"
-            onValueChange={(value) => set("documentType", value)}
-            error={errors.documentType}
-          />
-        )}
-        <FileField
-          id="document-file"
-          label={`파일 (PDF, JPG, PNG, ${DOCUMENT_MAX_LABEL} 이하)`}
-          accept="application/pdf,image/jpeg,image/png"
-          file={file}
-          error={errors.file}
-          onFileChange={(selected) => {
-            setFile(selected);
-            setErrors((current) => ({ ...current, file: "" }));
-          }}
-        />
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <DateTimeField
-            label="작성일"
-            kind="date"
-            value={values.writtenDate}
-            onValueChange={(value) => set("writtenDate", value)}
-          />
-          <DateTimeField
-            label="교부일"
-            kind="date"
-            value={values.deliveredDate}
-            onValueChange={(value) => set("deliveredDate", value)}
-          />
-        </div>
-        <TextField
-          label="날짜를 확인하지 못한 사유"
-          value={values.datePendingReason}
-          onValueChange={(value) => set("datePendingReason", value)}
-          error={errors.datePendingReason}
-          hint="날짜가 하나라도 불명확하면 사유를 입력합니다. 업로드일을 임의로 대입하지 않으며 보존 종료일은 비워 보완 대상으로 둡니다."
-        />
-        <Checkbox
-          label="주민등록번호 등 개인정보 포함 여부를 확인했습니다"
-          requirement="required"
-          checked={values.piiReviewed}
-          onCheckedChange={(value) => set("piiReviewed", value)}
-        />
-        {errors.piiReviewed ? (
-          <p role="alert" className="text-caption text-danger">
-            {errors.piiReviewed}
-          </p>
-        ) : null}
-        <Checkbox
-          label="주민등록번호를 가린 사본입니다"
-          requirement="optional"
-          checked={values.piiMaskingConfirmed}
-          onCheckedChange={(value) => set("piiMaskingConfirmed", value)}
-        />
-        {values.piiMaskingConfirmed ? (
-          <FormNotice>{CONTRACT_ENTRY_COPY.maskedCopy}</FormNotice>
+        ) : mutation.isPending && file && file.size > UPLOAD_MAX_BYTES ? (
+          <FormNotice announce={false}>
+            큰 파일을 나눠 올리고 있습니다. 몇 분 걸릴 수 있으니 끝날 때까지 이 창을 닫지 마세요.
+          </FormNotice>
         ) : null}
       </div>
+      {needsCheck ? null : (
+        <div className="flex flex-col gap-4">
+          {formError ? <FormAlert>{formError}</FormAlert> : null}
+          {target ? (
+            <FormNotice>
+              정정본은 새 버전으로 올라가며 이전 버전은 그대로 남습니다. 이전 버전의 보존 종료일을
+              덮어쓰지 않습니다.
+            </FormNotice>
+          ) : (
+            <SelectField
+              label="서류 종류"
+              required
+              value={values.documentType}
+              options={missing.map((type) => ({
+                value: type,
+                label: `${labelOf(DOCUMENT_TYPE_LABEL, type)} (${labelOf(RETENTION_NOTE, type)})`,
+              }))}
+              placeholder="종류 선택"
+              onValueChange={(value) => set("documentType", value)}
+              error={errors.documentType}
+            />
+          )}
+          <FileField
+            id="document-file"
+            label={`파일 (PDF, JPG, PNG, ${limit.label} 이하)`}
+            accept="application/pdf,image/jpeg,image/png"
+            file={file}
+            error={errors.file}
+            onFileChange={(selected) => {
+              setFile(selected);
+              setErrors((current) => ({ ...current, file: "" }));
+            }}
+          />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <DateTimeField
+              label="작성일"
+              kind="date"
+              value={values.writtenDate}
+              onValueChange={(value) => set("writtenDate", value)}
+            />
+            <DateTimeField
+              label="교부일"
+              kind="date"
+              value={values.deliveredDate}
+              onValueChange={(value) => set("deliveredDate", value)}
+            />
+          </div>
+          <TextField
+            label="날짜를 확인하지 못한 사유"
+            value={values.datePendingReason}
+            onValueChange={(value) => set("datePendingReason", value)}
+            error={errors.datePendingReason}
+            hint="날짜가 하나라도 불명확하면 사유를 입력합니다. 업로드일을 임의로 대입하지 않으며 보존 종료일은 비워 보완 대상으로 둡니다."
+          />
+          <Checkbox
+            label="주민등록번호 등 개인정보 포함 여부를 확인했습니다"
+            requirement="required"
+            checked={values.piiReviewed}
+            onCheckedChange={(value) => set("piiReviewed", value)}
+          />
+          {errors.piiReviewed ? (
+            <p role="alert" className="text-caption text-danger">
+              {errors.piiReviewed}
+            </p>
+          ) : null}
+          <Checkbox
+            label="주민등록번호를 가린 사본입니다"
+            requirement="optional"
+            checked={values.piiMaskingConfirmed}
+            onCheckedChange={(value) => set("piiMaskingConfirmed", value)}
+          />
+          {values.piiMaskingConfirmed ? (
+            <FormNotice>{CONTRACT_ENTRY_COPY.maskedCopy}</FormNotice>
+          ) : null}
+        </div>
+      )}
     </Modal>
   );
 }
@@ -233,7 +259,7 @@ function DownloadButton({ contractId, document }: { contractId: number; document
             rel="noopener noreferrer"
             className="font-semibold text-primary underline clickable-link"
           >
-            파일 열기
+            파일 받기
           </a>{" "}
           · 만료 {formatSeoulDateTime(link.expiresAt)}
         </span>
@@ -247,7 +273,7 @@ function DownloadButton({ contractId, document }: { contractId: number; document
   );
 }
 
-function DocumentBody({ detail }: { detail: ContractDetailResponse }) {
+function DocumentBody({ detail }: { detail: ContractDetail }) {
   const { isReadOnly } = useOfficeAccess();
   const intake = useCustomerIntake();
   const revisions = useRevisions(detail.contractId, detail.contractStatus !== "DRAFT");

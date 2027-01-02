@@ -3,7 +3,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { createRequestId } from "@/shared/api/client";
+import { MembershipStatusResponseSchema } from "@/lib/api/contracts/office.schema";
+import { apiFetch, createRequestId } from "@/shared/api/client";
 import { FormAlert } from "@/shared/components/feedback/form-frame";
 import { Button } from "@/shared/components/ui/button";
 import { Checkbox } from "@/shared/components/ui/select-field";
@@ -90,6 +91,13 @@ export function BulkJobConflicts({
     queryFn: ({ signal }) => listBulkCategories(signal),
     enabled: isCategory,
   });
+  // 담당자를 고르지 않은 활성 등록은 처음 만든 사람이 빈 담당자를 맡는다. 이어 보내는 사람이 같은지 확인한다.
+  const isCreatorDefault = job.kind === "PROPERTY_ACTIVATE" && !job.managingMembershipId;
+  const me = useQuery({
+    queryKey: ["home", "my-membership"],
+    queryFn: () => apiFetch("/api/memberships/me", { schema: MembershipStatusResponseSchema }),
+    enabled: isCreatorDefault,
+  });
   const [epoch] = useState(() => readTabPrincipalEpoch("member"));
   const isSameSession = () => readTabPrincipalEpoch("member") === epoch;
   const [readings, setReadings] = useState<ReadonlyMap<number, Reading>>(new Map());
@@ -161,13 +169,21 @@ export function BulkJobConflicts({
       : [];
   });
   const chosen = sendable.filter((item) => picked.has(item.id));
-  // 활성 등록에서 담당자를 고르지 않았으면 처음 작업을 만든 사람이 빈 담당자를 맡는다. 다른 사람이 이어 보내도 그대로 둔다.
-  const creator =
-    job.kind === "PROPERTY_ACTIVATE" && !job.managingMembershipId
-      ? members.data?.find((item) => item.membershipId === job.createdByMembershipId)
-      : undefined;
-  const managerId = job.managingMembershipId ?? creator?.membershipId;
-  const manager = members.data?.find((item) => item.membershipId === managerId);
+  // 만든 사람의 번호를 직접 보내면 파일에 적힌 담당자를 찾지 못한 매물까지 그 사람에게 넘어간다. 그래서 만든 사람이 이어
+  // 보낼 때는 번호 없이 보내고, 다른 사람이면 담당자가 비어 있는 매물을 보내지 않는다.
+  const lacksManager = chosen.some(({ id }) => {
+    const reading = readings.get(id);
+    return reading?.kind === "read" && !reading.state.managingMembershipId;
+  });
+  const needsChoice =
+    isCreatorDefault &&
+    me.isSuccess &&
+    me.data.membershipId !== job.createdByMembershipId &&
+    lacksManager;
+  const managerId = job.managingMembershipId;
+  const manager = members.data?.find(
+    (item) => item.membershipId === (isCreatorDefault ? job.createdByMembershipId : managerId),
+  );
   const category = categories.data?.items.find((item) => item.categoryId === job.categoryId);
   // 무엇으로 바뀌는지 보여 줄 수 있을 때만 보낸다.
   const goal = isAssign
@@ -175,15 +191,25 @@ export function BulkJobConflicts({
       `새 담당자: ${manager.displayName}${keepsManager ? " (담당자가 비어 있는 매물만)" : ""}`
     : isCategory
       ? category && `바꿀 카테고리: ${category.name}`
-      : members.isSuccess && (manager || !managerId)
-        ? `활성으로 등록합니다. 이미 있는 담당자는 바꾸지 않습니다. 비어 있는 담당자: ${manager?.displayName ?? "나 (담당할 수 없으면 대표)"}`
+      : members.isSuccess && (manager || !managerId) && (!isCreatorDefault || me.isSuccess)
+        ? `활성으로 등록합니다. 이미 있는 담당자는 바꾸지 않습니다. 비어 있는 담당자: ${manager?.displayName ?? "대표"}`
         : undefined;
-  const goalQuery = isCategory ? categories : members;
+  const goalQuery = isCategory
+    ? categories
+    : isCreatorDefault && !me.isSuccess && !members.isError
+      ? me
+      : members;
   const unit = bulkJobUnit(job.kind);
   const count = (value: number) => `${value.toLocaleString("ko-KR")}${unit}`;
   const isTooMany = chosen.length > BULK_JOB_MAX_ITEMS;
   const canSend =
-    !isReadOnly && !isBlocked && Boolean(goal) && chosen.length > 0 && !isTooMany && !isReading;
+    !isReadOnly &&
+    !isBlocked &&
+    Boolean(goal) &&
+    !needsChoice &&
+    chosen.length > 0 &&
+    !isTooMany &&
+    !isReading;
 
   function send() {
     if (!canSend || sending.current || !isSameSession() || !isBulkJobKind(job.kind)) return;
@@ -274,7 +300,14 @@ export function BulkJobConflicts({
       ) : null}
       {sendable.length > 0 && !isReadOnly ? (
         <div className="flex flex-col items-start gap-3">
-          {goal ? <p className="font-semibold text-ink">{goal}</p> : null}
+          {needsChoice ? (
+            <FormAlert>
+              담당자가 비어 있는 매물은 이 작업을 만든 사람만 이어서 처리할 수 있습니다. 매물
+              목록에서 담당자를 골라 활성 등록해 주세요.
+            </FormAlert>
+          ) : goal ? (
+            <p className="font-semibold text-ink">{goal}</p>
+          ) : null}
           {!goal && goalQuery.isSuccess ? (
             <FormAlert>
               이 작업에서 고른 {isCategory ? "카테고리" : "담당자"}를 지금은 쓸 수 없습니다.

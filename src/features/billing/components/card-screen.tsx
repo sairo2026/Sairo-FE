@@ -36,7 +36,12 @@ import type { BillingAuthLauncher } from "../lib/payment-widget";
 import { cardLabel, currentCardSentence } from "../model/card-issuer";
 import { isPaymentResultUnknown } from "../model/launch-paid-promotion-copy";
 import { CARD_NOTICE_COPY } from "../model/legal-copy";
-import { COPY, cardRegistrationClosedCopy, describeBillingError } from "../model/messages";
+import {
+  COPY,
+  cardRegistrationClosedCopy,
+  describeBillingError,
+  describeWrongSubscription,
+} from "../model/messages";
 import { CommerceNotice, SellerNotice } from "./commerce-notice";
 import { ReadinessNextStep } from "./readiness-next-step";
 import { OtherOfficeNotice, useIsOtherOffice } from "./subscription-office";
@@ -172,7 +177,7 @@ function CardView({
   });
 
   const remove = useMutation({
-    mutationFn: deleteBillingKey,
+    mutationFn: () => deleteBillingKey(subscription.subscriptionId),
     onSuccess: async () => {
       setRemoving(false);
       setError(undefined);
@@ -182,6 +187,12 @@ function CardView({
     onError: (caught) => {
       setRemoving(false);
       setInfo(undefined);
+      const wrong = describeWrongSubscription(caught);
+      if (wrong) {
+        setError(wrong);
+        void queryClient.invalidateQueries({ queryKey: billingKeys.subscription });
+        return;
+      }
       setError(
         describeBillingError(caught, "카드를 해제하지 못했습니다. 잠시 뒤에 다시 시도해 주세요."),
       );

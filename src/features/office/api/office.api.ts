@@ -51,6 +51,7 @@ import type {
   OfficeRegistrationCreateRequest,
 } from "@/lib/api/contracts/office.schema";
 import { ApiError, apiFetch, withQuery } from "@/shared/api/client";
+import { UploadLimitWireSchema } from "@/shared/lib/upload-limit";
 import type { LegalNoticeConfirmationInput } from "@/shared/legal-notices/confirmation-port";
 
 /** 명세 6장 상세 응답이 허용하는 참여 경로 네 가지. 대표 본인 행은 REGISTRATION 또는 TRANSFER로 온다. */
@@ -126,7 +127,11 @@ export function submitEvidence(registrationId: number, form: FormData) {
 
 export function fetchLatestRegistration() {
   return nullOn404(
-    apiFetch("/api/office-registrations/me", { schema: OfficeRegistrationStatusResponseSchema }),
+    apiFetch("/api/office-registrations/me", {
+      schema: OfficeRegistrationStatusResponseSchema.extend({
+        evidenceUpload: UploadLimitWireSchema,
+      }),
+    }),
   );
 }
 
