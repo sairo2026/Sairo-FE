@@ -2,7 +2,8 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { DB_CONTAINER, DB_NAME, sqlValue } from "./support/tenancy-db";
-import { loginViaUi, openPublicPage, pageApi } from "./support/flows";
+import { publishConsentDocuments } from "./support/consent-docs";
+import { forceCheck, loginViaUi, openPublicPage, pageApi } from "./support/flows";
 import {
   addMember,
   approveRegistration,
@@ -169,11 +170,11 @@ async function pay(page: Page) {
   await expect.poll(async () => (await state(page)).body.state).toBe("PAID_PERIOD");
 }
 
-async function fillCustomer(page: Page, name: string, phone: string) {
+async function fillCustomer(page: Page, name: string, phone: string, manager = MANAGER) {
   await page.goto("/customers/new");
   await page.getByLabel(/^이름/).fill(name);
   await page.getByLabel("연락처", { exact: true }).fill(phone);
-  await page.getByLabel(/^담당자/).selectOption({ label: MANAGER });
+  await page.getByLabel(/^담당자/).selectOption({ label: manager });
   await page.getByLabel(/^수집 경로/).fill("전화 문의");
   await page.getByLabel(/^처리 근거/).selectOption("CONSENT");
   await page.getByLabel(/^수집 목적/).fill("매물 상담");
@@ -215,6 +216,54 @@ async function save(
   note(`open ${kind} form kept its input and saved once ${when}`);
 }
 
+/** 필수 재위탁 동의가 없는 결제 사무소에서 고객을 등록하면 까닭과 할 일을 알려 주고 입력은 그대로 두는지 본다. */
+async function blockedWithoutConsent(page: Page, role: "owner" | "staff", when: string) {
+  const name = `합성 동의전 고객 ${role}`;
+  await fillCustomer(page, name, "01077736699", role === "owner" ? MANAGER : STAFF);
+  const sent = page.waitForResponse(
+    (r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/customers",
+  );
+  await page.getByRole("button", { name: "등록", exact: true }).click();
+  const answer = await sent;
+  expect(answer.status()).toBe(403);
+  expect((await answer.json()).code).toBe("SUBPROCESSING_CONSENT_REQUIRED");
+  const dialog = page.getByRole("dialog", { name: "재위탁 동의가 필요합니다" });
+  await expect(dialog).toBeVisible();
+  const link = dialog.getByRole("link", { name: "동의 화면으로" });
+  if (role === "owner") {
+    await expect(link).toBeVisible();
+    await expect(dialog.getByText(/새 고객 정보를 저장하거나 수정하는 작업이 제한/)).toBeVisible();
+  } else {
+    await expect(dialog.getByText("대표가 동의해야 합니다", { exact: true })).toBeVisible();
+    await expect(link).toHaveCount(0);
+  }
+  await dialog.getByRole("button", { name: "닫기" }).last().click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByLabel(/^이름/)).toHaveValue(name);
+  note(`without consent the ${role} saw why the customer was not saved and kept the input ${when}`);
+}
+
+/** 막힌 화면의 안내를 따라가 대표가 동의하고, 다시 로그인하지 않고 고객을 등록한다. 직원도 이어서 등록한다. */
+async function consentAndSave(owner: Page, staff: Page, when: string) {
+  await owner.goto("/home");
+  await expect(owner.getByRole("heading", { name: "재위탁 동의가 필요합니다" })).toBeVisible();
+  await owner.getByRole("link", { name: "동의 화면으로" }).first().click();
+  await expect(owner).toHaveURL(/\/privacy\/subprocessing$/);
+  const status = await pageApi<{ purposes: { requirement: string; label: string }[] }>(
+    owner,
+    "GET",
+    "/api/offices/current/subprocessing-consent",
+  );
+  const required = status.body.purposes.find((purpose) => purpose.requirement === "REQUIRED");
+  await forceCheck(owner.getByRole("checkbox", { name: required!.label }));
+  await owner.getByRole("button", { name: "선택한 항목에 동의" }).click();
+  await expect(owner.getByText("동의를 기록했습니다.")).toBeVisible();
+  await fillCustomer(owner, "합성 동의후 대표고객", "01077736691");
+  await save(owner, "customers", "합성 동의후 대표고객", "등록", `right after consent ${when}`);
+  await fillCustomer(staff, "합성 동의후 직원고객", "01077736692", STAFF);
+  await save(staff, "customers", "합성 동의후 직원고객", "등록", `by staff after consent ${when}`);
+}
+
 /** 열어 둔 화면에서 메뉴를 눌러 옮긴다. 문서를 새로 받았는지와 결과 화면을 기록한다. */
 async function move(page: Page, href: string, when: string) {
   await page.evaluate(() => Object.assign(window, { __OPEN_TAB__: true }));
@@ -238,6 +287,16 @@ test("화면을 연 채 웹이 바뀌어도 입력을 저장하고 이어서 쓴
   await prepareOperator(browser, request, "billing", ["결제담당"]);
   await serve("live");
   await openPolicy(browser);
+  await publishConsentDocuments(
+    browser,
+    request,
+    {
+      version: "OPEN-TAB-1",
+      noticeFirstLine: "격리 시험용 처리위탁 안내",
+      providerFirstLine: "격리 시험용 수탁사 목록",
+    },
+    () => undefined,
+  );
 
   const signup = await openPublicPage(browser);
   const office = await registerOffice(signup.page, request, MANAGER, "합성 사무소 열린화면");
@@ -259,6 +318,14 @@ test("화면을 연 채 웹이 바뀌어도 입력을 저장하고 이어서 쓴
     const staffContext = member.page.context();
     const contract = paidOffice();
     await freshLogin(browser, office.owner.email, staff, "before the change");
+    await blockedWithoutConsent(page, "owner", "on the live web");
+    await blockedWithoutConsent(member.page, "staff", "on the live web");
+    await serve("next");
+    await blockedWithoutConsent(page, "owner", "on the next web");
+    await blockedWithoutConsent(member.page, "staff", "on the next web");
+    await consentAndSave(page, member.page, "on the next web");
+    expect(paidOffice()).toBe(contract);
+    await serve("live");
 
     for (const [from, to, no] of [
       ["live", "next", "1"],
