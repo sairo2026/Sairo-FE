@@ -13,6 +13,11 @@ export const ENTITY_SEARCH_MIN_LENGTH = 2;
 export function completeTerm(value: string): string {
   return value.replace(/[ㄱ-ㅎㅏ-ㅣ]+\s*$/u, "").trim();
 }
+
+/** 검색을 눌렀을 때 찾을 말. 입력 중 검색과 같은 말로 찾되, 낱자만 있으면 적은 그대로 찾는다. */
+export function submittedTerm(value: string): string {
+  return completeTerm(value) || value;
+}
 /**
  * 한 번에 조회하는 출처별 후보 수.
  * 서버가 받는 크기는 25, 50, 100뿐이라 그중 가장 작은 값을 쓴다(그 밖의 값은 400).

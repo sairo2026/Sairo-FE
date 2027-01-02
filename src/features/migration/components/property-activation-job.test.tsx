@@ -188,7 +188,7 @@ describe("가져온 매물 한 번에 활성 등록", () => {
     const user = userEvent.setup();
     open();
     expect(await screen.findByText("활성 등록을 마쳤습니다.")).toBeTruthy();
-    expect(screen.getByText(/매물 파일 3개가 묶음에 더해졌습니다/)).toBeTruthy();
+    expect(screen.getByText(/다루지 않은 매물 파일 3개가 묶음에 있습니다/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "다시 등록" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "활성 등록 되돌리기" })).toBeNull();
     expect(asked).toEqual([]);
@@ -224,13 +224,73 @@ describe("가져온 매물 한 번에 활성 등록", () => {
     expect(screen.getByText(/방문·계약 등에 쓰고 있는 매물 10건/)).toBeTruthy();
   });
 
-  it("시작 결과를 모르면 상태를 다시 읽고 두 번 눌러도 한 번만 등록한다고 알린다", async () => {
+  it("시작 결과를 모르면 앞서 센 건수로 다시 시작하지 못하게 하고 매물 확인부터 다시 하게 한다", async () => {
     server.use(http.post(BASE, () => HttpResponse.error()));
     const user = userEvent.setup();
     open();
     await user.click(await screen.findByRole("button", { name: "활성 등록할 매물 확인" }));
     await user.click(await screen.findByRole("button", { name: "1,400건 활성 등록" }));
     expect(await screen.findByText(/시작했는지 확인하지 못했습니다/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "1,400건 활성 등록" })).toBeNull();
+    expect(screen.getByRole("button", { name: "활성 등록할 매물 확인" })).toBeTruthy();
+  });
+
+  it("기다리는 파일이 있으면 지금 빈 담당자가 없어도 누구에게 들어가는지 보이고 그 사람으로 시작한다", async () => {
+    server.use(
+      http.post(`${BASE}/preview`, () =>
+        HttpResponse.json({
+          ...PREVIEW,
+          waitingFiles: 2,
+          unassigned: 0,
+          unresolvedManagers: 0,
+          managerIssues: [],
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    open();
+    await user.click(await screen.findByRole("button", { name: "활성 등록할 매물 확인" }));
+    const manager = await screen.findByRole("combobox", {
+      name: "기다리는 파일에서 담당자가 비어 있는 매물의 담당자",
+    });
+    expect((manager as HTMLSelectElement).selectedOptions[0]?.textContent).toBe("가져온직원");
+    await user.click(screen.getByRole("button", { name: "1,400건 활성 등록" }));
+    await waitFor(() =>
+      expect(starts).toEqual([{ scope: SCOPE, managingMembershipId: 77, afterImport: true }]),
+    );
+  });
+
+  it("이미 시작한 작업을 돌려받으면 방금 고른 담당자가 적용되지 않았다고 알린다", async () => {
+    server.use(
+      http.post(BASE, () => {
+        latest = job({ status: "RUNNING", cancellable: true });
+        return HttpResponse.json({ ...latest, alreadyRunning: true, managingMembershipId: 9 });
+      }),
+    );
+    const user = userEvent.setup();
+    open();
+    await user.click(await screen.findByRole("button", { name: "활성 등록할 매물 확인" }));
+    await user.click(await screen.findByRole("button", { name: "1,400건 활성 등록" }));
+    expect(await screen.findByText(/방금 고른 담당자는 적용되지 않았습니다/)).toBeTruthy();
+  });
+
+  it("확인창을 연 사이 다른 작업으로 바뀌면 창을 닫고 그 작업을 멈추지 않는다", async () => {
+    latest = job({ status: "RUNNING", cancellable: true });
+    const cancelled: string[] = [];
+    server.use(
+      http.post(`${BASE}/:id/cancel`, ({ params }) => {
+        cancelled.push(String(params.id));
+        return HttpResponse.json(latest);
+      }),
+    );
+    const user = userEvent.setup();
+    const { queryClient } = open();
+    await user.click(await screen.findByRole("button", { name: "남은 매물 멈추기" }));
+    await screen.findByRole("dialog");
+    latest = job({ activationId: 777, status: "RUNNING", cancellable: true });
+    await queryClient.invalidateQueries({ queryKey: ["migration", "property-activation-jobs"] });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(cancelled).toEqual([]);
   });
 
   it("읽기만 할 수 있으면 상태만 보이고 시작하거나 멈출 수 없다", async () => {

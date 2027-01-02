@@ -2,6 +2,7 @@
 import { act, cleanup, createEvent, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { submittedTerm } from "@/shared/hooks/use-entity-search";
 import { SearchField } from "./search-field";
 
 const onAutoSearch = vi.fn();
@@ -83,6 +84,13 @@ describe("목록 검색창 자동 검색", () => {
     type("국민", true);
     wait(300);
     expect(onAutoSearch.mock.calls).toEqual([["국민"]]);
+  });
+
+  it("쓰다 만 낱자음이 남아도 한 글자 안내는 완성된 말을 기준으로 보인다", () => {
+    type("국ㅁ");
+    expect(screen.getByText(/한 글자로 찾으려면 검색을 눌러 주세요/)).toBeTruthy();
+    expect(submittedTerm("국민ㄷ")).toBe("국민");
+    expect(submittedTerm("ㄱ")).toBe("ㄱ");
   });
 
   it("Enter는 바로 찾고 예약한 검색을 다시 보내지 않으며, 조합을 끝내는 Enter는 막는다", () => {

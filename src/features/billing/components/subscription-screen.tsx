@@ -92,9 +92,8 @@ import {
   FREE_RENEWAL_DUE,
   NEXT_CHARGE_CHECKING,
   NEXT_CHARGE_DUE,
-  OTHER_SUBSCRIPTION,
   describeBillingError,
-  isOtherSubscription,
+  describeWrongSubscription,
 } from "../model/messages";
 import {
   PAYMENT_LOCKED_COPY,
@@ -832,10 +831,11 @@ function SubscriptionActions({
     await refresh();
   };
   const onCancelError = async (caught: unknown, outcomeUnknown: string) => {
-    if (isOtherSubscription(caught)) {
+    const wrong = describeWrongSubscription(caught);
+    if (wrong) {
       setDialog(null);
       setSent(null);
-      setError(OTHER_SUBSCRIPTION);
+      setError(wrong);
       await refresh();
       return;
     }

@@ -27,6 +27,7 @@ import { ArrangedTable } from "@/shared/view-preferences/arranged-table";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { SliceNotice } from "@/shared/components/ui/slice-notice";
 import { SearchField } from "@/shared/components/ui/search-field";
+import { submittedTerm } from "@/shared/hooks/use-entity-search";
 import { Checkbox, SelectField, Toggle } from "@/shared/components/ui/select-field";
 import { formatSeoulDate } from "@/shared/lib/format";
 import { useLaunchAvailability } from "@/shared/components/feedback/launch-availability";
@@ -475,7 +476,7 @@ export function CustomerListScreen({
               value={draftKeyword}
               onValueChange={setDraftKeyword}
               onSearch={() => {
-                setKeyword(draftKeyword);
+                setKeyword(submittedTerm(draftKeyword));
                 slice.first();
               }}
               onAutoSearch={(value) => {

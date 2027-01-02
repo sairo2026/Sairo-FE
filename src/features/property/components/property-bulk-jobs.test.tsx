@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { delay, http } from "msw";
+import { delay, http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { mockErrors } from "@/mocks/error-responses";
 import { resetMockBulkJobs, setMockBulkJobsEnabled } from "@/mocks/handlers/bulk-jobs";
@@ -94,8 +94,54 @@ const count = (label: string) =>
   within(screen.getByRole("dialog")).getByText(label, { selector: "dt" }).nextElementSibling
     ?.textContent;
 
+/** 지금 로그인한 구성원. 합성 작업은 2번 구성원이 만든 것으로 남는다. */
+const signIn = (membershipId: number) =>
+  server.use(
+    http.get("/api/memberships/me", () =>
+      HttpResponse.json({
+        membershipId,
+        officeId: 12,
+        officeName: "합성 사무소",
+        role: "OWNER",
+        status: "APPROVED",
+        requestSource: "REQUEST",
+        createdAt: "2026-11-01T09:00:00+09:00",
+        updatedAt: "2026-11-01T09:00:00+09:00",
+        version: 1,
+      }),
+    ),
+  );
+
 describe("매물 일괄 작업", () => {
+  it("다른 사람이 만든 활성 등록에서 담당자가 비어 있는 매물은 이어 보내지 않는다", async () => {
+    signIn(7);
+    setMockBulkJobsEnabled(true);
+    setMockPropertyState({ properties: [draft(1, { address: null }), draft(2)] });
+    const created = captureCreates();
+    const user = userEvent.setup();
+    renderOffice(<PropertyListScreen />, { role: "OWNER" });
+    const dialog = await openAll(user, "활성 등록");
+    await user.click(await within(dialog).findByRole("button", { name: /시작$/ }));
+    setMockPropertyState({
+      properties: [
+        draft(1, {
+          address: "서울특별시 종로구 시험로 1",
+          managingMembershipId: null,
+          managingMemberName: null,
+          version: 9,
+        }),
+      ],
+    });
+    await user.click(await screen.findByRole("button", { name: "남은 항목 다시 시도" }, SLOW));
+    await user.click(await screen.findByRole("button", { name: "지금 내용 확인" }, SLOW));
+    await user.click(await screen.findByRole("checkbox", { name: /새 작업으로 바꿉니다/ }));
+    expect(await screen.findByText(/이 작업을 만든 사람만 이어서 처리/)).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "고른 1건 새 작업으로 처리" }));
+    expect(created).toHaveLength(1);
+  }, 30_000);
+
   it("주소가 없는 매물 수를 먼저 알리고, 고친 매물은 지금 내용을 확인한 뒤 새 작업으로 처리한다", async () => {
+    signIn(2);
     setMockBulkJobsEnabled(true);
     setMockPropertyState({
       properties: [draft(1), draft(2), draft(3, { address: null }), draft(4)],
@@ -139,9 +185,8 @@ describe("매물 일괄 작업", () => {
     expect(created).toHaveLength(2);
     expect(created[1]?.body).toEqual({
       kind: "PROPERTY_ACTIVATE",
+      // 번호를 직접 보내지 않는다. 보내면 파일의 담당자를 찾지 못한 매물까지 그 사람에게 넘어간다.
       selection: { type: "ITEMS", items: [{ id: 3, version: 9 }] },
-      // 처음 작업을 만든 사람이 빈 담당자를 맡기로 한 조건도 이어 간다.
-      managingMembershipId: 2,
     });
   }, 30_000);
 

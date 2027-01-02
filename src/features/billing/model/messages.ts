@@ -174,12 +174,21 @@ export const ERROR_BY_CODE: Record<string, string> = {
   STEP_UP_REQUIRED: "본인 확인이 필요합니다. 확인 후 이어서 진행해 주세요.",
 };
 
-export const OTHER_SUBSCRIPTION =
+const UNKNOWN_SUBSCRIPTION =
+  "어느 구독인지 확인하지 못해 요청을 보내지 않았습니다. 구독 상태를 다시 불러왔으니 확인한 뒤 다시 진행해 주세요.";
+
+const OTHER_SUBSCRIPTION =
   "이 화면을 연 뒤 다른 사무소로 로그인했거나 구독이 바뀌어 처리하지 않았습니다. 아래 사무소와 구독 상태를 확인한 뒤 다시 진행해 주세요.";
 
-/** 해지·해지 취소·카드 해제에 보낸 구독 번호가 지금 로그인한 사무소의 것과 다르다. */
-export function isOtherSubscription(error: unknown): boolean {
-  return error instanceof ApiError && error.status === 409 && error.code === "VERSION_CONFLICT";
+/** 구독 번호를 몰라 요청을 보내지 않았다. */
+export class UnknownSubscriptionError extends Error {}
+
+/** 해지·해지 취소·카드 해제가 대상이 맞지 않아 아무것도 바꾸지 않았을 때의 안내. 다른 오류면 undefined. */
+export function describeWrongSubscription(error: unknown): string | undefined {
+  if (error instanceof UnknownSubscriptionError) return UNKNOWN_SUBSCRIPTION;
+  return error instanceof ApiError && error.status === 409 && error.code === "VERSION_CONFLICT"
+    ? OTHER_SUBSCRIPTION
+    : undefined;
 }
 
 export function describeBillingError(error: unknown, fallback: string): string {

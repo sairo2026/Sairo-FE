@@ -106,7 +106,7 @@ export async function fetchImportSession(
   sessionId: number,
   signal?: AbortSignal,
 ): Promise<ImportSession> {
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
     const session = await completeImportSession(await readPage(sessionId, null, signal), signal);
     if (session) return session;
   }
@@ -121,7 +121,13 @@ function readPage(sessionId: number, fileAfter: number | null, signal?: AbortSig
   });
 }
 
-/** 첫 쪽에 이어 남은 파일을 붙인다. 읽는 사이 묶음이 바뀌었으면 null이다. */
+/** 서버가 알린 파일 수만큼 겹치지 않게 모두 왔는지. */
+export function hasEveryFile(session: ImportSession): boolean {
+  const ids = new Set(session.files.map(({ batch }) => batch.batchId));
+  return ids.size === session.files.length && ids.size === session.summary.files;
+}
+
+/** 첫 쪽에 이어 남은 파일을 붙인다. 읽는 사이 묶음이 바뀌었거나 빠진 파일이 있으면 null이다. */
 async function completeImportSession(
   first: ImportSession,
   signal?: AbortSignal,
@@ -133,7 +139,12 @@ async function completeImportSession(
     const next = await readPage(first.sessionId, after, signal);
     // 실행 중에는 파일마다 시각이 바뀐다. 그때는 실행할 파일을 세지 않으므로 파일 수만 맞춘다.
     const moved = first.status !== "RUNNING" && next.updatedAt !== first.updatedAt;
-    if (moved || next.status !== first.status || next.summary.files !== first.summary.files) {
+    if (
+      moved ||
+      next.sessionId !== first.sessionId ||
+      next.status !== first.status ||
+      next.summary.files !== first.summary.files
+    ) {
       return null;
     }
     files.push(...next.files);
@@ -141,7 +152,8 @@ async function completeImportSession(
     if (following !== null && following <= after) return null;
     after = following;
   }
-  return { ...first, files, nextFileAfter: null };
+  const session = { ...first, files, nextFileAfter: null };
+  return hasEveryFile(session) ? session : null;
 }
 
 /** 묶음이 확인받은 파일을 차례대로 실행하는 중이라, 지금 열 연결을 바꾸면 그 파일부터 실행이 멈출 수 있다. */

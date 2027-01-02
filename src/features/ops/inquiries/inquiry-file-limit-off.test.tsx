@@ -10,7 +10,7 @@ import { renderOpsScreen } from "../home/testing/render-ops-screen";
 import { InquiryDetailScreen } from "./inquiry-detail";
 
 // 서버의 나눠 올리기를 열기 전 배포에서는 스위치가 꺼져 있다. 그때의 화면을 확인한다.
-vi.hoisted(() => vi.stubEnv("NEXT_PUBLIC_DOCUMENT_PARTS_ENABLED", ""));
+vi.hoisted(() => vi.stubEnv("NEXT_PUBLIC_INQUIRY_PARTS_ENABLED", ""));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
   usePathname: () => "/ops/inquiries/502",

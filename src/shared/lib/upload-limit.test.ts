@@ -36,15 +36,17 @@ describe("나눠 올리기 스위치", () => {
   });
 
   it.each([
-    ["true", true, "20MB", 20_971_520],
-    ["false", false, "4MB", UPLOAD_MAX_BYTES],
-    ["", false, "4MB", UPLOAD_MAX_BYTES],
-    [undefined, false, "4MB", UPLOAD_MAX_BYTES],
+    ["true", "", true, "4MB", UPLOAD_MAX_BYTES],
+    ["", "true", false, "20MB", 20_971_520],
+    ["true", "true", true, "20MB", 20_971_520],
+    ["false", "false", false, "4MB", UPLOAD_MAX_BYTES],
+    [undefined, undefined, false, "4MB", UPLOAD_MAX_BYTES],
   ])(
-    "설정이 %s이면 켜짐은 %s이고 문의 첨부 한도는 %s이다",
-    async (value, enabled, label, bytes) => {
+    "서류 설정이 %s, 문의 설정이 %s이면 서류는 %s, 문의 첨부 한도는 %s이다",
+    async (documents, inquiries, enabled, label, bytes) => {
       vi.resetModules();
-      vi.stubEnv("NEXT_PUBLIC_DOCUMENT_PARTS_ENABLED", value);
+      vi.stubEnv("NEXT_PUBLIC_DOCUMENT_PARTS_ENABLED", documents);
+      vi.stubEnv("NEXT_PUBLIC_INQUIRY_PARTS_ENABLED", inquiries);
       const limit = await import("./upload-limit");
       expect(limit.DOCUMENT_PARTS_ENABLED).toBe(enabled);
       expect(limit.INQUIRY_FILE_MAX_LABEL).toBe(label);

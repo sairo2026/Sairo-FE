@@ -89,11 +89,8 @@ export function fetchSubscriptionSummary() {
 }
 
 /** 화면에 보이던 사무소의 번호를 함께 보낸다. 다른 탭에서 사무소가 바뀌었으면 서버가 409로 거절하고 아무것도 바꾸지 않는다. */
-export function closeOffice(request: {
-  officeId: number | null | undefined;
-  archiveChoice: "REQUEST" | "DECLINE";
-}) {
-  const officeId = request.officeId ?? undefined;
+export function closeOffice(request: { officeId: number; archiveChoice: "REQUEST" | "DECLINE" }) {
+  const { officeId } = request;
   return apiFetch(withQuery("/api/offices/current/close", { officeId }), {
     method: "POST",
     body: { confirmed: true, archiveChoice: request.archiveChoice },

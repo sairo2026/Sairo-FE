@@ -99,7 +99,10 @@ export function PushPreferencesCard() {
             size="sm"
             variant="outlined"
             disabled={save.isPending || on.length === 0}
-            onClick={() => save.mutate(Object.fromEntries(on.map((category) => [category, false])))}
+            // 다른 기기에서 그사이 켠 종류도 꺼지게 모두 보낸다.
+            onClick={() =>
+              save.mutate(Object.fromEntries(shown.map((category) => [category, false])))
+            }
           >
             선택 알림 모두 끄기
           </Button>

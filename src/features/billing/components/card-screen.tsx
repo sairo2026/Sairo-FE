@@ -38,10 +38,9 @@ import { isPaymentResultUnknown } from "../model/launch-paid-promotion-copy";
 import { CARD_NOTICE_COPY } from "../model/legal-copy";
 import {
   COPY,
-  OTHER_SUBSCRIPTION,
   cardRegistrationClosedCopy,
   describeBillingError,
-  isOtherSubscription,
+  describeWrongSubscription,
 } from "../model/messages";
 import { CommerceNotice, SellerNotice } from "./commerce-notice";
 import { ReadinessNextStep } from "./readiness-next-step";
@@ -188,8 +187,9 @@ function CardView({
     onError: (caught) => {
       setRemoving(false);
       setInfo(undefined);
-      if (isOtherSubscription(caught)) {
-        setError(OTHER_SUBSCRIPTION);
+      const wrong = describeWrongSubscription(caught);
+      if (wrong) {
+        setError(wrong);
         void queryClient.invalidateQueries({ queryKey: billingKeys.subscription });
         return;
       }

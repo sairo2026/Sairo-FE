@@ -15,6 +15,7 @@ import { SliceNotice } from "@/shared/components/ui/slice-notice";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { SecondaryLink } from "@/shared/components/ui/secondary-link";
 import { SearchField } from "@/shared/components/ui/search-field";
+import { submittedTerm } from "@/shared/hooks/use-entity-search";
 import { formatSeoulDate } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { ApiError } from "@/shared/api/client";
@@ -483,7 +484,7 @@ export function TaskListScreen({
         placeholder="업무 제목이나 메모로 찾기"
         value={draftKeyword}
         onValueChange={setDraftKeyword}
-        onSearch={() => applyKeyword(draftKeyword)}
+        onSearch={() => applyKeyword(submittedTerm(draftKeyword))}
         onAutoSearch={applyKeyword}
       />
       <div role="group" aria-label="업무 구분" className="flex flex-wrap gap-2">

@@ -39,6 +39,8 @@ import { PropertyLink } from "./activate-all-drafts";
 
 /** 진행 중인 작업을 다시 묻는 간격. 서버가 3초보다 자주 묻지 말라고 정했다. */
 const POLL_MS = 4_000;
+/** 상태를 읽지 못했을 때 다시 묻는 간격. */
+const POLL_AFTER_ERROR_MS = 30_000;
 const number = (value: number) => value.toLocaleString("ko-KR");
 
 /** 이 서버가 활성 등록 작업을 맡는지와 가장 최근 작업. */
@@ -54,7 +56,11 @@ export function useActivationJob(scope: ActivationScope, enabled: boolean) {
     enabled: allowed,
     retry: false,
     refetchInterval: ({ state }) =>
-      state.data?.job && isActivationJobActive(state.data.job) ? POLL_MS : false,
+      state.data?.job && isActivationJobActive(state.data.job)
+        ? state.status === "error"
+          ? POLL_AFTER_ERROR_MS
+          : POLL_MS
+        : false,
   });
   return { query, allowed, isSupported: !!query.data };
 }
@@ -115,25 +121,38 @@ function JobBody({
   const key = activationJobsKey(context.officeId ?? null, scope);
   const [preview, setPreview] = useState<ActivationPreview>();
   const [managers, setManagers] = useState<ActivationManagers>({});
-  const [asking, setAsking] = useState<"cancel" | "undo">();
+  const [asking, setAsking] = useState<{ activationId: number; action: "cancel" | "undo" }>();
   const [error, setError] = useState<string>();
+  const [notice, setNotice] = useState<string>();
+  const members = useAssignableMembers();
   const running = job !== undefined && isActivationJobActive(job);
+  // 확인창을 연 뒤 작업이 끝났거나 다른 작업으로 바뀌었으면 창을 닫는다. 그대로 누르면 보지 않은 작업을 멈추거나 되돌린다.
+  const confirming =
+    asking &&
+    job?.activationId === asking.activationId &&
+    (asking.action === "cancel" ? running && job.cancellable : job.undoable)
+      ? asking
+      : undefined;
 
-  // 작업이 끝나면 매물 목록과 파일별 등록 상태를 다시 읽게 한다.
-  const wasRunning = useRef(running);
+  // 작업이 끝나면 매물 목록과 파일별 등록 상태를 다시 읽게 한다. 첫 조회보다 먼저 끝난 작업도 놓치지 않게 번호와 함께 본다.
+  const state = job && !running ? job.activationId : "running";
+  const seen = useRef(state);
   useEffect(() => {
-    if (wasRunning.current && !running) {
+    if (seen.current !== state && state !== "running") {
       void client.invalidateQueries({ queryKey: propertyKeys.all });
       void client.invalidateQueries({ queryKey: ["migration", "property-activation"] });
     }
-    wasRunning.current = running;
-  }, [running, client]);
+    seen.current = state;
+  }, [state, client]);
 
   const refresh = () => client.invalidateQueries({ queryKey: key });
   const check = useMutation({
     retry: false,
     mutationFn: (next: ActivationManagers) => previewActivationJob(scope, next),
-    onMutate: () => setError(undefined),
+    onMutate: () => {
+      setError(undefined);
+      setNotice(undefined);
+    },
     onSuccess: async (found, next) => {
       setManagers(next);
       if (found.activeActivationId) {
@@ -151,17 +170,32 @@ function JobBody({
         ...managers,
         // 화면에 이름을 보인 사람으로 확정한다. 누르는 사이 서버의 기본값이 바뀌어도 다른 사람이 들어가지 않는다.
         managingMembershipId:
-          managers.managingMembershipId ??
-          (preview && preview.unassigned > 0 ? preview.suggestedManager?.membershipId : undefined),
+          managers.managingMembershipId ?? preview?.suggestedManager?.membershipId,
       }),
     onMutate: () => setError(undefined),
-    onSuccess: () => setPreview(undefined),
-    onError: (caught) =>
+    onSuccess: (started) => {
+      setPreview(undefined);
+      if (!started.alreadyRunning) return;
+      const nameOf = (id: number | null | undefined) =>
+        members.data?.find(({ membershipId }) => membershipId === id)?.displayName;
+      const assigned = nameOf(started.managingMembershipId);
+      setNotice(
+        `이미 시작한 활성 등록이 있어 그 작업을 보입니다. 방금 고른 담당자는 적용되지 않았습니다.${
+          assigned ? ` 담당자가 비어 있는 매물은 ${assigned} 담당으로 등록합니다.` : ""
+        }`,
+      );
+    },
+    onError: (caught) => {
+      if (!isOutcomeUncertain(caught)) {
+        setError(describeMigrationError(caught, "활성 등록을 시작하지 못했습니다."));
+        return;
+      }
+      // 이미 시작해 끝났을 수도 있다. 앞서 센 건수로 다시 시작하지 않도록 매물 확인부터 다시 하게 한다.
+      setPreview(undefined);
       setError(
-        isOutcomeUncertain(caught)
-          ? "활성 등록을 시작했는지 확인하지 못했습니다. 아래 상태를 확인하고, 시작하지 않았으면 다시 눌러 주세요. 두 번 눌러도 한 번만 등록합니다."
-          : describeMigrationError(caught, "활성 등록을 시작하지 못했습니다."),
-      ),
+        "활성 등록을 시작했는지 확인하지 못했습니다. 아래 상태를 확인하고, 시작하지 않았으면 매물을 다시 확인해 주세요.",
+      );
+    },
     onSettled: refresh,
   });
   const change = useMutation({
@@ -196,6 +230,7 @@ function JobBody({
           않습니다. 시작하면 화면을 닫아도 끝까지 진행합니다.
         </p>
         {error ? <FormAlert>{error}</FormAlert> : null}
+        {notice ? <FormNotice>{notice}</FormNotice> : null}
         {isStale ? (
           <div className="flex flex-wrap items-center gap-3">
             <FormAlert>최신 상태를 읽지 못해 앞서 확인한 내용을 보이고 있습니다.</FormAlert>
@@ -212,7 +247,7 @@ function JobBody({
                 size="sm"
                 variant="outlined"
                 disabled={disabled}
-                onClick={() => setAsking("cancel")}
+                onClick={() => setAsking({ activationId: job.activationId, action: "cancel" })}
               >
                 남은 매물 멈추기
               </Button>
@@ -243,7 +278,11 @@ function JobBody({
                   : "활성 등록할 매물 확인"}
             </Button>
             {job?.undoable ? (
-              <Button variant="outlined" disabled={disabled} onClick={() => setAsking("undo")}>
+              <Button
+                variant="outlined"
+                disabled={disabled}
+                onClick={() => setAsking({ activationId: job.activationId, action: "undo" })}
+              >
                 활성 등록 되돌리기
               </Button>
             ) : null}
@@ -251,18 +290,22 @@ function JobBody({
         )}
       </div>
       <ConfirmDialog
-        isOpen={asking !== undefined && job !== undefined}
-        title={asking === "undo" ? "활성 등록을 되돌리시겠습니까?" : "남은 매물을 멈추시겠습니까?"}
+        isOpen={confirming !== undefined}
+        title={
+          asking?.action === "undo"
+            ? "활성 등록을 되돌리시겠습니까?"
+            : "남은 매물을 멈추시겠습니까?"
+        }
         message={
-          asking === "undo"
+          asking?.action === "undo"
             ? "이 작업으로 활성 등록한 매물을 임시저장으로 되돌립니다. 이때 채운 주소와 담당자는 비워집니다. 그 뒤에 고쳤거나 방문·계약 등에 쓴 매물은 그대로 둡니다."
             : "이미 활성 등록한 매물은 그대로 두고 남은 매물만 멈춥니다. 나중에 남은 매물을 이어서 등록할 수 있습니다."
         }
-        confirmLabel={asking === "undo" ? "되돌리기" : "멈추기"}
+        confirmLabel={asking?.action === "undo" ? "되돌리기" : "멈추기"}
         isPending={change.isPending}
         guardConfirm
         onConfirm={() => {
-          if (job && asking) change.mutate({ activationId: job.activationId, action: asking });
+          if (confirming && !disabled) change.mutate(confirming);
         }}
         onCancel={() => {
           if (!change.isPending) setAsking(undefined);
@@ -320,7 +363,7 @@ function JobStatus({ job }: { job: ActivationJob }) {
       ) : null}
       {!active && job.addedFiles > 0 ? (
         <FormNotice>
-          이 작업이 끝난 뒤 매물 파일 {number(job.addedFiles)}개가 묶음에 더해졌습니다. 아래에서
+          이 작업이 다루지 않은 매물 파일 {number(job.addedFiles)}개가 묶음에 있습니다. 아래에서
           남은 매물을 확인해 이어서 등록해 주세요.
         </FormNotice>
       ) : null}
@@ -412,6 +455,12 @@ function PreviewBody({
   const blocked = preview.reasons.filter(({ reason, count }) => reason !== "READY" && count > 0);
   const canStart = preview.ready > 0 || preview.waitingFiles > 0;
   const suggested = preview.suggestedManager;
+  // 아직 가져오지 않은 파일에도 담당자가 비어 있는 매물이 있을 수 있어, 지금 0건이어도 누구에게 들어가는지 보인다.
+  const showsManager = preview.unassigned > 0 || preview.waitingFiles > 0;
+  const unassigned =
+    preview.unassigned > 0
+      ? `담당자가 비어 있는 ${number(preview.unassigned)}건`
+      : "기다리는 파일에서 담당자가 비어 있는 매물";
   return (
     <div className="grid gap-4">
       <p role="status" className="text-body text-ink">
@@ -433,15 +482,17 @@ function PreviewBody({
           ))}
         </ul>
       ) : null}
-      {preview.unassigned > 0 ? (
+      {showsManager ? (
         role === "DEPUTY" ? (
           <p className="text-caption text-ink-2">
-            담당자가 비어 있는 {number(preview.unassigned)}건은{" "}
-            {suggested ? `${suggested.name} 담당으로` : "대표 담당으로"} 등록합니다.
+            {unassigned}은{" "}
+            {suggested
+              ? `${suggested.name} 담당으로 등록합니다.`
+              : "담당할 사람이 없어 임시저장으로 남습니다."}
           </p>
         ) : (
           <ManagerChoice
-            label={`담당자가 비어 있는 ${number(preview.unassigned)}건의 담당자`}
+            label={`${unassigned}의 담당자`}
             value={managers.managingMembershipId ?? suggested?.membershipId}
             fallback={suggested}
             placeholder="담당자 선택"

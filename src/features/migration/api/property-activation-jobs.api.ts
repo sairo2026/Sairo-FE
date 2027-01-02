@@ -29,6 +29,9 @@ const JobSchema = z.object({
   cancellable: z.boolean(),
   undoable: z.boolean(),
   waitingUntil: z.string().nullish(),
+  /** 이미 하고 있던 작업을 돌려받았는지. 그러면 담당자는 처음 시작할 때 정한 값이다. */
+  alreadyRunning: z.boolean().default(false),
+  managingMembershipId: id.nullish(),
 });
 export type ActivationJob = z.infer<typeof JobSchema>;
 
@@ -110,7 +113,7 @@ export function previewActivationJob(scope: ActivationScope, managers: Activatio
   });
 }
 
-/** 같은 묶음에서 이미 하고 있으면 새로 만들지 않고 그 작업을 돌려받는다. 응답을 잃어 다시 눌러도 한 번만 시작한다. */
+/** 같은 묶음에서 이미 하고 있으면 새로 만들지 않고 그 작업을 돌려받는다. */
 export function startActivationJob(scope: ActivationScope, managers: ActivationManagers) {
   return apiFetch(BASE, {
     method: "POST",

@@ -3831,6 +3831,29 @@ describe("구독 흐름 보완", () => {
     expect(sent).toEqual(["77"]);
   });
 
+  it("구독 번호를 모르면 해지 요청을 보내지 않고 다시 확인하게 한다", async () => {
+    billingState.subscription = buildSubscription({
+      subscriptionId: undefined,
+      status: "ACTIVE",
+      ...READY,
+      currentPeriodEnd: "2099-02-09T00:00:00+09:00",
+    });
+    let sent = 0;
+    server.use(
+      http.post("/api/subscriptions/cancel", () => {
+        sent += 1;
+        return mockErrors.server();
+      }),
+    );
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole("button", { name: "해지 예약" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "해지 예약" }));
+    expect(await screen.findByText(/어느 구독인지 확인하지 못해 요청을 보내지/)).not.toBeNull();
+    expect(sent).toBe(0);
+  });
+
   it("해지 응답을 받지 못하면 처리됐을 수 있다고 알린다", async () => {
     billingState.subscription = buildSubscription({
       status: "ACTIVE",

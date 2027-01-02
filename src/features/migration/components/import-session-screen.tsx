@@ -441,12 +441,14 @@ function SessionBody({
         idempotencyKey,
       });
       runKeys.current.delete(content);
+      // 파일이 많으면 앞부분만 온다. 그때는 묶음 전체의 건수로 판단한다.
+      const hasReady =
+        typeof latest.nextFileAfter === "number"
+          ? latest.summary.ready > 0
+          : latest.files.some(isReady);
       // 앞서 보낸 요청의 답을 이제 받았다. 그사이 멈췄으면 이번에 새로 시작한 것이 아니다.
       const replayedIdle =
-        known !== undefined &&
-        action === "execute" &&
-        !isSessionBusy(latest) &&
-        latest.files.some(isReady);
+        known !== undefined && action === "execute" && !isSessionBusy(latest) && hasReady;
       return { latest, replayedIdle };
     } catch (error) {
       if (settlesEarlierRun(error)) runKeys.current.delete(content);

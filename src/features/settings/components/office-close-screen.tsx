@@ -98,6 +98,10 @@ export function OfficeCloseScreen() {
     setErrors(next);
     setError(undefined);
     if (Object.keys(next).length > 0) return;
+    if (!context.officeId) {
+      setError("어느 사무소인지 확인하지 못해 종료하지 않았습니다. 화면을 새로 고쳐 주세요.");
+      return;
+    }
     mutation.mutate({
       officeId: context.officeId,
       archiveChoice: archiveChoice === "REQUEST" ? "REQUEST" : "DECLINE",

@@ -8,6 +8,7 @@ import type { PageSize } from "@/shared/components/ui/data-table";
 import { MemberSelectField } from "@/shared/components/ui/member-select-field";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { SearchField } from "@/shared/components/ui/search-field";
+import { submittedTerm } from "@/shared/hooks/use-entity-search";
 import { formatSeoulDate } from "@/shared/lib/format";
 import { isFreshQuery } from "@/shared/lib/query-fresh";
 import { useApprovedMembers } from "@/shared/session/assignable-members";
@@ -88,7 +89,7 @@ function SharedCustomers({
         placeholder="고객 이름으로 찾기"
         value={draftKeyword}
         onValueChange={setDraftKeyword}
-        onSearch={() => applyKeyword(draftKeyword)}
+        onSearch={() => applyKeyword(submittedTerm(draftKeyword))}
         onAutoSearch={applyKeyword}
       />
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3">

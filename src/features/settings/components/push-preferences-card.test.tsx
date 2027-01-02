@@ -65,14 +65,22 @@ describe("휴대폰 알림 설정", () => {
     expect((await toggle("계약 일정")).getAttribute("aria-checked")).toBe("true");
   });
 
-  it("선택 알림 모두 끄기는 켜진 것을 한 번에 끄고, 끌 것이 없으면 누를 수 없다", async () => {
+  it("선택 알림 모두 끄기는 모든 종류를 한 번에 끄고, 끌 것이 없으면 누를 수 없다", async () => {
     serve();
     const user = userEvent.setup();
     renderOffice(<PushPreferencesCard />, { role: "OWNER" });
     await user.click(await screen.findByRole("button", { name: "선택 알림 모두 끄기" }));
     await screen.findByRole("status");
     expect(sent).toEqual([
-      { categories: { VISIT: false, ASSIGNMENT: false, CONTRACT: false, SUPPORT: false } },
+      {
+        categories: {
+          VISIT: false,
+          ASSIGNMENT: false,
+          CONTRACT: false,
+          DATA: false,
+          SUPPORT: false,
+        },
+      },
     ]);
     const off = screen.getByRole("button", { name: "선택 알림 모두 끄기" });
     expect(off.hasAttribute("disabled") || off.getAttribute("aria-disabled") === "true").toBe(true);

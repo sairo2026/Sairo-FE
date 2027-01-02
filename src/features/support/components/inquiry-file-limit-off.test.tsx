@@ -13,7 +13,7 @@ import { renderOffice } from "@/shared/testing/office-render";
 import { InquiryDetailScreen } from "./inquiry-detail-screen";
 
 // 서버의 나눠 올리기를 열기 전 배포에서는 스위치가 꺼져 있다. 그때의 화면을 확인한다.
-vi.hoisted(() => vi.stubEnv("NEXT_PUBLIC_DOCUMENT_PARTS_ENABLED", ""));
+vi.hoisted(() => vi.stubEnv("NEXT_PUBLIC_INQUIRY_PARTS_ENABLED", ""));
 
 let stopServer: () => void;
 beforeAll(() => {

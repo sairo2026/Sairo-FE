@@ -250,6 +250,9 @@ function Activation({
   }
   const navigate = (next: number, nextSize = size) => {
     edit({});
+    // 앞 쪽에서 고른 사람이 다음 쪽의 다른 매물에 저절로 들어가지 않게 한다.
+    setManager(undefined);
+    setUnresolvedManager(undefined);
     setPage(next);
     setSize(nextSize);
   };

@@ -207,6 +207,21 @@ describe("여러 파일 묶음", () => {
       ).not.toBeNull();
     });
 
+    it("서버가 알린 파일 수보다 적게 왔는데 다음 쪽이 없으면 전부로 여기지 않는다", async () => {
+      const session = addMockSession();
+      for (const index of [1, 2, 3])
+        addMockSessionFile(session, { fileName: `파일${index}.csv` }, true);
+      server.use(
+        http.get("/api/import-sessions/:sessionId", () => {
+          const detail = mockSessionDetail(session);
+          return HttpResponse.json({ ...detail, files: detail.files.slice(0, 2) });
+        }),
+      );
+      open();
+      expect(await screen.findByRole("alert")).not.toBeNull();
+      expect(screen.queryByText("파일1.csv")).toBeNull();
+    });
+
     it("끝까지 읽지 못하면 일부만 보이거나 실행하게 두지 않는다", async () => {
       const session = addMockSession();
       for (const index of [1, 2, 3])

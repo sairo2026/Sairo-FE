@@ -4,7 +4,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "@/shared/api/api-error";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
-import { fetchImportSession, listImportSessions, runsReadyFiles } from "../api/import-sessions.api";
+import {
+  fetchImportSession,
+  hasEveryFile,
+  listImportSessions,
+  runsReadyFiles,
+} from "../api/import-sessions.api";
 import type { ImportSession } from "../api/import-sessions.api";
 import { fetchImportUpload } from "../api/import-uploads.api";
 import type { ImportUpload } from "../api/import-uploads.api";
@@ -70,7 +75,7 @@ export function useStoreImportSession(sessionId: number) {
   return async (session: ImportSession) => {
     // 요청 전에 시작한 조회가 늦게 끝나 새 상태를 덮지 않게 한다.
     await queryClient.cancelQueries({ queryKey });
-    if (typeof session.nextFileAfter === "number") {
+    if (typeof session.nextFileAfter === "number" || !hasEveryFile(session)) {
       await queryClient.invalidateQueries({ queryKey });
       return;
     }
