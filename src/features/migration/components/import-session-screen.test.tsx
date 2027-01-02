@@ -2091,6 +2091,55 @@ describe("큰 파일", () => {
     expect(screen.getByText("다른.csv · 묶음에 넣지 못했습니다.")).not.toBeNull();
   });
 
+  it("같은 엑셀에서 다른 시트를 끝낸 것이면 앞서 만든 파일을 빼라고 하지 않는다", async () => {
+    const session = addMockSession();
+    addMockSessionFile(session, { fileName: "여러시트 A.csv" }, true);
+    const source = { fileName: "여러시트.xlsx", totalFiles: 3, expiresAt: null };
+    addMockUpload({ ...source, status: "FAILED", createdFiles: 1, selectedSheetName: "A" });
+    addMockUpload({ ...source, status: "COMPLETED", createdFiles: 3, selectedSheetName: "B" });
+    const user = userEvent.setup();
+    open();
+    await press(user, "차례대로 실행");
+    expect(screen.getByText("여러시트.xlsx · 파일 3개 중 1개만 준비됐습니다.")).not.toBeNull();
+  });
+
+  it("크기가 같은 앞선 올리기가 여럿이면 하나씩 확인한 뒤 접수한다", async () => {
+    addMockSession();
+    const source = { size: 4_000_001, status: "COMPLETED", createdFiles: 2, expiresAt: null };
+    addMockUpload({ ...source, fileName: "A.csv" });
+    addMockUpload({ ...source, fileName: "B.csv" });
+    const user = userEvent.setup();
+    open();
+    await pick(user, [large()]);
+    await press(user, "올리기");
+    expect(await screen.findByText(/^크기가 같은 파일\(A.csv\)/)).not.toBeNull();
+    await press(user, "큰고객.csv 그대로 올리기");
+    expect(
+      await screen.findByText(/^확인할 파일이 하나 더 있습니다. 크기가 같은 파일\(B.csv\)/),
+    ).not.toBeNull();
+    // 더블 클릭을 막는 짧은 시간이 지난 뒤에 누른다.
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    await press(user, "큰고객.csv 그대로 올리기");
+    await waitFor(() => expect(importSessionState.uploads).toHaveLength(3));
+  });
+
+  it("확인한 접수의 응답을 놓쳐도 다시 시도하면 같은 올리기로 이어 간다", async () => {
+    addMockSession();
+    const user = userEvent.setup();
+    open();
+    await pick(user, [large()]);
+    await press(user, "올리기");
+    await finishSplit();
+    await pick(user, [new File([new Uint8Array(4_000_001)], "큰고객.csv", { lastModified: 2 })]);
+    await press(user, "올리기");
+    await screen.findByText(/이미 넣었습니다/);
+    importSessionState.lostResponses = 1;
+    await press(user, "큰고객.csv 그대로 올리기");
+    await press(user, "큰고객.csv 다시 시도");
+    await waitFor(() => expect(importSessionState.uploads[1]?.receivedParts).toHaveLength(2));
+    expect(importSessionState.uploads).toHaveLength(2);
+  });
+
   it("자료 종류를 바꾸면 앞서 한 중복 확인을 다시 쓰지 않는다", async () => {
     addMockSession();
     const source = { size: 4_000_001, status: "COMPLETED", createdFiles: 2, expiresAt: null };

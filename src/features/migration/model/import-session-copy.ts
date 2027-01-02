@@ -92,6 +92,7 @@ export function leftoverText(upload: ImportUpload): string | undefined {
 
 /**
  * 멈춘 뒤 이름과 크기가 같은 파일을 끝까지 올렸는지. 내용이 같은지는 알 수 없으므로 앞선 안내를 숨기지 않고 이 사실을 덧붙인다.
+ * 같은 엑셀에서 다른 시트를 가져온 것이면 앞서 만든 파일을 빼면 안 되므로 덧붙이지 않는다.
  */
 function laterCopyText(uploads: ImportUpload[], upload: ImportUpload): string {
   const copied = uploads.some(
@@ -100,7 +101,8 @@ function laterCopyText(uploads: ImportUpload[], upload: ImportUpload): string {
       other.uploadId > upload.uploadId &&
       other.fileName === upload.fileName &&
       other.size === upload.size &&
-      other.targetType === upload.targetType,
+      other.targetType === upload.targetType &&
+      (!upload.selectedSheetName || other.selectedSheetName === upload.selectedSheetName),
   );
   if (!copied) return "";
   return upload.createdFiles

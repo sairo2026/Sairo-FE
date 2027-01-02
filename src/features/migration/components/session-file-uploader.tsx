@@ -133,6 +133,12 @@ function withName(file: File, name: string): File {
     : new File([file], name, { type: file.type, lastModified: file.lastModified });
 }
 
+/** 앞선 올리기가 여럿이면 하나씩 묻는다. 눌러도 그대로인 것처럼 보이지 않게 하나 더 있다고 알린다. */
+function askText(earlier: ImportUpload, { file, acceptedUploads }: QueueItem): string {
+  const more = acceptedUploads?.length ? "확인할 파일이 하나 더 있습니다. " : "";
+  return more + earlierUploadText(earlier, file.name);
+}
+
 /** 접수 직전에 다시 보니 같은 원본이 이미 묶음에 있다. */
 class EarlierUploadFound extends Error {
   constructor(readonly upload: ImportUpload) {
@@ -414,11 +420,11 @@ export function SessionFileUploader({
   }
 
   /** 같은 원본이 이미 있어 접수하지 않았으면 사용자에게 물을 것. 그 밖의 오류면 undefined. */
-  async function earlierFound(error: unknown, fileName: string, current: AbortSignal) {
+  async function earlierFound(error: unknown, item: QueueItem, current: AbortSignal) {
     if (error instanceof EarlierUploadFound) {
       return {
         askedUpload: error.upload.uploadId,
-        message: earlierUploadText(error.upload, fileName),
+        message: askText(error.upload, item),
       };
     }
     if (!isExistingUpload(error)) return undefined;
@@ -436,7 +442,7 @@ export function SessionFileUploader({
     }
     // 묶음 목록은 최근 것만 담으므로, 이어서 나눠야 할 오래된 올리기는 상태 목록에 따로 넣어 준다.
     if (existing.status !== "COMPLETED") onSplitStarted(existing);
-    return { askedUpload, message: earlierUploadText(existing, fileName) };
+    return { askedUpload, message: askText(existing, item) };
   }
 
   async function run(targets: QueueItem[]) {
@@ -492,7 +498,8 @@ export function SessionFileUploader({
         patch(item.id, {
           state: "asking",
           askedUpload: earlier.uploadId,
-          message: earlierUploadText(earlier, item.file.name),
+          acceptedUploads: item.acceptedUploads,
+          message: askText(earlier, item),
         });
         continue;
       }
@@ -532,7 +539,7 @@ export function SessionFileUploader({
         setItems((list) => list.filter(({ id }) => id !== item.id));
         refresh();
       } catch (error) {
-        const found = await earlierFound(error, item.file.name, current);
+        const found = await earlierFound(error, item, current);
         if (found !== undefined && !current.aborted) {
           patch(item.id, { receipt: undefined, state: "asking", ...found });
           refresh();
