@@ -13,7 +13,7 @@ import {
 import { webRestart } from "./support/isolation";
 import { prepareOperator } from "./support/operator-setup";
 import { operatorStepUp, storedOperatorLogin, xsrfHeaders } from "./support/ops";
-import type { Browser } from "@playwright/test";
+import type { APIRequestContext, Browser } from "@playwright/test";
 
 /**
  * 시험 전용. 화면을 연 채로 웹만 바뀌었을 때 입력하던 내용을 저장할 수 있는지, 다른 화면으로 갈 수 있는지 본다.
@@ -25,6 +25,9 @@ const promotion = "/api/subscriptions/launch-paid-promotion";
 const policyPath = "/api/ops/launch-paid-promotion-policies";
 const MANAGER = "합성 대표 열린화면";
 const STAFF = "합성 직원 열린화면";
+const SOLO = "합성 대표 혼자";
+const SOLO_PROPERTY = "합성 첫매물 대표혼자";
+const SOLO_CUSTOMER = "합성 첫고객 대표혼자";
 
 /** 결제한 사무소의 계약, 이용 기간, 청구서, 결제 시도, 동의, 카드. 웹만 바꿨으면 한 글자도 달라지지 않아야 한다. */
 function paidOffice(): string {
@@ -217,9 +220,14 @@ async function save(
 }
 
 /** 필수 재위탁 동의가 없는 결제 사무소에서 고객을 등록하면 까닭과 할 일을 알려 주고 입력은 그대로 두는지 본다. */
-async function blockedWithoutConsent(page: Page, role: "owner" | "staff", when: string) {
+async function blockedWithoutConsent(
+  page: Page,
+  role: "owner" | "staff",
+  when: string,
+  { manager = role === "owner" ? MANAGER : STAFF, isFilled = false } = {},
+) {
   const name = `합성 동의전 고객 ${role}`;
-  await fillCustomer(page, name, "01077736699", role === "owner" ? MANAGER : STAFF);
+  if (!isFilled) await fillCustomer(page, name, "01077736699", manager);
   const sent = page.waitForResponse(
     (r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/customers",
   );
@@ -243,8 +251,8 @@ async function blockedWithoutConsent(page: Page, role: "owner" | "staff", when: 
   note(`without consent the ${role} saw why the customer was not saved and kept the input ${when}`);
 }
 
-/** 막힌 화면의 안내를 따라가 대표가 동의하고, 다시 로그인하지 않고 고객을 등록한다. 직원도 이어서 등록한다. */
-async function consentAndSave(owner: Page, staff: Page, when: string) {
+/** 홈의 안내를 따라가 대표가 필수 동의를 기록한다. */
+async function consent(owner: Page) {
   await owner.goto("/home");
   await expect(owner.getByRole("heading", { name: "재위탁 동의가 필요합니다" })).toBeVisible();
   await owner.getByRole("link", { name: "동의 화면으로" }).first().click();
@@ -258,6 +266,11 @@ async function consentAndSave(owner: Page, staff: Page, when: string) {
   await forceCheck(owner.getByRole("checkbox", { name: required!.label }));
   await owner.getByRole("button", { name: "선택한 항목에 동의" }).click();
   await expect(owner.getByText("동의를 기록했습니다.")).toBeVisible();
+}
+
+/** 대표가 동의한 뒤 다시 로그인하지 않고 고객을 등록한다. 직원도 이어서 등록한다. */
+async function consentAndSave(owner: Page, staff: Page, when: string) {
+  await consent(owner);
   await fillCustomer(owner, "합성 동의후 대표고객", "01077736691");
   await save(owner, "customers", "합성 동의후 대표고객", "등록", `right after consent ${when}`);
   await fillCustomer(staff, "합성 동의후 직원고객", "01077736692", STAFF);
@@ -275,14 +288,18 @@ async function move(page: Page, href: string, when: string) {
   note(`open page moved to ${href} ${when} ${kept ? "without" : "with"} a new document`);
 }
 
-test("화면을 연 채 웹이 바뀌어도 입력을 저장하고 이어서 쓴다", async ({ browser, request }) => {
-  test.setTimeout(1_800_000);
+let isPrepared = false;
+/** 운영자, 프로모션 정책, 동의 기준 문서를 한 번만 만든다. 어느 시험이 먼저 돌아도 된다. */
+async function prepare(browser: Browser, request: APIRequestContext) {
   expect(process.env.GITHUB_ACTIONS).toBe("true");
   expect(process.env.RUNNER_ENVIRONMENT).toBe("github-hosted");
   expect(process.env.GITHUB_EVENT_NAME).toBe("workflow_dispatch");
   expect(DB_CONTAINER).toBe("sairo-launch-postgres");
   expect(DB_NAME).toBe("sairo_launch_e2e");
-
+  if (isPrepared) {
+    await serve("live");
+    return;
+  }
   await prepareOperator(browser, request, "reviewer", ["심사담당", "운영담당"]);
   await prepareOperator(browser, request, "billing", ["결제담당"]);
   await serve("live");
@@ -297,6 +314,12 @@ test("화면을 연 채 웹이 바뀌어도 입력을 저장하고 이어서 쓴
     },
     () => undefined,
   );
+  isPrepared = true;
+}
+
+test("화면을 연 채 웹이 바뀌어도 입력을 저장하고 이어서 쓴다", async ({ browser, request }) => {
+  test.setTimeout(1_800_000);
+  await prepare(browser, request);
 
   const signup = await openPublicPage(browser);
   const office = await registerOffice(signup.page, request, MANAGER, "합성 사무소 열린화면");
@@ -312,7 +335,7 @@ test("화면을 연 채 웹이 바뀌어도 입력을 저장하고 이어서 쓴
       sqlValue(
         "SELECT (SELECT count(*) FROM billing_invoice) || '/' || (SELECT count(*) FROM billing_charge_attempt)",
       );
-    expect(charged()).toBe("1/1");
+    const chargedOnce = charged();
     const member = await addMember(page, browser, request, "AGENT", STAFF);
     const staff = member.member.email;
     const staffContext = member.page.context();
@@ -357,7 +380,7 @@ test("화면을 연 채 웹이 바뀌어도 입력을 저장하고 이어서 쓴
       );
       await move(home, "/customers", when);
       await move(billing, "/billing/invoices", when);
-      expect(charged()).toBe("1/1");
+      expect(charged()).toBe(chargedOnce);
       for (const opened of [customer, property, home, billing, staffProperty]) await opened.close();
       await freshLogin(browser, office.owner.email, staff, when);
       expect(paidOffice()).toBe(contract);
@@ -365,6 +388,90 @@ test("화면을 연 채 웹이 바뀌어도 입력을 저장하고 이어서 쓴
     }
     await member.close();
     note("open pages survived the web change and the return without another charge");
+  } finally {
+    await context.close();
+  }
+});
+
+/** 대표 혼자이고 고객과 매물이 하나도 없는 결제 사무소가 새로 로그인해 보는 화면. */
+async function soloLogin(browser: Browser, owner: string, when: string, isEmpty: boolean) {
+  const { context, page } = await openPublicPage(browser);
+  try {
+    await loginViaUi(page, owner, /\/home$/);
+    await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+    await expect(page.getByRole("heading", { name: "재위탁 동의가 필요합니다" })).toHaveCount(
+      isEmpty ? 1 : 0,
+    );
+    await page.goto("/billing");
+    await expect(page.getByText("구독 중", { exact: true }).first()).toBeVisible();
+    await expect(page.getByText(/프로 · 전체 사용자 최대 3명/).first()).toBeVisible();
+    await expect(page.getByText("확정 일정", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: /결제하기|^지금 결제$/ })).toHaveCount(0);
+    await page.goto("/billing/invoices");
+    await expect(page.getByText("29,500원").first()).toBeVisible();
+    await page.goto("/customers");
+    if (isEmpty) await expect(page.getByText(/^등록된 고객이 없습니다/).first()).toBeVisible();
+    else
+      await expect(page.getByText(SOLO_CUSTOMER).filter({ visible: true }).first()).toBeVisible();
+    await page.goto("/properties");
+    if (isEmpty) await expect(page.getByText(/^등록된 매물이 없습니다/).first()).toBeVisible();
+    else
+      await expect(page.getByText(SOLO_PROPERTY).filter({ visible: true }).first()).toBeVisible();
+    await page.goto("/members");
+    await expect(page.getByText(SOLO).filter({ visible: true }).first()).toBeVisible();
+    await expect(page.getByText(/불러오지 못했습니다|일시적으로 응답하지/)).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+  note(`the owner working alone logged in and saw home, billing, invoices and lists ${when}`);
+}
+
+test("대표 혼자이고 동의도 자료도 없는 결제 사무소가 웹이 바뀐 뒤 첫 매물과 첫 고객을 등록한다", async ({
+  browser,
+  request,
+}) => {
+  test.setTimeout(1_500_000);
+  await prepare(browser, request);
+  const signup = await openPublicPage(browser);
+  const office = await registerOffice(signup.page, request, SOLO, "합성 사무소 대표혼자");
+  await approveRegistration(browser, office.registrationId);
+  await signup.context.close();
+
+  const { context, page } = await openPublicPage(browser);
+  try {
+    await loginViaUi(page, office.owner.email, /\/(home|billing|access)$/);
+    await pay(page);
+    const contract = paidOffice();
+    await soloLogin(browser, office.owner.email, "on the live web", true);
+    await blockedWithoutConsent(page, "owner", "on the live web, working alone", { manager: SOLO });
+
+    // 웹이 바뀌기 전에 첫 매물과 첫 고객을 적어 둔 채로 바꾼다.
+    const property = await context.newPage();
+    await fillProperty(property, SOLO_PROPERTY, SOLO);
+    await fillCustomer(page, "합성 동의전 고객 owner", "01077736699", SOLO);
+    await serve("next");
+    await save(
+      property,
+      "properties",
+      SOLO_PROPERTY,
+      "활성 등록",
+      "as the first one, working alone",
+    );
+    await property.close();
+    await blockedWithoutConsent(page, "owner", "after the web changed, working alone", {
+      manager: SOLO,
+      isFilled: true,
+    });
+    await consent(page);
+    await fillCustomer(page, SOLO_CUSTOMER, "01077736681", SOLO);
+    await save(page, "customers", SOLO_CUSTOMER, "등록", "right after consent, working alone");
+    await soloLogin(browser, office.owner.email, "after live became next", false);
+    expect(paidOffice()).toBe(contract);
+
+    await serve("live");
+    await soloLogin(browser, office.owner.email, "after next became live", false);
+    expect(paidOffice()).toBe(contract);
+    note("the paid office working alone kept its contract and saved its first records");
   } finally {
     await context.close();
   }
